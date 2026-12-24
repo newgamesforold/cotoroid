@@ -2414,7 +2414,7 @@ fn godot_headless_menus_stand_in_world() {
     assert_eq!(value("graphics_button"), "true");
     assert_eq!(
         value("settings_checkboxes"),
-        "11", // autosave; party effects; companions' healing and buff items (the controls rows are on the Controls page); evolving menu hidden behind its feature flag
+        "10", // autosave; party effects; companions' healing and buff items (the controls rows are on the Controls page); evolving menu hidden behind its feature flag
         "the graphics rows are on their own page"
     );
     assert_eq!(value("graphics_page"), "graphics");
@@ -2630,7 +2630,7 @@ fn godot_headless_title_menu_items_pages_launch_and_backdrop() {
     assert_eq!(value("input_esc_first_page"), "page='' focus=continue");
     // Settings with no world, and the Load page.
     assert_eq!(value("settings_open"), "settings");
-    assert_eq!(value("settings_rows"), "checkboxes=12 evolving=true"); // + automatic updates, test versions; + companions' healing and buff items
+    assert_eq!(value("settings_rows"), "checkboxes=11 evolving=true"); // + automatic updates, test versions; + companions' healing and buff items
     assert_eq!(value("settings_esc"), "page='' focus=continue");
     assert_eq!(
         value("load_page"),
@@ -2949,7 +2949,7 @@ fn godot_headless_graphics_settings_table_presets_apply_and_flags() {
     let value = |name: &str| smoke_value(&out, "graphics_settings", name);
     assert_eq!(
         value("table"),
-        "graphics=20 choices=13 bools=6 sliders=1 total=63" // + automatic updates and test versions (self-update), + companions' healing and buff items, + Interface scale (ui-scaling), + Autosave, + party effects, + Controls, mouse and stick sensitivity, invert look (action-camera), + Pause when a wheel opens (controller), + Show reticle (controls)
+        "graphics=20 choices=13 bools=6 sliders=1 total=62" // + automatic updates and test versions (self-update), + companions' healing and buff items, + Interface scale (ui-scaling), + Autosave, + party effects, + Controls, mouse and stick sensitivity, invert look (action-camera), + Pause when a wheel opens (controller), + Show reticle (controls)
     );
     assert_eq!(value("defaults_are_high"), "true");
     assert_eq!(
@@ -4265,7 +4265,7 @@ fn godot_headless_synthetic_cutscene_skip_settings_and_unskippable_conversation(
     assert_eq!(uv("file_before"), "false");
     assert_eq!(uv("settings_button"), "true");
     assert_eq!(uv("settings_page"), "settings");
-    assert_eq!(uv("checkboxes"), "11"); // automatic updates, test versions, companions' healing and buff items, cutscenes, autosave, (62a) minigames, (65) enemy health bars, status looks, party effects, terminal typewriter (evolving menu hidden behind its feature flag)
+    assert_eq!(uv("checkboxes"), "10"); // automatic updates, test versions, companions' healing and buff items, cutscenes, autosave, (62a) minigames, status looks, party effects, terminal typewriter (evolving menu hidden behind its feature flag)
     assert_eq!(uv("box_text"), "Allow skipping every cutscene");
     assert_eq!(uv("box_initial"), "pressed=false option=false");
     assert_eq!(uv("toggled_on"), "option=true file=true value=true");
@@ -4285,7 +4285,7 @@ fn godot_headless_synthetic_cutscene_skip_settings_and_unskippable_conversation(
     assert_eq!(uv("round_trip"), "read=true value=true problem=''");
     assert_eq!(
         uv("file_text"),
-        "[gameplay]||difficulty=\"normal\"|party_tactics=\"smart\"|enemy_tactics=\"classic\"|companion_healing_items=true|companion_buff_items=true||[cutscenes]||skip_all=true||[controls]||style=\"mouse_look\"|mouse_sensitivity=50|stick_sensitivity=50|invert_look=false|show_reticle=true||[saves]||autosave=true||[minigames]||stand_in=false|aim_sensitivity=0.1||[display]||enemy_hp_bars=true|status_looks=true|party_effects=true|evolving_menu=true|startup_movies=\"first\"||[updates]||auto=true|prereleases=false||[dialogue]||text_scale=1.0|panel_opacity=0.86|input_lock=0.35|typewriter=true||[combat]||pause_sighted=true|pause_order_failed=false|pause_member_low=false|pause_target_dead=false|pause_queue_empty=false|pause_every_round=false|pause_wheel=true|show_odds=true|hints=true|auto_next=true|item_mode=\"free\"|"
+        "[gameplay]||difficulty=\"normal\"|party_tactics=\"smart\"|enemy_tactics=\"classic\"|companion_healing_items=true|companion_buff_items=true||[cutscenes]||skip_all=true||[controls]||style=\"mouse_look\"|mouse_sensitivity=50|stick_sensitivity=50|invert_look=false|show_reticle=true||[saves]||autosave=true||[minigames]||stand_in=false|aim_sensitivity=0.1||[display]||status_looks=true|party_effects=true|evolving_menu=true|startup_movies=\"first\"||[updates]||auto=true|prereleases=false||[dialogue]||text_scale=1.0|panel_opacity=0.86|input_lock=0.35|typewriter=true||[combat]||pause_sighted=true|pause_order_failed=false|pause_member_low=false|pause_target_dead=false|pause_queue_empty=false|pause_every_round=false|pause_wheel=true|show_odds=true|hints=true|auto_next=true|item_mode=\"free\"|"
     );
     assert_eq!(uv("corrupt"), "read=false value=false problem=true");
     assert_eq!(uv("wrong_type"), "read=true value=false");
@@ -4454,7 +4454,7 @@ fn godot_headless_controls_page_rebind_conflicts_presets_and_settings_file() {
     assert_eq!(l("save_keys"), "problem='' exists=true");
     assert_eq!(
         l("file_text"),
-        r#"[gameplay]||difficulty="normal"|party_tactics="smart"|enemy_tactics="classic"|companion_healing_items=true|companion_buff_items=true||[cutscenes]||skip_all=false||[controls]||style="mouse_look"|mouse_sensitivity=50|stick_sensitivity=50|invert_look=false|show_reticle=true||[saves]||autosave=true||[minigames]||stand_in=false|aim_sensitivity=0.1||[display]||enemy_hp_bars=true|status_looks=true|party_effects=true|evolving_menu=true|startup_movies="first"||[updates]||auto=true|prereleases=false||[dialogue]||text_scale=1.0|panel_opacity=0.86|input_lock=0.35|typewriter=true||[combat]||pause_sighted=true|pause_order_failed=false|pause_member_low=false|pause_target_dead=false|pause_queue_empty=false|pause_every_round=false|pause_wheel=true|show_odds=true|hints=true|auto_next=true|item_mode="free"||[keys]||preset="classic"|open_log=["J", "Ctrl+O"]|open_map=["O"]|"#
+        r#"[gameplay]||difficulty="normal"|party_tactics="smart"|enemy_tactics="classic"|companion_healing_items=true|companion_buff_items=true||[cutscenes]||skip_all=false||[controls]||style="mouse_look"|mouse_sensitivity=50|stick_sensitivity=50|invert_look=false|show_reticle=true||[saves]||autosave=true||[minigames]||stand_in=false|aim_sensitivity=0.1||[display]||status_looks=true|party_effects=true|evolving_menu=true|startup_movies="first"||[updates]||auto=true|prereleases=false||[dialogue]||text_scale=1.0|panel_opacity=0.86|input_lock=0.35|typewriter=true||[combat]||pause_sighted=true|pause_order_failed=false|pause_member_low=false|pause_target_dead=false|pause_queue_empty=false|pause_every_round=false|pause_wheel=true|show_odds=true|hints=true|auto_next=true|item_mode="free"||[keys]||preset="classic"|open_log=["J", "Ctrl+O"]|open_map=["O"]|"#
     );
     assert_eq!(l("loaded"), "true problems=[]");
     assert_eq!(
@@ -4463,7 +4463,7 @@ fn godot_headless_controls_page_rebind_conflicts_presets_and_settings_file() {
     );
     assert_eq!(
         l("file_modern"),
-        "[gameplay]||difficulty=\"normal\"|party_tactics=\"smart\"|enemy_tactics=\"classic\"|companion_healing_items=true|companion_buff_items=true||[cutscenes]||skip_all=false||[controls]||style=\"mouse_look\"|mouse_sensitivity=50|stick_sensitivity=50|invert_look=false|show_reticle=true||[saves]||autosave=true||[minigames]||stand_in=false|aim_sensitivity=0.1||[display]||enemy_hp_bars=true|status_looks=true|party_effects=true|evolving_menu=true|startup_movies=\"first\"||[updates]||auto=true|prereleases=false||[dialogue]||text_scale=1.0|panel_opacity=0.86|input_lock=0.35|typewriter=true||[combat]||pause_sighted=true|pause_order_failed=false|pause_member_low=false|pause_target_dead=false|pause_queue_empty=false|pause_every_round=false|pause_wheel=true|show_odds=true|hints=true|auto_next=true|item_mode=\"free\"|"
+        "[gameplay]||difficulty=\"normal\"|party_tactics=\"smart\"|enemy_tactics=\"classic\"|companion_healing_items=true|companion_buff_items=true||[cutscenes]||skip_all=false||[controls]||style=\"mouse_look\"|mouse_sensitivity=50|stick_sensitivity=50|invert_look=false|show_reticle=true||[saves]||autosave=true||[minigames]||stand_in=false|aim_sensitivity=0.1||[display]||status_looks=true|party_effects=true|evolving_menu=true|startup_movies=\"first\"||[updates]||auto=true|prereleases=false||[dialogue]||text_scale=1.0|panel_opacity=0.86|input_lock=0.35|typewriter=true||[combat]||pause_sighted=true|pause_order_failed=false|pause_member_low=false|pause_target_dead=false|pause_queue_empty=false|pause_every_round=false|pause_wheel=true|show_odds=true|hints=true|auto_next=true|item_mode=\"free\"|"
     );
     // Nine bad entries (a string, a non-key, Esc, a clash with forward, a fixed action, an
     // unknown action, a clash with F6, three keys, a number); the valid one holds.
@@ -4540,7 +4540,7 @@ fn godot_headless_controls_page_rebind_conflicts_presets_and_settings_file() {
     assert_eq!(p("locked_buttons"), "true true");
     assert_eq!(
         p("file_text"),
-        r#"[gameplay]||difficulty="normal"|party_tactics="smart"|enemy_tactics="classic"|companion_healing_items=true|companion_buff_items=true||[cutscenes]||skip_all=false||[controls]||style="mouse_look"|mouse_sensitivity=50|stick_sensitivity=50|invert_look=false|show_reticle=true||[saves]||autosave=true||[minigames]||stand_in=false|aim_sensitivity=0.1||[display]||enemy_hp_bars=true|status_looks=true|party_effects=true|evolving_menu=true|startup_movies="first"||[updates]||auto=true|prereleases=false||[dialogue]||text_scale=1.0|panel_opacity=0.86|input_lock=0.35|typewriter=true||[combat]||pause_sighted=true|pause_order_failed=false|pause_member_low=false|pause_target_dead=false|pause_queue_empty=false|pause_every_round=false|pause_wheel=true|show_odds=true|hints=true|auto_next=true|item_mode="free"||[keys]||preset="modern"|move_forward=["Up"]|open_inventory=["C"]|open_character=[]|open_journal=["L"]|open_log=["J"]|"#
+        r#"[gameplay]||difficulty="normal"|party_tactics="smart"|enemy_tactics="classic"|companion_healing_items=true|companion_buff_items=true||[cutscenes]||skip_all=false||[controls]||style="mouse_look"|mouse_sensitivity=50|stick_sensitivity=50|invert_look=false|show_reticle=true||[saves]||autosave=true||[minigames]||stand_in=false|aim_sensitivity=0.1||[display]||status_looks=true|party_effects=true|evolving_menu=true|startup_movies="first"||[updates]||auto=true|prereleases=false||[dialogue]||text_scale=1.0|panel_opacity=0.86|input_lock=0.35|typewriter=true||[combat]||pause_sighted=true|pause_order_failed=false|pause_member_low=false|pause_target_dead=false|pause_queue_empty=false|pause_every_round=false|pause_wheel=true|show_odds=true|hints=true|auto_next=true|item_mode="free"||[keys]||preset="modern"|move_forward=["Up"]|open_inventory=["C"]|open_character=[]|open_journal=["L"]|open_log=["J"]|"#
     );
     assert_eq!(p("file_reads_back"), "true problems=[]");
     assert_eq!(p("esc_back"), "settings,main,open=false");
@@ -4575,7 +4575,7 @@ fn godot_headless_controls_page_rebind_conflicts_presets_and_settings_file() {
     assert_eq!(r("classic_marked"), "Classic  (current)");
     assert_eq!(
         r("classic_file"),
-        r#"[gameplay]||difficulty="normal"|party_tactics="smart"|enemy_tactics="classic"|companion_healing_items=true|companion_buff_items=true||[cutscenes]||skip_all=false||[controls]||style="mouse_look"|mouse_sensitivity=50|stick_sensitivity=50|invert_look=false|show_reticle=true||[saves]||autosave=true||[minigames]||stand_in=false|aim_sensitivity=0.1||[display]||enemy_hp_bars=true|status_looks=true|party_effects=true|evolving_menu=true|startup_movies="first"||[updates]||auto=true|prereleases=false||[dialogue]||text_scale=1.0|panel_opacity=0.86|input_lock=0.35|typewriter=true||[combat]||pause_sighted=true|pause_order_failed=false|pause_member_low=false|pause_target_dead=false|pause_queue_empty=false|pause_every_round=false|pause_wheel=true|show_odds=true|hints=true|auto_next=true|item_mode="free"||[keys]||preset="classic"|"#
+        r#"[gameplay]||difficulty="normal"|party_tactics="smart"|enemy_tactics="classic"|companion_healing_items=true|companion_buff_items=true||[cutscenes]||skip_all=false||[controls]||style="mouse_look"|mouse_sensitivity=50|stick_sensitivity=50|invert_look=false|show_reticle=true||[saves]||autosave=true||[minigames]||stand_in=false|aim_sensitivity=0.1||[display]||status_looks=true|party_effects=true|evolving_menu=true|startup_movies="first"||[updates]||auto=true|prereleases=false||[dialogue]||text_scale=1.0|panel_opacity=0.86|input_lock=0.35|typewriter=true||[combat]||pause_sighted=true|pause_order_failed=false|pause_member_low=false|pause_target_dead=false|pause_queue_empty=false|pause_every_round=false|pause_wheel=true|show_odds=true|hints=true|auto_next=true|item_mode="free"||[keys]||preset="classic"|"#
     );
     assert_eq!(
         r("reset"),
@@ -4584,7 +4584,7 @@ fn godot_headless_controls_page_rebind_conflicts_presets_and_settings_file() {
     );
     assert_eq!(
         r("reset_file"),
-        "[gameplay]||difficulty=\"normal\"|party_tactics=\"smart\"|enemy_tactics=\"classic\"|companion_healing_items=true|companion_buff_items=true||[cutscenes]||skip_all=false||[controls]||style=\"mouse_look\"|mouse_sensitivity=50|stick_sensitivity=50|invert_look=false|show_reticle=true||[saves]||autosave=true||[minigames]||stand_in=false|aim_sensitivity=0.1||[display]||enemy_hp_bars=true|status_looks=true|party_effects=true|evolving_menu=true|startup_movies=\"first\"||[updates]||auto=true|prereleases=false||[dialogue]||text_scale=1.0|panel_opacity=0.86|input_lock=0.35|typewriter=true||[combat]||pause_sighted=true|pause_order_failed=false|pause_member_low=false|pause_target_dead=false|pause_queue_empty=false|pause_every_round=false|pause_wheel=true|show_odds=true|hints=true|auto_next=true|item_mode=\"free\"|"
+        "[gameplay]||difficulty=\"normal\"|party_tactics=\"smart\"|enemy_tactics=\"classic\"|companion_healing_items=true|companion_buff_items=true||[cutscenes]||skip_all=false||[controls]||style=\"mouse_look\"|mouse_sensitivity=50|stick_sensitivity=50|invert_look=false|show_reticle=true||[saves]||autosave=true||[minigames]||stand_in=false|aim_sensitivity=0.1||[display]||status_looks=true|party_effects=true|evolving_menu=true|startup_movies=\"first\"||[updates]||auto=true|prereleases=false||[dialogue]||text_scale=1.0|panel_opacity=0.86|input_lock=0.35|typewriter=true||[combat]||pause_sighted=true|pause_order_failed=false|pause_member_low=false|pause_target_dead=false|pause_queue_empty=false|pause_every_round=false|pause_wheel=true|show_odds=true|hints=true|auto_next=true|item_mode=\"free\"|"
     );
     assert!(!settings.exists(), "the restart run deletes the file");
 }
@@ -4629,7 +4629,7 @@ fn godot_headless_audio_settings_defaults_buses_and_page() {
     // The General page keeps no sliders (the control system ones are on the Controls page, action-camera).
     assert_eq!(
         value("main_page"),
-        "checkboxes=11 sliders=0 audio_button=true"
+        "checkboxes=10 sliders=0 audio_button=true"
     );
 }
 
