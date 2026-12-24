@@ -1,0 +1,16 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+;
+; Loads the gdext adapter built by `cargo build -p cotoroid-godot`.
+; Paths are relative to the project directory (res://), so they reach out of
+; the Godot project into the Cargo target directory. No absolute paths.
+
+[configuration]
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = 4.8
+reloadable = true
+
+[libraries]
+windows.debug.x86_64 = "res://../../target/debug/cotoroid_godot.dll"
+windows.release.x86_64 = "res://../../target/release/cotoroid_godot.dll"
+linux.debug.x86_64 = "res://../../target/debug/libcotoroid_godot.so"
+linux.release.x86_64 = "res://../../target/release/libcotoroid_godot.so"

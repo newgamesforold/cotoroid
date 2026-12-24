@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 73fc165cb19195b5a8921129216729bb1e6c6f38db8e2f6fd00bf5a7a94fd437 # shrinks to plan = [(271, Add { npc: 0, who: 2 }), (1, Add { npc: 21, who: 2 }), (1, Remove { npc: 21 })]

@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The public key Cotoroid checks updates against (ADR-0061 amendment 7). Every
+# release's SHA256SUMS.txt is signed with the matching secret key, which the
+# maintainers keep offline; `cotoroid-cli release keygen` makes a pair and
+# `cotoroid-cli release sign` signs. The line below is 64 hex digits, or `none`
+# while no key has been made: a build with `none` offers no update and says why.
+d22fc1665f4f65302169e117a28cd3a86c0400f94c9e047a1fd9203360359dea

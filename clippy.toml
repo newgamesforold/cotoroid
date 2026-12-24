@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+allow-unwrap-in-tests = true
+
+# Determinism: hash-based collections have unstable iteration order.
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "iteration order is unspecified; use BTreeMap or IndexMap (AGENTS.md rule 6)" },
+    { path = "std::collections::HashSet", reason = "iteration order is unspecified; use BTreeSet or IndexSet (AGENTS.md rule 6)" },
+]
+
+# Determinism: no wall-clock time. Time is the simulation tick.
+#
+# Float policy (ADR-0006): no platform-libm transcendentals and no fused
+# multiply-add in simulation code. IEEE basic operations (+ - * /, sqrt,
+# comparisons) stay allowed. `cotoroid-formats` (which mirrors file contents),
+# the frontends and test code opt out with a scoped
+# `#![allow(clippy::disallowed_methods)]` that points at ADR-0006.
+# `crates/cotoroid-conformance/tests/float_policy.rs` checks these entries
+# still exist.
+disallowed-methods = [
+    { path = "std::time::SystemTime::now", reason = "no wall-clock time in the simulation; use Tick (AGENTS.md rule 6)" },
+    { path = "std::time::Instant::now", reason = "no wall-clock time in the simulation; use Tick (AGENTS.md rule 6)" },
+    { path = "f32::sin", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::cos", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::tan", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::asin", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::acos", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::atan", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::atan2", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::sinh", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::cosh", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::tanh", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::asinh", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::acosh", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::atanh", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::exp", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::exp2", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::exp_m1", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::ln", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::ln_1p", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::log", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::log2", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::log10", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::powf", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::powi", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::cbrt", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::hypot", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::sin_cos", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f32::mul_add", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::sin", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::cos", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::tan", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::asin", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::acos", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::atan", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::atan2", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::sinh", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::cosh", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::tanh", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::asinh", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::acosh", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::atanh", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::exp", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::exp2", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::exp_m1", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::ln", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::ln_1p", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::log", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::log2", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::log10", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::powf", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::powi", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::cbrt", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::hypot", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::sin_cos", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+    { path = "f64::mul_add", reason = "platform libm / non-basic float op is not reproducible across builds; see ADR-0006" },
+]

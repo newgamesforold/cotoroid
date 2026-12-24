@@ -1,0 +1,31 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/module.gd" id="1_module"]
+
+[sub_resource type="Environment" id="Environment_module"]
+background_mode = 1
+background_color = Color(0.05, 0.06, 0.08, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.75, 0.75, 0.8, 1)
+ambient_light_energy = 0.9
+
+[node name="Module" type="Node3D"]
+script = ExtResource("1_module")
+
+[node name="World" type="CotoroidWorld" parent="."]
+
+[node name="Camera3D" type="Camera3D" parent="."]
+current = true
+far = 500.0
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_module")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Label" type="Label" parent="HUD"]
+offset_left = 12.0
+offset_top = 8.0
+offset_right = 940.0
+offset_bottom = 90.0
+text = "..."

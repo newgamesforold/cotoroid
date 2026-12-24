@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "cotoroid-conformance"
+description = "Synthetic conformance and invariant runners for Cotoroid"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+cotoroid-hack = { version = "0.9", path = "../cotoroid-hack" }
+
+[dev-dependencies]
+cotoroid-assets = { workspace = true }
+cotoroid-core = { workspace = true }
+cotoroid-formats = { workspace = true }
+cotoroid-protocol = { workspace = true }
+cotoroid-resources = { workspace = true }
+gltf = { workspace = true }
+proptest = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

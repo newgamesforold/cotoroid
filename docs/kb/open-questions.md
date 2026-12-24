@@ -1,0 +1,506 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
+# Open questions
+
+Last reviewed: 2026-12-24
+
+The open questions of the knowledge base pages (behaviour marked Unknown), listed per game and grouped by area. It is a to-do list for contributors who can check the original game: play it, compare saves it wrote, or read its data files. Each line is short and links the page section that holds the question and the context for it. Read [README.md](README.md) before turning an answer into a claim, and name the kind of evidence you used.
+
+A question that covers one game is not answered for the other: check each game on its own.
+
+## KotOR I
+
+### Formats and saves
+
+- [2DA and TLK](formats-saves/2da-tlk.md#open-questions): What does the original do for a missing column, an unreadable cell or a row reference past the end of a table?
+- [2DA and TLK](formats-saves/2da-tlk.md#open-questions): Does the original read the alternate-table StrRef flag, a `dialogf.tlk`, or the text `V2.0` form?
+- [2DA and TLK](formats-saves/2da-tlk.md#open-questions): When a localised string has both a StrRef and embedded text, which does the game show?
+- [Audio](formats-saves/audio.md#open-questions): For timing, does the original take the sample rate from a stub's decoy `fmt ` or from the MPEG frame header? Cotoroid uses the frame header.
+- [Audio](formats-saves/audio.md#open-questions): Which of the patch-added honest-tag voice files can a player reach, given that the common reference engines refuse them?
+- [Dialogue files](formats-saves/dialogue-files.md#open-questions): What unit does a real `Delay` value use, and does it change the pacing of a line?
+- [Dialogue files](formats-saves/dialogue-files.md#open-questions): Is a journal category tag compared with or without regard to case?
+- [Dialogue files](formats-saves/dialogue-files.md#open-questions): What do `ConversationType` values 0, 1 and 2, `ComputerType`, `AnimatedCut`, `OldHitCheck`, `UnequipHItem` and `UnequipItems` change?
+- [GFF](formats-saves/gff.md#open-questions): What does an original toolset write in the slot of a struct with no fields, and does it sign-extend CHAR and SHORT?
+- [GFF](formats-saves/gff.md#open-questions): Does any original file share field data between fields, carry slack in a localised string, or use field type 18?
+- [GFF](formats-saves/gff.md#open-questions): What depth, sharing and size limits does the original loader apply?
+- [GFF](formats-saves/gff.md#open-questions): Does the original loader also skip trigger entries whose struct id is not 1, and cut over-long resource names?
+- [Models](formats-saves/models.md#open-questions): What does a given world-vertical emitter look like in play (ground ring, flash, splash, smoke)?
+- [Models](formats-saves/models.md#open-questions): What is the original's animation clock in physical time, and how are pair-specific blend lengths chosen? Clip weights and phases are described in [../presentation/animation.md](presentation/animation.md); event times are authored data, and whether each event is a hit is not established.
+- [Models](formats-saves/models.md#open-questions): What do the four walkmesh use-hook triples mean, and what is the unknown header word at offset 0x6C?
+- [Models](formats-saves/models.md#open-questions): Does the original's AABB tree cover every face, and what does the plane word encode exactly?
+- [Models](formats-saves/models.md#open-questions): Are door-state walkmeshes other than state 0 ever used?
+- [Models](formats-saves/models.md#open-questions): Is the LYT door-hook quaternion order x, y, z, w?
+- [Models](formats-saves/models.md#open-questions): How does the original engine react to malformed LYT or VIS files?
+- [Resources](formats-saves/resources.md#open-questions): Does the original read module capsules as one replaced set when a `.mod` is present, or layer the `.mod` over the stock RIMs? Only a `.mod` that lacks a referenced name distinguishes the two.
+- [Resources](formats-saves/resources.md#open-questions): Which ranks higher, an Override file or the same name in the current module's capsules? No K1CP Override key is in any stock module, so content cannot decide it.
+- [Resources](formats-saves/resources.md#open-questions): Which global RIMs and which lip-sync sets does the original actually load?
+- [Resources](formats-saves/resources.md#open-questions): Is the patch archive really above the KEY, and loose streams above KEY WAVs, in the original?
+- [Resources](formats-saves/resources.md#open-questions): Which duplicate wins in a KEY, an ERF or a RIM?
+- [Saves](formats-saves/saves.md#open-questions): What is the meaning of the autosave-only fields `PCAUTOSAVE` and `AUTOSAVEPARAMS`?
+- [Saves](formats-saves/saves.md#open-questions): Which does the engine prefer when `pifo.ifo` and the module's player list disagree?
+- [Saves](formats-saves/saves.md#open-questions): Why is an optional `PC` creature file present in some saves only?
+- [Saves](formats-saves/saves.md#open-questions): Is the booleans length `floor(n/8)+1` or `ceil(n/8)` when the count is a multiple of 8?
+- [Saves](formats-saves/saves.md#open-questions): Does timed work aimed at the player fire after a return, and is the player's identity continuous across a return?
+- [Saves](formats-saves/saves.md#open-questions): How do an unkept module and the same-module case behave in live play?
+- [Saves](formats-saves/saves.md#open-questions): What order and timing do several followers have when crossing an ordinary trigger?
+- [Saves](formats-saves/saves.md#open-questions): Where is the deadline of a saved wait kept, whose entry holds only its length, and does it start anew after a load from the menu?
+- [Saves](formats-saves/saves.md#open-questions): Which actions do the remaining `ActionId` numbers stand for, what do the trailing values of a move and a range check mean, and what are the other move flag bits?
+- [Saves](formats-saves/saves.md#open-questions): Is a queued bark string saved as `ActionId` 62?
+- [Saves](formats-saves/saves.md#open-questions): What is the third integer of a saved beam (zero in every save checked): the miss flag of the script call?
+- [Script format](formats-saves/scripts-format.md#open-questions): Is a runaway script stopped, and how?
+- [Script format](formats-saves/scripts-format.md#open-questions): Which prototype were the few call sites with a differing argument count compiled against, and how does the original run them?
+- [Textures](formats-saves/textures.md#open-questions): Does the original apply the cube face fix-up, and is the stored face order the one the fix-up assumes?
+- [Textures](formats-saves/textures.md#open-questions): How do module-specific archives rank against the override folder for textures?
+- [Textures](formats-saves/textures.md#open-questions): How are unflagged ordinary alpha meshes sorted into the translucent pass?
+- [Textures](formats-saves/textures.md#open-questions): What does the frame buffer effects option change when combined with bump or environment passes?
+
+### Rules and combat
+
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Who acts first at the start of a fight, whether an initiative roll exists, and whether being attacked gives priority.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Spacing of several melee attacks and clips per round.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): The exact start and end of the mode penalties.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Does the off-hand weapon of the target count for the melee bonus, and does the target's weapon matter for the close-range bonus?
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Whether modes repeat or cancel, and how the AI picks one.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Whether the natural 1 and 20 shortcuts and the Defence sum match the reference engines.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): The stun's full exclusion list and its interaction with a running stun.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Frame-level timing of the first frame, flinch and sound.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Where does a parried bolt go?
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Deflection of touch attacks, off-hand-only sabers, thrown sabers, natural 20.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Attacked scripts of placeables and doors.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): How do paired exchanges, simultaneous exchanges, several attackers and lethal coordination decide who leads and when each side starts?
+- [Difficulty](rules-combat/difficulty.md#open-questions): Whether any enemy value (hit points, attack, defence) or any skill check depends on the setting, and whether Force point recovery does.
+- [Difficulty](rules-combat/difficulty.md#open-questions): Whether a damage amount of 1 becomes 0 on Easy or is floored at 1.
+- [Difficulty](rules-combat/difficulty.md#open-questions): Whether any damage source is exempt from the adjustment, and how the setting is first chosen on a new game.
+- [Difficulty](rules-combat/difficulty.md#open-questions): Spawn health with other ability scores, classes, levels, effects, spawn scripts and for saved creatures.
+- [Difficulty](rules-combat/difficulty.md#open-questions): Natural healing cadence, per-fight limits and the full priority of items against powers in party healing.
+- [Difficulty](rules-combat/difficulty.md#open-questions): The distribution of attack modes party members choose, and the behaviour of a main character that has been switched away from.
+- [Difficulty](rules-combat/difficulty.md#open-questions): Other link shapes (other pools, shield kinds) and what happens to a spent Force point link.
+- [Difficulty](rules-combat/difficulty.md#open-questions): Power save difficulty in an area-effect context and for powers that carry their own difficulty.
+- [Effects](rules-combat/effects.md#open-questions): How does a droid with no immunity effect get the immune answer to a mind-affecting save?
+- [Effects](rules-combat/effects.md#open-questions): Under what condition does a horror-family power hold a creature that wears a mind-immunity item?
+- [Effects](rules-combat/effects.md#open-questions): Does a poison survive a menu load, and does a companion's survive an area change?
+- [Effects](rules-combat/effects.md#open-questions): What happens to a group of linked effects when one member ends?
+- [Effects](rules-combat/effects.md#open-questions): Can an entangled creature move, and how fast?
+- [Effects](rules-combat/effects.md#open-questions): Which application routes bypass immunity in cut-scenes, and which save and difficulty class do on-hit, trap and feat effects use?
+- [Effects](rules-combat/effects.md#open-questions): What happens to a dead creature's effects when it moves between areas without being saved?
+- [Effects](rules-combat/effects.md#open-questions): Do duplicate guards inside individual power or item scripts change stacking for some powers?
+- [Effects](rules-combat/effects.md#open-questions): How do harmful kinds outside the Stacking table combine?
+- [Effects](rules-combat/effects.md#open-questions): Does damage resistance come before or after Toughness?
+- [Effects](rules-combat/effects.md#open-questions): When a hit has several damage types, off which of them do Toughness's points come?
+- [Effects](rules-combat/effects.md#open-questions): When exactly does each combat-mode penalty begin and end?
+- [Effects](rules-combat/effects.md#open-questions): Which visual effects stay on a creature after death? A description and an observation in play disagree.
+- [Force powers](rules-combat/force-powers.md#open-questions): Which casters get the alignment adjustment, and what are the results at integer boundaries?
+- [Force powers](rules-combat/force-powers.md#open-questions): What happens to current points, hit points and companion mastery when mastery is lost or reapplied, and across saving and loading?
+- [Force powers](rules-combat/force-powers.md#open-questions): Does the manual level-up screen let the player change which class gets the next level?
+- [Force powers](rules-combat/force-powers.md#open-questions): What are the shapes and radii of area powers, and how are area targets chosen?
+- [Force powers](rules-combat/force-powers.md#open-questions): Do stock droids carry innate mind immunity?
+- [Force powers](rules-combat/force-powers.md#open-questions): What does the menu do with no target selected?
+- [Force powers](rules-combat/force-powers.md#open-questions): How often does a companion's regeneration item tick, and what hit points does a main character with the natural-toughness feat get at level-up?
+- [Item properties](rules-combat/item-properties.md#open-questions): What happens to a worn item when its wearer later fails a class, feat, alignment or race limit?
+- [Item properties](rules-combat/item-properties.md#open-questions): How do two-handed and off-hand replacement work, and what does a refusal leave behind?
+- [Item properties](rules-combat/item-properties.md#open-questions): How are damage property kinds mapped to damage categories beyond the bounded rules, and how do shields and vulnerability enter mitigation?
+- [Item properties](rules-combat/item-properties.md#open-questions): How do sneak attack, negative levels, deflection, hide, guardian and far-shot properties apply?
+- [Item properties](rules-combat/item-properties.md#open-questions): What does negative effective immunity do to damage?
+- [Item properties](rules-combat/item-properties.md#open-questions): How is the bonus-feat property added, removed and dispelled?
+- [Item use](rules-combat/item-use.md#open-questions): Does a use straight from an unworn stack take its whole entry with the last charge, or one unit?
+- [Item use](rules-combat/item-use.md#open-questions): Do uses-per-day balances ever refill?
+- [Item use](rules-combat/item-use.md#open-questions): Which model types take the 800 ms release, and what happens to the impact delay below about half a metre?
+- [Item use](rules-combat/item-use.md#open-questions): Do dialogue and cutscene scripts skip range, known-item and inventory checks for an NPC grenade throw?
+- [Item use](rules-combat/item-use.md#open-questions): What are floor-point snapping, the unseen-hostile result and the end of a blocked approach for a throw?
+- [Item use](rules-combat/item-use.md#open-questions): How far and which way does the thermal detonator's push move a creature?
+- [Item use](rules-combat/item-use.md#open-questions): Which player shortcuts can use or swap an unworn shield, how does scripted combat AI choose shields, and how do companions not under control replace one?
+- [Item use](rules-combat/item-use.md#open-questions): Does the player's own equipment-screen take-off merge into an equal stack?
+- [Item use](rules-combat/item-use.md#open-questions): Where does a new stack go inside a container item?
+- [Item use](rules-combat/item-use.md#open-questions): Where does a new stack go inside a store's stock, and is there a maximum?
+- [Minigames](rules-combat/minigames.md#open-questions): Does quitting mid-match, after the wager is confirmed, take the wager?
+- [Minigames](rules-combat/minigames.md#open-questions): What happens on cancelling side-deck selection before the wager prompt?
+- [Minigames](rules-combat/minigames.md#open-questions): How does a tutorial replay restart, and how does the side deck persist between matches?
+- [Minigames](rules-combat/minigames.md#open-questions): Is the main-deck order uniform?
+- [Minigames](rules-combat/minigames.md#open-questions): How do race coordinate units relate to metres and to clock time?
+- [Minigames](rules-combat/minigames.md#open-questions): What are the fighters' full motion curves and every race-loss route?
+- [Minigames](rules-combat/minigames.md#open-questions): Do fighters under the sight register hits at short versus long range?
+- [Minigames](rules-combat/minigames.md#open-questions): How long does the visible countdown last, and does a pause stop the race clock?
+- [Progression](rules-combat/progression.md#open-questions): What does a companion's stored experience debt do to later gains?
+- [Progression](rules-combat/progression.md#open-questions): Do feat prerequisites really use pre-level values?
+- [Progression](rules-combat/progression.md#open-questions): Do vitality and Force recover naturally, and at what rate?
+- [Progression](rules-combat/progression.md#open-questions): Does influence exist in any form?
+- [Skills](rules-combat/skills.md#open-questions): What starts and ends the combat state used by the fixed-20 rule?
+- [Skills](rules-combat/skills.md#open-questions): What are the full spike and part prices and the discount policy?
+- [Skills](rules-combat/skills.md#open-questions): How does a player enter the active detect modes other than by standing still?
+- [Skills](rules-combat/skills.md#open-questions): What happens to an interrupted set, disable or recover hold, and what are a floor mine's edge and vertical tolerance?
+- [Skills](rules-combat/skills.md#open-questions): What does the speaker query return when no party creature resolves?
+- [Skills](rules-combat/skills.md#open-questions): What are the stealth XP deduction rules in every area, and how long does a stealth device last?
+
+### Scripts and dialogue
+
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): Which orders refuse cancellation under a group-wide lock, and how does queued movement behave while uncommandable and then cleared?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): Does the original's `ClearAllActions` on a commandable actor remove an unstarted conversation start?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): What do cancelled animations leave visible, and what do the id-to-clip mapping and its fallbacks do per object kind?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): What does each order kind do when its precondition fails at the front?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): When can a creature first pass an opening door, per door and placeable kind; what does reversing a half-open door look like; what happens with missing resources and repeated activation?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): How does deferred work order with self-assignment, other action states, across callers and delays, in long zero-delay chains, with a suspended re-entrant caller, and when assignment is followed by destruction?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): Does the entrant read hold in trigger, door and encounter contexts?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): What happens to deferred work aimed at the player across a return, and does the player keep identity?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): Are effect expiry and creature heartbeat reset on return confirmed in play, and what happens on the unkept and same-module legs?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): What does the pose of a talk request after a wait or walk look like in the long run?
+- [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): Where does the camera start for a first shot with an unsupported dynamic angle?
+- [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): Which object classes block the dynamic camera: trailing party members, bystanders, placeables, open doors, closed doors?
+- [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): How is a live legacy-mode shot framed on screen, and where is the wall-corner clamp?
+- [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): Where do followers stop when a conversation starts?
+- [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): What does the game do for an angle 6 whose `CameraID` has no placed camera?
+- [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): What are the full rules for dialogue gestures, stunt clip retargeting, root ownership and the order in which camera, voice, delay, text and gesture completion end a node?
+- [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): What does the on-screen video effect look like, and does a skipped or interrupted line restore actor poses?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): What does the private flag change beyond the start gate?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): Which busy conditions push a queued start back, and does an ordinary conversation set one?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): What happens to the first conversation after a queued start opens a second on a free owner?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): Does continuous steering erase a waiting scripted scene as a click does?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): Does it cancel the hits a hostile creature has not landed yet? Does an enemy stopped this way attack again by itself when the conversation ends?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): How is a normal line's length built from voice, delay and text, and does an entry's script precede its replies' conditions?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): How long is the visible turn, and what is the head-turn limit?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): How do voiced lines and special reply paths behave in reply wait?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): How does the original treat a one-liner?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): Which routes abort a conversation, and what runs for each?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): In a listen pattern, is an empty last alternative (`a|`) valid, and what does it match?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Does the private flag change anything in single player?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Which state of the caller or target stops a scripted start, and which combat-style modes are cleared?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): What does a stored ignore name change in playback, and how long does a line wait for an unavailable participant who is not listed?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): What does a client show for a non-instant weapon equip? How do player-started equips, a busy queue, and the combat-round list behave?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Which items does the item-specific equip check refuse?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Which appear effect is applied?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): What is the pattern number's initial value, when is it written, which event script runs, and what do last-speaker queries return? Does stock AI use shouts and patterns?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Do the ranges of the silent volumes and the placement rule hold in live play?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Where does the walk of a container item start, and does a script's walk behave in play as described?
+- [Events](scripts-dialogue/events.md#open-questions): What are the period and phase of heartbeats for each object type, and are they in step?
+- [Events](scripts-dialogue/events.md#open-questions): How often is perception evaluated, in which order, and does the hook fire on each change or on a set difference?
+- [Events](scripts-dialogue/events.md#open-questions): Does `SignalEvent` run its hook synchronously or queue it?
+- [Events](scripts-dialogue/events.md#open-questions): What order do several party members' enter runs have when more than one is inside a trigger at placement, and under a one-shot flag?
+- [Events](scripts-dialogue/events.md#open-questions): Who is the entering object in the module client-enter hook on a companion-led arrival?
+- [Events](scripts-dialogue/events.md#open-questions): What is the entering object for a party recruited by story, after an ordinary leader switch, and with other placements?
+- [Events](scripts-dialogue/events.md#open-questions): Do non-player creatures inside a volume at load raise enter events?
+- [Events](scripts-dialogue/events.md#open-questions): What is the order of module load, spawn, client enter and area enter hooks at load?
+- [Events](scripts-dialogue/events.md#open-questions): What happens when two conversations are requested at once, and in other party-member ownership cases?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): What are the original's instruction cap, call depth limit and stack limit?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): What does the original do for the two right-shift opcodes and for shift counts of 32 or more or negative?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): What does the original do on integer divide by zero, the minimum value divided by -1, and float divide by zero?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): Does a whole-structure string compare ignore case?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): What time base does a delay use, and how does it round?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): How do self-assignment, an assignee in combat, an assignee with other queued actions, and a caller that is not the player order against the caller's own script?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): What does a deferred block read as triggerer, door user and user-defined event number? Does the entering object on a deferred block travel with the work or come from the keeping object? Do trigger and encounter contexts behave like area entry?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): What happens to deferred blocks across a module transition (see [events.md](scripts-dialogue/events.md))?
+- [Voice and lip sync](scripts-dialogue/voice-and-lipsync.md#open-questions): How do blinks and cutscene head animations combine with the LIP pose when they change at the same moment?
+- [Voice and lip sync](scripts-dialogue/voice-and-lipsync.md#open-questions): What is the physical offset between audio start and the mouth, on a real machine?
+- [Voice and lip sync](scripts-dialogue/voice-and-lipsync.md#open-questions): What does a mid-line skip look like frame by frame, and what happens to overlapping conversation and bark speech?
+- [Voice and lip sync](scripts-dialogue/voice-and-lipsync.md#open-questions): Which provider wins for a LIP when the patch archive and the module lip archives both hold it, and does the original read `Override` subfolders for LIPs?
+- [Voice and lip sync](scripts-dialogue/voice-and-lipsync.md#open-questions): What does a mouth do when a duplicate key sits at time 0?
+- [Voice and lip sync](scripts-dialogue/voice-and-lipsync.md#open-questions): What mixer limit and priorities decide which voice sets are dropped under load, and how does playback behave across mixer changes in conversations and minigames?
+- [Voice and lip sync](scripts-dialogue/voice-and-lipsync.md#open-questions): How long does the visible change from ready stance to idle take, and does death clear the combat hold?
+- [Voice and lip sync](scripts-dialogue/voice-and-lipsync.md#open-questions): Does KotOR I have a lip delay setting like KotOR II's?
+
+### World and AI
+
+- [Creature AI](world-ai/creature-ai.md#open-questions): Why does best return the last entry of a Jedi class list: reverse tier order, or the rule itself?
+- [Creature AI](world-ai/creature-ai.md#open-questions): What does best do with unequal challenge values among item powers?
+- [Creature AI](world-ai/creature-ai.md#open-questions): Does the exclusion column apply to worn item powers?
+- [Creature AI](world-ai/creature-ai.md#open-questions): Is the best-query ceiling a flag for every value?
+- [Creature AI](world-ai/creature-ai.md#open-questions): What happens when a use request targets a friendly creature other than the user?
+- [Creature AI](world-ai/creature-ai.md#open-questions): Does a hostile feat attack carry a modifier from the feat?
+- [Creature AI](world-ai/creature-ai.md#open-questions): In what order are worn and carried items searched for a power?
+- [Creature AI](world-ai/creature-ai.md#open-questions): What does each companion AI style value do, and do styles survive a save?
+- [Creature AI](world-ai/creature-ai.md#open-questions): Is the end-of-round suppression list complete?
+- [Creature AI](world-ai/creature-ai.md#open-questions): Does KotOR I have balance sets or a difficulty damage multiplier?
+- [Factions and perception](world-ai/factions-and-perception.md#open-questions): Does the original test a cone for ordinary noticing?
+- [Factions and perception](world-ai/factions-and-perception.md#open-questions): Are dead creatures perceived?
+- [Factions and perception](world-ai/factions-and-perception.md#open-questions): How do temporary personal hostility, party threat tracking and companion AI interact against a neutral creature?
+- [Factions and perception](world-ai/factions-and-perception.md#open-questions): What faction does a script leave a creature with when it adds it to the party?
+- [Factions and perception](world-ai/factions-and-perception.md#open-questions): Does the game show any feedback when an order for a party member to fight the main character is rejected, and which of two equal-delay steps runs first?
+- [Factions and perception](world-ai/factions-and-perception.md#open-questions): How does a reputation lookup for a faction number outside the table answer?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): How do overlapping fog fades combine?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): How many trigger-enter runs result when two or more members are inside one trigger at placement, with and without a one-shot flag?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): In what order do different members' enter runs happen on arrival?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): Who is the first player at arrival on other routes (story-recruited party, ordinary leader switch)?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): Who is the entering object in the module-level client-enter script with a companion leading?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): What does the original do when the entry area is missing or empty?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): What does the camera use as its room when it lies outside every room, and do hidden-room animations resume or restart on return?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): Do hover picking, target cycling and overhead health bars have a distance cutoff?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): Is there a cap on simultaneous shadow casters, particle pools, corpses or loot bags, and what happens when it is reached?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): Does a full conversation stop world time, as one earlier description says (see the conversations page)?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): How often does exploration reveal while walking, and does it persist in saves?
+- [Party](world-ai/party.md#open-questions): How is the leader chosen and switched, what refuses a switch, and who leads after the leader dies or leaves?
+- [Party](world-ai/party.md#open-questions): What are the original's follow distances and formation?
+- [Party](world-ai/party.md#open-questions): What happens to members across a module change, and under a conversation?
+- [Party](world-ai/party.md#open-questions): What state is a party member at zero hit points, and is it revived after a fight?
+- [Party](world-ai/party.md#open-questions): Which content route engages a companion that saw the hostile before the leader attacked?
+- [Party](world-ai/party.md#open-questions): Is the end-of-round suppression list complete for party members?
+- [Spawning](world-ai/spawning.md#open-questions): Does a stealthed creature produce an enter event on crossing an encounter boundary, and how often are enter events delivered while it walks?
+- [Spawning](world-ai/spawning.md#open-questions): What do encounter timers do during a modal conversation or full-screen cutscene?
+- [Spawning](world-ai/spawning.md#open-questions): Does a creature placed inside a trigger by an area transition or script placement fire its enter event without moving?
+- [Spawning](world-ai/spawning.md#open-questions): How long is the visual dissolve after removal, and what happens to a pending corpse when the area unloads?
+- [Spawning](world-ai/spawning.md#open-questions): What is the exact order between the body container and the object deletion within one update?
+- [Spawning](world-ai/spawning.md#open-questions): Does looting change when a corpse is removed?
+- [Spawning](world-ai/spawning.md#open-questions): Does placing a creature inside an ordinary trigger raise an enter event without movement?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): Which search runs for which moves and areas, and how is the connection graph built?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): What distance does the main character keep in open play?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): Does a body resting too near a wall stay there in play?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): How are creatures priced on graph links?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): What ends a long creature-blocked standoff before an attack target?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): What are the steady walk and run speeds in metres and seconds, and how do speed effects meet the clamp?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): What turn time and clip apply, and does movement follow the turning facing?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): How is a creature off the walkmesh treated?
+
+### Presentation
+
+- [Animation](presentation/animation.md#open-questions): What is the physical clock behind an update, and what do menus, dialogue waits, focus loss and slow motion do to it?
+- [Animation](presentation/animation.md#open-questions): Which constant or game state asks for which clip, and what happens when the clip is missing?
+- [Animation](presentation/animation.md#open-questions): How do gait, speed, stride and root motion work together, and which layer owns which node during idle, locomotion, scripts, dialogue, combat and death?
+- [Animation](presentation/animation.md#open-questions): Does a missing channel ever return to its base value?
+- [Animation](presentation/animation.md#open-questions): Which families use which variant branch, and how do competing reactions and death precedence work?
+- [Animation](presentation/animation.md#open-questions): What is the exchange duration of an ordinary round, and so how fast is each clip played?
+- [Animation](presentation/animation.md#open-questions): How many bolts does an attack roll show, and where does a deflected bolt's outgoing leg end in ordinary play?
+- [Animation](presentation/animation.md#open-questions): When is one model's tree prepared against another's by name?
+- [Held items](presentation/held-items.md#open-questions): What does the global guard that blocks restoring mean in play?
+- [Held items](presentation/held-items.md#open-questions): When is a non-player creature's weapon drawn or holstered outside combat, and does a melee weapon differ from a pistol?
+- [Held items](presentation/held-items.md#open-questions): What do the conversation file's held-item and head-gear options change besides this?
+- [Held items](presentation/held-items.md#open-questions): What lights a blade apart from a script override and a combat change, and which items count as helmets?
+- [Interface and ambience](presentation/interface-and-ambience.md#open-questions): What do the scan-noise lines, saturation, `distort` and `arturo` look like pixel for pixel?
+- [Interface and ambience](presentation/interface-and-ambience.md#open-questions): How are lens flares hidden behind scenery, and how many are drawn at once?
+- [Interface and ambience](presentation/interface-and-ambience.md#open-questions): How do the emitter properties `deadspace`, `blastRadius`, `blastLength` and `controlptsmoothing` move particles?
+- [Interface and ambience](presentation/interface-and-ambience.md#open-questions): How fast does the module clock advance in play?
+- [Interface and ambience](presentation/interface-and-ambience.md#open-questions): How many blades does the grass draw per square metre, and how does the wind sway them?
+- [Interface and ambience](presentation/interface-and-ambience.md#open-questions): Which interface-sound row goes with each button on every screen?
+- [Interface and ambience](presentation/interface-and-ambience.md#open-questions): What does the PC release show where a text holds a placeholder for an Xbox button?
+- [Lighting](presentation/lighting.md#open-questions): Which display drivers accept the gamma ramp in a window, and what are the exact start-room pixel values?
+- [Lighting](presentation/lighting.md#open-questions): Does anything raise the limit of three lights?
+- [Visual effects](presentation/visual-effects.md#open-questions): What do the procedural shader looks, the creature visual callbacks and the HUD status widgets show on screen?
+- [Visual effects](presentation/visual-effects.md#open-questions): Is an instant look cut at 252 m, as a persistent one is?
+- [Visual effects](presentation/visual-effects.md#open-questions): Does a door keep a lasting visual effect, and does a placeable keep every copy of a repeated look?
+- [Visual effects](presentation/visual-effects.md#open-questions): Does a door keep a lasting beam?
+- [Visual effects](presentation/visual-effects.md#open-questions): Are several copies of one look on one object drawn once or stacked?
+- [Visual effects](presentation/visual-effects.md#open-questions): Do `GetFirstEffect` and `RemoveEffect` work on a placeable or a door?
+- [Visual effects](presentation/visual-effects.md#open-questions): How is a disguised corpse drawn, and how does a beam look when its target or source is a corpse or is destroyed?
+
+## KotOR II
+
+### Formats and saves
+
+- [2DA and TLK](formats-saves/2da-tlk.md#open-questions): Does the engine read the text `V2.0` form?
+- [2DA and TLK](formats-saves/2da-tlk.md#open-questions): Are the 2DA, TLK and GFF layouts identical to KotOR I's, and does the game ship a `dialogf.tlk`?
+- [2DA and TLK](formats-saves/2da-tlk.md#open-questions): Which languages and code pages does its talk table use, and does it use the alternate-table flag?
+- [2DA and TLK](formats-saves/2da-tlk.md#open-questions): Does the loader still ignore the data-size field in the released game, and what do consumers do with a zero-length table in play?
+- [Audio](formats-saves/audio.md#open-questions): Are the WAV shapes, the decoy frame offset and the stub size the same as in KotOR I?
+- [Audio](formats-saves/audio.md#open-questions): Is the LIP layout identical on stock KotOR II files, and how does the original engine treat a zero-byte one?
+- [Audio](formats-saves/audio.md#open-questions): Does KotOR II's talk table (`dialog.tlk`) also store zero for every sound length?
+- [Dialogue files](formats-saves/dialogue-files.md#open-questions): What happens when a condition script errors, or changes the active conversation while a link is being checked?
+- [Dialogue files](formats-saves/dialogue-files.md#open-questions): Does `Script2` run successfully after the conversation has ended or been replaced by `Script`?
+- [Dialogue files](formats-saves/dialogue-files.md#open-questions): What do the script-parameter getters return before any set has been bound?
+- [Dialogue files](formats-saves/dialogue-files.md#open-questions): What do `NodeUnskippable`, `FacialAnim`, `PostProcNode` and `PostProcOwner` change, and what do the skip controls do?
+- [Dialogue files](formats-saves/dialogue-files.md#open-questions): Are the journal file layout and the quest-update behaviour of a node the same as in KotOR I?
+- [Dialogue files](formats-saves/dialogue-files.md#open-questions): Is every rule in "Evaluating a link's conditions" confirmed in live play on the patched game?
+- [GFF](formats-saves/gff.md#open-questions): Does any original file carry slack in a localised string or share a struct?
+- [GFF](formats-saves/gff.md#open-questions): Which fields does the engine ignore that the files still carry?
+- [Models](formats-saves/models.md#open-questions): Does the KotOR II model layout match the reference engines on real KotOR II models?
+- [Models](formats-saves/models.md#open-questions): Do `Linked` ribbons and the width stand-in for a missing height behave as in KotOR I? What does a given world-vertical emitter look like in play?
+- [Models](formats-saves/models.md#open-questions): Do KotOR II walkmeshes, LYT and VIS files have the same layout, including door states?
+- [Resources](formats-saves/resources.md#open-questions): Where does the main `<name>.rim` sit against `_s.rim`, and does a present `.mod` also replace it? Mounting recency inside a category would put `_s.rim` above a main RIM mounted before it.
+- [Resources](formats-saves/resources.md#open-questions): How do special area archives, damaged archives and saved module state take part in module lookup?
+- [Resources](formats-saves/resources.md#open-questions): In what order does the Steam client hand over several Workshop items? What do non-Steam (retail or GOG) installs mount?
+- [Resources](formats-saves/resources.md#open-questions): What do consumers do with a zero-byte lip or camera file in play?
+- [Saves](formats-saves/saves.md#open-questions): Where is the deadline of a saved wait kept, whose entry holds only its length, and does it start anew after a load from the menu or on a return?
+- [Saves](formats-saves/saves.md#open-questions): Which actions do the remaining `ActionId` numbers stand for, what do the trailing values of a move and a range check mean, and what are the other move flag bits?
+- [Saves](formats-saves/saves.md#open-questions): What is the third integer of a saved beam (zero in every save checked): the miss flag of the script call?
+- [Saves](formats-saves/saves.md#open-questions): What does the first `ObjectList` entry of a saved beam name when no object of the module has that id, and is the second integer the body part?
+- [Saves](formats-saves/saves.md#open-questions): Does a live save and load round trip match this layout, and when does cloud sync run?
+- [Saves](formats-saves/saves.md#open-questions): What does `PT_PUP_SELECT` mean, and does anything ever clear it?
+- [Saves](formats-saves/saves.md#open-questions): How is the companion rebuilt when `-1` is used, and what does the pack hold afterwards?
+- [Saves](formats-saves/saves.md#open-questions): After an ordinary (non-scripted) switch between companions, what does the first-player query return, and is the player-control query true for the new leader?
+- [Saves](formats-saves/saves.md#open-questions): What do the status-summary fields in the last entry of the cost list mean?
+- [Script format](formats-saves/scripts-format.md#open-questions): Does a decoder built from the KotOR I layout decode every shipped KotOR II script?
+- [Script format](formats-saves/scripts-format.md#open-questions): Which argument counts do shipped scripts pass to the routines whose trailing parameters are read only above a given count? A call with a count the routine does not accept is malformed (see the script VM page).
+- [Textures](formats-saves/textures.md#open-questions): Is the cross-format ranking of tiers the one described, and how do module-specific archives rank against the override folder for textures?
+- [Textures](formats-saves/textures.md#open-questions): Do compressed and uncompressed TPC pixel formats decode exactly as in KotOR I?
+
+### Rules and combat
+
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Does the off-hand weapon of the target count for the melee bonus, and does the target's weapon matter for the close-range bonus?
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Whether the 3000 ms round length, the mode lifecycle, initiative and the animation families hold as in KotOR I.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Which weapon properties ease Rapid Shot and add to Sniper Shot.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Where the 37 units per second flight path is used, and which shot count the tank droid's Rapid Shot follows.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Whether knowing the upper Crush Opposition and Inspire Followers powers changes attack rolls without casting them.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): The class attack-bonus tables, including the prestige classes.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Whether an instant-flag cast restarts a running round.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Does a parry or deflection that cancels an attack's presentation also drop the round's remaining blows?
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Whether each run of an attacked script reports its own attacker, and whether each landed blow queues exactly one damaged run.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): How do paired exchanges, simultaneous exchanges, several attackers and lethal coordination decide who leads and when each side starts?
+- [Difficulty](rules-combat/difficulty.md#open-questions): Whether a script can read the difficulty multiplier, and whether the setting term in a lock's difficulty ([skills.md](rules-combat/skills.md)) is this setting.
+- [Difficulty](rules-combat/difficulty.md#open-questions): Party combat decisions, temporary Force points in a linked effect, shield configurations, and the saved-creature, level and ability cases of spawn health.
+- [Difficulty](rules-combat/difficulty.md#open-questions): What sets the second multiplier for creatures outside the party, whether the player's setting reaches it, and what value start-up uses when the stored difficulty cannot be read.
+- [Difficulty](rules-combat/difficulty.md#open-questions): Power save difficulty in an area context and for powers that carry their own difficulty.
+- [Difficulty](rules-combat/difficulty.md#open-questions): Which column of the game-mode damage table, if any, the player's setting could reach, and whether the percentage ever acts.
+- [Difficulty](rules-combat/difficulty.md#open-questions): The live dice distributions of the attack and damage factors, and whether a creature loaded from a save, an area instance or a fresh spawn resamples differently.
+- [Difficulty](rules-combat/difficulty.md#open-questions): How the balance row figures in encounter budgets and in the challenge-rating query.
+- [Difficulty](rules-combat/difficulty.md#open-questions): Whether sleep-like limits are read anywhere outside the paths already known.
+- [Difficulty](rules-combat/difficulty.md#open-questions): How the mastery parts are recreated on every load route, how they survive death and revival, and how the light-end current-point adjustments behave on repeated restores.
+- [Effects](rules-combat/effects.md#open-questions): How do concealment, the held states other than the mind-immunity stops, entangle and Constitution changes work?
+- [Effects](rules-combat/effects.md#open-questions): Why does Toughness take a flat 2 or 3 off large hits on enemies, when it takes a tenth off those on party members?
+- [Effects](rules-combat/effects.md#open-questions): When a hit has several damage types, off which of them do Toughness's points come?
+- [Effects](rules-combat/effects.md#open-questions): Does the effective ability score have a floor?
+- [Effects](rules-combat/effects.md#open-questions): Does a held or helpless creature lose its reaction clips?
+- [Effects](rules-combat/effects.md#open-questions): When exactly does each combat-mode penalty begin and end?
+- [Effects](rules-combat/effects.md#open-questions): Does poison survive an area change or a menu load, and what does a second item-delivered poison do in play?
+- [Effects](rules-combat/effects.md#open-questions): What does the confusion power apply to organic targets?
+- [Effects](rules-combat/effects.md#open-questions): How many icons does the character sheet show, and how is overflow shown?
+- [Force powers](rules-combat/force-powers.md#open-questions): Do the cast span, cancellation, spell failure, range margin, shields, pushes and saber-throw chaining match KotOR I?
+- [Force powers](rules-combat/force-powers.md#open-questions): Does an instant cast hold the caster for 1.5 s or 3 s, and is 3 s the span of every cast?
+- [Force powers](rules-combat/force-powers.md#open-questions): Which affordability test decides a Force-body-like cast in play?
+- [Force powers](rules-combat/force-powers.md#open-questions): Which experience amount does a class change grant when a level is already pending?
+- [Force powers](rules-combat/force-powers.md#open-questions): Do the forms' combat effects and the cost formula hold in live play?
+- [Force powers](rules-combat/force-powers.md#open-questions): What do the three Battle Meditation powers do in a fight, and which companions carry hide items for immunities, regeneration or stealth?
+- [Force powers](rules-combat/force-powers.md#open-questions): Does the game show a pre-cast hint, and what words follow a cast about immunity and saves, and for how long?
+- [Force powers](rules-combat/force-powers.md#open-questions): What is the exact Force-body arithmetic, and is the bonus-point message shown for a player-made character?
+- [Force powers](rules-combat/force-powers.md#open-questions): What happens to current Force points when mastery is lost or reapplied, and across saving and loading?
+- [Force powers](rules-combat/force-powers.md#open-questions): Do item restrictions and level-up recommendations read alignment as in KotOR I?
+- [Force powers](rules-combat/force-powers.md#open-questions): What does a forced heartbeat do when the creature is removed during the callback, hidden, or moved by an area change?
+- [Item properties](rules-combat/item-properties.md#open-questions): Which of the KotOR I property rules hold (keen, massive criticals, on-hit chance, save and duration, no-damage, critical immunity, typed bonuses, enhancement and attack caps, mitigation order, Force resistance, regeneration, true seeing)?
+- [Item properties](rules-combat/item-properties.md#open-questions): Do masks use the same eighteen slots and item-type bits, and does a refused cast stay silent?
+- [Item properties](rules-combat/item-properties.md#open-questions): Which crystals exclude each other, and does a replaced upgrade return to the pack?
+- [Item properties](rules-combat/item-properties.md#open-questions): Do class, feat, alignment and race limits behave as in KotOR I?
+- [Item properties](rules-combat/item-properties.md#open-questions): Which Dexterity cap does defence use for an uncapped armour with a positive increase?
+- [Item properties](rules-combat/item-properties.md#open-questions): What do swoop upgrade levels change in a race?
+- [Item use](rules-combat/item-use.md#open-questions): Do uses-per-day balances ever refill?
+- [Item use](rules-combat/item-use.md#open-questions): Which player shortcuts can use or swap an unworn shield, how does scripted combat AI choose shields, and how do companions not under control replace one?
+- [Item use](rules-combat/item-use.md#open-questions): Where does a new stack go inside a store's stock, and is there a maximum?
+- [Item use](rules-combat/item-use.md#open-questions): Are the throw route, the release delay by distance and the moment the unit is spent as in KotOR I?
+- [Item use](rules-combat/item-use.md#open-questions): Do scripted spell and item-talent casts redirect a personal-range power or check item targeting?
+- [Item use](rules-combat/item-use.md#open-questions): What exactly do the item-targeting values 2 and 3 change in the item list and in a projectile's setup?
+- [Item use](rules-combat/item-use.md#open-questions): What are the charge values just after a take-off, and what happens with larger existing stacks on return?
+- [Minigames](rules-combat/minigames.md#open-questions): What are the turret loss thresholds and return routes, and do the cockpit models' fixed gun angles converge as in KotOR I?
+- [Minigames](rules-combat/minigames.md#open-questions): What are the swoop gear tables, multipliers and payouts?
+- [Minigames](rules-combat/minigames.md#open-questions): Does an applied force fade by anything beyond the lateral drag?
+- [Minigames](rules-combat/minigames.md#open-questions): Do rivals fire or steer in shipped races?
+- [Minigames](rules-combat/minigames.md#open-questions): Does the third upgrade slot affect anything beyond scripts?
+- [Minigames](rules-combat/minigames.md#open-questions): Does destroying an object play a sound, animation or script?
+- [Minigames](rules-combat/minigames.md#open-questions): Which base items count as shields for flag 128?
+- [Progression](rules-combat/progression.md#open-questions): Does War Veteran give a flat bonus to a companion, or one that grows with levels?
+- [Progression](rules-combat/progression.md#open-questions): Does any playable character meet the multiclass experience penalty, and does the main character pay it after a promotion?
+- [Progression](rules-combat/progression.md#open-questions): Does the level-1 skill-point multiplier test the total level, and do the primary abilities and the companion-specific feats hold in live play?
+- [Progression](rules-combat/progression.md#open-questions): Which of four forms goes with which of total levels 11 to 14, and how does Charisma enter the Force-point gain?
+- [Progression](rules-combat/progression.md#open-questions): Are promotion, overwrite, auto-grants, alignment ordering and aura tiers right in live play?
+- [Progression](rules-combat/progression.md#open-questions): What happens to the displaced class's levels when slot 1 is overwritten?
+- [Progression](rules-combat/progression.md#open-questions): What is the final vitality result for a negative recovery amount, and does Constitution stack with other recovery modifiers?
+- [Progression](rules-combat/progression.md#open-questions): Who recovers during scripted control switches, special creature roles and combat states, and on the first update after a load?
+- [Progression](rules-combat/progression.md#open-questions): Which callers raise the notice suppression counter, and what is the audio cue?
+- [Progression](rules-combat/progression.md#open-questions): Are influence, drift and the aura multiplier right in live play?
+- [Skills](rules-combat/skills.md#open-questions): Do the Demolitions bonus for setting a mine, the Persuade bands and store prices hold?
+- [Skills](rules-combat/skills.md#open-questions): Do Solo Mode and walking speed match KotOR I?
+- [Skills](rules-combat/skills.md#open-questions): Do the upper camouflage tiers' bonuses to Stealth hold at all times in play, also out of stealth and with a stealth unit worn, and does a holder with no ranks count one rank?
+- [Skills](rules-combat/skills.md#open-questions): Do floor mines use the same set range, set hold and step-on gates, and what base does the difficulty-shifted detection threshold start from?
+- [Skills](rules-combat/skills.md#open-questions): Does the zero-rank Stealth exception hold in live play, and does the ungated reply lead onward?
+- [Skills](rules-combat/skills.md#open-questions): What is the default grade of templates that omit it, and what happens when a mine goes onto an already trapped target?
+- [Skills](rules-combat/skills.md#open-questions): How is the player offered a mine against a lock, and does the not-blastable flag gate the offer?
+- [Skills](rules-combat/skills.md#open-questions): Where does the setting adjustment come from, and is it the game difficulty setting?
+
+### Scripts and dialogue
+
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): Do the opening side, door collision, door timing profiles and a close during an opening match KotOR I, and how does a staged use start?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): Is an admitted order rechecked when it runs?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): What do the two attack-excusing creature modes mean, and what gates fake casts and feat use?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): Does deferred work for a removed receiver, a nested zero-delay child and the entrant read as in KotOR I?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): How do module and area heartbeats and a running wait behave across a return?
+- [Action queue](scripts-dialogue/action-queue.md#open-questions): Does a live round trip through a kept module show the same timing and player identity?
+- [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): What enables the appearance-pair framing, and does the second angle sequence ever change a shot?
+- [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): When does `CamVidEffect` -2 leave the running effect in place?
+- [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): In default mode, is an anchor without a `CAMERAHOOK` raised by the pullback or by the framing height?
+- [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): Which object classes block the camera, and what are the live legacy framing and corner clamp?
+- [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): Does the equipment-hiding step of a conversation behave as in KotOR I?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): Does it cancel the hits a hostile creature has not landed yet? Does an enemy stopped this way attack again by itself when the conversation ends?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): Does a speaker tag that matches nothing skip the link, or does the owner speak it?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): Is a start from a delayed script really lost in play when the conversation that set the delay is still open?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): Which presentation path does an ordinary player choice take, and what becomes of a displaced first conversation?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): What does a movement input do to a waiting clear-jump-start sequence?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): Which queue does the start's opt-out discard clear: the caller's or the requested object's?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): Are party members shielded during a conversation as in KotOR I?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): The rest of facing, speaker and listener poses, reply wait, barks and aborting are not checked.
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): In a listen pattern, is an empty last alternative (`a|`) valid, and what does it match?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Do the speech ranges hold in live play?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Are the rest of the KotOR I rules above the same, listener conditions and pattern storage included? What is the party-member snap radius on arrival, and do creatures that overlap at rest drift apart?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Where does the walk of a container item start, and does a script's walk behave in play as described?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Which checks record a forfeit violation, and how is it encoded?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): What does each AI level do to scheduling?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): How do mines behave for non-creature owners?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): When is the Door Cutting mark applied and cleared; does Door Sabering affect door damage?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Which systems read the map, transit, stealth-in-dialog and fade-hold values? What does the input-class second argument mean?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Do the mental abilities change known powers when adjusted?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Does an absent-speaker entry always get skipped, or do some dialogues speak it from the owner?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Does the owner word in a speaker tag name the owner?
+- [Events](scripts-dialogue/events.md#open-questions): Are the hook fields, heartbeat, user-defined and perception events as in KotOR I?
+- [Events](scripts-dialogue/events.md#open-questions): Who is the entering object in the area enter run, in play, with a companion leading?
+- [Events](scripts-dialogue/events.md#open-questions): Who is the entering object in the module client-enter hook on a companion-led arrival?
+- [Events](scripts-dialogue/events.md#open-questions): Do followers walking in formation across a trigger boundary raise enters, and does a companion-led arrival play the guarded scene on a later update?
+- [Events](scripts-dialogue/events.md#open-questions): Is the hook event posted to the target before the dialogue opens when the request names a dialogue?
+- [Events](scripts-dialogue/events.md#open-questions): Does a scripted player-character switch replace the first-player identity?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): Are the stack model, instruction effects, `STORE_STATE` rules and deferral order the same as KotOR I's?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): Does the nesting limit refuse the eighth or the ninth level?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): What do the resurrection percent, the no-fade-away flag and the two upgrade-screen disable flags do when the effect is applied or the screen is shown?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): Does `AdjustAlignment` with the leave-companions-alone flag still move the player's own alignment?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): Which argument counts do shipped scripts pass to routines that read their trailing parameters only above a given count?
+- [Script VM](scripts-dialogue/script-vm.md#open-questions): What does the player see for the hide-feedback flag, bark clipping, the cancel button and music fades?
+- [Voice and lip sync](scripts-dialogue/voice-and-lipsync.md#open-questions): How many slots are read, which are played, with what chance, under what gates and at what distances, and which set does a created player get?
+- [Voice and lip sync](scripts-dialogue/voice-and-lipsync.md#open-questions): How is a LIP chosen and started, does the mouth clock and the two-pose blend match KotOR I, and which creature rigs have a `talk` clip?
+- [Voice and lip sync](scripts-dialogue/voice-and-lipsync.md#open-questions): What does a dialogue entry's own no-skip flag change, and what is the visible timing of a skip?
+- [Voice and lip sync](scripts-dialogue/voice-and-lipsync.md#open-questions): Do the head attention limits, the idle selector and combat-state release work as in KotOR I?
+
+### World and AI
+
+- [Creature AI](world-ai/creature-ai.md#open-questions): Does the best query treat its ceiling as a flag, and does the exclusion argument change anything?
+- [Creature AI](world-ai/creature-ai.md#open-questions): What does a creature report as its AI style before any script sets it, and what does each style do?
+- [Creature AI](world-ai/creature-ai.md#open-questions): Do the default scripts, the pause of the combat window and end-of-round suppression match KotOR I?
+- [Creature AI](world-ai/creature-ai.md#open-questions): Does the encounter budget read the balance row or the template's challenge rating?
+- [Creature AI](world-ai/creature-ai.md#open-questions): Is the sampled level resampled for a creature restored from a save?
+- [Creature AI](world-ai/creature-ai.md#open-questions): Is the mastery effect's bonus recreated on every load route?
+- [Creature AI](world-ai/creature-ai.md#open-questions): Does any path gate sleep-like effects by level?
+- [Creature AI](world-ai/creature-ai.md#open-questions): Does the stored level keep pace with player experience before the player takes the level?
+- [Factions and perception](world-ai/factions-and-perception.md#open-questions): Does ordinary noticing test a cone, and are dead creatures perceived?
+- [Factions and perception](world-ai/factions-and-perception.md#open-questions): What do the two override states of the attack action stand for in play?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): Does a module load match KotOR I?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): Who is the entering object in the module-level client-enter script?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): Why does a faction-counting death script that never tests for death still reach zero in play?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): Do the scheduler budget, heartbeat bounds, culling cutoffs and follow speed bands match KotOR I?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): What status does the return button's party condition read for each member?
+- [Modules and areas](world-ai/modules-and-areas.md#open-questions): How often does the map reveal while walking, does it persist, and what zoom do the campaign's areas use?
+- [Party](world-ai/party.md#open-questions): How do the leader, following and module change behave, and which content route engages a companion that saw the hostile first?
+- [Party](world-ai/party.md#open-questions): Can the player select an active puppet from the HUD?
+- [Party](world-ai/party.md#open-questions): What does a character switch do to active puppets?
+- [Party](world-ai/party.md#open-questions): What does the table repair routine do for its special slot?
+- [Party](world-ai/party.md#open-questions): What happens to equipment that no longer fits when the main character returns?
+- [Spawning](world-ai/spawning.md#open-questions): When is an ordinary body removed, and does it depend on its loot, on looting or on the party being near?
+- [Spawning](world-ai/spawning.md#open-questions): With fewer queued creatures than spawn points, which point does the first creature take?
+- [Spawning](world-ai/spawning.md#open-questions): Does a stealthed creature produce an enter event on crossing an encounter boundary, and what do encounter timers do during a modal conversation or cutscene?
+- [Spawning](world-ai/spawning.md#open-questions): Does an ordinary trigger re-arm on each outside-to-inside change?
+- [Spawning](world-ai/spawning.md#open-questions): Do power casts on placeables follow the same mechanisms?
+- [Spawning](world-ai/spawning.md#open-questions): Do 0 and a blank `FadeDelayOnDeath` differ as in KotOR I?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): Is the kept distance observed in play?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): Do the reference speeds, the tilt blend and the full-turn times match KotOR I, and which modifiers do the two extra speed rules name?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): Does a bumped creature move only to a safe-searched point?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): Do room links and door states behave at run time as in KotOR I?
+
+### Presentation
+
+- [Animation](presentation/animation.md#open-questions): What is the physical clock behind an update, and what do menus, dialogue waits, focus loss and slow motion do to it?
+- [Animation](presentation/animation.md#open-questions): Which constant or game state asks for which clip, and what happens when the clip is missing?
+- [Animation](presentation/animation.md#open-questions): How do gait, speed, stride and root motion work together, and which layer owns which node during idle, locomotion, scripts, dialogue, combat and death?
+- [Animation](presentation/animation.md#open-questions): Does a missing channel ever return to its base value?
+- [Animation](presentation/animation.md#open-questions): Which families use which variant branch, and how do competing reactions and death precedence work?
+- [Animation](presentation/animation.md#open-questions): Do the index mapping, paired exchange, scripted-attack reactions, cast phases and bolts match KotOR I, and does a parry drop the remaining blows of a round or only their presentation?
+- [Animation](presentation/animation.md#open-questions): Does the hierarchy position query, name reconciliation, head placement and the idle pause match KotOR I?
+- [Animation](presentation/animation.md#open-questions): What are the thresholds of the depth limit, and what does it change on screen?
+- [Held items](presentation/held-items.md#open-questions): What does the global guard that blocks restoring mean in play?
+- [Held items](presentation/held-items.md#open-questions): When is a non-player creature's weapon drawn or holstered outside combat, and does a melee weapon differ from a pistol?
+- [Held items](presentation/held-items.md#open-questions): Which restricted mode forces a blade off, do the blade-scale clips match KotOR I, and which routes clear the stored override?
+- [Held items](presentation/held-items.md#open-questions): Does a conversation hide held items under the same option, and is the player's pistol in hand outside combat?
+- [Interface and ambience](presentation/interface-and-ambience.md#open-questions): Does the PC release ever open the popups with an Xbox button placeholder?
+- [Interface and ambience](presentation/interface-and-ambience.md#open-questions): Does any of this behave as in KotOR I?
+- [Lighting](presentation/lighting.md#open-questions): Which attenuation, fade rates, light tiebreaks, ambient-only and specular terms and post-process weights does it use?
+- [Visual effects](presentation/visual-effects.md#open-questions): Does a door keep a lasting beam?
+- [Visual effects](presentation/visual-effects.md#open-questions): Are several copies of one look on one object drawn once or stacked?
+- [Visual effects](presentation/visual-effects.md#open-questions): Do `GetFirstEffect` and `RemoveEffect` work on a placeable or a door?
+- [Visual effects](presentation/visual-effects.md#open-questions): How is a disguised corpse drawn, and how does a beam look when its target or source is a corpse or is destroyed?
+- [Visual effects](presentation/visual-effects.md#open-questions): Are phases, attachment, size buckets, shield replacement, the range cut and effect icons the same as in KotOR I?

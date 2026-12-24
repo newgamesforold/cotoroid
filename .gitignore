@@ -1,0 +1,21 @@
+# Build output
+target/
+
+# Godot import/cache directories
+**/.godot/
+
+# Local, machine-specific configuration
+config/local.*
+!config/local.paths.example.toml
+
+# Logs
+*.log
+logs/
+
+# Private lab content (game installs, saves, caches, manifests) must never be committed
+private/
+**/private/
+
+# Python bytecode
+__pycache__/
+*.pyc

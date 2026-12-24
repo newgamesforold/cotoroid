@@ -1,0 +1,20 @@
+{
+	"shots": [
+		{"id": "endar_spire", "module": "end_m01aa", "covers": ["end_"], "regions": [], "kind": "sky", "eye": [34, 0, -158], "subject": [-4.3, -7.3, -203.6], "span": 6, "height": 0.0, "fov": 28, "menu": "right"},
+		{"id": "taris", "module": "tar_m02ac", "covers": ["tar_"], "regions": [], "kind": "area", "eye": [90, 1, -140], "subject": [90.00, 1.00, -200.00], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "dantooine", "module": "danm13", "covers": ["danm"], "regions": [], "kind": "area", "eye": [172, 14, -94], "subject": [172.00, 26.47, -35.31], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "dantooine_ruins", "module": "danm14ad", "covers": [], "regions": ["danm14ad"], "kind": "area", "eye": [357, 60, -202], "subject": [327.66, 72.47, -151.17], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "tatooine", "module": "tat_m17aa", "covers": ["tat_"], "regions": [], "kind": "area", "eye": [236, 6, -139], "subject": [236.00, 18.47, -80.31], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "tatooine_dunes", "module": "tat_m18aa", "covers": [], "regions": ["tat_m18aa"], "kind": "area", "eye": [149, 29, -202], "subject": [178.34, 41.47, -151.17], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "kashyyyk", "module": "kas_m22ab", "covers": ["kas_"], "regions": [], "kind": "area", "eye": [186, 21, -322], "subject": [186.00, 33.47, -380.69], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "kashyyyk_village", "module": "kas_m23ab", "covers": [], "regions": ["kas_m23ab"], "kind": "area", "eye": [7, 4, -14], "subject": [65.69, 16.47, -14.00], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "manaan", "module": "manm26aa", "covers": ["manm"], "regions": [], "kind": "area", "eye": [63, 68, -3], "subject": [92.34, 80.47, -53.83], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "korriban", "module": "korr_m33aa", "covers": ["korr_"], "regions": [], "kind": "area", "eye": [116, 9, -194], "subject": [86.66, 21.47, -143.17], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "korriban_tombs", "module": "korr_m36aa", "covers": [], "regions": ["korr_m36aa"], "kind": "area", "eye": [120, 11, -166], "subject": [60.00, 11.00, -166.00], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "rakata", "module": "unk_m41aa", "covers": ["unk_"], "regions": [], "kind": "area", "eye": [25, 22, -142], "subject": [-3.45, 34.47, -193.33], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "rakata_temple", "module": "unk_m43aa", "covers": [], "regions": ["unk_m43aa"], "kind": "area", "eye": [121, 42, -133], "subject": [179.69, 54.47, -133.00], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "leviathan", "module": "stunt_12", "covers": ["lev_"], "regions": [], "kind": "area", "eye": [276, 9, -61], "subject": [326.31, 21.47, -30.77], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "star_forge", "module": "stunt_19", "covers": ["sta_"], "regions": [], "kind": "area", "eye": [221, 1, -264], "subject": [169.67, 13.47, -235.55], "span": 12, "height": 0.0, "fov": 50, "menu": "right"},
+		{"id": "ebon_hawk", "module": "ebo_m12aa", "covers": ["ebo_"], "regions": [], "kind": "sky", "eye": [50, 3, -50], "subject": [-5.0, -3.0, -130.0], "span": 14, "height": 0.0, "fov": 55, "menu": "right", "add": [{"model": "v_ehawk", "at": [-5.0, -3.0, -130.0], "scale": 1.0, "rot": [8, 125, -6]}]}
+	]
+}

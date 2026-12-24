@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Cotoroid post-merge hook: after a merge into main, rebuild the Godot extension.
+# Install with:  git config core.hooksPath tooling
+exec "$(dirname "$0")/rebuild-godot-dll.sh"

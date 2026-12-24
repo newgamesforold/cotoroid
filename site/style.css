@@ -1,0 +1,125 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+@font-face {
+  font-family: Saira;
+  src: url(fonts/saira.woff2) format("woff2");
+  font-weight: 100 900;
+  font-stretch: 50% 125%;
+  font-display: swap;
+}
+
+/* The colours of the emblem (tooling/brand-art.py). */
+:root {
+  color-scheme: dark;
+  --space: #05070d;
+  --navy: #0e1a2e;
+  --line: #24374f;
+  --gold: #d6b56a;
+  --blue: #7fb6ea;
+  --text: #e3eaf3;
+  --muted: #9aabbf;
+  --cut: 18px;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+body {
+  margin: 0;
+  background: var(--space);
+  color: var(--text);
+  font: 400 1.0625rem/1.6 Saira, system-ui, sans-serif;
+}
+.wrap { width: min(1160px, 100% - 40px); margin-inline: auto; }
+h1, h2, h3, p, dl, dd, ol, figure { margin: 0; }
+h1, h2 { font-stretch: 112%; text-wrap: balance; }
+h1 { font-size: clamp(2.2rem, 5vw, 3.7rem); line-height: 1.08; font-weight: 650; }
+h2 { font-size: clamp(1.6rem, 3vw, 2.2rem); line-height: 1.2; font-weight: 600; margin-bottom: 32px; }
+h3 { font-size: 1.15rem; line-height: 1.35; font-weight: 600; margin-bottom: 8px; }
+a { color: var(--blue); text-underline-offset: 3px; }
+a:hover { color: var(--text); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+code { font-size: 0.92em; background: var(--navy); padding: 1px 6px; overflow-wrap: anywhere; }
+.small { color: var(--muted); font-size: 0.94rem; }
+
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 18px; }
+.name { display: flex; align-items: center; gap: 10px; color: var(--gold); font-weight: 600; font-size: 1.15rem; text-decoration: none; }
+.bar nav { display: flex; gap: clamp(14px, 3vw, 28px); }
+.bar nav a { color: var(--text); text-decoration: none; padding-block: 8px; }
+.bar nav a:hover { text-decoration: underline; }
+
+.hero { display: grid; grid-template-columns: 1.25fr 1fr; gap: 48px; align-items: center; padding-block: 40px 72px; }
+.hero .lead { font-size: 1.2rem; max-width: 34em; margin-block: 22px 30px; }
+.hero canvas { width: 100%; max-width: 440px; height: auto; justify-self: end; }
+.actions { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 18px; }
+
+/* Cut corners, as on the game's own panels: the border is the outer shape. */
+.button {
+  --c: 10px;
+  position: relative;
+  padding: 13px 26px;
+  background: var(--line);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+  clip-path: polygon(var(--c) 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%, 0 var(--c));
+}
+.button:hover { background: #31496a; }
+.button.main { background: var(--gold); color: #17120a; }
+.button.main:hover { background: #e8ca85; }
+.button:focus-visible { outline-offset: -5px; outline-color: currentColor; }
+
+.trailer, .shots figure {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: var(--navy);
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+}
+.trailer iframe, .shots img { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; }
+.trailer button { position: absolute; inset: 0; width: 100%; border: 0; background: none; color: var(--text); font: 600 1.3rem Saira, sans-serif; cursor: pointer; }
+.trailer button span { background: var(--gold); color: #17120a; padding: 14px 30px; }
+.slot { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: var(--muted); }
+
+main > section + section { margin-top: 96px; }
+main > .hero + section { margin-top: 0; }
+
+.features dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 64px; }
+.features dl div { display: grid; grid-template-columns: 6.5rem 1fr; gap: 16px; padding-block: 20px; border-top: 1px solid var(--line); }
+.features .wide { grid-column: 1 / -1; }
+dt { color: var(--gold); font-weight: 600; }
+
+.more { margin-top: 44px; }
+.extras { margin: 0; padding-left: 1.1em; columns: 2; column-gap: 64px; }
+.extras li { break-inside: avoid; padding: 5px 0 5px 4px; }
+.extras li::marker { color: var(--gold); }
+
+.shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.shots figure { aspect-ratio: 1.91; background: #02060d; }
+.shots img { object-fit: contain; }
+.shots .wide { grid-column: 1 / -1; }
+
+.credit { margin-top: 16px; }
+
+.games { display: grid; grid-template-columns: 1.4fr 1fr; gap: 64px; margin-bottom: 24px; }
+.games p { max-width: 38em; }
+
+.install ol { padding: 0; list-style: none; counter-reset: step; display: grid; gap: 28px; max-width: 760px; }
+.install li { counter-increment: step; display: grid; grid-template-columns: 44px 1fr; column-gap: 20px; }
+.install li::before { content: counter(step); grid-row: span 2; color: var(--gold); font-size: 2rem; font-weight: 600; line-height: 1; }
+
+footer { margin-top: 112px; padding-block: 32px 48px; border-top: 1px solid var(--line); }
+footer p:first-child { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-bottom: 16px; }
+footer .small { max-width: 62em; }
+
+@media (max-width: 800px) {
+  .hero { grid-template-columns: 1fr; gap: 28px; padding-block: 16px 48px; }
+  .hero canvas { max-width: 240px; justify-self: center; order: -1; }
+  .features dl, .games { grid-template-columns: 1fr; }
+  .games { gap: 28px; }
+  .extras { columns: 1; }
+  .shots { grid-template-columns: 1fr; }
+  main > section + section { margin-top: 68px; }
+}
+@media (max-width: 420px) {
+  .features dl div { grid-template-columns: 1fr; gap: 4px; }
+  .button { flex: 1 1 100%; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

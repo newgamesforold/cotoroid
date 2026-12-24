@@ -1,0 +1,611 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Lip sync: moves a speaker's mouth through a LIP file (ADR-0034, amendments 3 and 4).
+#
+# One session per speaking creature. A session owns every recipient of the speaker (its attached
+# head and its body, each with its own `talk` clip) and runs on its own clock:
+#
+# - Phase starts at 0 and advances by the frame's delta at rate 1.0, independent of the voice's
+#   position or of the voice ending. No delta is admitted while the game holds its clock (the
+#   pause menu, the tactical pause, a screen, a movie): the mouth freezes with the voice.
+# - A conversation line whose voice starts waits for that voice to report playing, then starts
+# a line with no voice, or whose voice fails to start, starts at once. A
+#   one-line DLG bark and a voiced `BarkString` start at once.
+# - At the LIP's length D the phase holds on the last shape and the mouth fades to the head's own
+#   animation over about 0.5 s, weight falling by dt / 0.5. The voice ending changes nothing.
+# - A line advance, a chosen reply, a skip or the end of the conversation is an explicit release:
+#   the mouth keeps its current pose at FULL strength, still following the LIP, for the
+#   recipient's `talk` transition time (0 s on the humanoid supermodels: one update, 0.25 s on
+#   heads), then is cut to the head's own animation with no fade. If the phase passes D during
+#   that countdown the natural fade starts from the countdown's remaining weight. A module change
+#   cuts at once.
+# - Shape s is pose `__cotoroid_lip_pose_%02d` baked by the converter at talk time L*(s+1)/16;
+#   a shape byte above 15 samples past L and clamps to L, which is pose 15. Between two keys
+#   the two poses blend linearly (rotations slerp); the sampler is the Rust one.
+# - The poses replace only the nodes `talk` keys; the head's other animation keeps the rest.
+#   A droid whose `talk` keys its self-illumination colour glows with the shapes: the
+#   colour of shape s is the talk track at the same time, handed to mesh_fx.gd as a weighted glow.
+#
+# Mouth timing (KotOR I evidence only, medium confidence; KotOR II keeps the same rule until
+# its own evidence): natural end 0.5 s fade, explicit release hold then cut. A pause, a skip seen
+# frame by frame and the physical audio/display alignment stay unverified.
+
+class_name MouthSync
+extends Node
+
+# mesh_fx.gd keys (TRACKS_META, BOUND_META, MESH_GLOW, and the bound mesh's `lip_glow` that its `_drive_mesh` reads).
+# Named here, not preloaded, so the controller loads on its own (the mouth deformation test copies it alone).
+const MESH_TRACKS_META := "cotoroid_mesh_tracks"
+const MESH_BOUND_META := "cotoroid_mesh_fx_bound"
+const MESH_GLOW := "selfillumcolor"
+const TRANSITION_META := "kotor_transition"   # creature_model.gd TRANSITION_META
+
+const POSE_PREFIX := "__cotoroid_lip_pose_"
+const SHAPES := 16
+## The natural release after the LIP's length, seconds: weight falls by dt / 0.5.
+const NATURAL_RELEASE := 0.5
+## Frames a line waits for its voice to report playing before it starts without it (a stream
+## that failed to start).
+const VOICE_WAIT_FRAMES := 2
+
+enum State { WAITING, RUNNING, NATURAL, RELEASE }
+
+
+class LipMouthModifier extends SkeletonModifier3D:
+	var target_positions := {}
+	var target_rotations := {}
+
+	func _process_modification_with_delta(_delta: float) -> void:
+		var skel := get_skeleton()
+		if skel == null:
+			return
+		for bone_idx in target_positions:
+			skel.set_bone_pose_position(bone_idx, target_positions[bone_idx])
+		for bone_idx in target_rotations:
+			skel.set_bone_pose_rotation(bone_idx, target_rotations[bone_idx])
+
+
+## One model the speaker's mouth moves: an AnimationPlayer with the 16 pose clips and/or a model
+## whose `talk` keys a glow.
+class Recipient extends RefCounted:
+	var player: AnimationPlayer
+	var skeleton: Skeleton3D
+	var modifier: LipMouthModifier
+	var bone_tracks: Array = []   # {"bone_idx", "type", "poses": [16]}
+	var node_tracks: Array = []   # {"node", "type", "base_pos", "base_rot", "poses": [16]}
+	var glow_tracks: Array = []   # {"m": mesh_fx bound mesh, "colours": [16 Vector3]}
+	var manual := false
+	## The `talk` clip's transition time, seconds.
+	var transition := 0.0
+	var weight := 1.0
+	## The explicit release countdown, 1 falling to 0 over `transition`; the pose stays at
+	## full weight meanwhile and is cut when it reaches 0.
+	var countdown := 1.0
+
+
+class Session extends RefCounted:
+	var entity := -1
+	var speaker_id := {"index": -1, "generation": -1}
+	## The conversation it belongs to; -1 for a `BarkString`.
+	var conversation := -1
+	## A one-line DLG bark or a `BarkString`: its end does not release the mouth.
+	var bark := false
+	var resref := ""
+	var length := 0.0
+	var times := PackedFloat32Array()
+	var shapes := PackedByteArray()
+	var phase := 0.0
+	var state := State.RUNNING
+	var waited := 0
+	var recipients: Array = []
+
+
+var world: Object
+var audio_frontend: Node
+var module: Node
+
+## The live sessions, at most one per entity.
+var _sessions: Array = []
+## Conversation id -> DialogueKind name, from DialogueStarted.
+var _kinds := {}
+## Counters for the checks and the HUD.
+var counts := {"started": 0, "no_lip": 0, "no_recipient": 0, "natural": 0, "released": 0, "cut": 0, "barks": 0, "glow": 0}
+
+
+func setup(core_world: Object, audio: Node, mod: Node) -> void:
+	world = core_world
+	audio_frontend = audio
+	module = mod
+	if world != null and world.has_signal("step_events"):
+		world.step_events.connect(_on_step_events, CONNECT_DEFERRED)
+	reset()
+
+
+func reset() -> void:
+	cut()
+
+
+## Ends every session at once, putting every recipient back.
+func cut() -> void:
+	for session in _sessions:
+		_end(session)
+		counts.cut += 1
+	_sessions.clear()
+
+
+## Whether any mouth is moving.
+func is_active() -> bool:
+	return not _sessions.is_empty()
+
+
+## The session of entity `entity`, or null.
+func session_of(entity: int) -> Session:
+	for session in _sessions:
+		if session.entity == entity:
+			return session
+	return null
+
+
+## After a load: the line being spoken starts its mouth again from zero.
+func reset_from_world() -> void:
+	cut()
+	_kinds.clear()
+	if world == null:
+		return
+	var state_json: String = world.audio_presentation_json()
+	if state_json.is_empty():
+		return
+	var state: Variant = JSON.parse_string(state_json)
+	if not state is Dictionary:
+		return
+	var dialogue: Variant = state.get("dialogue")
+	if not dialogue is Dictionary:
+		return
+	if _enum_name(dialogue.get("phase")) != "Speaking":
+		return
+	var conversation := int(dialogue.get("conversation", -1))
+	var kind := _enum_name(dialogue.get("kind"))
+	if conversation >= 0 and kind != "":
+		_kinds[conversation] = kind
+	var voiced := _is_named(dialogue.get("voice_resref"))
+	_start_line(dialogue.get("speaker"), dialogue.get("lip_resrefs"), conversation, kind == "Bark", voiced)
+
+
+## A `BarkString` (bark_bubble.gd): entity slot `entity` speaks the talk-table sound `resref`. Runs
+## whether or not its voice plays; a new bark of the same speaker replaces it.
+func start_bark(entity: int, resref: String) -> bool:
+	if resref.is_empty() or world == null:
+		return false
+	var lip: Dictionary = world.prepare_lip(PackedStringArray([resref]))
+	if lip.is_empty():
+		counts.no_lip += 1
+		return false
+	var session := _bind(entity, {"index": entity, "generation": -1}, lip)
+	if session == null:
+		return false
+	session.bark = true
+	counts.barks += 1
+	return true
+
+
+func _on_step_events(events_json: String) -> void:
+	var parsed: Variant = JSON.parse_string(events_json)
+	if not parsed is Array:
+		return
+	for event in parsed:
+		if not event is Dictionary or event.is_empty():
+			continue
+		var kind: String = event.keys()[0]
+		var payload: Variant = event[kind]
+		if not payload is Dictionary:
+			payload = {}
+		var conversation := int(payload.get("conversation", -1))
+		match kind:
+			"DialogueStarted":
+				_kinds[conversation] = _enum_name(payload.get("kind"))
+			"DialogueNodeEntered":
+				# The next line releases the last one's mouth. A node with no line of its own
+				# (no LIP: a camera cut in a long speech) leaves it moving: the voice plays on under such
+				# nodes (audio_frontend.gd `_voice_node`) and the mouth runs on its own clock, so it
+				# goes on to the LIP's end and fades as usual (m12aa_c06: Bastila's 20-second speech is
+				# three shots). A reply, a skip and the conversation's end still release it.
+				var lips: Variant = payload.get("lip_resrefs")
+				var own_line: bool = lips is Array and not (lips as Array).is_empty()
+				if own_line:
+					_release_conversation(conversation)
+				var is_bark: bool = _kinds.get(conversation, "") == "Bark"
+				_start_line(payload.get("speaker"), payload.get("lip_resrefs"), conversation, is_bark, _is_named(payload.get("voice_resref")))
+			"DialogueReplyChosen", "DialogueNodeSkipped":
+				# An automatic reply (the only offered one had no text) leads to the next node, which
+				# releases the mouth if it has a line of its own, or to the conversation's end; a
+				# reply the player chose and a skip release it here.
+				if not (kind == "DialogueReplyChosen" and payload.get("automatic", false) == true):
+					_release_conversation(conversation)
+			"DialogueEnded":
+				# A one-line bark runs its mouth to the LIP's end; any other conversation
+				# end releases it.
+				var reason := _enum_name(payload.get("reason"))
+				var bark_end: bool = _kinds.get(conversation, "") == "Bark" and reason == "Finished"
+				if not bark_end:
+					_release_conversation(conversation)
+				_kinds.erase(conversation)
+			"ModuleChanged":
+				cut()
+				_kinds.clear()
+
+
+func _start_line(speaker_val: Variant, lip_val: Variant, conversation: int, is_bark: bool, voiced: bool) -> void:
+	if not speaker_val is Dictionary:
+		return
+	var candidates := PackedStringArray()
+	if lip_val is Array:
+		for r in lip_val:
+			candidates.append(str(r))
+	if candidates.is_empty():
+		return
+	var index := int(world.entity_index_for_id(int(speaker_val.get("index", -1)), int(speaker_val.get("generation", -1))))
+	if index < 0:
+		return
+	var lip: Dictionary = world.prepare_lip(candidates)
+	if lip.is_empty():
+		counts.no_lip += 1
+		return
+	var session := _bind(index, speaker_val, lip)
+	if session == null:
+		return
+	session.conversation = conversation
+	session.bark = is_bark
+	# A conversation line with a voice starts on the voice's first playing report:
+	# a one-line bark starts at once.
+	if voiced and not is_bark:
+		session.state = State.WAITING
+
+
+## Starts a session for entity `index` with the prepared LIP `lip` ({resref, length_seconds, times,
+## shapes}); a session the entity already has ends first. Null when the speaker has nothing to move.
+func _bind(index: int, speaker_id: Dictionary, lip: Dictionary) -> Session:
+	if world == null or module == null or index < 0 or not world.entity_alive(index):
+		return null
+	var kind := str(world.entity_kind(index))
+	if kind != "creature" and kind != "player":
+		return null
+	var times: PackedFloat32Array = lip.get("times", PackedFloat32Array())
+	var shapes: PackedByteArray = lip.get("shapes", PackedByteArray())
+	var length := float(lip.get("length_seconds", 0.0))
+	if times.is_empty() or times.size() != shapes.size() or not length > 0.0:
+		return null
+	var players: Array = []
+	for getter in ["get_entity_head_player", "get_entity_body_player"]:
+		if module.has_method(getter):
+			var p: Variant = module.call(getter, index)
+			if p is AnimationPlayer and is_instance_valid(p) and not players.has(p):
+				players.append(p)
+	var old := session_of(index)
+	if old != null:
+		_end(old)
+		_sessions.erase(old)
+	var session := Session.new()
+	for p in players:
+		var r := _recipient(p)
+		if r != null:
+			session.recipients.append(r)
+	if session.recipients.is_empty():
+		counts.no_recipient += 1
+		return null
+	session.entity = index
+	session.speaker_id = speaker_id.duplicate()
+	session.resref = str(lip.get("resref", ""))
+	session.length = length
+	session.times = times.duplicate()
+	session.shapes = shapes.duplicate()
+	_sessions.append(session)
+	counts.started += 1
+	return session
+
+
+# The recipient `player` makes: its pose tracks (bones through a SkeletonModifier3D, other nodes by
+# hand) and its talk glow. Null when it has neither.
+func _recipient(player: AnimationPlayer) -> Recipient:
+	var r := Recipient.new()
+	r.player = player
+	if player.has_animation("talk"):
+		r.transition = maxf(0.0, float(player.get_animation("talk").get_meta(TRANSITION_META, 0.0)))
+	var ap_root: Node = player.get_node_or_null(player.root_node)
+	if ap_root == null:
+		ap_root = player.get_parent()
+	if ap_root == null:
+		return null
+	var has_poses := true
+	for s in SHAPES:
+		if not player.has_animation(POSE_PREFIX + "%02d" % s):
+			has_poses = false
+			break
+	if has_poses:
+		_pose_tracks(r, ap_root)
+	_glow_tracks(r, player)
+	if r.bone_tracks.is_empty() and r.node_tracks.is_empty() and r.glow_tracks.is_empty():
+		return null
+	if not r.bone_tracks.is_empty() and r.skeleton != null:
+		var found: Node = r.skeleton.get_node_or_null("LipMouthModifier")
+		if found is LipMouthModifier:
+			r.modifier = found
+		else:
+			r.modifier = LipMouthModifier.new()
+			r.modifier.name = "LipMouthModifier"
+			r.skeleton.add_child(r.modifier)
+		r.skeleton.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_IDLE
+		r.modifier.target_positions.clear()
+		r.modifier.target_rotations.clear()
+		r.modifier.active = true
+		r.modifier.influence = 1.0
+	if not r.node_tracks.is_empty():
+		# The player is advanced by hand so the base animation can be read before the mouth goes on.
+		player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		r.manual = true
+		for track in r.node_tracks:
+			var node: Node3D = track.node
+			track.base_pos = node.position
+			track.base_rot = node.quaternion
+	return r
+
+
+func _pose_tracks(r: Recipient, ap_root: Node) -> void:
+	var bones := {}
+	var nodes := {}
+	for s in SHAPES:
+		var anim: Animation = r.player.get_animation(POSE_PREFIX + "%02d" % s)
+		for t in anim.get_track_count():
+			var type := anim.track_get_type(t)
+			if type != Animation.TYPE_POSITION_3D and type != Animation.TYPE_ROTATION_3D:
+				continue
+			if anim.track_get_key_count(t) == 0:
+				continue
+			var path := anim.track_get_path(t)
+			var value: Variant = anim.track_get_key_value(t, 0)
+			if path.get_subname_count() > 0:
+				var skel := ap_root.get_node_or_null(NodePath(str(path).split(":")[0])) as Skeleton3D
+				if skel == null:
+					continue
+				var bone := skel.find_bone(path.get_subname(0))
+				if bone < 0:
+					continue
+				var key := "%d:%d" % [bone, type]
+				if s == 0:
+					bones[key] = {"skel": skel, "bone_idx": bone, "type": type, "poses": []}
+					r.skeleton = skel
+				if bones.has(key):
+					bones[key].poses.append(value)
+			else:
+				var node := ap_root.get_node_or_null(path) as Node3D
+				if node == null:
+					continue
+				var key := "%s:%d" % [node.get_path(), type]
+				if s == 0:
+					nodes[key] = {"node": node, "type": type, "base_pos": node.position, "base_rot": node.quaternion, "poses": []}
+				if nodes.has(key):
+					nodes[key].poses.append(value)
+	for k in bones:
+		if bones[k].poses.size() == SHAPES:
+			r.bone_tracks.append(bones[k])
+	for k in nodes:
+		if nodes[k].poses.size() == SHAPES:
+			r.node_tracks.append(nodes[k])
+
+
+# The meshes whose self-illumination colour `talk` keys, with the colour of each shape:
+# the talk track at L*(s+1)/16, clamped to the clip.
+func _glow_tracks(r: Recipient, player: AnimationPlayer) -> void:
+	var root: Node = player.get_parent()
+	while root != null and not root.has_meta(MESH_TRACKS_META):
+		root = root.get_parent()
+	if root == null or not root.has_meta(MESH_BOUND_META):
+		return
+	var clips: Dictionary = root.get_meta(MESH_TRACKS_META)
+	var talk: Dictionary = clips.get("talk", {})
+	var by_mesh: Dictionary = talk.get("meshes", {})
+	if by_mesh.is_empty():
+		return
+	var length := float(talk.get("length", 0.0))
+	if player.has_animation("talk"):
+		length = player.get_animation("talk").length
+	if not length > 0.0:
+		return
+	for m in root.get_meta(MESH_BOUND_META)["meshes"]:
+		var tracks: Dictionary = by_mesh.get(m["name"], {})
+		if not tracks.has(MESH_GLOW):
+			continue
+		var track: Dictionary = tracks[MESH_GLOW]
+		var colours := []
+		for s in SHAPES:
+			var t := minf(length * float(s + 1) / float(SHAPES), length)
+			colours.append(Vector3(_track_at(track, t, 0), _track_at(track, t, 1), _track_at(track, t, 2)))
+		r.glow_tracks.append({"m": m, "colours": colours})
+		counts.glow += 1
+
+
+# Releases every session of `conversation` (all conversation sessions when it is -1) over its
+# recipients' talk transition times.
+func _release_conversation(conversation: int) -> void:
+	for session in _sessions:
+		if session.conversation < 0 and conversation >= 0:
+			continue   # a BarkString is no conversation's
+		if conversation >= 0 and session.conversation != conversation:
+			continue
+		# One already past D finishes its natural release.
+		if session.state == State.RELEASE or session.state == State.NATURAL:
+			continue
+		session.state = State.RELEASE
+		for r in session.recipients:
+			r.countdown = 1.0
+		counts.released += 1
+
+
+func _process(delta: float) -> void:
+	if _sessions.is_empty():
+		return
+	var held: bool = audio_frontend != null and audio_frontend.has_method("is_voice_paused") and audio_frontend.is_voice_paused()
+	var dt := 0.0 if held else delta
+	for i in range(_sessions.size() - 1, -1, -1):
+		var session: Session = _sessions[i]
+		if not _step(session, dt):
+			_end(session)
+			_sessions.remove_at(i)
+
+
+# Advances `session` by the admitted delta `dt` and applies it. False when it has finished.
+func _step(session: Session, dt: float) -> bool:
+	if session.entity < 0 or world == null or not world.entity_alive(session.entity):
+		return false
+	match session.state:
+		State.WAITING:
+			var playing: bool = audio_frontend != null and audio_frontend.has_method("is_voice_playing") and audio_frontend.is_voice_playing()
+			if not playing:
+				if dt > 0.0:
+					session.waited += 1
+				if session.waited < VOICE_WAIT_FRAMES:
+					return true
+			session.state = State.RUNNING
+		State.RUNNING:
+			# Binary32 accumulation from zero at rate 1.0; clamp at D, then release.
+			session.phase += dt
+			if session.phase >= session.length:
+				session.phase = session.length
+				session.state = State.NATURAL
+				counts.natural += 1
+		State.NATURAL:
+			var any := false
+			for r in session.recipients:
+				r.weight = maxf(0.0, r.weight - dt / NATURAL_RELEASE)
+				any = any or r.weight > 0.0
+			if not any:
+				return false
+		State.RELEASE:
+			# Full strength, the pose still following the LIP, until the countdown ends.
+			session.phase = minf(session.phase + dt, session.length)
+			var any := false
+			for r in session.recipients:
+				if r.transition > 0.0:
+					r.countdown = maxf(0.0, r.countdown - dt / r.transition)
+				else:
+					r.countdown = 0.0
+				if r.countdown > 0.0:
+					any = true
+				else:
+					r.weight = 0.0   # the cut
+			if not any:
+				return false
+			if session.phase >= session.length:
+				# Overrun during the countdown: the natural fade, from the remaining weight.
+				session.state = State.NATURAL
+				counts.natural += 1
+				for r in session.recipients:
+					r.weight = r.countdown
+	if session.state == State.WAITING:
+		return true
+	var sample: Dictionary = world.sample_lip(session.times, session.shapes, session.phase)
+	var left := mini(int(sample.get("left_shape", 0)), SHAPES - 1)
+	var right := mini(int(sample.get("right_shape", 0)), SHAPES - 1)
+	var blend := float(sample.get("blend", 0.0))
+	for r in session.recipients:
+		_apply(r, left, right, blend, dt)
+	return true
+
+
+func _apply(r: Recipient, left: int, right: int, blend: float, dt: float) -> void:
+	if r.modifier != null and is_instance_valid(r.modifier):
+		r.modifier.influence = r.weight
+		for track in r.bone_tracks:
+			var bone: int = track.bone_idx
+			if track.type == Animation.TYPE_POSITION_3D:
+				r.modifier.target_positions[bone] = (track.poses[left] as Vector3).lerp(track.poses[right] as Vector3, blend)
+			else:
+				r.modifier.target_rotations[bone] = (track.poses[left] as Quaternion).slerp(track.poses[right] as Quaternion, blend)
+	if not r.node_tracks.is_empty():
+		for track in r.node_tracks:
+			var node: Variant = track.get("node")
+			if not node is Node3D or not is_instance_valid(node):
+				continue
+			if track.type == Animation.TYPE_POSITION_3D:
+				node.position = track.base_pos
+			else:
+				node.quaternion = track.base_rot
+		if r.player != null and is_instance_valid(r.player):
+			r.player.advance(dt)
+		for track in r.node_tracks:
+			var node: Variant = track.get("node")
+			if not node is Node3D or not is_instance_valid(node):
+				continue
+			if track.type == Animation.TYPE_POSITION_3D:
+				track.base_pos = node.position
+				var target: Vector3 = (track.poses[left] as Vector3).lerp(track.poses[right] as Vector3, blend)
+				node.position = track.base_pos.lerp(target, r.weight)
+			else:
+				track.base_rot = node.quaternion
+				var target: Quaternion = (track.poses[left] as Quaternion).slerp(track.poses[right] as Quaternion, blend)
+				node.quaternion = track.base_rot.slerp(target, r.weight)
+	for g in r.glow_tracks:
+		var colour: Vector3 = (g.colours[left] as Vector3).lerp(g.colours[right] as Vector3, blend)
+		_set_lip_glow(g.m, colour, r.weight)
+
+
+# Puts `session`'s recipients back: the modifier off, hand-driven nodes at their base, the player
+# back on the idle process, the glow back to the clip's.
+func _end(session: Session) -> void:
+	for r in session.recipients:
+		if r.modifier != null and is_instance_valid(r.modifier):
+			r.modifier.influence = 0.0
+			r.modifier.active = false
+			r.modifier.target_positions.clear()
+			r.modifier.target_rotations.clear()
+		for track in r.node_tracks:
+			var node: Variant = track.get("node")
+			if node is Node3D and is_instance_valid(node):
+				if track.type == Animation.TYPE_POSITION_3D:
+					node.position = track.base_pos
+				else:
+					node.quaternion = track.base_rot
+		if r.manual and r.player != null and is_instance_valid(r.player):
+			r.player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+		for g in r.glow_tracks:
+			_set_lip_glow(g.m, Vector3.ZERO, 0.0)
+		r.weight = 0.0
+	session.recipients.clear()
+
+
+static func _is_named(value: Variant) -> bool:
+	return value is String and not (value as String).is_empty()
+
+
+func _enum_name(value: Variant) -> String:
+	if value is String:
+		return value
+	if value is Dictionary and not value.is_empty():
+		return str(value.keys()[0])
+	return ""
+
+
+# What mesh_fx.gd `set_lip_glow` does: the weighted talk glow its `_drive_mesh` draws next.
+static func _set_lip_glow(m: Dictionary, rgb: Vector3, weight: float) -> void:
+	if weight <= 0.0:
+		m.erase("lip_glow")
+	else:
+		m["lip_glow"] = Vector4(rgb.x, rgb.y, rgb.z, clampf(weight, 0.0, 1.0))
+
+
+# A mesh_fx track ({"c", "t", "v"}) at `time`, column `column`: linear between keys, the ends held
+# (emitters.gd `_track_at`).
+static func _track_at(track: Dictionary, time: float, column: int) -> float:
+	var times: PackedFloat32Array = track["t"]
+	var cols: int = track["c"]
+	var v: PackedFloat32Array = track["v"]
+	var n := times.size()
+	var col := mini(column, cols - 1)
+	if time <= times[0]:
+		return v[col]
+	if time >= times[n - 1]:
+		return v[(n - 1) * cols + col]
+	var hi := times.bsearch(time)
+	var lo := hi - 1
+	var span := times[hi] - times[lo]
+	var f := (time - times[lo]) / span if span > 0.0 else 1.0
+	return lerpf(v[lo * cols + col], v[hi * cols + col], f)

@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Cotoroid Fixes (ADR-0063): content bugs fixed in content, never in engine code.
+# Applied by the resource stack in every profile, after K1CP and the player's mods,
+# when the target's module is opened. A fix is a script wrap (our own pre-hook in
+# scripts/ takes the place of a module script, does one corrective act and then
+# runs the original, kept under `original`) or a field fix (data). Each fix has a
+# guard (the original's SHA-256, or the value a field must hold): a target that is
+# anything else (another mod changed it) is left alone and reported.
+# Register: specs/cotoroid-fixes.md.
+
+[[wrap]]
+id = "FIX-001"
+title = "A ramp waits for a creature to be dead, not for its body to be gone"
+module = "tar_m08aa"
+script = "k_ptar_ramp"
+with = "cotfix_001"
+original = "cotfix_001o"
+# k_ptar_ramp.ncs of the vanilla game and of K1CP 1.10.0 (the same file).
+expect_sha256 = ["58cb5e3fea08ebb039de8ada195193cb45ecc2abe7f9cb4aa7c7b0c8c65131c2"]
+
+[[script]]
+resref = "cotfix_001"
+fix = "FIX-001"
+
+[[wrap]]
+id = "FIX-002"
+title = "An area-edge trigger sends the party back once, for the leader, not once per member"
+module = "tat_m18ab"
+script = "k_ptat_duneedge2"
+with = "cotfix_002"
+original = "cotfix_002o"
+# k_ptat_duneedge2.ncs of the vanilla game and of K1CP 1.10.0 (the same file).
+expect_sha256 = ["221b3e568571c524d11e2fad162b93c3dcd6b967fe0a1c5648135fe6dea075be"]
+
+[[wrap]]
+id = "FIX-002"
+title = "An area-edge trigger sends the party back once, for the leader, not once per member"
+module = "tat_m18ac"
+script = "k_ptat_duneedge3"
+with = "cotfix_002"
+original = "cotfix_002o"
+# k_ptat_duneedge3.ncs of the vanilla game and of K1CP 1.10.0 (the same file).
+expect_sha256 = ["c7739dbe58abfdd5b5dbc4b2fd994a20441ad2490489ddd2dfa1afc643afd2d2"]
+
+[[script]]
+resref = "cotfix_002"
+fix = "FIX-002"
+
+[[wrap]]
+id = "FIX-003"
+title = "A puzzle's pods show the level the puzzle counts before a level first changes"
+module = "manm28ad"
+script = "k_pman_28ad_area"
+with = "cotfix_003"
+original = "cotfix_003o"
+# k_pman_28ad_area.ncs of the vanilla game and of K1CP 1.10.0 (the same file).
+expect_sha256 = ["f4afa431d59f825b6c5ee2e1400f0562521dd8405abb90c8aa297d69a27cddc3"]
+
+[[wrap]]
+id = "FIX-003"
+title = "A puzzle's pods show the level the puzzle counts before a level first changes"
+module = "manm28ad"
+script = "k_pman_osc"
+with = "cotfix_003u"
+original = "cotfix_003uo"
+# k_pman_osc.ncs of the vanilla game and of K1CP 1.10.0 (a global script, the same file).
+expect_sha256 = ["b934925b10b392ef46f8b74223b9c442dbf09e0206ef5b2cd8ff1dfa2cca0dc0"]
+
+[[script]]
+resref = "cotfix_003"
+fix = "FIX-003"
+
+[[script]]
+resref = "cotfix_003u"
+fix = "FIX-003"
+
+[[wrap]]
+id = "FIX-004"
+title = "The party's weapons come back when the space suits come off"
+module = "lev_m40ad"
+script = "k_plev_airouopn2"
+with = "cotfix_004"
+original = "cotfix_004o"
+# k_plev_airouopn2.ncs of the vanilla game and of K1CP 1.10.0 (the same file).
+expect_sha256 = ["d27da34653d40371202d920ecbb37008ad164a91e97b012ab65bfadbbf53f055"]
+
+[[script]]
+resref = "cotfix_004"
+fix = "FIX-004"
+
+[[wrap]]
+id = "FIX-005"
+title = "An uncommandable creature lies on the mark its death scene is made for"
+module = "lev_m40ad"
+script = "k_plev_playpron2"
+with = "cotfix_005"
+original = "cotfix_005o"
+# k_plev_playpron2.ncs of the vanilla game, then of K1CP 1.10.0.
+expect_sha256 = [
+    "0be269ef6ac486eef5eb3285ee81c42c1cd85df3f623b9ae6302348a3c17cbdc",
+    "bf722e653715ed7a979ffbb4bf8893ab985ca5c9243e1d918089067b75557b7b",
+]
+
+[[script]]
+resref = "cotfix_005"
+fix = "FIX-005"
+
+[[wrap]]
+id = "FIX-006"
+title = "A creature placed on a slope above the ground stands on the ground"
+module = "korr_m36aa"
+script = "k_pkor_ud_galon"
+with = "cotfix_006"
+original = "cotfix_006o"
+# k_pkor_ud_galon.ncs of the vanilla game and of K1CP 1.10.0 (the same file).
+expect_sha256 = ["9c280e38bb42397f74e803458c840ec0c5400c8aed9b7cfba399bc650c227c9c"]
+
+[[script]]
+resref = "cotfix_006"
+fix = "FIX-006"
+
+[[wrap]]
+id = "FIX-007"
+title = "An ambush waits until the player crosses its trigger"
+module = "unk_m41aa"
+script = "k_punk_41aa_ex"
+with = "cotfix_007"
+original = "cotfix_007o"
+# k_punk_41aa_ex.ncs of the vanilla game and of K1CP 1.10.0 (the same file).
+expect_sha256 = ["8ce8bf1ba979f5206101a5269ea0cd6d70316e09ed8f75252cca391f9e9c5b7c"]
+
+[[script]]
+resref = "cotfix_007"
+fix = "FIX-007"

@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "cotoroid-playtest"
+description = "Deterministic playtest bot, runner, recording, and replay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cotoroid-protocol = { workspace = true }
+cotoroid-core = { workspace = true }
+cotoroid-content = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+cotoroid-hack = { version = "0.9", path = "../cotoroid-hack" }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

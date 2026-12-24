@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "cotoroid-nsc"
+description = "NWScript (NSS) to NCS compiler, used by the mod manager's CompileList"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cotoroid-formats = { workspace = true }
+cotoroid-ncs = { workspace = true }
+thiserror = { workspace = true }
+cotoroid-hack = { version = "0.9", path = "../cotoroid-hack" }
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cotoroid: play KOTOR on a new engine</title>
+<meta name="description" content="Play KOTOR (Star Wars: Knights of the Old Republic) on a new, free engine, with modern lighting, controls and interface, smarter companions and your old saves. Windows and Linux.">
+<meta name="theme-color" content="#05070d">
+<meta property="og:title" content="Cotoroid">
+<meta property="og:description" content="Play KOTOR on a new engine, with modern lighting, controls and interface.">
+<meta property="og:type" content="website">
+<!-- Link previews need the full address: change it if the site gets its own domain. -->
+<meta property="og:image" content="https://newgamesforold.github.io/cotoroid/img/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.png">
+<link rel="preload" href="fonts/saira.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar wrap">
+  <a class="name" href="#top"><img src="img/icon.png" alt="" width="32" height="32">Cotoroid</a>
+  <nav aria-label="Main">
+    <a href="#status">Status</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/newgamesforold/cotoroid">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero wrap">
+    <div>
+      <h1>Play KOTOR on a new engine</h1>
+      <p class="lead">Better lighting, a new interface, modern controls and smarter companions, running from your own copy of the game. Free and open source.</p>
+      <p class="actions">
+        <a class="button main" data-asset="windows" href="https://github.com/newgamesforold/cotoroid/releases">Download for Windows</a>
+        <a class="button" data-asset="linux" href="https://github.com/newgamesforold/cotoroid/releases">Download for Linux</a>
+      </p>
+      <p class="small"><span id="version"></span>You need the original game to play. Cotoroid contains no game data.</p>
+    </div>
+    <canvas id="emblem" width="880" height="880" role="img" aria-label="The Cotoroid emblem: a gold ring and a blue ring linked through each other"></canvas>
+  </section>
+
+  <!-- data-youtube is the YouTube video's ID. YouTube is only contacted after a click. -->
+  <section class="wrap" aria-label="Trailer">
+    <div class="trailer" id="trailer" data-youtube="96a4eviJuzM"></div>
+  </section>
+
+  <section class="wrap features">
+    <h2>KOTOR, as good as you remember it</h2>
+    <dl>
+      <div class="wide"><dt>Combat</dt><dd>A new combat interface. Keep your favourite attacks and powers on an action bar, queue up to four moves and see them numbered over your targets, and aim grenades before you throw. Your hit chance and damage show before you strike.</dd></div>
+      <div><dt>Lighting</dt><dd>Real-time lights, glow and new effects for sabers, blasters, explosions and the Force.</dd></div>
+      <div><dt>Interface</dt><dd>Redesigned from the ground up. Sharp at 4K, at home on ultrawide, and you choose the size.</dd></div>
+      <div><dt>Controls</dt><dd>Mouse look and select, like Mass Effect: look at a target and click to act. Or play entirely on a controller, or with a mouse cursor. Every key can be changed.</dd></div>
+      <div><dt>Smarter AI</dt><dd>Companions pick the attack that will do the most, and stop wasting moves that can’t hit. Want a challenge? Give enemies the same brains.</dd></div>
+      <div><dt>Saves</dt><dd>Import your saves from the original game and pick up where you left off.</dd></div>
+      <div><dt>Mods</dt><dd>Drop your downloads into the mods folder as they are, zip, 7z or rar. Pick from a mod’s options, drag to change the order and see where mods clash. Your KOTOR folder is never changed, so any mod can be switched off again.</dd></div>
+    </dl>
+    <h3 class="more">And plenty of small QoL things</h3>
+    <ul class="extras">
+      <li>Replies you’ve already explored are greyed out</li>
+      <li>Combat hints warn when an attack would be wasted, and suggest something better you’re carrying</li>
+      <li>Pause automatically when enemies appear or a companion is badly hurt</li>
+      <li>Rolling autosaves, quick-save and quick-load</li>
+      <li>Every playthrough keeps its own saves</li>
+      <li>Look back over what was said in a conversation</li>
+      <li>Compare new gear with what you’re wearing</li>
+      <li>Enemy health bars, and timers on your party’s effects</li>
+      <li>Larger conversation text if you want it</li>
+      <li>Skip the swoop races and turret fights if they’re not for you</li>
+    </ul>
+  </section>
+
+  <section class="wrap" aria-label="Screenshots">
+    <div class="shots">
+      <figure class="wide"><img src="img/beach.webp" alt="HK-47, the player and Juhani on a palm-lined beach, lightsabers drawn, with ruined towers across the sea" width="1996" height="1045" loading="lazy"></figure>
+      <figure><img src="img/fight.webp" alt="Force Lightning strikes a Sand People warrior beside a sandcrawler on Tatooine, with the hit chance and the action bar on screen" width="1996" height="1045" loading="lazy"></figure>
+      <figure><img src="img/shadowlands.webp" alt="Two lightsabers against a viper kinrath in the tall grass of the Shadowlands on Kashyyyk" width="1996" height="1045" loading="lazy"></figure>
+      <figure><img src="img/inventory.webp" alt="The inventory: a character holding two lightsabers, with their equipment and stats" width="1920" height="1080" loading="lazy"></figure>
+    </div>
+    <p class="small credit">Taken in Cotoroid with community mods installed, including the Ultimate High Resolution texture packs and Ultimate Character Overhaul. Thank you to everyone who made them.</p>
+  </section>
+
+  <section class="wrap status" id="status">
+    <h2>Where things stand</h2>
+    <div class="games">
+      <div>
+        <h3>KOTOR</h3>
+        <p><strong>Ready to play.</strong> You might run into small bugs. If you do, please tell us: choose <b>Report a problem</b> in the pause menu. Every report helps.</p>
+      </div>
+      <div>
+        <h3>KOTOR II</h3>
+        <p><strong>Experimental, and under active development.</strong> It runs on the same engine and is off until you <a href="https://github.com/newgamesforold/cotoroid/blob/main/README.md#turn-on-kotor-ii">turn it on</a>.</p>
+      </div>
+    </div>
+    <p><a href="https://github.com/newgamesforold/cotoroid/blob/main/docs/COMPATIBILITY.md">See what’s supported in detail</a></p>
+  </section>
+
+  <section class="wrap install" id="install">
+    <h2>Install it</h2>
+    <ol>
+      <li><h3>Have KOTOR installed</h3><p>The Windows version from Steam, GOG or disc. Most gaming PCs and laptops from the last ten years will run Cotoroid, and it tells you if yours can’t.</p></li>
+      <li><h3>Run the download</h3><p>Windows may warn you that it doesn’t recognise the installer. Choose <b>More info</b>, then <b>Run anyway</b>. On Linux, unpack the archive and run <code>./cotoroid</code>.</p></li>
+      <li><h3>Let it prepare your game</h3><p>The first start finds your copy, offers to import your saves and gets everything ready. This takes time and disk space; setup shows how much before it begins.</p></li>
+    </ol>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p><a href="https://github.com/newgamesforold/cotoroid">Source code</a> <a href="https://github.com/newgamesforold/cotoroid/issues">Report a bug</a> <a href="https://github.com/newgamesforold/cotoroid/blob/main/LICENSE">GPL-3.0-or-later</a></p>
+  <p class="small">Cotoroid is a fan project. It is not affiliated with, endorsed by or sponsored by Lucasfilm, Disney, BioWare, Obsidian, Aspyr or Electronic Arts. Star Wars and Knights of the Old Republic are trademarks of their owners. Screenshots show Cotoroid running with a player’s own copy of the game.</p>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+# Test profiles for `cargo nextest run` (see README, "Quality gates").
+#
+#   default  everything; the merge gate.
+#   quick    skips the tests that need Godot or the private game install, which
+#            are most of the run time. For the inner loop while developing.
+#
+#   cargo nextest run --workspace                   # full
+#   cargo nextest run --workspace --profile quick   # quick
+#
+# Narrow further to the crates a change can affect with a filterset, e.g.
+# `-E 'rdeps(cotoroid-assets)'` (that crate and everything depending on it).
+#
+# A test that launches Godot is named `godot_*` (the last part of its path), so
+# the quick profile skips it by name and a new smoke test needs no entry here.
+# The other skipped binaries need the private install or take seconds each.
+
+# A failing test's output is shown when it fails and again at the end of the
+# run, and every run writes a JUnit report with each test's output to
+# target/nextest/<profile>/junit.xml. tooling/merge-gate.sh keeps both.
+[profile.default]
+failure-output = "immediate-final"
+
+[profile.default.junit]
+path = "junit.xml"
+
+[profile.quick]
+default-filter = 'not (test(/(^|::)godot_\w*$/) | test(/^effects_gallery::/) | binary(godot_glb) | binary(mouth_deformation) | binary(t1_local))'
+
+# Start the long tests first. Started last (nextest's default order), the two
+# longest (ui_scaling, combat_access_real: 140-160 s each) set the end of the
+# whole run: 297 s where 16 threads need about 170 s. nextest takes each setting
+# from the first override that matches, so the narrower one comes first.
+[[profile.default.overrides]]
+filter = 'test(/godot_ui_screens_fit_every_window|godot_headless_k1cp_|godot_loads_a_real_module/)'
+priority = 100
+
+[[profile.default.overrides]]
+filter = 'test(/(^|::)godot_\w*$/) | binary(t1_local) | binary(godot_glb) | test(/^effects_gallery::/)'
+priority = 50
+
+# The tests that launch Godot run at most 8 at a time. Each Godot process
+# starts several threads of its own, so 16 at once on 16 cores overloads the machine,
+# the smokes slow down and the longest time out. The other tests keep every thread.
+[test-groups]
+godot = { max-threads = 8 }
+
+[[profile.default.overrides]]
+filter = '(package(cotoroid-godot) & (test(/(^|::)godot_\w*$/) | test(/^effects_gallery::/))) | binary(godot_glb) | binary(mouth_deformation)'
+test-group = "godot"

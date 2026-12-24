@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "cotoroid-godot"
+description = "Thin Godot 4 (gdext) adapter: steps the Cotoroid core and exposes snapshots"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+autotests = false
+
+[lib]
+# cdylib is what Godot loads; rlib lets unit and integration tests link the
+# engine-free `stepper` module.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cotoroid-core = { workspace = true }
+cotoroid-assets = { workspace = true, features = ["gpu"] }
+cotoroid-formats = { workspace = true }
+cotoroid-mods = { workspace = true }
+cotoroid-protocol = { workspace = true }
+cotoroid-resources = { workspace = true }
+cotoroid-rules = { workspace = true }
+cotoroid-save = { workspace = true }
+cotoroid-setup = { workspace = true }
+godot = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+zip = { workspace = true }
+cotoroid-hack = { version = "0.9", path = "../cotoroid-hack" }
+
+[dev-dependencies]
+cotoroid-ncs = { workspace = true }
+tempfile = { workspace = true }
+
+# This is a frontend adapter, not a simulation crate, so it may depend on godot.
+# The workspace `unsafe_code = "forbid"` cannot be used here: gdext's
+# `unsafe impl ExtensionLibrary` is mandatory and `forbid` cannot be locally
+# allowed. Everything else mirrors the workspace lint table.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

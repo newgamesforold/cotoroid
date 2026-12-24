@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[workspace]
+resolver = "3"
+exclude = ["fuzz"]
+members = [
+    "crates/cotoroid-hack",
+    "crates/cotoroid-protocol",
+    "crates/cotoroid-core",
+    "crates/cotoroid-resources",
+    "crates/cotoroid-conformance",
+    "crates/cotoroid-godot",
+    "crates/cotoroid-formats",
+    "crates/cotoroid-save",
+    "crates/cotoroid-assets",
+    "crates/cotoroid-ncs",
+    "crates/cotoroid-rules",
+    "crates/cotoroid-content",
+    "crates/cotoroid-playtest",
+    "crates/cotoroid-mods",
+    "crates/cotoroid-nsc",
+    "crates/cotoroid-setup",
+    "apps/cotoroid-cli",
+]
+
+[workspace.package]
+version = "0.9.0"
+edition = "2024"
+rust-version = "1.98"
+authors = ["newgamesforold"]
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+# Internal crates
+cotoroid-protocol = { path = "crates/cotoroid-protocol" }
+cotoroid-core = { path = "crates/cotoroid-core" }
+cotoroid-resources = { path = "crates/cotoroid-resources" }
+cotoroid-conformance = { path = "crates/cotoroid-conformance" }
+cotoroid-godot = { path = "crates/cotoroid-godot" }
+cotoroid-formats = { path = "crates/cotoroid-formats" }
+cotoroid-save = { path = "crates/cotoroid-save" }
+cotoroid-assets = { path = "crates/cotoroid-assets" }
+cotoroid-ncs = { path = "crates/cotoroid-ncs" }
+cotoroid-rules = { path = "crates/cotoroid-rules" }
+cotoroid-content = { path = "crates/cotoroid-content" }
+cotoroid-playtest = { path = "crates/cotoroid-playtest" }
+cotoroid-mods = { path = "crates/cotoroid-mods" }
+cotoroid-nsc = { path = "crates/cotoroid-nsc" }
+cotoroid-setup = { path = "crates/cotoroid-setup" }
+
+# External crates
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+godot = { version = "0.5.6", features = ["api-4-7"] }
+proptest = "1"
+rayon = "1"
+rand_chacha = "0.9"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+sha2 = "0.10"
+# Release signatures (ADR-0061 amendment 7): verify in the game, sign in the CLI.
+ed25519-compact = { version = "2", default-features = false, features = ["std"] }
+semver = "1"
+tempfile = "3"
+toml = "1"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# zip's deflate needs exactly one flate2 backend; the pure-Rust one.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+thiserror = "2"
+# (ADR-0060) The save payload's compressor.
+zstd = { version = "0.13", default-features = false }
+# Asset conversion (cotoroid-assets only; not a simulation crate).
+png = "0.18"
+block_compression = { version = "0.11", default-features = false, features = ["bc15", "bc7"] }
+wgpu = { version = "30", default-features = false, features = ["wgsl", "vulkan"] }
+pollster = "0.4"
+gltf = { version = "1", default-features = false, features = ["utils"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+# Line tables keep backtraces and panic locations but drop variable debuginfo,
+# which is most of `target/`: a cold workspace build of the tests goes from
+# 28 GB / 122 s to 11 GB / 98 s. Set `debug = true` locally to use a debugger.
+#
+# The game runs on this profile (the editor binary loads target/debug), so it is
+# optimised: level 1 for our crates and 3 for dependencies gives about 7 ms a frame
+# where no optimisation gives 11 ms with spikes to 25 ms, for 8 s more on a rebuild.
+# Levels above 1 for our crates gained nothing measurable.
+[profile.dev]
+debug = "line-tables-only"
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# The merge gate builds the workspace at level 0 (tooling/merge-gate.sh), which
+# is for the large crates that change in most branches: core, godot, playtest and
+# the CLI. These keep level 1 there. They change seldom, the tests spend much of
+# their time in them (cotoroid-core's take about half as long), and the
+# gate reuses the copies a session has built already; for that, everything they
+# depend on must be listed too, cotoroid-hack included. In every other build this
+# changes nothing.
+[profile.dev.package.cotoroid-assets]
+opt-level = 1
+[profile.dev.package.cotoroid-content]
+opt-level = 1
+[profile.dev.package.cotoroid-formats]
+opt-level = 1
+[profile.dev.package.cotoroid-hack]
+opt-level = 1
+[profile.dev.package.cotoroid-mods]
+opt-level = 1
+[profile.dev.package.cotoroid-ncs]
+opt-level = 1
+[profile.dev.package.cotoroid-nsc]
+opt-level = 1
+[profile.dev.package.cotoroid-protocol]
+opt-level = 1
+[profile.dev.package.cotoroid-resources]
+opt-level = 1
+[profile.dev.package.cotoroid-rules]
+opt-level = 1
+[profile.dev.package.cotoroid-save]
+opt-level = 1

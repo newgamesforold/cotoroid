@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 53c1f29a8904dac9b532239550da976e1ca3ffb582216e920abb7d00d58c2c48 # shrinks to src = "struct S { int n; float m; };\nconst int g = 4;\nint f(int p) { return p + g; }\nvoid main() { int a = 1; int b = 2; vector v; struct S s;\nwhile ((-(a += s.n))) { switch (a++) { case 1: break; case -2: int t = (a = (!TRUE)); default: break; } }\nreturn;}\n"

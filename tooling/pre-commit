@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Cotoroid pre-commit hook: refuse commits that would add game content.
+# Install with:  git config core.hooksPath tooling
+set -eu
+
+exec cargo run --quiet -p cotoroid-cli -- leak-check --staged

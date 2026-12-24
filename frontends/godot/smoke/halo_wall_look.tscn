@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://smoke/halo_wall_look.gd" id="1_halo"]
+
+[node name="HaloWallLook" type="Node3D"]
+script = ExtResource("1_halo")

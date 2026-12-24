@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 7a589dc72429f50c223e989b957b5efebd99389a3d616875102aeb2dd633dc58 # shrinks to (w, h, blocked, jitter) = (3, 5, [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false], [(0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, -112), (-51, -151)]), sx = 2560, sy = 4865, gx = 1960, gy = 3357, s_on_vertex = false, g_on_vertex = false

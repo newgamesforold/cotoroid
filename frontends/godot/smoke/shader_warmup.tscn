@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://smoke/shader_warmup.gd" id="1_warm"]
+
+[node name="ShaderWarmup" type="Node"]
+script = ExtResource("1_warm")

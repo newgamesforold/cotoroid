@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "cotoroid-cli"
+description = "Cotoroid command-line tooling: doctor, manifest, simulate, leak-check, inspect, formats scan"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+autotests = false
+
+[[bin]]
+name = "cotoroid-cli"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+cotoroid-assets = { workspace = true, features = ["gpu"] }
+cotoroid-content = { workspace = true }
+cotoroid-core = { workspace = true }
+cotoroid-formats = { workspace = true }
+cotoroid-mods = { workspace = true }
+cotoroid-ncs = { workspace = true }
+cotoroid-nsc = { workspace = true }
+cotoroid-playtest = { workspace = true }
+cotoroid-protocol = { workspace = true }
+cotoroid-resources = { workspace = true }
+cotoroid-rules = { workspace = true }
+cotoroid-save = { workspace = true }
+cotoroid-setup = { workspace = true }
+rayon = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+zip = { workspace = true }
+flate2 = { workspace = true }
+getrandom = "0.4"
+cotoroid-hack = { version = "0.9", path = "../../crates/cotoroid-hack" }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 9878ed99ea886541fba64532f8969929be57b7caf574e80791b46f1ca221c749 # shrinks to duel = Duel { creature: (0.0, 0.0), hp: 1, hostile: false, fights_back: false, min_one: false, seed: 0, inputs: [], ticks: 200 }
+cc baab607e300bbd36000e8601a45e532e0fa9ac54ffcba62450bbd7e26353fb42 # shrinks to duel = Duel { creature: (0.0, 0.0), hp: 1, hostile: false, fights_back: false, min_one: false, seed: 0, inputs: [], ticks: 200 }

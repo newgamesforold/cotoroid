@@ -1,0 +1,12 @@
+# Leak-check allowlist.
+#
+# Each entry is a repo-relative path (forward slashes) followed by a mandatory
+# reason after '#':
+#
+#     tests/synthetic/example.2da  # hand-built synthetic fixture, no game data
+#
+# An entry without a reason is itself a leak-check error. Blank lines and lines
+# starting with '#' are ignored. The allowlist lifts only the protected-extension
+# and size rules; a path containing a `private/` component always fails.
+#
+# Entries (none yet):

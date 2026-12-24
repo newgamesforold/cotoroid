@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "cotoroid-core"
+description = "Authoritative headless Cotoroid simulation core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+autotests = false
+
+[dependencies]
+cotoroid-formats = { workspace = true }
+cotoroid-protocol = { workspace = true }
+cotoroid-resources = { workspace = true }
+cotoroid-ncs = { workspace = true }
+cotoroid-rules = { workspace = true }
+# Worlds started from original saves (ADR-0021).
+cotoroid-save = { workspace = true }
+rand_chacha = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+cotoroid-hack = { version = "0.9", path = "../cotoroid-hack" }
+
+[dev-dependencies]
+proptest = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

@@ -1,0 +1,6 @@
+# Normalise text to LF in the repository.
+* text=auto eol=lf
+
+# Shell scripts and git hooks must stay LF or they break under Git for Windows.
+*.sh text eol=lf
+tooling/pre-commit text eol=lf

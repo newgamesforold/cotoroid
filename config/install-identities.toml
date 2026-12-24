@@ -1,0 +1,191 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Install identities: marker-file hashes, no game content. Made by `setup make-identities`.
+# An entry may carry `game = "k2"`; without it the entry is KotOR I's.
+
+[[edition]]
+name = "steam"
+language = "en"
+
+[[edition.files]]
+path = "chitin.key"
+sha256 = "2029ec1ee3f0e78a951320a7d9e3cfd0c21fc7ad6ec875e5de59a75f1c62df98"
+
+[[edition.files]]
+path = "swkotor.exe"
+sha256 = "34e6d971c034222a417995d8e1e8fdd9f8781795c9c289bd86c499a439f34c88"
+
+[[edition]]
+game = "k2"
+name = "steam"
+language = "en"
+
+[[edition.files]]
+path = "chitin.key"
+sha256 = "47bea08efb5c582918fe2ff32fec845ce1cf604ce8bdd62f5b437004fb257412"
+
+[[edition.files]]
+path = "steam_api.dll"
+sha256 = "586eaa7a024ec2de2ac1d8732e7d5824f3a6ec1467ea0165023f805c06b49925"
+
+[[edition.files]]
+path = "swkotor2.exe"
+sha256 = "6a522e71631dcee93467bd2010f3b23d9145326e1e2e89305f13ab104dbbffef"
+
+# The unpatched talk table, which TSLRCM replaces: back under TSLRCM's modules it
+# means a store repair undid part of the patch.
+[[edition.stock]]
+path = "dialog.tlk"
+sha256 = "1fe8adb09a3d2cadf32c1a9990d53591427df7a8f3048c28bcd92f6be95517f0"
+
+[[k1cp]]
+version = "1.10.0"
+
+[[k1cp.files]]
+path = "override/c_drdwar.mdl"
+sha256 = "d0a9826f59b317668555f33709b196775f6648466467559b60de26022febe91b"
+
+[[k1cp.files]]
+path = "override/c_hutt.mdl"
+sha256 = "38a9301b3b091dee670fbb860e2aa76f0380d29bdbace4d0c44b7951e7d9e3b2"
+
+[[k1cp.files]]
+path = "override/comm_a_f.mdl"
+sha256 = "f83c258bcfe2c4a200b415e3d8736d788fa03583768b45835ff976b265742f68"
+
+[[k1cp.files]]
+path = "override/comm_a_f2.mdl"
+sha256 = "941f6a5899aebd23c3b09a1211cfddf667cf28eafb57765f6b333d264085269e"
+
+[[k1cp.files]]
+path = "override/comm_a_m.mdl"
+sha256 = "3afd36dc49026f1acb1dd3118391dc1b51ee62eeb3eec41a7b0903d167025306"
+
+[[k1cp.files]]
+path = "override/comm_a_m2.mdl"
+sha256 = "b09533dde4103b84d0a6a8f7a4d69806d0cba36c6829a9853831a2f30baeea4f"
+
+[[k1cp.files]]
+path = "override/comm_w_f.mdl"
+sha256 = "a3ed77130b0d97b4566e12c7dc7042a8e19a7a4864d053f0643747ea56b9a77a"
+
+[[k1cp.files]]
+path = "override/cp_act_atkmelend.ncs"
+sha256 = "e5b21c8bab82e4cefdc637f07969f8122dfd054a9a2ac03fc3164b822582d2fe"
+
+[[k1cp]]
+version = "1.10.0"
+hotfix = "1.10.1"
+
+[[k1cp.files]]
+path = "override/c_drdwar.mdl"
+sha256 = "d0a9826f59b317668555f33709b196775f6648466467559b60de26022febe91b"
+
+[[k1cp.files]]
+path = "override/c_hutt.mdl"
+sha256 = "38a9301b3b091dee670fbb860e2aa76f0380d29bdbace4d0c44b7951e7d9e3b2"
+
+[[k1cp.files]]
+path = "override/comm_a_f.mdl"
+sha256 = "f83c258bcfe2c4a200b415e3d8736d788fa03583768b45835ff976b265742f68"
+
+[[k1cp.files]]
+path = "override/comm_a_f2.mdl"
+sha256 = "941f6a5899aebd23c3b09a1211cfddf667cf28eafb57765f6b333d264085269e"
+
+[[k1cp.files]]
+path = "override/comm_a_m.mdl"
+sha256 = "3afd36dc49026f1acb1dd3118391dc1b51ee62eeb3eec41a7b0903d167025306"
+
+[[k1cp.files]]
+path = "override/comm_a_m2.mdl"
+sha256 = "b09533dde4103b84d0a6a8f7a4d69806d0cba36c6829a9853831a2f30baeea4f"
+
+[[k1cp.files]]
+path = "override/comm_w_f.mdl"
+sha256 = "a3ed77130b0d97b4566e12c7dc7042a8e19a7a4864d053f0643747ea56b9a77a"
+
+[[k1cp.files]]
+path = "override/cp_act_atkmelend.ncs"
+sha256 = "e5b21c8bab82e4cefdc637f07969f8122dfd054a9a2ac03fc3164b822582d2fe"
+
+[[k1cp.files]]
+path = "override/plc_starmap.mdl"
+sha256 = "30af35f8e1c818619f354171a0747b6a9429a5bbe7c4df9439d433e8d2517750"
+
+[[k1cp_archive]]
+version = "1.10.0"
+changes_ini_sha256 = "5ca192565cd425db03667364ab871273bacbd32da6a5760bd220729662bf3202"
+
+[[patch]]
+game = "k2"
+name = "k2cp"
+version = "1.6.3"
+
+[[patch.files]]
+path = "override/003ebom.mdl"
+sha256 = "9b41e1a00bd126e81363d5896ad9e1de1cbf1d00b61bcbe5bf099d1d126d2966"
+
+[[patch.files]]
+path = "override/152har29.wok"
+sha256 = "4bcc6af7a6548eed86917822a47a2b804353959bfe714655a0d805e3bebaecc2"
+
+[[patch.files]]
+path = "override/202tel11.mdl"
+sha256 = "239842ea8b21f273f1f67c672679a04091c7935818adb9c3e5673305b03dba0a"
+
+[[patch.files]]
+path = "override/203tel1.mdl"
+sha256 = "2ea719ce00b182c3875cff9055f878fe82f36e4c90d303aef2fc3eade0cd106b"
+
+[[patch.files]]
+path = "override/203tel7.mdl"
+sha256 = "846da4f656c107be887fe27e389fe0e2f6bf1082eea25d6cf097b54bb091a020"
+
+[[patch.files]]
+path = "override/222tel09.mdl"
+sha256 = "9c5ff657af628a2687ed72f649d5f5bb5879083431019468dcf451b80f7acd43"
+
+[[patch.files]]
+path = "override/a_robe_29.uti"
+sha256 = "e9cec296f6727112a390c01507ade86e513a3a052fceb12a7dd3af56ff251914"
+
+[[patch.files]]
+path = "override/u_r_powe_13.uti"
+sha256 = "c3178b7c56cf73aa6296dd5348ae7061d785a4c00cb6938ce79d6ed5ba0a6459"
+
+[[patch]]
+game = "k2"
+name = "tslrcm"
+version = "1.8.6"
+
+[[patch.files]]
+path = "modules/002ebo.mod"
+sha256 = "cbe08916262089f2f0684bf33feb918edf08030347fc1f3ad03471a9060c6f67"
+
+[[patch.files]]
+path = "modules/004ebo.mod"
+sha256 = "0e113f6ded38a8170cf5cbaa7f7562fe399295a7c6cab74473e5b7bca575e2c7"
+
+[[patch.files]]
+path = "modules/005ebo.mod"
+sha256 = "718a019ec6ec8a17f36ddc6be9364e651d26e14569b88eb481f97aab3c55ad7c"
+
+[[patch.files]]
+path = "modules/104per.mod"
+sha256 = "56e5781587b1acd00f845ba42536376e69b3b103a6c3eeb7859bb69a0ef38c6b"
+
+[[patch.files]]
+path = "modules/511ond.mod"
+sha256 = "439c35ccf612c253f2814298a3f15962da1a6b44f5a3fb4f99f62444b2f7c71c"
+
+[[patch.files]]
+path = "modules/852nih.mod"
+sha256 = "d899a97cf3d64f4f9411b1467fec8a95b6ad14b7c5fcccdf56bccb976e94ed45"
+
+[[patch.files]]
+path = "modules/901mal.mod"
+sha256 = "0f3a346f63cc4a3b665474d60445620854f0fba49de7e981da9ab94afd3459c2"
+
+[[patch.files]]
+path = "modules/950cor.mod"
+sha256 = "d34ddcb1930fd954e93623b4b84479f93d429bcb883062389ccf27b165f40aee"

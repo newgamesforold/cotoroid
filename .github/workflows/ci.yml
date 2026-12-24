@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Continuous integration for Cotoroid, on Windows and Linux.
+#
+# Runs the checks that need no game and no Godot: rustfmt, clippy, the nextest
+# profile `quick`, cargo-deny, the cargo-hakari checks and the leak check.
+#
+# NOT covered here (run tooling/merge-gate.sh locally with a game install):
+#   - tests that need a local game install (they skip themselves without one,
+#     and the quick profile leaves the slowest of them out);
+#   - tests that launch Godot (`godot_*`, skipped by the quick profile);
+#   - the leak check's hash-manifest rule, which compares repository files with
+#     hashes of the maintainer's own game files and is skipped when no manifest
+#     exists, as here.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+
+jobs:
+  checks:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    # A first run with nothing cached takes about an hour on Windows.
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-nextest, cargo-deny and cargo-hakari
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,cargo-deny,cargo-hakari
+
+      - name: rustfmt
+        run: cargo fmt --all -- --check
+
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # The tool the Linux package ships for .7z and .rar mods; the tests then use it.
+      - name: Build bsdtar (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zlib1g-dev liblzma-dev libbz2-dev
+          tooling/build-bsdtar.sh target/bsdtar
+          echo "$PWD/target/bsdtar" >> "$GITHUB_PATH"
+
+      - name: Tests (quick profile, no game, no Godot)
+        run: cargo nextest run --workspace --profile quick --no-fail-fast
+
+      - name: cargo deny (licences and advisories)
+        run: cargo deny check
+
+      - name: cotoroid-hack is current
+        run: |
+          cargo hakari generate --diff
+          cargo hakari manage-deps --dry-run
+
+      - name: Leak check
+        run: cargo run -p cotoroid-cli -- leak-check

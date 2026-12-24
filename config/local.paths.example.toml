@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Copy to config/local.paths.toml and edit. Never commit the copy.
+# You need this file only to keep installs, caches and saves in a folder of your
+# own (a "lab"). Without it, a source build is set up like an installed copy, in
+# the per-user folders its first-run setup writes (ADR-0061 amendment 9). With
+# it, this checkout and its worktrees use it, and so do the tests that need a
+# real install.
+# lab_root accepts a leading "~" (expanded to %USERPROFILE% on Windows, $HOME on Unix) or an absolute path.
+# Every other path is relative to lab_root unless absolute.
+#
+# Precedence (lowest to highest): built-in defaults < this file < environment
+# (KOTOR_LAB_ROOT -> lab_root, KOTOR_GAME_ROOT -> the active profile's install
+# root, KOTOR_K1CP_ROOT -> k1cp_release) < explicit CLI flags.
+#
+# lab_root is required: there is no built-in default, and the folder that holds
+# the checkout is not one. Worktrees read this file from the main checkout.
+lab_root          = "~/cotoroid-lab"
+private_root      = "private"
+vanilla_source    = "private/source/kotor1-vanilla"
+vanilla_reference = "private/installs/vanilla-reference"
+k1cp_release      = "private/source/k1cp/1.10.0"   # base release; the 1.10.1 hotfix is in k1cp_reference/override
+k1cp_reference    = "private/installs/k1cp-reference"
+saves_root        = "private/saves"
+# Optional: where Cotoroid's own saves go (ADR-0031). Never inside
+# saves/inbox, saves/own or saves/community.
+# cotoroid_saves    = "private/saves/cotoroid/k1"
+cache_root        = "private/caches"
+manifest_root     = "private/manifests"
+tools_root        = "tools"
+content_profile   = "k1-patched"
+language          = "en"
+
+# Hotfix applied on top of the K1CP release (recorded in the install record).
+k1cp_hotfix       = "1.10.1"
+
+# Optional. k1cp_version defaults to the name of the k1cp_release directory.
+# edition is inferred from marker files when absent; set it to override.
+# k1cp_version = "1.10.0"
+# edition      = "steam"
+
+# Optional. The module New Game starts in; absent means the built-in "end_m01aa"
+# (provisional: New Game will start where character creation leads).
+# new_game_module = "end_m01aa"
+
+# Optional: the folder of downloaded mod archives (.zip/.7z/.rar) or mod folders.
+# Cotoroid only reads it. There is no default; without it the `mods` commands
+# say it is not configured. One folder per game: KotOR II's is in [k2] below.
+# Never put one inside the other, every folder in it is read as a mod.
+# mods_root = "mods/k1"
+# Optional: the mod list (order, enabled, chosen options).
+# mod_list  = "cotoroid/config/local.mods.toml"   # default; written by Cotoroid, git-ignored
+
+# KotOR II (ADR-0064). The keys above are KotOR I's; KotOR II has its own table.
+# KotOR II is OFF by default while it is experimental: turn it on in the game
+# (Settings, Game files), which writes `enabled` below, or set it here, or set
+# COTOROID_K2=1 in the environment (it wins over this file).
+# While it is off, a KotOR II profile or save is refused and setup ignores KotOR II.
+# The active game is the content profile's: content_profile = "k2-patched" (or
+# "k2-vanilla", "k2-modded", or `--game k2` / `--profile k2-patched` on the CLI)
+# runs KotOR II; `--game k2` alone means k2-patched, KotOR II with TSLRCM 1.8.6 and
+# K2CP 1.6.3 applied (the baseline, as k1-patched is for KotOR I).
+# KOTOR_GAME_ROOT and --game-root reach the active profile's install only.
+# Every key is optional; the defaults are shown.
+[k2]
+enabled           = false
+# vanilla_source    = "private/source/kotor2-vanilla"
+# vanilla_reference = "private/installs/k2-vanilla-reference"
+# patched_reference = "private/installs/k2-patched-reference"
+# cotoroid_saves    = "private/saves/cotoroid/k2"
+# playtest_logs     = "private/logs/playtest/k2"
+# mod_list          = "cotoroid/config/local.k2.mods.toml"
+# mods_root         = "mods/k2"             # no default; mods go over patched_reference
+#                                           # when that key is set, else vanilla_reference
+# edition           = "steam"
+# new_game_module   = "001ebo"   # provisional built-in default

@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Cotoroid post-commit hook: a merge that had conflicts is finished by a commit,
+# which does not run post-merge. Other commits are left alone.
+# Install with:  git config core.hooksPath tooling
+git rev-parse -q --verify 'HEAD^2' >/dev/null || exit 0
+exec "$(dirname "$0")/rebuild-godot-dll.sh"

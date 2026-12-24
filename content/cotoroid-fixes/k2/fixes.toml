@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Cotoroid Fixes for KotOR II (ADR-0063, ADR-0064). Empty until the first
+# KotOR II content bug is fixed. Same format as ../k1/fixes.toml; ids are
+# K2FIX-001 on, pre-hooks are scripts/k2fix_<nnn>.nss, and the register is
+# specs/cotoroid-fixes.md.

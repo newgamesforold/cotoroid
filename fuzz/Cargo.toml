@@ -1,0 +1,295 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "cotoroid-formats-fuzz"
+version = "0.0.0"
+edition = "2024"
+authors = ["newgamesforold"]
+license = "GPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+cotoroid-formats = { path = "../crates/cotoroid-formats" }
+cotoroid-core = { path = "../crates/cotoroid-core" }
+cotoroid-assets = { path = "../crates/cotoroid-assets" }
+cotoroid-save = { path = "../crates/cotoroid-save" }
+cotoroid-ncs = { path = "../crates/cotoroid-ncs" }
+cotoroid-rules = { path = "../crates/cotoroid-rules" }
+cotoroid-protocol = { path = "../crates/cotoroid-protocol" }
+serde_json = "1"
+
+# Not part of the main workspace (see `exclude` in the root Cargo.toml).
+[workspace]
+
+[[bin]]
+name = "gff"
+path = "fuzz_targets/gff.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "twoda"
+path = "fuzz_targets/twoda.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "key"
+path = "fuzz_targets/key.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bif"
+path = "fuzz_targets/bif.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "erf"
+path = "fuzz_targets/erf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rim"
+path = "fuzz_targets/rim.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sav_erf"
+path = "fuzz_targets/sav_erf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "save_files"
+path = "fuzz_targets/save_files.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mdl"
+path = "fuzz_targets/mdl.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tlk"
+path = "fuzz_targets/tlk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tpc"
+path = "fuzz_targets/tpc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ncs"
+path = "fuzz_targets/ncs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tga"
+path = "fuzz_targets/tga.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lyt"
+path = "fuzz_targets/lyt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vis"
+path = "fuzz_targets/vis.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bwm"
+path = "fuzz_targets/bwm.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nss"
+path = "fuzz_targets/nss.rs"
+test = false
+doc = false
+bench = false
+
+# Typed GFF views.
+[[bin]]
+name = "git"
+path = "fuzz_targets/git.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ifo"
+path = "fuzz_targets/ifo.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "are"
+path = "fuzz_targets/are.rs"
+test = false
+doc = false
+bench = false
+
+# NCS VM (decode + run with the stub host and a small budget).
+[[bin]]
+name = "ncs_vm"
+path = "fuzz_targets/ncs_vm.rs"
+test = false
+doc = false
+bench = false
+
+# Typed rules tables (2DA bytes -> RulesTables::load_report and calculations).
+[[bin]]
+name = "rules_tables"
+path = "fuzz_targets/rules_tables.rs"
+test = false
+doc = false
+bench = false
+
+# Dialogue, journal, audio headers, lip-sync, sound sets.
+[[bin]]
+name = "dlg"
+path = "fuzz_targets/dlg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jrl"
+path = "fuzz_targets/jrl.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wav"
+path = "fuzz_targets/wav.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "audio"
+path = "fuzz_targets/audio.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lip"
+path = "fuzz_targets/lip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ssf"
+path = "fuzz_targets/ssf.rs"
+test = false
+doc = false
+bench = false
+
+# Scripts that call the world-free engine actions.
+[[bin]]
+name = "ncs_actions"
+path = "fuzz_targets/ncs_actions.rs"
+test = false
+doc = false
+bench = false
+
+# Item templates (UTI).
+[[bin]]
+name = "uti"
+path = "fuzz_targets/uti.rs"
+test = false
+doc = false
+bench = false
+
+# Store templates (UTM).
+[[bin]]
+name = "utm"
+path = "fuzz_targets/utm.rs"
+test = false
+doc = false
+bench = false
+
+# Native Cotoroid save container and payload.
+[[bin]]
+name = "cotoroid_save"
+path = "fuzz_targets/cotoroid_save.rs"
+test = false
+doc = false
+bench = false
+
+# Character creation piece c: LTR name tables.
+[[bin]]
+name = "ltr"
+path = "fuzz_targets/ltr.rs"
+test = false
+doc = false
+bench = false
+
+# Real minigames (ADR-0049 piece 3): the area struct, tracks and hit boxes.
+[[bin]]
+name = "minigame_assets"
+path = "fuzz_targets/minigame_assets.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bik_decode"
+path = "fuzz_targets/bik_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "world_restore"
+path = "fuzz_targets/world_restore.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "texture_convert"
+path = "fuzz_targets/texture_convert.rs"
+test = false
+doc = false
+bench = false

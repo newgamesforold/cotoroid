@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "cotoroid-setup"
+description = "Cotoroid first-run setup: finding and checking the player's KotOR I install, identifying edition and K1CP, the stored install"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cotoroid-core = { workspace = true }
+cotoroid-formats = { workspace = true }
+cotoroid-mods = { workspace = true }
+cotoroid-resources = { workspace = true }
+cotoroid-save = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+ed25519-compact = { workspace = true }
+semver = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+cotoroid-hack = { version = "0.9", path = "../cotoroid-hack" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+proptest = { workspace = true }
+tempfile = { workspace = true }
+zip = { workspace = true }
+
+# Not a simulation crate. The Windows registry and disk-space calls in `sys.rs`
+# are FFI, so the workspace `unsafe_code = "forbid"` cannot be used (`forbid`
+# cannot be locally allowed); `deny` plus one `#[allow]` on that module does it.
+# Everything else mirrors the workspace lint table.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"

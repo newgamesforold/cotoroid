@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The issue form the game's "Report a problem" fills in through the link (ADR-0069). The ids
+# (kind, what, details, files) are the link's query names: change them in step with
+# crates/cotoroid-godot/src/issue_report.rs.
+name: Report from the game
+description: A problem found while playing, sent from the pause menu's Report a problem.
+labels: ["from-game"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Do not paste text from the game's dialogue or files here; describe what you saw instead.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - Something is wrong
+        - Looks wrong
+        - Stuck in the story
+        - Crash or freeze
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what happened, and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Filled in by the game. Keep the Report line, so files added later can be matched to this issue.
+      render: text
+  - type: textarea
+    id: files
+    attributes:
+      label: Files
+      description: Drag the report's zip and screenshot here, from the folder the game opened. A save holds your character, party and progress.

@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://smoke/party_screen_frames.gd" id="1_party_frames"]
+
+[node name="PartyScreenFrames" type="Node"]
+script = ExtResource("1_party_frames")
