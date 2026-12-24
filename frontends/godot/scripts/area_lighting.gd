@@ -196,8 +196,10 @@ const BRIGHTNESS_MAX_GAMMA := 2.0
 const BRIGHTNESS_MIN_GAMMA := 0.23
 # Lights further than this from the camera (beyond their own radius) are off.
 const MAX_LIGHT_DISTANCE := 45.0
-# How much nearer another shadow light must be to take over from the one in use (`shadow_lamp`).
+# How much nearer another sun must be to take over the actors' shadow from the one in use (`shadow_lamp`).
 const SHADOW_LAMP_KEEP := 0.8
+# How far a scene's camera moves in a frame when it cuts (metres).
+const CUT_DISTANCE := 1.5
 # Per effects level: lights lit at once, and lights with shadows.
 const LIGHT_BUDGET := {"off": 0, "low": 4, "fast": 10, "full": 20, "ultra": 32}
 const SHADOW_BUDGET := {"off": 0, "low": 0, "fast": 0, "full": 2, "ultra": 4}
@@ -281,13 +283,20 @@ var _probes: Node
 var _atmosphere: Node
 var _room_probes: Node
 var _shadows: Node
-# The light the actors' real shadow comes from (`shadow_lamp`).
+# What the actors' real shadow comes from: under open sky the sun that reaches them (`shadow_lamp`), or else the near
+# lamps marked as casting shadows ([position, range, light, brightness]), null in an area with no such light.
 var _shadow_lamp: OmniLight3D
+var _shadow_lamps: Variant
+# Where the camera was last frame, and whether a scene held it (`_watch_for_cut`).
+var _eye := Vector3.INF
+var _scene_camera := false
 var _state := {}
 # The lights `_ramp` and `_keep_clear_of_actors` look at until the next reselect (instance id -> light).
 var _live := {}
 # Returns the creature nodes the model lights keep clear of (module.gd), or nothing.
 var _actors_fn := Callable()
+# Returns the node of the character the player controls (module.gd), or nothing.
+var _leader_fn := Callable()
 var _actors: Array = []
 # The surface materials (env maps, bump, water, ...), and the ones built:
 # [{material: ShaderMaterial, opts: Dictionary}].
@@ -624,6 +633,12 @@ func _set_material_mode(material: ShaderMaterial) -> void:
 ## The baked light (linear) of the floor at `at`, or null (scripts/grass.gd).
 func floor_light(at: Vector3) -> Variant:
 	return _probes.floor_light(at) if _probes != null else null
+
+
+## Whether a room's surface is overhead at `at` (the feet): the sky lamp of an area with both streets and houses reaches
+## into the houses too.
+func under_roof(at: Vector3) -> bool:
+	return _probes != null and _probes.under_roof(at)
 
 
 ## A material made elsewhere that draws baked light (`classic`, `lightmap_gain`) follows the lighting mode from now on.
@@ -1379,6 +1394,7 @@ func update(delta: float) -> void:
 		return
 	var rank := _fx_rank()
 	var lit_mode := is_modern() and rank >= 1
+	_watch_for_cut()
 	_timer -= delta
 	if _timer <= 0.0:
 		_timer = RESELECT_SECONDS
@@ -1392,9 +1408,22 @@ func update(delta: float) -> void:
 	_update_flashes(delta)
 	_atmosphere.update(delta, _actors)
 	_room_probes.update()
-	_shadows.update(delta, _actors, _fill, _shadow_lamp if is_instance_valid(_shadow_lamp) else null)
+	_shadows.update(delta, _actors, _fill, _shadow_lamp if is_instance_valid(_shadow_lamp) else null, _shadow_lamps)
 	if _probes != null:
 		_probes.update(delta)
+
+
+# A scene's camera that moves CUT_DISTANCE in a frame has cut to another shot. The player's own never cuts: a wall pushes
+# it that far too, and so does a quick turn.
+func _watch_for_cut() -> void:
+	var held: bool = _world != null and _world.has_method("camera_is_content") and _world.call("camera_is_content")
+	var eye := _camera.global_position
+	_shadows.leader = _leader_fn.call() if not held and _leader_fn.is_valid() else null
+	if (held or _scene_camera) and eye.distance_squared_to(_eye) > CUT_DISTANCE * CUT_DISTANCE:
+		_timer = 0.0
+		_shadows.cut(_actors_fn.call() if _actors_fn.is_valid() else [])
+	_scene_camera = held
+	_eye = eye
 
 
 # The camera's far plane reaches the farthest corner of every HUGE_GROUP mesh in the tree
@@ -1420,6 +1449,11 @@ func fit_camera_far() -> void:
 # keep ACTOR_LIGHT_GAP from; read again at each reselect.
 func set_actor_source(fn: Callable) -> void:
 	_actors_fn = fn
+
+
+# `fn` returns the node of the character the player controls, or null: the actors' shadow is aimed for it.
+func set_leader_source(fn: Callable) -> void:
+	_leader_fn = fn
 
 
 # Every lit model light that lights the actors goes back to its node, then out to
@@ -1459,10 +1493,9 @@ func _keep_clear_of_actors() -> void:
 		light.global_position = Vector3(feet.x + away.x, at.y, feet.z + away.y)
 
 
-## Which of `lamps` ([position, range, light], the ones the content marks as casting shadows) the shadows at
-## `at` come from: the nearest whose range reaches it, null when none does. `held`, the one in use, stays until
-## another is nearer by SHADOW_LAMP_KEEP, so an actor between two lamps does not flicker. An outdoor area's
-## sun is such a light, far off with a range over the whole area. Pure.
+## Which of `lamps` ([position, range, light]) the shadows at `at` come from: the nearest whose range reaches it, null
+## when none does. `held`, the one in use, stays until another is nearer by SHADOW_LAMP_KEEP. It chooses among the suns of
+## an area: the lights the content marks as casting shadows that are far off, with a range over the whole area. Pure.
 static func shadow_lamp(lamps: Array, at: Vector3, held: Object = null) -> Object:
 	var best: Object = null
 	var least := INF
@@ -1484,7 +1517,9 @@ func _reselect(lit_mode: bool) -> void:
 	_actors = _actors_fn.call() if _actors_fn.is_valid() else []
 	var eye := _camera.global_position
 	var candidates: Array = []
-	var casters: Array = []
+	var suns: Array = []
+	var lamps: Array = []
+	var any_caster := false
 	var arriving := 0.0
 	var seen := {}
 	for found in get_tree().get_nodes_in_group(GROUP):
@@ -1496,8 +1531,13 @@ func _reselect(lit_mode: bool) -> void:
 		var st := _light_state(id)
 		st.want = 0.0
 		var lit: Dictionary = light.get_meta("lit")
-		if budget > 0 and lit.get("casts", lit.shadow) and (light.get_parent() as Node3D).is_visible_in_tree():
-			casters.append([light.global_position, light.omni_range, light])
+		if budget > 0 and lit.get("casts", lit.shadow):
+			any_caster = true
+			var node := light.get_parent() as Node3D
+			if node.is_visible_in_tree():
+				# The node's place: the light itself steps aside for a creature (`_keep_clear_of_actors`).
+				(suns if float(lit.range) >= FAR_LAMP_RADIUS else lamps).append([node.global_position, float(lit.range), light,
+						(lit.color as Color).get_luminance() * float(lit.multiplier)])
 		if lit.get("sun", false):
 			# The ground has no other lamp, so a sun is lit in every mode and outside the budget.
 			st.want = 1.0
@@ -1522,8 +1562,11 @@ func _reselect(lit_mode: bool) -> void:
 		if not seen.has(id):
 			_state.erase(id)
 	var focus: Variant = _shadows.focus()
-	_shadow_lamp = shadow_lamp(casters, focus if focus != null else eye,
+	_shadow_lamp = shadow_lamp(suns, focus if focus != null else eye,
 			_shadow_lamp if is_instance_valid(_shadow_lamp) else null)
+	if _shadow_lamp != null and focus != null and under_roof(focus):
+		_shadow_lamp = null
+	_shadow_lamps = lamps if any_caster else null
 	candidates.sort_custom(func(a, b): return a[0] < b[0] if a[0] != b[0] else a[2] < b[2])
 	var chosen := _choose(candidates, budget)
 	var shadow_left := shadow_budget

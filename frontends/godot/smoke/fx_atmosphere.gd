@@ -503,7 +503,7 @@ func _blobs() -> Array:
 	return out
 
 
-# The real shadow comes from the area's shadow light: the sun outdoors, the nearest lamp indoors.
+# The real shadow comes from the area's sun, or from overhead among its lamps, and only eases from one to the other.
 func _check_shadow_direction(light: DirectionalLight3D, cast: ShaderMaterial) -> void:
 	var sun := Node.new()
 	var lamp := Node.new()
@@ -522,29 +522,131 @@ func _check_shadow_direction(light: DirectionalLight3D, cast: ShaderMaterial) ->
 	_check(SHADOWS.shine_from(Vector3(0.0, 9.0, 0.0), Vector3.ZERO).is_equal_approx(Vector3.DOWN), "a lamp overhead shines down")
 	_check(is_equal_approx(rad_to_deg(asin(-SHADOWS.shine_from(Vector3(9.0, 0.1, 0.0), Vector3.ZERO).y)), SHADOWS.MIN_ELEVATION),
 			"a level one is held at the least height")
+	_check_lean()
 	if light == null or cast == null:
 		return
 	var fixed := -light.global_basis.z
+	# A lamp close by, level with the actors, then the sun over it.
+	var lamp_node := _shadow_light(Vector3(-4.0, 1.0, 0.0), 12.0)
+	var steps := _ease_shadow(light, cast)
+	var steep := rad_to_deg(asin(light.global_basis.z.y))
+	_check(steep > SHADOWS.LAMP_ELEVATION - 1.0, "among lamps the shadow is short (%.0f degrees)" % steep)
+	_check(is_equal_approx(snappedf(float(cast.get_shader_parameter("strength")), 0.01), SHADOWS.LAMP_STRENGTH), "and fainter")
+	_check(steps[0] < 5.0 and steps[1] >= SHADOWS.LAMP_STRENGTH - 0.01, "it eases there and never fades out (%s)" % [steps])
+	var sun_node := _shadow_light(Vector3(-400.0, 400.0, 0.0), 5000.0)
+	steps = _ease_shadow(light, cast)
+	var shine := -light.global_basis.z
+	_check(shine.distance_to(Vector3(1.0, -1.0, 0.0).normalized()) < 0.05 and shine.distance_to(fixed) > 0.3,
+			"the shadow falls away from the area's sun, whatever lamp is near (%s)" % shine)
+	_check(absf(float(cast.get_shader_parameter("strength")) - SHADOWS.CAST_STRENGTH) < 0.01, "at the sun's strength")
+	_check(steps[0] < 5.0 and steps[1] >= SHADOWS.LAMP_STRENGTH - 0.01, "it eases there and never fades out (%s)" % [steps])
+	sun_node.visible = false
+	lamp_node.visible = false
+	_ease_shadow(light, cast)
+	_check(light.global_basis.z.y > 0.999, "with every light of the area hidden the shadow lies under the feet")
+	# The player's camera pushed in by a wall, and a frame held up by loading: it only eases.
+	var under := light.global_basis.z
+	lamp_node.visible = true
+	_camera.global_position += Vector3(0.0, 0.0, 3.0)
+	for i in 3:
+		_lighting.update(1.0)
+	_check(rad_to_deg(under.angle_to(light.global_basis.z)) < 6.0, "neither the player's camera nor a long frame makes it jump")
+	# A scene's camera cuts: what would ease is there at once.
+	var world: Variant = _lighting._world
+	var scene := SceneCamera.new()
+	_lighting._world = scene
+	_lighting.update(0.05)
+	_camera.global_position -= Vector3(0.0, 0.0, 3.0)
+	_lighting.update(0.05)
+	var after_cut := light.global_basis.z
+	_ease_shadow(light, cast)
+	_check(after_cut.distance_to(light.global_basis.z) < 0.01 and after_cut.y < 0.99, "after a cut the shadow is where it belongs at once")
+	_lighting._world = world
+	scene.free()
+	_check_focus()
+	sun_node.free()
+	lamp_node.free()
+	_ease_shadow(light, cast)
+	_check((-light.global_basis.z).distance_to(fixed) < 0.01, "in an area with no shadow light it falls as the fill light shines")
+
+
+# The lean of a shadow among lamps: continuous, short, and none where lamps cancel out.
+func _check_lean() -> void:
+	var one := [Vector3(-4.0, 4.0, 0.0), 10.0, null, 1.0]
+	var other := [Vector3(4.0, 4.0, 0.0), 10.0, null, 1.0]
+	_check(SHADOWS.lean_among([], Vector3.ZERO) == Vector2.ZERO, "no lamp in reach: the shadow lies under the feet")
+	_check(SHADOWS.lean_among([one], Vector3.ZERO).x > 0.1, "one lamp leans it away")
+	_check(SHADOWS.lean_among([one, other], Vector3.ZERO).length() < 0.001, "two on opposite sides leave it under the feet")
+	var level := SHADOWS.lean_among([[Vector3(-3.0, 1.0, 0.0), 10.0, null, 1.0]], Vector3.ZERO)
+	_check(is_equal_approx(rad_to_deg(atan(1.0 / level.length())), SHADOWS.LAMP_ELEVATION), "a level lamp leans it no further than the least height")
+	var worst := 0.0
+	var before := SHADOWS.lean_among([one, other], Vector3(-3.0, 0.0, 0.0))
+	for i in range(1, 61):
+		var now := SHADOWS.lean_among([one, other], Vector3(-3.0 + i * 0.1, 0.0, 0.0))
+		worst = maxf(worst, now.distance_to(before))
+		before = now
+	_check(worst < 0.05, "walking from one lamp to the next it never jumps (%.3f)" % worst)
+
+
+# The shadow is aimed for the leader; in a scene for the nearest actor, who stays while another is only a little nearer.
+func _check_focus() -> void:
+	var shadows: Node = _lighting._shadows
+	var a := Node3D.new()
+	var b := Node3D.new()
+	add_child(a)
+	add_child(b)
+	var eye := _camera.global_position
+	shadows._focus_id = 0
+	a.global_position = eye + Vector3(4.0, 0.0, 0.0)
+	b.global_position = eye + Vector3(-5.0, 0.0, 0.0)
+	shadows._pick_near([a, b])
+	_check(shadows.focus() == a.global_position, "the nearest actor is the first in focus")
+	b.global_position = eye + Vector3(-3.0, 0.0, 0.0)
+	shadows._pick_near([a, b])
+	_check(shadows.focus() == a.global_position, "it stays in focus while another is a little nearer")
+	b.global_position = eye + Vector3(-1.0, 0.0, 0.0)
+	shadows._pick_near([a, b])
+	_check(shadows.focus() == b.global_position, "and goes when another is much nearer")
+	shadows.leader = a
+	shadows._pick_near([a, b])
+	_check(shadows.focus() == a.global_position, "the leader has it, whoever is nearer")
+	shadows._pick_near([b])
+	_check(shadows.focus() == b.global_position, "but only where it is one of the actors")
+	shadows.leader = null
+	a.free()
+	b.free()
+
+
+# A world whose content holds the camera.
+class SceneCamera:
+	extends Object
+	func camera_is_content() -> bool:
+		return true
+
+
+# A model light marked as casting shadows.
+func _shadow_light(at: Vector3, reach: float) -> Node3D:
 	var node := Node3D.new()
 	var model_light := OmniLight3D.new()
 	model_light.name = "ModelLight"
-	model_light.omni_range = 5000.0
-	model_light.set_meta("lit", {"energy": 1.0, "scale": 1.0, "color": Color.WHITE, "range": 5000.0, "multiplier": 1.0,
+	model_light.omni_range = reach
+	model_light.set_meta("lit", {"energy": 1.0, "scale": 1.0, "color": Color.WHITE, "range": reach, "multiplier": 1.0,
 			"fit": false, "priority": 1, "dynamic_type": 2, "shadow": true, "fading": false})
 	model_light.add_to_group(AREA_LIGHTING.GROUP)
 	node.add_child(model_light)
 	add_child(node)
-	node.global_position = Vector3(-400.0, 400.0, 0.0)
+	node.global_position = at
+	return node
+
+
+# Eight seconds of the shadow easing: the most it turned in a frame (degrees), and the faintest it was.
+func _ease_shadow(light: DirectionalLight3D, cast: ShaderMaterial) -> Array:
+	var turn := 0.0
 	var faintest := 1.0
-	for i in 40:
+	var before := light.global_basis.z
+	for i in 160:
 		_lighting.update(0.05)
+		turn = maxf(turn, rad_to_deg(before.angle_to(light.global_basis.z)))
 		faintest = minf(faintest, float(cast.get_shader_parameter("strength")))
-	var shine := -light.global_basis.z
-	_check(shine.distance_to(Vector3(1.0, -1.0, 0.0).normalized()) < 0.05 and shine.distance_to(fixed) > 0.3,
-			"the shadow falls away from the area's sun (%s)" % shine)
-	_check(faintest < 0.01 and is_equal_approx(float(cast.get_shader_parameter("strength")), SHADOWS.CAST_STRENGTH),
-			"the old shadow goes before the new one comes")
-	node.free()
-	for i in 40:
-		_lighting.update(0.05)
-	_check((-light.global_basis.z).distance_to(fixed) < 0.01, "with the light gone it falls as the fill light shines")
+		before = light.global_basis.z
+	return [turn, faintest]

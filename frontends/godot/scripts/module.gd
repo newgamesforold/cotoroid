@@ -758,6 +758,7 @@ func _ready() -> void:
 	lighting.attach_probes(probes)
 	probes.setup(Callable(self, "_probe_actors"), camera, lighting, CAMERA_LAYER_ROOM)
 	lighting.set_actor_source(Callable(self, "_probe_actors"))
+	lighting.set_leader_source(Callable(self, "_leader_node"))
 	# Static: it is the setting of every model built from here on.
 	EMITTERS.sprites_visible = _model_sprites
 	_emitter_roots.clear()
@@ -2523,6 +2524,11 @@ func _gait_rate(i: int, anim: Animation, locomotion: bool, st: Dictionary) -> fl
 func _focus() -> int:
 	var leader := world.leader_index()
 	return leader if leader >= 0 else world.player_index()
+
+
+func _leader_node() -> Node3D:
+	var at := _focus()
+	return _nodes[at] if at >= 0 and at < _nodes.size() and is_instance_valid(_nodes[at]) else null
 
 
 func _gait_text(player: int) -> String:
