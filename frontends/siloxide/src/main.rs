@@ -15,7 +15,7 @@ const LONGEST_LOAD: u32 = 100_000;
 
 fn main() -> Result<(), BoxError> {
     let options = Options::parse();
-    let play = Play::new(
+    let mut play = Play::new(
         options.open()?,
         PlayConfig {
             seed: options.seed,
@@ -24,16 +24,21 @@ fn main() -> Result<(), BoxError> {
             record: false,
         },
     );
+    play.config_file.clone_from(&options.config);
     match &options.picture {
         Some(path) => draw(play, path, options.after),
-        None => Ok(siloxide::run(config(), |tree, _| start(tree, play))?),
+        None => Ok(siloxide::run(config(), |tree, fonts| {
+            start(tree, fonts, play)
+        })?),
     }
 }
 
 /// Play for some seconds without a window, and write what is seen then into a file.
 fn draw(play: Play, path: &Path, seconds: f32) -> Result<(), BoxError> {
     let mut game = Headless::new(config(), |context| {
-        Game::new(context, Audio::silent(), |tree, _| start(tree, play))
+        Game::new(context, Audio::silent(), |tree, fonts| {
+            start(tree, fonts, play)
+        })
     })?;
     let mut frames = 0;
     while !game

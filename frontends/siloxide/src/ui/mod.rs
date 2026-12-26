@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Everything that is drawn over the world.
+//!
+//! What is to be seen follows from the core ([`shown`]): a conversation, a store that a script opened, a box that was
+//! searched. Only which page of their own things the player looks at is decided here ([`Screens`]). The widgets are built
+//! again whenever what they show has changed (`follow`), so none of them has to be told.
+
+pub mod character;
+pub mod hud;
+pub mod icons;
+pub mod inventory;
+pub mod journal;
+pub mod level_up;
+pub mod map;
+pub mod party;
+pub mod saves;
+pub mod store;
+pub mod talk;
+pub mod theme;
+
+use cotoroid_protocol::{CommandId, EntityId};
+use siloxide::prelude::*;
+
+use crate::area::View;
+use crate::play::Play;
+use crate::saving::Reading;
+use theme::HEIGHT;
+
+/// A page that the player opens and closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Pause,
+    Save,
+    Load,
+    Inventory,
+    Character,
+    LevelUp,
+    Abilities,
+    Journal,
+    Log,
+    Map,
+}
+
+/// The pages that have a key of their own.
+const KEYS: [(&str, Page); 6] = [
+    ("open_inventory", Page::Inventory),
+    ("open_character", Page::Character),
+    ("open_journal", Page::Journal),
+    ("open_abilities", Page::Abilities),
+    ("open_log", Page::Log),
+    ("open_map", Page::Map),
+];
+
+/// What the player looks at. A resource of the tree.
+#[derive(Debug, Default)]
+pub struct Screens {
+    page: Option<Page>,
+    /// Whose things the pages show: the leader's, unless someone else was chosen.
+    pub member: Option<EntityId>,
+    /// The last thing that did not work, for the foot of the page.
+    pub message: String,
+    pub level_up: level_up::Choices,
+    /// The level that the core was asked for, until it has answered.
+    pub level_up_sent: Option<CommandId>,
+    pub picks: party::Picks,
+}
+
+impl Screens {
+    #[must_use]
+    pub fn page(&self) -> Option<Page> {
+        self.page
+    }
+}
+
+/// What is over the world now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    /// The area is being read.
+    Loading,
+    /// Nothing but the game itself.
+    World,
+    Talk,
+    Store,
+    Container,
+    PartySelection,
+    Over,
+    Page(Page),
+}
+
+/// What is to be shown over the world.
+#[must_use]
+pub fn shown(tree: &Tree) -> Shown {
+    let (Some(play), Some(screens)) = (tree.resource::<Play>(), tree.resource::<Screens>()) else {
+        return Shown::Loading;
+    };
+    let stepper = &play.stepper;
+    let is_reading = tree.resource::<Reading>().is_some();
+    if is_reading || !tree.resource::<View>().is_some_and(|view| view.ready) {
+        return Shown::Loading;
+    }
+    // A game that is over can still be exchanged for one that was saved.
+    if let Some(page @ (Page::Load | Page::Pause)) = screens.page {
+        return Shown::Page(page);
+    }
+    if stepper.player_dead() || stepper.game_ended() {
+        Shown::Over
+    } else if stepper.party_screen_open() {
+        Shown::PartySelection
+    } else if stepper.dialogue_active() {
+        Shown::Talk
+    } else if stepper.store_shown().is_some() {
+        Shown::Store
+    } else if stepper.container_shown().is_some() {
+        Shown::Container
+    } else {
+        screens.page.map_or(Shown::World, Shown::Page)
+    }
+}
+
+/// Look at a page, or at none.
+pub fn open(tree: &mut Tree, page: Option<Page>) {
+    if let Some(screens) = tree.resource_mut::<Screens>() {
+        screens.page = page;
+        screens.message.clear();
+    }
+    if let Some(play) = tree.resource_mut::<Play>() {
+        // The world stands still meanwhile.
+        play.stepper.set_inventory_open(page.is_some());
+    }
+}
+
+/// Do something with the game that is being played.
+pub fn with_play<R: Default>(tree: &mut Tree, act: impl FnOnce(&mut Play) -> R) -> R {
+    tree.resource_mut::<Play>().map(act).unwrap_or_default()
+}
+
+/// Say why something did not work.
+pub fn complain(tree: &mut Tree, why: impl std::fmt::Display) {
+    let why = why.to_string();
+    log::warn!("{why}");
+    if let Some(screens) = tree.resource_mut::<Screens>() {
+        screens.message = why;
+    }
+}
+
+/// Whose things the pages show.
+#[must_use]
+pub fn member(tree: &Tree) -> Option<EntityId> {
+    let play = tree.resource::<Play>()?;
+    let chosen = tree.resource::<Screens>()?.member;
+    let party = play.stepper.party_members();
+    let is_here = |id: &EntityId| party.iter().any(|member| member.actor == *id);
+    chosen.filter(is_here).or_else(|| play.stepper.leader_id())
+}
+
+/// Add the interface over the world.
+pub fn install(tree: &mut Tree, fonts: &mut Fonts, parent: NodeId) -> Result<(), BoxError> {
+    tree.set_theme(theme::theme(fonts)?);
+    tree.insert_resource(icons::Icons::default());
+    tree.insert_resource(Screens::default());
+    let root = tree.add(
+        parent,
+        plain().name("interface").fill().mouse(MouseFilter::Ignore),
+    );
+    tree.attach(root, Interface);
+    hud::spawn(tree, root);
+    tree.add(
+        root,
+        follow(shown, |tree, shown| screen(tree, *shown))
+            .fill()
+            .mouse(MouseFilter::Ignore),
+    );
+    Ok(())
+}
+
+fn screen(tree: &mut Tree, shown: Shown) -> Child {
+    match shown {
+        Shown::Loading => hud::loading().into(),
+        Shown::World => plain().fill().untouchable().into(),
+        Shown::Talk => talk::panel().into(),
+        Shown::Store => store::screen().into(),
+        Shown::Container => inventory::container().into(),
+        Shown::PartySelection => party::screen(tree).into(),
+        Shown::Over => saves::over().into(),
+        Shown::Page(page) => match page {
+            Page::Pause => saves::pause().into(),
+            Page::Save => saves::save(tree).into(),
+            Page::Load => saves::load(tree).into(),
+            Page::Inventory => inventory::screen().into(),
+            Page::Character => character::screen().into(),
+            Page::LevelUp => level_up::screen(tree).into(),
+            Page::Abilities => character::abilities().into(),
+            Page::Journal => journal::screen().into(),
+            Page::Log => journal::log().into(),
+            Page::Map => map::screen(tree).into(),
+        },
+    }
+}
+
+/// Opens and closes the pages with their keys, and keeps the size of the letters in proportion to the window.
+#[derive(Debug)]
+struct Interface;
+
+impl Behavior for Interface {
+    fn process(&mut self, tree: &mut Tree, _: NodeId, _: f32) {
+        let height = tree
+            .resource::<Window>()
+            .map_or(HEIGHT, |window| window.size().y);
+        let scale = height / HEIGHT;
+        if (tree.ui_scale() - scale).abs() > 0.001 {
+            tree.set_ui_scale(scale);
+        }
+        saves::finish(tree);
+        level_up::finish(tree);
+        let shown = shown(tree);
+        // What was open when a conversation began does not come back after it.
+        let page = tree.resource::<Screens>().and_then(Screens::page);
+        if page.is_some() && !matches!(shown, Shown::Page(_) | Shown::Loading) {
+            open(tree, None);
+        }
+        let Some(input) = tree.resource::<Input>() else {
+            return;
+        };
+        let closes = input.actions.pressed("close_panel");
+        let opened = KEYS
+            .iter()
+            .find(|(key, _)| input.actions.pressed(key))
+            .map(|(_, page)| *page);
+        let (saves, loads) = (
+            input.actions.pressed("quick_save"),
+            input.actions.pressed("quick_load"),
+        );
+        let takes_all = input.actions.pressed("loot_take_all");
+        match shown {
+            Shown::World if closes => open(tree, Some(Page::Pause)),
+            Shown::World if opened.is_some() => open(tree, opened),
+            Shown::World if saves => saves::quick_save(tree),
+            Shown::World | Shown::Over if loads => saves::quick_load(tree),
+            Shown::Page(page) if closes => open(tree, before(page)),
+            Shown::Page(page) if opened == Some(page) => open(tree, None),
+            // A name may be being typed there.
+            Shown::Page(page) if opened.is_some() && page != Page::Save => open(tree, opened),
+            Shown::Container if closes => {
+                with_play(tree, |play| _ = play.stepper.close_container())
+            }
+            Shown::Container if takes_all => with_play(tree, |play| _ = play.stepper.take_all()),
+            Shown::Store if closes => with_play(tree, |play| _ = play.stepper.close_store()),
+            _ => {}
+        }
+    }
+}
+
+/// Where one is after leaving a page.
+fn before(page: Page) -> Option<Page> {
+    match page {
+        Page::Save | Page::Load => Some(Page::Pause),
+        Page::LevelUp => Some(Page::Character),
+        _ => None,
+    }
+}
+
+/// A page that covers the world: a title, what belongs beside it, the content and a foot.
+fn workspace(title: &str, beside: impl Into<Child>, content: impl Into<Child>) -> Element<Panel> {
+    let head = row()
+        .gap(16.0)
+        .child(label(title).uppercase().style("Heading"))
+        .child(row().expand_x().align_y(Align::Center).child(beside));
+    let message = follow(
+        |tree| {
+            tree.resource::<Screens>()
+                .map(|screens| screens.message.clone())
+                .unwrap_or_default()
+        },
+        |_, message| label(message).style("Error"),
+    );
+    let content = margin(0.0).expand().child(content);
+    panel()
+        .style("Frame")
+        .place(Place::Full, 40.0)
+        .mouse(MouseFilter::Stop)
+        .child(
+            column()
+                .gap(12.0)
+                .child(head)
+                .child(separator(Axis::X))
+                .child(content)
+                .child(message),
+        )
+}
+
+/// A framed box in the middle, in front of a darkened world.
+fn modal(style: &str, width: f32, content: Element<Column>) -> Element<Center> {
+    center()
+        .fill()
+        .mouse(MouseFilter::Stop)
+        .draw(|_, _, painter| {
+            let everything = painter.rect();
+            painter
+                .canvas
+                .fill_rect(everything, Color::rgba(0, 0, 0, 150));
+        })
+        .child(panel().style(style).min_width(width).child(content))
+}
+
+/// A button that closes the page.
+fn close_button() -> Element<Button> {
+    button("Close")
+        .style("Choice")
+        .on_press(|tree, _| open(tree, None))
+}
+
+/// The party, to choose whose things are shown.
+fn members() -> Element<Follow> {
+    follow(
+        |tree| {
+            let play = tree.resource::<Play>()?;
+            let chosen = member(tree);
+            let party = play.stepper.party_members().into_iter();
+            let names = party.map(|member| {
+                (
+                    member.actor,
+                    hud::name_of(play, member.actor),
+                    chosen == Some(member.actor),
+                )
+            });
+            Some(names.collect::<Vec<_>>())
+        },
+        |_, party| {
+            row()
+                .gap(6.0)
+                .children(party.iter().flatten().map(|(id, name, is_chosen)| {
+                    let id = *id;
+                    button(name)
+                        .style("Row")
+                        .toggle()
+                        .on_if(*is_chosen)
+                        .name(name)
+                        .on_press(move |tree, _| {
+                            if let Some(screens) = tree.resource_mut::<Screens>() {
+                                screens.member = Some(id);
+                            }
+                        })
+                }))
+        },
+    )
+}
+
+/// A name and what belongs to it, at the two ends of a line.
+fn fact(name: &str, value: &str) -> Element<Row> {
+    row()
+        .child(label(name).style("Faint").expand_x())
+        .child(label(value))
+}
+
+/// A small heading over a part of a page.
+fn section_title(text: &str) -> Element<Label> {
+    label(text).uppercase().style("Section")
+}

@@ -4,24 +4,38 @@
 //! [`Play`] is a resource of the tree. The area scene moves it on once a frame; screens read it and hand it the
 //! player's commands. Nothing here decides what happens in the game: that is the core's.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use cotoroid_assets::audio::AudioCache;
 use cotoroid_core::DeferredContent;
+use cotoroid_core::world_save::SaveInfo;
 use cotoroid_frontend::audio_runtime::{AudioRuntime, ScheduledAudio};
 use cotoroid_frontend::input::ClassicController;
 use cotoroid_frontend::kept_loader::{KeptJob, KeptLoader};
 use cotoroid_frontend::play_clock::PlayClock;
 use cotoroid_frontend::session::{AudioResources, ModuleSession};
+use cotoroid_frontend::session_save::SaveOrigin;
 use cotoroid_frontend::stepper::{StepBatch, Stepper, StepperConfig};
 use cotoroid_protocol::{CoreEvent, EntityId, ModuleView};
 use glam::Vec3;
 
+/// What decides whose portrait someone has: their template, their looks, and whether they are the player.
+type Face = (Option<String>, i32, bool);
+
 /// A game in progress.
 pub struct Play {
     pub stepper: Stepper,
+    /// Counts the games that were begun or loaded since the program started, so that one can tell them apart.
+    pub game: u64,
+    pub config: PlayConfig,
+    /// The configuration file, if it is not where it is usually found.
+    pub config_file: Option<PathBuf>,
+    /// What a save says about the content, and which saves this game goes on from.
+    pub save_info: SaveInfo,
+    pub save_origin: SaveOrigin,
     /// The keys that steer, and what was last sent for them.
     pub controller: ClassicController,
     pub play_clock: PlayClock,
@@ -39,8 +53,12 @@ pub struct Play {
     /// The sounds of placed sound objects that began in the last frame.
     pub sounds: Vec<ScheduledAudio>,
     audio_runtime: AudioRuntime,
+    /// The portraits that were looked up, because that takes reading a file.
+    portraits: RefCell<BTreeMap<Face, Option<String>>>,
     /// The modules visited earlier, which are still being read in.
     kept: Option<KeptJob>,
+    /// Why they could not be read. Nothing can be saved then.
+    kept_failure: Option<String>,
 }
 
 impl std::fmt::Debug for Play {
@@ -85,9 +103,15 @@ impl Play {
         stepper.set_combat_fx(session.combat_fx);
         stepper.set_credits(session.credits);
         stepper.set_hold_clock_for_screens(config.hold_clock);
+        let play_clock = PlayClock::starting_now(session.origin.play_seconds);
         let mut play = Self {
+            game: 0,
+            config,
+            config_file: None,
+            save_info: session.save_info,
+            save_origin: session.origin,
             controller: ClassicController::new(),
-            play_clock: PlayClock::starting_now(session.origin.play_seconds),
+            play_clock,
             cache_dir: session.cache_dir,
             models: session.models,
             audio: session.audio,
@@ -97,11 +121,33 @@ impl Play {
             events: Vec::new(),
             sounds: Vec::new(),
             audio_runtime: AudioRuntime::default(),
+            portraits: RefCell::default(),
             kept,
+            kept_failure: None,
             stepper,
         };
         play.enter_module();
         play
+    }
+
+    /// Go on with another game, such as one that was saved.
+    pub fn replace(&mut self, session: ModuleSession) {
+        let mut next = Self::new(session, self.config);
+        next.game = self.game + 1;
+        next.config_file = self.config_file.take();
+        next.stepper
+            .continue_item_serial(self.stepper.item_serial());
+        *self = next;
+    }
+
+    /// A save needs what is still being read of the modules visited earlier.
+    pub fn wait_for_kept(&mut self) -> Result<(), String> {
+        if let Some(job) = &self.kept {
+            // What went wrong is kept by `finish_kept`.
+            _ = job.loader().wait();
+        }
+        self.finish_kept();
+        self.kept_failure.clone().map_or(Ok(()), Err)
     }
 
     /// Start the sound objects of the module that the world is in now.
@@ -143,6 +189,27 @@ impl Play {
         batch
     }
 
+    /// What a sound object plays first when it begins.
+    pub fn start_sound(&mut self, entity: EntityId) -> Option<ScheduledAudio> {
+        self.audio_runtime.start(entity, self.stepper.tick().0)
+    }
+
+    /// Whether a sound object goes on playing.
+    pub fn set_sound_active(&mut self, entity: EntityId, active: bool) {
+        self.audio_runtime.set_active(entity, active);
+    }
+
+    /// A sound object plays something that lasts some ticks. When the next one is due depends on that.
+    pub fn sound_started(&mut self, entity: EntityId, ticks: u64, resource: usize) {
+        self.audio_runtime
+            .playback_started(entity, self.stepper.tick().0, ticks, resource);
+    }
+
+    /// What a sound object was to play at a tick cannot be played.
+    pub fn sound_failed(&mut self, entity: EntityId, tick: u64, resource: usize) {
+        self.audio_runtime.playback_failed(entity, tick, resource);
+    }
+
     fn finish_kept(&mut self) {
         let Some(loader) = self.kept.as_ref().map(|job| Arc::clone(job.loader())) else {
             return;
@@ -161,9 +228,29 @@ impl Play {
             Err(error) => {
                 let text = format!("the modules visited earlier could not be read: {error}");
                 log::error!("{text}");
+                self.kept_failure = Some(text.clone());
                 self.failure = Some(text);
             }
         }
+    }
+
+    /// The name of the picture of a face, as `Stepper::portrait_source` describes it.
+    #[must_use]
+    pub fn portrait(
+        &self,
+        template: Option<String>,
+        looks: i32,
+        is_player: bool,
+    ) -> Option<String> {
+        let face = (template, looks, is_player);
+        if let Some(known) = self.portraits.borrow().get(&face) {
+            return known.clone();
+        }
+        let template = face.0.as_deref();
+        let own = template.and_then(|template| self.audio.template_face(template)?.portrait);
+        let name = own.or_else(|| self.audio.portrait_of_appearance(looks, is_player));
+        self.portraits.borrow_mut().insert(face, name.clone());
+        name
     }
 
     #[must_use]

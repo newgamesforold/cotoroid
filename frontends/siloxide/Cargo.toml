@@ -26,6 +26,7 @@ cotoroid-core = { path = "../../crates/cotoroid-core" }
 cotoroid-frontend = { path = "../../crates/cotoroid-frontend" }
 cotoroid-protocol = { path = "../../crates/cotoroid-protocol" }
 cotoroid-resources = { path = "../../crates/cotoroid-resources" }
+cotoroid-save = { path = "../../crates/cotoroid-save" }
 clap = { version = "4", features = ["derive"] }
 glam = "0.30"
 log = "0.4"
@@ -34,6 +35,8 @@ serde_json = "1"
 
 [dev-dependencies]
 cotoroid-formats = { path = "../../crates/cotoroid-formats" }
+cotoroid-ncs = { path = "../../crates/cotoroid-ncs" }
+cotoroid-rules = { path = "../../crates/cotoroid-rules" }
 tempfile = "3"
 
 [lints.rust]

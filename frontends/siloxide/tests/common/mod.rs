@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The synthetic module as a game on this frontend.
 
+// Each file of tests uses some of it.
+#![allow(dead_code)]
+
 pub mod hall;
 
 use std::collections::BTreeMap;
@@ -10,6 +13,8 @@ use std::path::PathBuf;
 use cotoroid_assets::fixture::rgba8_dds;
 use cotoroid_assets::model::{ModelOptions, convert_model};
 use cotoroid_core::synthetic::{SYNTHETIC_MODULE, module_files};
+use cotoroid_formats::dlg::{Dlg, DlgLink, DlgNode};
+use cotoroid_formats::gff::{FileType, Gff, LocString, LocSubstring, ResRef, Struct, Value};
 use cotoroid_formats::mdl::Mdl;
 use cotoroid_formats::twoda::TwoDa;
 use cotoroid_siloxide::area::View;
@@ -20,17 +25,66 @@ use siloxide::prelude::*;
 use siloxide::testing::Robot;
 use tempfile::TempDir;
 
+/// How fast the sound is, in samples a second.
+const RATE: u32 = 48_000;
+/// What scripts can call, as the core's own tests have it.
+const NSS: &[u8] =
+    include_bytes!("../../../../crates/cotoroid-core/tests/fixtures/synthetic_world.nss");
+
 /// The files of the module and their asset cache, in a folder that goes away with it.
 pub struct Content {
     dir: TempDir,
     /// The player's row of `appearance.2da`.
     looks: &'static str,
+    class: Option<String>,
+    /// How large the picture is. Drawn by the processor, a small one saves most of the time.
+    pub size: Vec2,
 }
 
 impl Content {
     /// The module as the core's own tests use it. Its models have no surfaces, so there is nothing to see.
     pub fn new() -> Result<Self, BoxError> {
         Self::with(module_files().into_iter().collect(), &[], "")
+    }
+
+    /// The module with someone who talks, beside the player, and with something that hums.
+    pub fn talk() -> Result<Self, BoxError> {
+        let mut files: BTreeMap<String, Vec<u8>> = module_files().into_iter().collect();
+        let mut place = Gff::parse(files.get("syn_area.git").ok_or("there is no .git")?)?;
+        let creatures = field(&mut place.root, "Creature List");
+        let Some(Value::List(creatures)) = creatures else {
+            return Err("nobody is there".into());
+        };
+        for (name, value) in [("XPosition", 2.0), ("YPosition", 1.0), ("ZPosition", 0.0)] {
+            *field(&mut creatures[0], name).ok_or("a creature is nowhere")? = Value::Float(value);
+        }
+        files.insert("syn_area.git".to_owned(), place.to_bytes()?);
+
+        let mut person = Gff::parse(files.get("syn_c.utc").ok_or("there is no .utc")?)?;
+        person
+            .root
+            .push("Conversation", Value::ResRef(ResRef::new("syn_dlg")));
+        files.insert("syn_c.utc".to_owned(), person.to_bytes()?);
+        // Nobody can do anything with anything in a module without a list of what scripts can call.
+        files.insert("nwscript.nss".to_owned(), NSS.to_vec());
+        files.insert("syn_dlg.dlg".to_owned(), conversation().to_bytes()?);
+
+        let mut hum = Gff::new(FileType(*b"UTS "));
+        hum.root
+            .push("TemplateResRef", Value::ResRef(ResRef::new("syn_s")));
+        for field in ["Active", "Continuous", "Looping"] {
+            hum.root.push(field, Value::Byte(1));
+        }
+        hum.root.push("Volume", Value::Byte(127));
+        let mut sound = Struct::default();
+        sound.push("Sound", Value::ResRef(ResRef::new("syn_hum")));
+        hum.root.push("Sounds", Value::List(vec![sound]));
+        files.insert("syn_s.uts".to_owned(), hum.to_bytes()?);
+        let hum: Vec<_> = (0..RATE / 4)
+            .map(|place| [if place / 50 % 2 == 0 { 0.5 } else { -0.5 }; 2])
+            .collect();
+        files.insert("syn_hum.wav".to_owned(), Sound::to_wav(RATE, &hum));
+        Self::with(files, &[], "")
     }
 
     /// The module with things to look at. The player has a body, a head and a companion of the same looks.
@@ -71,6 +125,20 @@ impl Content {
         )?;
         table("heads", &["label", "head"], &[&["0", hall::HEAD]])?;
         Self::with(files, &hall::pictures(), "1")
+    }
+
+    /// Where the saves go.
+    pub fn saves(&self) -> PathBuf {
+        self.dir.path().join("saves")
+    }
+
+    /// A module of the core's own tests, and what the player can do at first, such as `beta:1`.
+    pub fn of(files: Vec<(String, Vec<u8>)>, class: Option<&str>) -> Result<Self, BoxError> {
+        let content = Self::with(files.into_iter().collect(), &[], "")?;
+        Ok(Self {
+            class: class.map(str::to_owned),
+            ..content
+        })
     }
 
     fn with(
@@ -115,9 +183,21 @@ impl Content {
             );
         }
         let format = "cotoroid-asset-cache-index/1";
+        let folder = |name: &str| serde_json::json!(dir.path().join(name));
+        let paths = format!(
+            "lab_root = {}\ncotoroid_saves = {}\n",
+            folder("lab"),
+            folder("saves")
+        );
+        fs::write(dir.path().join("paths.toml"), paths)?;
         let index = serde_json::json!({ "format": format, "models": known, "textures": seen });
         fs::write(cache.join("index.json"), serde_json::to_vec(&index)?)?;
-        Ok(Self { dir, looks })
+        Ok(Self {
+            dir,
+            looks,
+            class: None,
+            size: Vec2::new(480.0, 270.0),
+        })
     }
 
     pub fn options(&self) -> Options {
@@ -125,6 +205,7 @@ impl Content {
         Options {
             module: SYNTHETIC_MODULE.to_owned(),
             pc_appearance: self.looks.to_owned(),
+            pc_class: self.class.iter().cloned().collect(),
             content: folder("content"),
             cache: folder("cache"),
             ..Options::default()
@@ -139,19 +220,23 @@ impl Content {
             hold_clock: true,
             record: true,
         };
-        self.game_with(play)
+        self.game_with(play, Audio::silent())
     }
 
-    pub fn game_with(&self, config_of_play: PlayConfig) -> Result<Headless<Game>, BoxError> {
-        let play = Play::new(self.options().open()?, config_of_play);
-        // Drawn by the processor, a small picture saves most of the time.
+    fn game_with(
+        &self,
+        config_of_play: PlayConfig,
+        audio: Audio,
+    ) -> Result<Headless<Game>, BoxError> {
+        let mut play = Play::new(self.options().open()?, config_of_play);
+        play.config_file = Some(self.dir.path().join("paths.toml"));
         let config = Config {
-            size: Vec2::new(480.0, 270.0),
+            size: self.size,
             min_size: None,
             ..config()
         };
         Ok(Headless::new(config, |context| {
-            Game::new(context, Audio::silent(), |tree, _| start(tree, play))
+            Game::new(context, audio, |tree, fonts| start(tree, fonts, play))
         })?)
     }
 
@@ -163,7 +248,8 @@ impl Content {
             hold_clock: true,
             record: false,
         };
-        let mut robot = Robot::with(self.game_with(play)?)?;
+        let (audio, sound) = Audio::offline(RATE);
+        let mut robot = Robot::with_sound(self.game_with(play, audio)?, sound)?;
         robot.patience = std::time::Duration::from_secs(20);
         robot.wait_until("the area", |robot| {
             robot
@@ -172,5 +258,49 @@ impl Content {
                 .is_some_and(|view| view.ready)
         })?;
         Ok(robot)
+    }
+}
+
+fn field<'a>(of: &'a mut Struct, name: &str) -> Option<&'a mut Value> {
+    of.fields
+        .iter_mut()
+        .find(|field| field.label == name)
+        .map(|field| &mut field.value)
+}
+
+/// Someone asks something, and one can answer in two ways.
+fn conversation() -> Dlg {
+    let text = |text: &str| {
+        let substrings = vec![LocSubstring {
+            id: 0,
+            text: text.to_owned(),
+        }];
+        Some(LocString {
+            strref: None,
+            substrings,
+        })
+    };
+    let to = |index: u32| DlgLink {
+        index: Some(index),
+        ..DlgLink::default()
+    };
+    let entry = |words: &str, answers: &[u32]| DlgNode {
+        text: text(words),
+        reply_links: Some(answers.iter().map(|index| to(*index)).collect()),
+        ..DlgNode::default()
+    };
+    let reply = |words: &str, next: &[u32]| DlgNode {
+        text: text(words),
+        entry_links: Some(next.iter().map(|index| to(*index)).collect()),
+        ..DlgNode::default()
+    };
+    Dlg {
+        entries: vec![
+            entry("Is anyone there?", &[0, 1]),
+            entry("Then come closer.", &[1]),
+        ],
+        replies: vec![reply("I am.", &[1]), reply("Farewell.", &[])],
+        starting: vec![to(0)],
+        ..Dlg::default()
     }
 }

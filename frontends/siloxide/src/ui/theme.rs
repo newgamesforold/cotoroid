@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! How the interface looks: the colours, letters and boxes with cut corners of `specs/ui-design-language.md`.
+//! No picture of the game is used for it; everything is drawn.
+
+use siloxide::canvas::{Canvas, FontId, Fonts, Rect, Sides};
+use siloxide::prelude::*;
+use siloxide::ui::{Metric, Piece, State, Style, StyleBox};
+
+pub const PANEL: Color = Color::rgba(8, 17, 28, 219);
+pub const DEEP: Color = Color::rgba(5, 10, 19, 235);
+pub const LINE: Color = Color::rgb(51, 107, 148);
+pub const CYAN: Color = Color::rgb(102, 219, 255);
+pub const STEEL: Color = Color::rgb(128, 163, 194);
+pub const GOLD: Color = Color::rgb(255, 204, 92);
+pub const TEXT: Color = Color::rgb(224, 240, 255);
+pub const DIM: Color = Color::rgb(128, 156, 184);
+pub const GOOD: Color = Color::rgb(128, 255, 179);
+pub const WARN: Color = Color::rgb(255, 184, 77);
+pub const ERROR: Color = Color::rgb(255, 122, 107);
+pub const HP: Color = Color::rgb(115, 230, 140);
+pub const FP: Color = Color::rgb(102, 179, 255);
+const CHOSEN: Color = Color::rgba(51, 38, 10, 235);
+const HOVER: Color = Color::rgba(15, 36, 56, 242);
+const REST: Color = Color::rgba(10, 23, 38, 230);
+const PRIMARY: Color = Color::rgba(20, 69, 97, 240);
+
+/// The size of ordinary letters, in units of the interface.
+pub const SIZE: f32 = 15.0;
+/// How high the window is, in units of the interface, whatever its size in pixels.
+pub const HEIGHT: f32 = 54.0 * SIZE;
+
+/// The corners of a box of which the top left and the bottom right are cut off.
+fn cut(rect: Rect, by: f32) -> [Vec2; 6] {
+    let by = by.min(rect.size().min_element() / 2.0);
+    let Rect { min, max } = rect;
+    [
+        Vec2::new(min.x + by, min.y),
+        Vec2::new(max.x, min.y),
+        Vec2::new(max.x, max.y - by),
+        Vec2::new(max.x - by, max.y),
+        Vec2::new(min.x, max.y),
+        Vec2::new(min.x, min.y + by),
+    ]
+}
+
+/// Draw a box with cut corners.
+pub fn draw_box(canvas: &mut Canvas, rect: Rect, by: f32, fill: Color, line: Color) {
+    canvas.fill_polygon(&cut(rect, by), fill);
+    if line.a > 0 {
+        // In a small window a line is thinner than a pixel. With hard edges it would miss some of them.
+        canvas.set_antialias(true);
+        canvas.stroke_polygon(&cut(rect.inset(0.5), by), 1.0, line);
+        canvas.set_antialias(false);
+    }
+}
+
+fn boxed(fill: Color, line: Color, by: f32, margin: Sides<f32>) -> StyleBox {
+    StyleBox::drawn(margin, move |canvas, rect| {
+        draw_box(canvas, rect, by, fill, line);
+    })
+}
+
+fn bar(color: Color) -> Style {
+    let zero = Sides::all(0.0);
+    Style::of("Progress")
+        .with_box(
+            Piece::Track,
+            State::Normal,
+            boxed(DEEP, Color::TRANSPARENT, 0.0, zero),
+        )
+        .with_box(
+            Piece::Fill,
+            State::Normal,
+            boxed(color, Color::TRANSPARENT, 0.0, zero),
+        )
+}
+
+/// The theme, and the fonts for it.
+pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
+    let mut add = |bytes: &[u8]| -> Result<FontId, BoxError> { Ok(fonts.add(bytes.to_vec())?) };
+    let font = add(include_bytes!("../../../godot/fonts/Saira.ttf"))?;
+    let italic = add(include_bytes!("../../../godot/fonts/SairaItalic.ttf"))?;
+    let mono = add(include_bytes!("../../../godot/fonts/JetBrainsMono.ttf"))?;
+    let (medium, bold) = (
+        fonts.with_weight(font, 600.0),
+        fonts.with_weight(font, 700.0),
+    );
+
+    let none = Color::TRANSPARENT;
+    let mut theme = Theme::plain(fonts, font, SIZE);
+    let base = std::mem::take(theme.base_mut());
+    *theme.base_mut() = base.text(TEXT).bold_font(bold).italic_font(italic).color(
+        Piece::Text,
+        State::Disabled,
+        DIM.with_alpha(150),
+    );
+
+    let pad = Sides::symmetric(14.0, 6.0);
+    let button = Style::of("Button")
+        .font(medium)
+        .text(TEXT)
+        .color(Piece::Text, State::Hover, Color::WHITE)
+        .color(Piece::Text, State::Pressed, GOLD)
+        .color(Piece::Text, State::Disabled, DIM.with_alpha(150))
+        .body(State::Normal, boxed(REST, LINE, 7.0, pad))
+        .body(State::Hover, boxed(HOVER, CYAN, 7.0, pad))
+        .body(State::Pressed, boxed(CHOSEN, GOLD, 7.0, pad))
+        .body(State::HoverPressed, boxed(CHOSEN, GOLD, 7.0, pad))
+        .body(
+            State::Disabled,
+            boxed(REST.with_alpha(120), LINE.with_alpha(90), 7.0, pad),
+        )
+        .body(State::Focus, boxed(none, CYAN, 7.0, pad));
+    theme.set("Choice", button.clone());
+    theme.set(
+        "Primary",
+        Style::of("Choice")
+            .body(State::Normal, boxed(PRIMARY, CYAN, 7.0, pad))
+            .body(State::Hover, boxed(PRIMARY.shaded(1.4), CYAN, 7.0, pad)),
+    );
+    // An entry of a list: a line of its own is only drawn once it matters.
+    let slim = Sides::symmetric(10.0, 4.0);
+    theme.set(
+        "Row",
+        Style::of("Choice")
+            .font(font)
+            .body(State::Normal, boxed(REST.with_alpha(110), none, 5.0, slim))
+            .body(State::Hover, boxed(HOVER, LINE, 5.0, slim))
+            .body(State::Pressed, boxed(CHOSEN, GOLD, 5.0, slim))
+            .body(State::HoverPressed, boxed(CHOSEN, GOLD, 5.0, slim))
+            .body(State::Disabled, boxed(REST.with_alpha(60), none, 5.0, slim))
+            .body(State::Focus, boxed(none, CYAN, 5.0, slim)),
+    );
+    let tight = Sides::all(3.0);
+    theme.set(
+        "Slot",
+        Style::of("Choice")
+            .size(SIZE * 0.8)
+            .body(State::Normal, boxed(REST, LINE, 5.0, tight))
+            .body(State::Hover, boxed(HOVER, CYAN, 5.0, tight))
+            .body(State::Pressed, boxed(CHOSEN, GOLD, 5.0, tight))
+            .body(
+                State::Disabled,
+                boxed(REST.with_alpha(110), LINE.with_alpha(70), 5.0, tight),
+            ),
+    );
+
+    let framed = |fill, line, margin| {
+        Style::of("Panel").body(State::Normal, boxed(fill, line, 13.0, Sides::all(margin)))
+    };
+    theme.set("Frame", framed(PANEL, LINE, 16.0));
+    theme.set("Card", framed(DEEP, LINE.with_alpha(120), 12.0));
+    theme.set("Small", framed(PANEL, LINE.with_alpha(150), 8.0));
+    theme.set("Alarm", framed(DEEP, ERROR, 24.0));
+    theme.set("Terminal", framed(Color::rgba(2, 14, 14, 242), CYAN, 24.0));
+
+    let words =
+        |size: f32, color: Color| Style::of("Label").size((SIZE * size).round()).text(color);
+    theme.set(
+        "Heading",
+        words(1.9, TEXT).font(medium).metric(Metric::GlyphGap, 3.0),
+    );
+    theme.set("Name", words(1.4, GOLD).font(bold));
+    theme.set("Value", words(1.8, TEXT).font(bold));
+    theme.set(
+        "Section",
+        words(0.87, CYAN).font(medium).metric(Metric::GlyphGap, 1.5),
+    );
+    theme.set("Faint", words(0.85, DIM));
+    theme.set(
+        "Caption",
+        words(0.7, STEEL).font(medium).metric(Metric::GlyphGap, 1.0),
+    );
+    theme.set("Spoken", words(1.05, TEXT).font(italic));
+    theme.set("Good", words(1.0, GOOD));
+    theme.set("Warning", words(1.0, WARN));
+    theme.set("Error", words(1.0, ERROR));
+    theme.set("Gold", words(1.0, GOLD));
+    theme.set("Mono", words(1.0, CYAN).font(mono));
+    theme.set("HealthBar", bar(HP));
+    theme.set("ForceBar", bar(FP));
+    theme.set("LoadBar", bar(CYAN));
+    Ok(theme)
+}

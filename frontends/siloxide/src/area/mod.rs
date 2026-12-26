@@ -93,7 +93,8 @@ pub struct Area {
     before_shot: Option<(Orbit, Vec3)>,
     /// How often a script has turned the camera.
     facing_serial: u32,
-    module_serial: Option<u64>,
+    /// Which game this is, and which of its modules.
+    module_serial: Option<(u64, u64)>,
     is_ready: bool,
 }
 
@@ -195,9 +196,13 @@ impl Area {
             self.steer(tree, play, delta);
             play.advance(f64::from(delta));
         }
-        let serial = play.stepper.module_serial();
+        let serial = (play.game, play.stepper.module_serial());
         if self.module_serial != Some(serial) {
-            if self.module_serial.is_some() {
+            // A game starts its own sounds.
+            if self
+                .module_serial
+                .is_some_and(|(game, _)| game == play.game)
+            {
                 play.enter_module();
             }
             self.module_serial = Some(serial);

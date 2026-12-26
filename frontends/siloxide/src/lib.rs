@@ -8,6 +8,9 @@ pub mod area;
 pub mod keys;
 pub mod options;
 pub mod play;
+pub mod saving;
+pub mod sound;
+pub mod ui;
 
 use siloxide::prelude::*;
 
@@ -25,7 +28,7 @@ pub fn config() -> Config {
 }
 
 /// Put a game that is being played on the screen.
-pub fn start(tree: &mut Tree, play: Play) -> Result<(), BoxError> {
+pub fn start(tree: &mut Tree, fonts: &mut Fonts, play: Play) -> Result<(), BoxError> {
     if let Some(input) = tree.resource_mut::<Input>() {
         keys::install(&mut input.actions);
         input.actions.use_sets(&[keys::WORLD]);
@@ -33,5 +36,7 @@ pub fn start(tree: &mut Tree, play: Play) -> Result<(), BoxError> {
     tree.insert_resource(play);
     let root = tree.root();
     area::spawn(tree, root)?;
+    sound::spawn(tree, root)?;
+    ui::install(tree, fonts, root)?;
     Ok(())
 }
