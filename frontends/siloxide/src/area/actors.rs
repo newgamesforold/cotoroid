@@ -19,6 +19,7 @@ use super::clips::{self, Choice, Driver, Wanted};
 use super::light::{ACTORS, BAKED, Lamps};
 use super::models::{AreaModel, Asked, AskedPicture, Models};
 use super::orbit::{DOOR, SWINGING};
+use crate::people::{Covering, OnStage, body_aim};
 use crate::play::Play;
 
 /// How fast someone may run between two frames without being taken for someone who was put elsewhere.
@@ -87,6 +88,14 @@ pub fn bone(tree: &mut Tree, node: NodeId, model: &AreaModel, name: &str) -> Opt
         .iter()
         .find(|bone| bone.name.eq_ignore_ascii_case(name))?;
     tree.bone_node(node, &own.name)
+}
+
+/// Whether the clip of a scene places someone. The core knows first when the scene is over.
+fn is_on_stage(tree: &Tree, stepper: &Stepper, index: usize) -> bool {
+    stepper.entity_is_staged(index)
+        && tree
+            .resource::<OnStage>()
+            .is_some_and(|stage| stage.0.contains(&index))
 }
 
 /// Put a model, and whatever is going to be on it, on layers.
@@ -247,11 +256,14 @@ impl Actor {
                 self.head_clips = Driver::default();
             }
         }
+        let clip = if is_on_stage(tree, stepper, index) {
+            let staged = stepper.entity_staged_view(index);
+            staged.and_then(|view| view.clip.as_deref())
+        } else {
+            self.body_clips.clip()
+        };
         let shows = !stepper.entity_weapons_hidden(index)
-            && !self
-                .body_clips
-                .clip()
-                .is_some_and(|clip| stepper.clip_hides_held_items(clip));
+            && !clip.is_some_and(|clip| stepper.clip_hides_held_items(clip));
         let held = [
             stepper.entity_right_weapon_model(index),
             stepper.entity_left_weapon_model(index),
@@ -302,9 +314,25 @@ impl Actor {
         let Some(view) = stepper.entity_view(index) else {
             return;
         };
+        if is_on_stage(tree, stepper, index) {
+            // The clip of the scene says where they are. Afterwards they are at once where the core has them.
+            if let Some(spatial) = tree.get_mut::<Spatial>(self.holder) {
+                spatial.local = Transform::IDENTITY;
+            }
+            (self.yaw, self.turning, self.tilt) = (None, None, None);
+            return;
+        }
         let place = scene.play.position(index);
         let now = crate::play::from_core(view.position);
         let facing = stepper.interpolated_yaw(index, 1.0).unwrap_or(0.0) as f32;
+        // Where the head follows someone, the body need not.
+        let covers = tree
+            .resource::<Covering>()
+            .is_some_and(|covering| covering.0.contains(&index));
+        let facing = match self.yaw {
+            Some(yaw) if covers => body_aim(yaw, facing),
+            _ => facing,
+        };
         let moved = now.distance(self.was_at);
         let yaw = match self.yaw {
             Some(yaw) if moved <= TELEPORT_SNAP_M + FASTEST_RUN * scene.delta => {

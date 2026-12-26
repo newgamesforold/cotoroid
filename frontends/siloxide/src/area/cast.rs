@@ -22,6 +22,14 @@ impl Part {
     pub fn bone(&self, tree: &mut Tree, name: &str) -> Option<NodeId> {
         bone(tree, self.node, &self.model, name)
     }
+
+    /// How the model itself writes the name of one of its bones, if it has that one.
+    #[must_use]
+    pub fn bone_name(&self, name: &str) -> Option<String> {
+        let mut bones = self.model.model.model.nodes.iter();
+        let bone = bones.find(|bone| bone.name.eq_ignore_ascii_case(name))?;
+        Some(bone.name.clone())
+    }
 }
 
 /// An entity in the scene.

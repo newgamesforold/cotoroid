@@ -43,6 +43,12 @@ fn wanted(stepper: &Stepper) -> Option<ContentShot> {
     Some(resolve_shot(&stepper.camera_shot()?.shot, cameras))
 }
 
+/// Whether the camera follows a clip, which shows people the way its author wants.
+#[must_use]
+pub fn is_animated(stepper: &Stepper) -> bool {
+    matches!(wanted(stepper), Some(ContentShot::Animated { .. }))
+}
+
 /// Whether the picture has the bars of a cutscene.
 #[must_use]
 pub fn is_letterboxed(stepper: &Stepper) -> bool {
