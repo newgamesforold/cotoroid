@@ -60,12 +60,13 @@ fn a_lamp_with_a_flare_shines_into_the_camera() -> Checked {
     if let Ok(path) = std::env::var("COTOROID_PICTURE") {
         robot.save_picture(path)?;
     }
-    let with = blue(&mut robot)?;
+    let mut before = blue(&mut robot)?;
     for flare in flares(&mut robot, stage) {
         robot.tree().set_visible(flare, false);
+        robot.wait(0.1)?;
+        let without = blue(&mut robot)?;
+        assert!(before > without + 1000, "{before} {without}");
+        before = without;
     }
-    robot.wait(0.1)?;
-    let without = blue(&mut robot)?;
-    assert!(with > without + 20_000, "{with} {without}");
     Ok(())
 }
