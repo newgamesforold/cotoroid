@@ -10,7 +10,6 @@ use siloxide::prelude::*;
 use super::{choice, is_on};
 use crate::play::Play;
 
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Rules {
     difficulty: Difficulty,
