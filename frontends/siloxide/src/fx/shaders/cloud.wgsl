@@ -16,10 +16,18 @@
 render_mode unshaded, cull_front, depth_test_disabled, depth_draw_never, blend_premul_alpha, fog_disabled, shadows_disabled;
 varying flat middle: vec3f;
 
+#if CHEAP
+#if DUST
+const STEPS: i32 = 12;
+#else
+const STEPS: i32 = 16;
+#endif
+#else
 #if DUST
 const STEPS: i32 = 24;
 #else
 const STEPS: i32 = 48;
+#endif
 #endif
 // Over how many metres it goes into a surface that it meets.
 const SOFT: f32 = 0.45;
@@ -48,8 +56,12 @@ fn cloud_noise(p: vec3f) -> f32 {
 fn billows(at: vec3f) -> f32 {
     let turn = mat3x3f(vec3f(0.0, 0.8, 0.6), vec3f(-0.8, 0.36, -0.48), vec3f(-0.6, -0.48, 0.64));
     let q = turn * at * 2.03 + vec3f(17.1, 3.7, 9.2);
+#if CHEAP
+    return (cloud_noise(at) * 0.5 + cloud_noise(q) * 0.25) / 0.75;
+#else
     let r = turn * q * 2.03 + vec3f(17.1, 3.7, 9.2);
     return (cloud_noise(at) * 0.5 + cloud_noise(q) * 0.25 + cloud_noise(r) * 0.125) / 0.875;
+#endif
 }
 
 fn stretched(n: f32) -> f32 {

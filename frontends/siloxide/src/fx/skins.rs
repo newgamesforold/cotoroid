@@ -6,7 +6,7 @@ use siloxide::prelude::*;
 use siloxide::render::{Material, MaterialId, Value};
 use siloxide::world::{LookId, Rig};
 
-use super::kit::shader;
+use super::kit::{Kit, shader};
 use super::palette::{DARK_INK, FORCE_CORE, FORCE_RIM, Side};
 use super::scene::{Scene, smooth};
 
@@ -168,11 +168,20 @@ struct Worn {
 /// Everything that anyone wears.
 #[derive(Debug, Default)]
 pub struct Skins {
+    /// Never drawn, so that a loading screen can get its shader ready.
+    sample: Option<MaterialId>,
     worn: Vec<Worn>,
     last: u64,
 }
 
 impl Skins {
+    /// Get the shader ready before it is needed.
+    pub fn prepare(&mut self, tree: &mut Tree, kit: &mut Kit) {
+        if self.sample.is_none() {
+            self.sample = kit.checked(material(tree));
+        }
+    }
+
     /// The bodies are gone already.
     pub fn forget(&mut self, tree: &mut Tree) {
         for worn in self.worn.drain(..) {
@@ -205,12 +214,7 @@ impl Scene<'_> {
         if self.skins.worn.len() >= MOST {
             return None;
         }
-        let made = shader("body.wgsl", include_str!("shaders/body.wgsl"), &[]).and_then(|shader| {
-            Ok(self
-                .tree
-                .renderer()?
-                .create_material(Material::new(&shader)))
-        });
+        let made = material(self.tree);
         let material = self.kit.checked(made)?;
         self.skins.last += 1;
         let id = SkinId(self.skins.last);
@@ -389,6 +393,11 @@ fn numbers(worn: &Worn, [feet, height, head]: [f32; 3]) -> [(&'static str, Vec4)
         ),
         ("clock", four(worn.age, worn.flare, 0.0, 0.0)),
     ]
+}
+
+fn material(tree: &mut Tree) -> Result<MaterialId, BoxError> {
+    let shader = shader("body.wgsl", include_str!("shaders/body.wgsl"), &[])?;
+    Ok(tree.renderer()?.create_material(Material::new(&shader)))
 }
 
 #[cfg(test)]

@@ -28,6 +28,8 @@ pub mod strands;
 pub mod typed;
 pub mod visuals;
 
+use std::collections::BTreeSet;
+
 use cotoroid_protocol::CoreEvent;
 use siloxide::asset::Transform;
 use siloxide::canvas::Fonts;
@@ -35,6 +37,7 @@ use siloxide::prelude::*;
 
 use crate::area::View;
 use crate::area::cast::Cast;
+use crate::area::tiers::{Level, Tiers};
 use crate::play::Play;
 use blades::Blades;
 use conditions::Conditions;
@@ -87,6 +90,15 @@ impl Effects {
         [self.shared.count(), self.shared.marks.count()]
     }
 
+    /// Make all materials while the first area loads.
+    fn prepare(&mut self, tree: &mut Tree) {
+        self.shared.kit.level = level(tree);
+        self.shared.kit.prepare(tree);
+        self.shared.skins.prepare(tree, &mut self.shared.kit);
+        self.shields.prepare(tree, &mut self.shared.kit);
+        self.blades.prepare(tree, &mut self.shared.kit);
+    }
+
     fn forget(&mut self, tree: &mut Tree) {
         self.shared.forget(tree);
         self.blades.forget(tree);
@@ -108,6 +120,7 @@ impl Effects {
         let root = *self
             .root
             .get_or_insert_with(|| tree.spawn_3d(cast.stage, "effects", Transform::IDENTITY));
+        self.shared.kit.level = level(tree);
         let is_held = play.stepper.clock_is_held();
         tree.set_node_speed(root, if is_held { 0.0 } else { 1.0 });
         // Never back: a frame that comes early shows the last moment again.
@@ -128,13 +141,30 @@ impl Effects {
                 fights.advance(scene);
                 shields.see(scene, &events);
                 *scene.blade_colors = blades.colors();
-                let taken = powers.see(scene, &events);
+                // Without modern effects, a power looks as its models do. What has begun may end.
+                let taken = if scene.is_on() {
+                    powers.see(scene, &events)
+                } else {
+                    powers.see(scene, &[]);
+                    BTreeSet::new()
+                };
                 visuals.see(scene, shields, (&events, &taken));
                 shields.advance(scene);
                 detonations.advance(scene);
                 conditions.see(scene, &events);
-                conditions.advance(scene, |index, look| powers.replaces(index, look));
+                let is_on = scene.is_on();
+                conditions.advance(scene, |index, look| !is_on || powers.replaces(index, look));
             });
+    }
+}
+
+/// How much the player wants to see of effects.
+fn level(tree: &Tree) -> Level {
+    let tiers = Tiers::read(tree);
+    if tiers.is_classic {
+        Level::Off
+    } else {
+        tiers.level
     }
 }
 
@@ -146,6 +176,7 @@ impl Behavior for Showing {
     fn process(&mut self, tree: &mut Tree, _: NodeId, delta: f32) {
         tree.with_resource::<Effects, _>(|effects, tree| {
             tree.with_resource::<Play, _>(|play, tree| {
+                effects.prepare(tree);
                 let Some(cast) = tree.resource::<Cast>().cloned() else {
                     return;
                 };

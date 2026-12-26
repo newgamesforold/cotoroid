@@ -9,7 +9,7 @@ use glam::Vec4;
 use serde::Deserialize;
 use siloxide::asset::{ImageData, ImageSource, MeshData, Transform};
 use siloxide::prelude::*;
-use siloxide::render::{Material, MaterialId};
+use siloxide::render::{Material, MaterialId, SurfaceShader};
 use siloxide::world::{LoadedModel, Rig, Trail3d};
 
 use super::content::pixels;
@@ -18,6 +18,7 @@ use super::palette::shown;
 use super::scene::Scene;
 use crate::area::cast::Part;
 use crate::area::materials::{is_glow, notes};
+use crate::area::tiers::Level;
 
 const COMES: &str = "powerup";
 const GOES: &str = "powerdown";
@@ -56,6 +57,8 @@ struct Blade {
 /// The blades that are held, by who holds them and whether in the left hand.
 #[derive(Debug, Default)]
 pub struct Blades {
+    /// Never drawn, so that a loading screen can get its shader ready.
+    sample: Option<MaterialId>,
     held: BTreeMap<(usize, usize), Option<Blade>>,
     /// The weapon of each that has been looked at.
     weapons: BTreeMap<(usize, usize), NodeId>,
@@ -64,6 +67,15 @@ pub struct Blades {
 }
 
 impl Blades {
+    /// Get the shader ready before it is needed.
+    pub fn prepare(&mut self, tree: &mut Tree, kit: &mut Kit) {
+        if self.sample.is_none() {
+            let made = blade_shader()
+                .and_then(|shader| Ok(tree.renderer()?.create_material(Material::new(&shader))));
+            self.sample = kit.checked(made);
+        }
+    }
+
     /// The weapons are gone already.
     pub fn forget(&mut self, tree: &mut Tree) {
         for blade in std::mem::take(&mut self.held).into_values().flatten() {
@@ -299,6 +311,9 @@ fn streak(
     ends: [Vec3; 2],
     color: Vec3,
 ) -> Option<NodeId> {
+    if kit.level < Level::Fast {
+        return None;
+    }
     let bright = Vec4::new(1.4 * 0.85, 0.0, 0.0, 0.0);
     let material = kit.colored(tree, Paint::Swing, color.extend(1.0), bright)?;
     let node = tree.spawn_3d(bone, "streak", Transform::IDENTITY);
@@ -411,6 +426,10 @@ fn across(mesh: &MeshData, middle: Vec3, [long, wide]: [usize; 2], half: Vec3) -
     Some(Vec4::from(((low + high) / 2.0, edge)))
 }
 
+fn blade_shader() -> Result<SurfaceShader, BoxError> {
+    shader("blade.wgsl", include_str!("shaders/blade.wgsl"), &[])
+}
+
 fn blade_material(
     tree: &mut Tree,
     model: &LoadedModel,
@@ -421,7 +440,7 @@ fn blade_material(
     let picture = material
         .and_then(|own| model.model.materials.get(own)?.base_color_texture)
         .and_then(|usage| model.textures.get(usage.texture));
-    let shader = shader("blade.wgsl", include_str!("shaders/blade.wgsl"), &[])?;
+    let shader = blade_shader()?;
     let mut made = Material::new(&shader).with("color", color.extend(1.0))?;
     if let Some((picture, _)) = picture {
         made.set("picture", picture)?;
