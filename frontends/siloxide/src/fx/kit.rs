@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What effects are drawn with: a few shapes and shaders that all of them share.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use glam::Vec4;
@@ -9,6 +10,8 @@ use siloxide::prelude::*;
 use siloxide::render::{
     Instance, Material, MaterialId, MeshId, PackedMesh, ShadowCasting, SurfaceShader,
 };
+
+use crate::area::tiers::Level;
 
 /// A shape that is made once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -109,6 +112,44 @@ pub enum Paint {
 const COMMON: &str = include_str!("shaders/common.wgsl");
 
 impl Paint {
+    const ALL: [Self; 30] = [
+        Self::Bolt,
+        Self::BoltGlow,
+        Self::Star,
+        Self::Spark,
+        Self::Puff,
+        Self::Glow,
+        Self::Mote,
+        Self::Ring,
+        Self::RingFacing,
+        Self::DustRing,
+        Self::Arc,
+        Self::Ink,
+        Self::Swing,
+        Self::Bend,
+        Self::Chip,
+        Self::Fire,
+        Self::Plasma,
+        Self::Dust,
+        Self::Glare,
+        Self::Pulse,
+        Self::Orb,
+        Self::Ice,
+        Self::Puddle,
+        Self::Jet,
+        Self::Frost,
+        Self::Pulses,
+        Self::Rings,
+        Self::Haze,
+        Self::Shell,
+        Self::Wall,
+    ];
+
+    /// Whether it goes through depth in steps, of which there can be fewer.
+    fn has_steps(self) -> bool {
+        matches!(self, Self::Fire | Self::Plasma | Self::Dust)
+    }
+
     fn shader(self) -> (&'static str, &'static str, &'static [&'static str]) {
         const BOLT: &str = include_str!("shaders/bolt.wgsl");
         const BEAM: &str = include_str!("shaders/beam.wgsl");
@@ -196,11 +237,16 @@ impl Values {
     }
 }
 
-/// Makes each shape and material when it is first needed.
+/// Makes each shape and material when it is first needed, or [all of them](Kit::prepare) before.
 #[derive(Debug, Default)]
 pub struct Kit {
+    /// How much the player wants to see. Without any, the game's own models take the place of what is here.
+    pub level: Level,
+    /// All materials are there.
+    is_prepared: bool,
     shapes: BTreeMap<Shape, MeshId>,
-    paints: BTreeMap<Paint, MaterialId>,
+    /// Those that go through depth are there twice, the second time with fewer steps.
+    paints: BTreeMap<(Paint, bool), MaterialId>,
     /// Materials with a colour of their own, by that and their other numbers in thousandths.
     colored: BTreeMap<(Paint, [i32; 8]), MaterialId>,
     /// What went wrong was told already.
@@ -208,8 +254,37 @@ pub struct Kit {
 }
 
 impl Kit {
-    /// A shape in a paint. `None` if the graphics card is gone, which is told once.
+    /// Make every material now, so that a loading screen can wait until the graphics card has their shaders. Otherwise the first
+    /// shot or explosion would hold up the game.
+    pub fn prepare(&mut self, tree: &mut Tree) {
+        if std::mem::replace(&mut self.is_prepared, true) {
+            return;
+        }
+        for paint in Paint::ALL {
+            let made = self.paint(tree, paint);
+            self.checked(made);
+        }
+        for paint in [Paint::Arc, Paint::Ink, Paint::Swing] {
+            // The shader is the same for every colour.
+            self.colored(tree, paint, Vec4::ONE, Vec4::ONE);
+        }
+    }
+
+    /// How many of something that flies about are shown.
+    #[must_use]
+    pub fn share(&self, count: u32) -> u32 {
+        match self.level {
+            Level::Off | Level::Low => 0,
+            Level::Fast => count.div_ceil(2),
+            Level::Full | Level::Ultra => count,
+        }
+    }
+
+    /// A shape in a paint. `None` if the player wants less than that, or if the graphics card is gone, which is told once.
     pub fn instance(&mut self, tree: &mut Tree, shape: Shape, paint: Paint) -> Option<Instance> {
+        if paint == Paint::Bend && self.level < Level::Full {
+            return None;
+        }
         let made = self.shape(tree, shape);
         let mesh = self.checked(made)?;
         let made = self.paint(tree, paint);
@@ -244,13 +319,18 @@ impl Kit {
     }
 
     pub fn paint(&mut self, tree: &mut Tree, paint: Paint) -> Result<MaterialId, BoxError> {
-        if let Some(material) = self.paints.get(&paint) {
+        let is_cheap = paint.has_steps() && self.level < Level::Full;
+        if let Some(material) = self.paints.get(&(paint, is_cheap)) {
             return Ok(*material);
         }
         let (name, source, defines) = paint.shader();
-        let material = Material::new(&shader(name, source, defines)?);
+        let mut defines = defines.to_vec();
+        if is_cheap {
+            defines.push("CHEAP");
+        }
+        let material = Material::new(&shader(name, source, &defines)?);
         let material = tree.renderer()?.create_material(material);
-        self.paints.insert(paint, material);
+        self.paints.insert((paint, is_cheap), material);
         Ok(material)
     }
 
@@ -289,14 +369,25 @@ impl Kit {
     }
 }
 
+thread_local! {
+    /// The engine compiles each shader that is made anew, also from the same text, so each is only made once.
+    static SHADERS: RefCell<BTreeMap<String, SurfaceShader>> = RefCell::default();
+}
+
 /// A shader of the effects.
 pub fn shader(name: &str, source: &str, defines: &[&str]) -> Result<SurfaceShader, BoxError> {
-    Ok(SurfaceShader::with_options(
+    let key = format!("{name} {}", defines.join(" "));
+    if let Some(known) = SHADERS.with_borrow(|shaders| shaders.get(&key).cloned()) {
+        return Ok(known);
+    }
+    let made = SurfaceShader::with_options(
         name,
         source,
         &[("common".to_owned(), COMMON.to_owned())],
         defines,
-    )?)
+    )?;
+    SHADERS.with_borrow_mut(|shaders| shaders.insert(key, made.clone()));
+    Ok(made)
 }
 
 /// A place with a size.
@@ -305,5 +396,24 @@ pub fn sized(at: Vec3, size: f32) -> Transform {
     Transform {
         scale: Vec3::splat(size),
         ..Transform::at(at)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn there_is_as_much_as_the_player_wants() {
+        let share = |level| {
+            Kit {
+                level,
+                ..Kit::default()
+            }
+            .share(15)
+        };
+        assert_eq!(share(Level::Low), 0);
+        assert_eq!(share(Level::Fast), 8);
+        assert_eq!(share(Level::Full), 15);
     }
 }

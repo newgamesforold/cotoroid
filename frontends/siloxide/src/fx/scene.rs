@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use cotoroid_protocol::EntityId;
-use siloxide::asset::{Emitter, Transform};
+use siloxide::asset::{Emitter, Flow, Transform};
 use siloxide::prelude::*;
 use siloxide::render::Light;
 use siloxide::world::{Effect, EffectPart, LampKind, LampWeight, Light3d};
@@ -18,6 +18,7 @@ use super::kit::{Kit, Paint, Shape, Values};
 use super::marks::{Mark, Marks};
 use super::skins::Skins;
 use crate::area::cast::{Cast, Member};
+use crate::area::tiers::Level;
 use crate::play::Play;
 
 /// How many ticks the game has in a second.
@@ -254,6 +255,12 @@ impl Scene<'_> {
         });
     }
 
+    /// Whether the player wants to see any of this. Otherwise the game's own models are shown.
+    #[must_use]
+    pub fn is_on(&self) -> bool {
+        self.kit.level > Level::Off
+    }
+
     /// Particles that end by themselves. They stay where they are when the place moves on.
     pub fn spray(&mut self, emitter: Emitter, paint: Paint, at: Vec3) -> Option<NodeId> {
         let part = self.particles(emitter, paint)?;
@@ -261,6 +268,15 @@ impl Scene<'_> {
     }
 
     pub fn particles(&mut self, mut emitter: Emitter, paint: Paint) -> Option<EffectPart> {
+        if self.kit.share(emitter.amount) == 0 {
+            return None;
+        }
+        emitter.amount = self.kit.share(emitter.amount);
+        if let Flow::Bursts { bursts, .. } = &mut emitter.flow {
+            for (_, count) in bursts {
+                *count = self.kit.share(*count);
+            }
+        }
         emitter.seed = self.dice.seed();
         let instance = self.kit.instance(self.tree, Shape::Square, paint)?;
         Some(EffectPart::particles(emitter, instance))

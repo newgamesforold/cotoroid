@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use cotoroid_protocol::{CoreEvent, EntityId, PresentationChange, Tick};
 use cotoroid_siloxide::area::cast::Cast;
+use cotoroid_siloxide::area::tiers::{Level, Tiers};
 use cotoroid_siloxide::fx::Effects;
 use cotoroid_siloxide::play::Play;
 use siloxide::prelude::*;
@@ -111,14 +112,28 @@ impl Stage {
         Self::with(content)
     }
 
-    pub fn with(mut content: Content) -> Result<Self, BoxError> {
+    pub fn with(content: Content) -> Result<Self, BoxError> {
+        Self::seen(content, Level::Full)
+    }
+
+    /// For a player who wants to see so much.
+    pub fn at(level: Level) -> Result<Self, BoxError> {
+        Self::seen(content::content()?, level)
+    }
+
+    fn seen(mut content: Content, level: Level) -> Result<Self, BoxError> {
         let is_seen = std::env::var_os(PICTURES).is_some();
         content.size = if is_seen {
             Vec2::new(480.0, 270.0)
         } else {
             Vec2::new(160.0, 90.0)
         };
-        let mut robot = content.robot()?;
+        let mut robot = content.robot_after(|tree| {
+            tree.insert_resource(Tiers {
+                level,
+                ..Tiers::default()
+            });
+        })?;
         robot.game().delta = 1.0 / 30.0;
         robot.wait(0.3)?;
         Ok(Self {

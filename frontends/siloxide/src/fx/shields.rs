@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 use cotoroid_protocol::CoreEvent;
 use glam::Vec4;
 use siloxide::prelude::*;
-use siloxide::render::{Material, Value};
+use siloxide::render::{Material, MaterialId, Value};
 use siloxide::world::{LookId, Rig};
 
 use super::bursts::Spray;
-use super::kit::{Paint, shader};
+use super::kit::{Kit, Paint, shader};
 use super::palette::{TECH_SHIELD, hex};
 use super::scene::Scene;
 
@@ -59,6 +59,8 @@ struct Shield {
 /// Every shield that is up.
 #[derive(Default)]
 pub struct Shields {
+    /// Never drawn, so that a loading screen can get its shader ready.
+    sample: Option<MaterialId>,
     known: BTreeMap<u64, Soaks>,
     up: Vec<Shield>,
 }
@@ -72,6 +74,13 @@ impl std::fmt::Debug for Shields {
 }
 
 impl Shields {
+    /// Get the shader ready before it is needed.
+    pub fn prepare(&mut self, tree: &mut Tree, kit: &mut Kit) {
+        if self.sample.is_none() {
+            self.sample = kit.checked(material(tree));
+        }
+    }
+
     pub fn forget(&mut self, tree: &mut Tree) {
         self.known.clear();
         for shield in self.up.drain(..) {
@@ -179,15 +188,10 @@ impl Shields {
         if self.up.iter().any(|own| is_up(&own) && own.going.is_none()) {
             return true;
         }
-        if self.up.len() >= MOST || !scene.is_here(index) {
+        if self.up.len() >= MOST || !scene.is_here(index) || !scene.is_on() {
             return false;
         }
-        let made = shader("hex.wgsl", include_str!("shaders/hex.wgsl"), &[]).and_then(|shader| {
-            Ok(scene
-                .tree
-                .renderer()?
-                .create_material(Material::new(&shader)))
-        });
+        let made = material(scene.tree);
         let Some(material) = scene.kit.checked(made) else {
             return false;
         };
@@ -311,6 +315,11 @@ fn pop(scene: &mut Scene<'_>, index: usize) {
     let at = scene.chest(index);
     sparks(scene, at, 14, 2.4, 0.25);
     scene.flash_light(at, TECH_SHIELD, 1.5, 3.0, 0.15);
+}
+
+fn material(tree: &mut Tree) -> Result<MaterialId, BoxError> {
+    let shader = shader("hex.wgsl", include_str!("shaders/hex.wgsl"), &[])?;
+    Ok(tree.renderer()?.create_material(Material::new(&shader)))
 }
 
 #[cfg(test)]

@@ -263,7 +263,7 @@ impl Detonations {
         }
         own.position = now;
         // What was in the middle of a clip before it was seen, such as a wreck, does not blow up again.
-        if scene.seconds <= 0.0 || !is_known {
+        if scene.seconds <= 0.0 || !is_known || !scene.is_on() {
             return;
         }
         let Some(times) = charge.clips.get(&own.clip) else {

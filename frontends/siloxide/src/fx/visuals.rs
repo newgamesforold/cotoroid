@@ -330,8 +330,13 @@ impl Visuals {
         if self.live.get()[0] >= MOST {
             return;
         }
-        let class = self.class(scene, &model.resref, lasting.is_once());
-        let family = family(scene, effect);
+        // Without modern effects, the content's own model is shown for everything.
+        let (class, family) = if scene.is_on() {
+            let class = self.class(scene, &model.resref, lasting.is_once());
+            (class, family(scene, effect))
+        } else {
+            (None, None)
+        };
         // Someone is hit in the middle, and not at the feet.
         let place = |scene: &mut Scene<'_>| match index {
             None => at,
