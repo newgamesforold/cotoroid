@@ -23,9 +23,9 @@ mod world;
 pub use cotoroid_frontend::{
     area_map, audio_runtime, audio_schedule, camera, combat_fx, creation, credits, cues,
     dark_looks, dialog_camera, dialogue_music, footsteps, gait_speeds, galaxy_layout, head_track,
-    held_item_clips, input, issue_report, item_text, join_on_drop, kept_loader, lighting, load_progress, menu,
-    mods_ctl, movie_player, object_sounds, play_clock, presentation, room_reverb, room_vis,
-    session, session_save, setup_ctl, stepper, voice_sets,
+    held_item_clips, input, issue_report, item_text, join_on_drop, kept_loader, lighting,
+    load_progress, menu, mods_ctl, movie_player, object_sounds, play_clock, presentation,
+    room_reverb, room_vis, session, session_save, setup_ctl, stepper, voice_sets,
 };
 pub use mods_api::CotoroidMods;
 pub use movie_player_api::CotoroidMovie;

@@ -720,11 +720,7 @@ fn build_modded_assets(
 /// links or copies of the store files, so a store entry removed here is only a
 /// copy source, never a cache file. Never fails the build; the outcome comes
 /// back as notes.
-pub fn release_superseded(
-    cache_root: &Path,
-    profiles: &[ProfileId],
-    keep: &str,
-) -> Vec<String> {
+pub fn release_superseded(cache_root: &Path, profiles: &[ProfileId], keep: &str) -> Vec<String> {
     let mut notes = Vec::new();
     for profile in profiles {
         notes.extend(remove_profile_caches(cache_root, *profile, keep));
