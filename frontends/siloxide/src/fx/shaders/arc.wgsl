@@ -12,14 +12,13 @@ render_mode unshaded, cull_disabled, depth_draw_never, blend_add, fog_disabled, 
 #endif
 param color: vec4f = vec4f(1.0);
 param white: vec4f = vec4f(1.0, 0.22, 0.1, 0.0);
-global fx_time: f32;
 
 fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
     let across = abs(in.uv.x * 2.0 - 1.0);
     let thread = 1.0 - smoothstep(params.white.y * 0.5, params.white.y, across);
     let glow = exp(-across * across * 5.0) * (1.0 - smoothstep(0.7, 1.0, across));
     let ends = smoothstep(0.0, params.white.z + 1e-4, in.uv.y) * smoothstep(0.0, params.white.z + 1e-4, 1.0 - in.uv.y);
-    let run = 1.0 + 0.5 * sin((in.uv.y * 3.0 - globals.fx_time * params.white.w) * TAU) * sign(params.white.w);
+    let run = 1.0 + 0.5 * sin((in.uv.y * 3.0 - view.time * params.white.w) * TAU) * sign(params.white.w);
     let hot = mix(params.color.rgb, vec3f(1.0), params.white.x);
 #if DARK
     s.albedo = params.color.rgb;
