@@ -104,6 +104,16 @@ fn a_shield_lights_up_where_it_soaks_harm_up_and_goes_when_it_ends() -> Checked 
         duration: EffectDuration::Permanent,
         expires: None,
     });
+    // Its look is asked for by itself.
+    stage.present(PresentationChange::VisualEffectOnObject {
+        effect: effect("VFX_IMP_THING"),
+        entity: target,
+        permanent: true,
+        ticks: 0,
+        kept: Some(77),
+        spell: None,
+        creator: None,
+    });
     stage.robot.wait(0.6)?;
     assert!(stage.effects().shields.covers(player));
     stage.picture("shield_0")?;

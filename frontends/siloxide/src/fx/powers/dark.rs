@@ -148,7 +148,7 @@ pub fn linger(
         motif: Motif::Veins,
         strength: if is_plague { 1.4 } else { 0.9 },
         creep: 0.12,
-        level: if is_plague { 1.3 } else { 1.0 },
+        level: if is_plague { 0.95 } else { 0.75 },
         rim: 0.4,
         torn: 0.4,
         flow: 0.05,

@@ -4,7 +4,7 @@
 //   fx_color  the colour of the rim; its alpha is how strong the whole is
 //   fx_a      how far it bends, as a share of the screen's height; how bright the rim and its inside are
 #include "common"
-render_mode unshaded, cull_back, depth_draw_never, blend_mix, fog_disabled, shadows_disabled;
+render_mode unshaded, sees_transparent, cull_back, depth_draw_never, blend_mix, fog_disabled, shadows_disabled;
 
 fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
     let facing = clamp(dot(normalize(in.normal), in.to_camera), 0.0, 1.0);

@@ -281,7 +281,7 @@ fn cover(scene: &mut Scene<'_>, power: &Power, index: usize, ends: &Ends) -> Vec
         fill: 0.6,
         rim: 0.9,
         sharp: 2.0,
-        level: level * 2.0,
+        level: level * 1.3,
         breath: 0.2,
         beats: 0.3,
         torn: 0.0,
