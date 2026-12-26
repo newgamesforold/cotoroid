@@ -7,7 +7,7 @@
 //!    carries;
 //! 2. no controls or presentation setting type exists in the simulation
 //!    crates: the type names of the frontend's input module
-//!    (`crates/cotoroid-godot/src/input.rs`, read at test time) and a fixed
+//!    (`crates/cotoroid-frontend/src/input.rs`, read at test time) and a fixed
 //!    list of control-scheme words never appear as identifiers in their
 //!    sources (ADR-0017 decision 2).
 
@@ -188,7 +188,7 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn simulation_crates_have_no_control_or_presentation_types() {
-    let input = crates_dir().join("cotoroid-godot/src/input.rs");
+    let input = crates_dir().join("cotoroid-frontend/src/input.rs");
     let mut names: BTreeSet<String> = CONTROL_WORDS.iter().map(|s| (*s).to_owned()).collect();
     if let Ok(src) = fs::read_to_string(&input) {
         let frontend = defined_names(&src);

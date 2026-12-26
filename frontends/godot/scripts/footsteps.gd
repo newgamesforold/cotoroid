@@ -18,7 +18,7 @@
 #     frame. The sound is spatial and not made beyond its audible distance.
 #   * while the core's clock is held nothing is delivered (the players pause).
 #
-# Which sound (the adapter, `crates/cotoroid-godot/src/footsteps.rs`): the
+# Which sound (the adapter, `crates/cotoroid-frontend/src/footsteps.rs`): the
 # creature's appearance footstep type, the surface material of the walkmesh
 # face under it, the variants of that cell. One variant is chosen with
 # presentation-only randomness (a private RandomNumberGenerator; never the

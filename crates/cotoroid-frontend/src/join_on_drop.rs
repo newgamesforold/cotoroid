@@ -15,15 +15,15 @@
 use std::thread::JoinHandle;
 
 /// A thread's handle, joined when dropped (at once if it has ended).
-pub(crate) struct JoinOnDrop<T>(Option<JoinHandle<T>>);
+pub struct JoinOnDrop<T>(Option<JoinHandle<T>>);
 
 impl<T> JoinOnDrop<T> {
-    pub(crate) const fn new(handle: JoinHandle<T>) -> Self {
+    pub const fn new(handle: JoinHandle<T>) -> Self {
         Self(Some(handle))
     }
 
     /// Waits for the thread and takes its value (`Err` when it panicked).
-    pub(crate) fn join(mut self) -> std::thread::Result<T> {
+    pub fn join(mut self) -> std::thread::Result<T> {
         match self.0.take() {
             Some(handle) => handle.join(),
             None => unreachable!("the handle is only taken here and in drop"),

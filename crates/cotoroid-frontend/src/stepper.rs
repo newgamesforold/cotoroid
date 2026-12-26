@@ -1045,7 +1045,7 @@ impl EntityAnimationState {
 /// Owns the world and the frame-to-tick accumulator. See the module docs.
 #[derive(Debug)]
 pub struct Stepper {
-    pub(crate) world: World,
+    pub world: World,
     config: StepperConfig,
     /// Accumulated time in nanosecond-hertz; always `< TICK_COST` after `advance`.
     accumulator: u64,
@@ -1798,7 +1798,7 @@ impl Stepper {
 
     /// Runs `f` on the leader's affordances, which are worked out once until
     /// the world changes.
-    pub(crate) fn with_affordances<R>(&self, f: impl FnOnce(&[Affordance]) -> R) -> R {
+    pub fn with_affordances<R>(&self, f: impl FnOnce(&[Affordance]) -> R) -> R {
         self.affordances_within(0, f)
     }
 
@@ -1807,7 +1807,7 @@ impl Stepper {
     /// [`DISPLAY_AFFORDANCE_TICKS`] plain ticks ago will do. Working the list out walks every
     /// creature, door and placeable with a line-of-sight test each; done every tick for the HUD it
     /// was a large part of a frame. Commands are built from the fresh list.
-    pub(crate) fn with_display_affordances<R>(&self, f: impl FnOnce(&[Affordance]) -> R) -> R {
+    pub fn with_display_affordances<R>(&self, f: impl FnOnce(&[Affordance]) -> R) -> R {
         self.affordances_within(DISPLAY_AFFORDANCE_TICKS, f)
     }
 
@@ -2391,7 +2391,7 @@ impl Stepper {
     /// emptied, and the footlocker and box models' `die`/`dead` clips move
     /// the whole model about a metre below the floor, which left it unseen
     /// but still picked. It rests in its open pose instead.
-    pub(crate) fn shows_wrecked(&self, id: EntityId) -> bool {
+    pub fn shows_wrecked(&self, id: EntityId) -> bool {
         self.world.object_destroyed(id) && !self.world.destroyed_container(id)
     }
 

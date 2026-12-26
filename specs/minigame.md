@@ -68,7 +68,7 @@ Tracks, pickups, obstacles and their collisions, bullets in flight (a stand-in s
 
 ## 9. The real game (`Play`, ADR-0049, protocol v36)
 
-Status: provisional. Code: `crates/cotoroid-core/src/minigame/` (`decl.rs` the declaration, `standin.rs` the frozen stand-in, `play/` the real game), `src/script/minigame_play_routines.rs` (the routine boundary), the adapter in `crates/cotoroid-godot/src/stepper/minigame.rs` and the scene in `frontends/godot/scripts/minigame_view.gd`.
+Status: provisional. Code: `crates/cotoroid-core/src/minigame/` (`decl.rs` the declaration, `standin.rs` the frozen stand-in, `play/` the real game), `src/script/minigame_play_routines.rs` (the routine boundary), the adapter in `crates/cotoroid-frontend/src/stepper/minigame.rs` and the scene in `frontends/godot/scripts/minigame_view.gd`.
 
 **The mode.** `MinigameMode { Off (default), Win, Lose, Play }`; `MinigameStandIn` is an alias. A host option, as in section 2: not saved, not hashed, not in a snapshot. CLI `--minigame=play`; Godot Settings "Minigames: stand in (win)" off means `Play` (the default), on means `Win`.
 

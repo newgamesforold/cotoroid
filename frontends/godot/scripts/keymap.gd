@@ -29,7 +29,7 @@
 # (AZERTY-friendly) remap is a later step.
 #
 # The movement actions are also what the Rust adapter knows by name
-# (`CotoroidWorld.input_action`, crates/cotoroid-godot/src/input.rs): it holds
+# (`CotoroidWorld.input_action`, crates/cotoroid-frontend/src/input.rs): it holds
 # which are down and turns them into a Steer; it knows no key.
 extends RefCounted
 

@@ -10,6 +10,7 @@ A **GPL-3.0-or-later** reimplementation of the *Star Wars: Knights of the Old Re
 
 - The **authoritative simulation is a headless Rust core.** Gameplay, scripts (NCS), rules, resources and saves live there.
 - **Godot 4.x via godot-rust/gdext** is the first frontend: a thin presentation adapter with no gameplay authority.
+- A second frontend, on the **Siloxide** engine, is being built in `frontends/siloxide` (ADR-0070). It is outside the workspace and has its own README; `docs/SILOXIDE_PORT.md` is its state.
 - Content comes from the player's **own legitimately obtained installation**, stored outside the repository. For KotOR I the baseline is the game patched with a released K1CP. Gameplay is faithful to the patched game plus **Cotoroid Fixes** (`content/cotoroid-fixes/<game>/`, ADR-0063: content bugs fixed in content, always on); additions that change outcomes are offered as player settings (difficulty, party tactics), never as a separate mode.
 - **KotOR II** (*The Sith Lords*) runs on the same engine (ADR-0064). Every content profile belongs to one game: `k1-vanilla`, `k1-patched`, `k1-modded` are KotOR I's; `k2-vanilla`, `k2-patched` (TSLRCM + K2CP, the default), `k2-modded` are KotOR II's. KotOR II is off unless `[k2] enabled = true` (ADR-0064 am. 1), which the Game files page of the Settings screen writes (am. 13). Engine differences between the games are fields of `GameTraits` (`specs/games.md`), never `if game == K2` in engine code. KotOR II content is game content: rules 1 to 4 and 10 apply to it unchanged.
 

@@ -426,7 +426,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "cotoroid-godot"
+name = "cotoroid-frontend"
 version = "0.9.0"
 dependencies = [
  "cotoroid-assets",
@@ -440,11 +440,31 @@ dependencies = [
  "cotoroid-rules",
  "cotoroid-save",
  "cotoroid-setup",
- "godot",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
+ "zip",
+]
+
+[[package]]
+name = "cotoroid-godot"
+version = "0.9.0"
+dependencies = [
+ "cotoroid-assets",
+ "cotoroid-core",
+ "cotoroid-formats",
+ "cotoroid-frontend",
+ "cotoroid-hack",
+ "cotoroid-ncs",
+ "cotoroid-protocol",
+ "cotoroid-resources",
+ "cotoroid-rules",
+ "cotoroid-save",
+ "cotoroid-setup",
+ "godot",
+ "serde_json",
+ "tempfile",
  "zip",
 ]
 

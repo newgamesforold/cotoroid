@@ -12,7 +12,7 @@ use crate::audio_schedule::{AudioRepeatCue, AudioSchedule, RepeatSettings, milli
 
 /// One due sound-object playback, ready for Godot-side resource preparation.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ScheduledAudio {
+pub struct ScheduledAudio {
     /// Core entity handle; generation is checked again before playback.
     pub entity: EntityId,
     /// Current frontend slot, corresponding to the module descriptor order.
@@ -33,7 +33,7 @@ pub(crate) struct ScheduledAudio {
 
 /// Frontend repeat state for one loaded module.
 #[derive(Debug, Default)]
-pub(crate) struct AudioRuntime {
+pub struct AudioRuntime {
     module: Option<String>,
     schedules: BTreeMap<EntityId, AudioSchedule>,
     settings: BTreeMap<EntityId, RepeatSettings>,
@@ -45,12 +45,12 @@ pub(crate) struct AudioRuntime {
 impl AudioRuntime {
     /// Starts a new frontend audio module lifecycle.
     #[cfg(test)]
-    pub(crate) fn reset(&mut self, module: &ModuleView, tick: u64) {
+    pub fn reset(&mut self, module: &ModuleView, tick: u64) {
         self.reset_with_live_entities(module, tick, None);
     }
 
     /// Starts a module lifecycle using the snapshot's current entity set.
-    pub(crate) fn reset_with_live_entities(
+    pub fn reset_with_live_entities(
         &mut self,
         module: &ModuleView,
         tick: u64,
@@ -69,14 +69,14 @@ impl AudioRuntime {
     /// this only when the core ran at least one tick, so a held world clock
     /// pauses all module sound-object schedules.
     #[cfg(test)]
-    pub(crate) fn advance(&mut self, module: &ModuleView, tick: u64) -> Vec<ScheduledAudio> {
+    pub fn advance(&mut self, module: &ModuleView, tick: u64) -> Vec<ScheduledAudio> {
         self.advance_with_live_entities(module, tick, None)
     }
 
     /// Advances schedules and prunes descriptors absent from the current
     /// snapshot. Module descriptors are static, so they alone cannot tell
     /// whether a content script destroyed an entity.
-    pub(crate) fn advance_with_live_entities(
+    pub fn advance_with_live_entities(
         &mut self,
         module: &ModuleView,
         tick: u64,
@@ -119,7 +119,7 @@ impl AudioRuntime {
 
     /// Selects the seeded initial clip for one active object. The frontend
     /// measures the loaded stream and calls `playback_started` afterwards.
-    pub(crate) fn start(&mut self, entity: EntityId, tick: u64) -> Option<ScheduledAudio> {
+    pub fn start(&mut self, entity: EntityId, tick: u64) -> Option<ScheduledAudio> {
         let schedule = self.schedules.get_mut(&entity)?;
         let settings = self.settings.get(&entity)?.clone();
         let entity_index = *self.slots.get(&entity)?;
@@ -138,7 +138,7 @@ impl AudioRuntime {
     }
 
     /// Arm the schedule after a clip begins playing.
-    pub(crate) fn playback_started(
+    pub fn playback_started(
         &mut self,
         entity: EntityId,
         start_tick: u64,
@@ -151,7 +151,7 @@ impl AudioRuntime {
     }
 
     /// Changes a sound object's repeat state while retaining its seeded RNG.
-    pub(crate) fn set_active(&mut self, entity: EntityId, active: bool) -> bool {
+    pub fn set_active(&mut self, entity: EntityId, active: bool) -> bool {
         let Some(schedule) = self.schedules.get_mut(&entity) else {
             return false;
         };
@@ -163,7 +163,7 @@ impl AudioRuntime {
     /// frame. Other playlist entries remain eligible after the normal delay.
     /// A failed single-resource repeating sound is disabled until Play or a
     /// module reset, preventing repeated warnings for the same missing asset.
-    pub(crate) fn playback_failed(&mut self, entity: EntityId, tick: u64, resource_index: usize) {
+    pub fn playback_failed(&mut self, entity: EntityId, tick: u64, resource_index: usize) {
         let Some(schedule) = self.schedules.get_mut(&entity) else {
             return;
         };

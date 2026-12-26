@@ -2,7 +2,7 @@
 #
 # Room reverb. Every room of an area names an acoustic
 # environment (`EnvAudio`, one of the 26 EAX environments); the Rust adapter
-# (`crates/cotoroid-godot/src/room_reverb.rs`) maps it to the parameters of a Godot
+# (`crates/cotoroid-frontend/src/room_reverb.rs`) maps it to the parameters of a Godot
 # `AudioEffectReverb`. This node keeps one such effect on the SFX bus and one on the Voice bus,
 # asks `world.entity_room_reverb(leader)` a few times a second, and glides the effects' parameters
 # to the room the party leader stands in over GLIDE_SECONDS, so a room change is a cross-fade and

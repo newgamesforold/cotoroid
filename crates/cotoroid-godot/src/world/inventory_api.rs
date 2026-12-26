@@ -12,6 +12,8 @@ use cotoroid_core::items::slots;
 use cotoroid_protocol::{EquippedView, ItemId, ItemView};
 use godot::prelude::*;
 
+use crate::item_text;
+
 use super::player_screens_api::{pack, unpack};
 use super::{CotoroidWorld, saturating_i64};
 use crate::session::read_cache_index;
@@ -506,7 +508,7 @@ impl CotoroidWorld {
         d.set("crit_max", i64::from(t.critical.1));
         d.set(
             "wielder",
-            &GString::from(wielder_text(&t).as_str()).to_variant(),
+            &GString::from(item_text::wielder_text(&t).as_str()).to_variant(),
         );
         d
     }
@@ -587,57 +589,6 @@ impl CotoroidWorld {
     }
 }
 
-/// What the wielder adds to a weapon's damage, as one line.
-fn wielder_text(t: &cotoroid_core::items::weapon_total::WeaponTotal) -> String {
-    use cotoroid_protocol::ModifierSource;
-    let mut parts: Vec<String> = t
-        .wielder
-        .iter()
-        .map(|m| {
-            let name = match m.source {
-                ModifierSource::Strength => "Strength",
-                ModifierSource::Feat => "specialisation",
-                ModifierSource::AttackMode => "form",
-                _ => "effects",
-            };
-            format!("{name} {:+}", m.value)
-        })
-        .collect();
-    parts.extend(
-        t.wielder_dice
-            .iter()
-            .map(|(n, sides)| format!("mastery +{n}d{sides}")),
-    );
-    parts.join(", ")
-}
-
-/// The names of the `DAMAGE_TYPE_*` bits of a base item's `damageflags`, joined
-/// with `/`; empty without flags.
-pub(crate) fn damage_type_text(flags: Option<i64>) -> &'static str {
-    // The common single types and pairs; the mask is the engine's constants.
-    match flags.unwrap_or(0) {
-        0 => "",
-        1 => "Bludgeoning",
-        2 => "Piercing",
-        3 => "Bludgeoning/Piercing",
-        4 => "Slashing",
-        5 => "Bludgeoning/Slashing",
-        6 => "Piercing/Slashing",
-        7 => "Physical",
-        8 => "Universal",
-        16 => "Acid",
-        32 => "Cold",
-        64 => "Light side",
-        128 => "Electrical",
-        256 => "Fire",
-        512 => "Dark side",
-        1024 => "Sonic",
-        2048 => "Ion",
-        4096 => "Blaster",
-        _ => "Mixed",
-    }
-}
-
 /// The figures of a card as the item screens read them (`item_stats`; the
 /// upgrade bench's preview uses the same keys).
 pub(super) fn card_dict(c: &cotoroid_core::items::card::ItemCard) -> VarDictionary {
@@ -678,7 +629,7 @@ pub(super) fn card_dict(c: &cotoroid_core::items::card::ItemCard) -> VarDictiona
         d.set("dice_sides", sides);
         d.set(
             "damage_type",
-            &GString::from(damage_type_text(c.damage_flags)).to_variant(),
+            &GString::from(item_text::damage_type_text(c.damage_flags)).to_variant(),
         );
         let (min, max) = (n + extra_min + bonus, n * sides + extra_max + bonus);
         d.set("damage_min", min);

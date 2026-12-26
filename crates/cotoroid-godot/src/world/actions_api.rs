@@ -417,37 +417,3 @@ impl CotoroidWorld {
         command_id(s.schedule_lock_action(tick, action, index, append))
     }
 }
-
-/// Applies the Force and skill options of the player (`--pc-power`,
-/// `--pc-force-points`, `--pc-skill` of `cotoroid-cli module run`) to a
-/// spec, as the CLI does, so the same options give the same run header and
-/// the same hash.
-///
-/// # Errors
-///
-/// A value that is not a number (or `ROW:RANKS`), with the option named.
-pub(super) fn with_force_and_skills(
-    spec: cotoroid_core::PlayerSpec,
-    powers: &[String],
-    points: &str,
-    skills: &[String],
-) -> Result<cotoroid_core::PlayerSpec, crate::session::SessionError> {
-    let bad = |what: &str, text: &str| crate::session::SessionError(format!("bad {what} `{text}`"));
-    let mut rows = Vec::new();
-    for p in powers.iter().filter(|p| !p.trim().is_empty()) {
-        rows.push(p.trim().parse::<i32>().map_err(|_| bad("--pc-power", p))?);
-    }
-    let points = match points.trim() {
-        "" => 0,
-        t => t.parse::<i32>().map_err(|_| bad("--pc-force-points", t))?,
-    };
-    let mut spec = spec.with_force(rows, points);
-    for s in skills.iter().filter(|s| !s.trim().is_empty()) {
-        let parsed = s.split_once(':').and_then(|(r, n)| {
-            Some((r.trim().parse::<i32>().ok()?, n.trim().parse::<i32>().ok()?))
-        });
-        spec.skills
-            .push(parsed.ok_or_else(|| bad("--pc-skill", s))?);
-    }
-    Ok(spec)
-}

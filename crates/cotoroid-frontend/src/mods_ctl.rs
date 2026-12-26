@@ -586,7 +586,7 @@ impl JobCtx {
     }
 }
 
-pub(crate) fn restore_applied(cache_root: &Path, previous: Option<&str>) {
+pub fn restore_applied(cache_root: &Path, previous: Option<&str>) {
     match previous {
         Some(fp) => {
             let _ = write_applied(cache_root, fp);
@@ -720,7 +720,7 @@ fn build_modded_assets(
 /// links or copies of the store files, so a store entry removed here is only a
 /// copy source, never a cache file. Never fails the build; the outcome comes
 /// back as notes.
-pub(crate) fn release_superseded(
+pub fn release_superseded(
     cache_root: &Path,
     profiles: &[ProfileId],
     keep: &str,
@@ -811,7 +811,7 @@ fn applied_value(p: &Paths) -> Value {
 }
 
 /// Whether the asset cache of the applied set has an index.
-pub(crate) fn modded_cache_built(
+pub fn modded_cache_built(
     cache_root: &Path,
     mods_cache: &Path,
     base: &Path,

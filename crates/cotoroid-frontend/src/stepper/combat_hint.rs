@@ -16,7 +16,7 @@ use cotoroid_protocol::{
 
 use super::Stepper;
 use super::combat_ui::{CombatNotice, snake_word};
-use crate::world::damage_type_text;
+use crate::item_text::damage_type_text;
 
 /// What a hint judges, as the frontend names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

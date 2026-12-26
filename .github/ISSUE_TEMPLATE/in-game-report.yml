@@ -2,7 +2,7 @@
 #
 # The issue form the game's "Report a problem" fills in through the link (ADR-0069). The ids
 # (kind, what, details, files) are the link's query names: change them in step with
-# crates/cotoroid-godot/src/issue_report.rs.
+# crates/cotoroid-frontend/src/issue_report.rs.
 name: Report from the game
 description: A problem found while playing, sent from the pause menu's Report a problem.
 labels: ["from-game"]

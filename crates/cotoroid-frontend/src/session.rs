@@ -46,10 +46,10 @@ pub struct TemplateFace {
 /// Resource stack retained for lazy frontend audio resolution after loading.
 #[derive(Debug)]
 pub struct AudioResources {
-    pub(crate) manager: ResourceManager,
-    pub(crate) loose: bool,
+    pub manager: ResourceManager,
+    pub loose: bool,
     /// The tables of the dark-side faces and portraits, read at first use.
-    pub(crate) dark_looks: std::sync::OnceLock<DarkLooks>,
+    pub dark_looks: std::sync::OnceLock<DarkLooks>,
 }
 
 impl AudioResources {
@@ -679,7 +679,7 @@ fn attach_profile_talk_table(
 /// # Errors
 ///
 /// The table cannot be read or is not a talk table.
-pub(crate) fn profile_talk_table(
+pub fn profile_talk_table(
     content: &ContentProfile,
 ) -> Result<Option<Arc<TalkTable>>, SessionError> {
     let Some(bytes) = content
@@ -700,7 +700,7 @@ pub(crate) fn profile_talk_table(
 /// # Errors
 ///
 /// As [`read_cache_index`]; a `k1-modded` profile with no applied set.
-pub(crate) fn profile_cache_index(
+pub fn profile_cache_index(
     cache_root: &Path,
     content: &ContentProfile,
 ) -> Result<(PathBuf, BTreeMap<String, PathBuf>), SessionError> {
@@ -716,10 +716,44 @@ pub(crate) fn profile_cache_index(
 /// Whether base profile `id` has a finished asset cache under `cache_root`.
 /// The index is written when a build ends, so a build that was never started,
 /// was cancelled or crashed has none. Only looks at the files.
-pub(crate) fn has_base_cache(cache_root: &Path, id: cotoroid_resources::ProfileId) -> bool {
+pub fn has_base_cache(cache_root: &Path, id: cotoroid_resources::ProfileId) -> bool {
     let assets = cache_root.join(id.to_string()).join("assets");
     std::fs::read_to_string(assets.join("LATEST"))
         .is_ok_and(|f| assets.join(f.trim()).join("index.json").is_file())
+}
+
+/// Applies the Force and skill options of the player (`--pc-power`,
+/// `--pc-force-points`, `--pc-skill` of `cotoroid-cli module run`) to a
+/// spec, as the CLI does, so the same options give the same run header and
+/// the same hash.
+///
+/// # Errors
+///
+/// A value that is not a number (or `ROW:RANKS`), with the option named.
+pub fn with_force_and_skills(
+    spec: PlayerSpec,
+    powers: &[String],
+    points: &str,
+    skills: &[String],
+) -> Result<PlayerSpec, SessionError> {
+    let bad = |what: &str, text: &str| SessionError(format!("bad {what} `{text}`"));
+    let mut rows = Vec::new();
+    for p in powers.iter().filter(|p| !p.trim().is_empty()) {
+        rows.push(p.trim().parse::<i32>().map_err(|_| bad("--pc-power", p))?);
+    }
+    let points = match points.trim() {
+        "" => 0,
+        t => t.parse::<i32>().map_err(|_| bad("--pc-force-points", t))?,
+    };
+    let mut spec = spec.with_force(rows, points);
+    for s in skills.iter().filter(|s| !s.trim().is_empty()) {
+        let parsed = s.split_once(':').and_then(|(r, n)| {
+            Some((r.trim().parse::<i32>().ok()?, n.trim().parse::<i32>().ok()?))
+        });
+        spec.skills
+            .push(parsed.ok_or_else(|| bad("--pc-skill", s))?);
+    }
+    Ok(spec)
 }
 
 /// Resolves the configuration: `config_file`, else the first

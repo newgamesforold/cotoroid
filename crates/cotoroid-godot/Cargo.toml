@@ -18,18 +18,16 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 cotoroid-core = { workspace = true }
+cotoroid-frontend = { workspace = true }
 cotoroid-assets = { workspace = true, features = ["gpu"] }
 cotoroid-formats = { workspace = true }
-cotoroid-mods = { workspace = true }
 cotoroid-protocol = { workspace = true }
 cotoroid-resources = { workspace = true }
 cotoroid-rules = { workspace = true }
 cotoroid-save = { workspace = true }
 cotoroid-setup = { workspace = true }
 godot = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
-thiserror = { workspace = true }
 zip = { workspace = true }
 cotoroid-hack = { version = "0.9", path = "../cotoroid-hack" }
 

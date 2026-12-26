@@ -190,7 +190,7 @@ makes earlier v17 development payloads incompatible.
 
 ### Consequences
 
-- The `AnimationStarted` of a defender's authored reaction moves from the swing's tick to the hit tick, and the event count of a fight drops a little where a delayed reaction finds its defender busy when it falls due (decision 9). Godot needs no change: the adapter (`crates/cotoroid-godot/src/stepper.rs`) starts a reaction from its `AnimationStarted` event, which now arrives at the hit tick (generic reactions already did).
+- The `AnimationStarted` of a defender's authored reaction moves from the swing's tick to the hit tick, and the event count of a fight drops a little where a delayed reaction finds its defender busy when it falls due (decision 9). Godot needs no change: the adapter (`crates/cotoroid-frontend/src/stepper.rs`) starts a reaction from its `AnimationStarted` event, which now arrives at the hit tick (generic reactions already did).
 - Hashes of every run with combat or a scripted attack change.
 
 ## Amendment 2 (2026-10-26): a reaction is a visual and nothing else (measured)
