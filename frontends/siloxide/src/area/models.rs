@@ -4,12 +4,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use siloxide::asset::{ImageData, Job, Loader, RayMesh};
 use siloxide::prelude::*;
 use siloxide::render::RenderError;
-use siloxide::world::{LoadedModel, ModelError, ModelFile};
+use siloxide::world::{LoadedModel, ModelError, ModelFile, SharedPicture};
 
 use super::materials::{Materials, is_glow, is_light_mapped, notes};
 
@@ -87,6 +88,8 @@ pub struct AreaModel {
     pub light_mapped: bool,
     /// The node of each solid mesh, and the mesh itself: what the camera must stay out of.
     pub walls: Vec<(usize, Arc<RayMesh>)>,
+    /// The pictures of its solid surfaces, by their places among its textures: what another set of clothes replaces.
+    pub cloth: Vec<usize>,
 }
 
 /// How long to blend into a clip that does not say.
@@ -117,29 +120,22 @@ struct Prepared {
     lamps: Vec<(String, Lamp)>,
     light_mapped: bool,
     walls: Vec<(usize, Arc<RayMesh>)>,
+    cloth: Vec<usize>,
 }
 
 /// Read a model and work out everything that does not need the GPU.
-///
-/// `clothes` is a picture to show on it instead of its own, as armour does.
-fn prepare(path: &Path, clothes: Option<&Path>) -> Result<Prepared, ModelError> {
+fn prepare(path: &Path) -> Result<Prepared, ModelError> {
     let mut file = ModelFile::open(path)?;
-    if let Some(picture) = clothes.and_then(read_picture) {
-        file.name = None;
-        let solid = file
-            .model
-            .materials
-            .iter()
-            .filter(|material| !is_glow(material));
-        let own: Vec<usize> = solid
-            .filter_map(|material| Some(material.base_color_texture?.texture))
-            .collect();
-        for index in own {
-            if let Some(slot) = file.images.get_mut(index) {
-                *slot = Some(picture.clone());
-            }
-        }
-    }
+    let solid = file
+        .model
+        .materials
+        .iter()
+        .filter(|material| !is_glow(material));
+    let mut cloth: Vec<usize> = solid
+        .filter_map(|material| Some(material.base_color_texture?.texture))
+        .collect();
+    cloth.sort_unstable();
+    cloth.dedup();
     // Light maps are pictures of light, stored as pictures are.
     let light_maps = file
         .model
@@ -200,6 +196,7 @@ fn prepare(path: &Path, clothes: Option<&Path>) -> Result<Prepared, ModelError> 
         lamps,
         light_mapped,
         walls,
+        cloth,
     })
 }
 
@@ -212,6 +209,23 @@ fn read_picture(path: &Path) -> Option<ImageData> {
         .ok()
         .map(|picture| picture.with_srgb(true))
 }
+
+enum PictureState {
+    Loading(Job<Option<ImageData>>),
+    Ready(SharedPicture),
+    Missing,
+}
+
+/// What asking for a picture gives.
+#[derive(Debug, Clone)]
+pub enum AskedPicture {
+    Wait,
+    Here(SharedPicture),
+    Never,
+}
+
+/// How much of a frame may go into bringing models to the GPU while the game goes on.
+const UPLOAD_TIME: Duration = Duration::from_millis(3);
 
 enum State {
     Loading(Job<Result<Prepared, ModelError>>),
@@ -234,8 +248,11 @@ pub enum Asked {
 pub struct Models {
     paths: BTreeMap<String, PathBuf>,
     states: BTreeMap<String, State>,
+    pictures: BTreeMap<PathBuf, PictureState>,
     materials: Materials,
     loader: Loader,
+    /// What is left of this frame for the GPU. Nothing is shown while an area loads, so it may take as long as it does then.
+    time: Duration,
 }
 
 impl std::fmt::Debug for Models {
@@ -252,8 +269,10 @@ impl Models {
         Ok(Self {
             paths,
             states: BTreeMap::new(),
+            pictures: BTreeMap::new(),
             materials: Materials::new()?,
             loader: Loader::new(),
+            time: Duration::MAX,
         })
     }
 
@@ -263,27 +282,51 @@ impl Models {
         self.paths.contains_key(&name.to_ascii_lowercase())
     }
 
-    /// Get a model, or begin to read it.
-    pub fn ask(&mut self, tree: &mut Tree, name: &str) -> Asked {
-        self.ask_dressed(tree, name, None)
+    /// A frame begins. While the game goes on, models that have been read come one by one, so that no frame is long.
+    pub fn begin_frame(&mut self, is_playing: bool) {
+        self.time = if is_playing {
+            UPLOAD_TIME
+        } else {
+            Duration::MAX
+        };
     }
 
-    /// Get a model with another picture on it.
-    pub fn ask_dressed(&mut self, tree: &mut Tree, name: &str, clothes: Option<&Path>) -> Asked {
-        let file = name.to_ascii_lowercase();
-        let name = match clothes {
-            Some(clothes) => format!("{file} in {}", clothes.display()),
-            None => file.clone(),
+    /// Get a picture for [`World3dTree::change_picture`], or begin to read it.
+    pub fn ask_picture(&mut self, tree: &mut Tree, path: &Path) -> AskedPicture {
+        if !self.pictures.contains_key(path) {
+            let own = path.to_owned();
+            let job = self.loader.spawn(0, move |_| read_picture(&own));
+            self.pictures
+                .insert(path.to_owned(), PictureState::Loading(job));
+        }
+        let Some(state) = self.pictures.get_mut(path) else {
+            return AskedPicture::Never;
         };
+        if let PictureState::Loading(job) = state {
+            if self.time.is_zero() {
+                return AskedPicture::Wait;
+            }
+            let Some(result) = job.poll() else {
+                return AskedPicture::Wait;
+            };
+            let shown = result
+                .ok()
+                .flatten()
+                .and_then(|image| tree.share_picture(&image).ok());
+            *state = shown.map_or(PictureState::Missing, PictureState::Ready);
+        }
+        match state {
+            PictureState::Ready(picture) => AskedPicture::Here(picture.clone()),
+            PictureState::Missing | PictureState::Loading(_) => AskedPicture::Never,
+        }
+    }
+
+    /// Get a model, or begin to read it.
+    pub fn ask(&mut self, tree: &mut Tree, name: &str) -> Asked {
+        let name = name.to_ascii_lowercase();
         if !self.states.contains_key(&name) {
-            let state = match self.paths.get(&file).cloned() {
-                Some(path) => {
-                    let clothes = clothes.map(Path::to_owned);
-                    State::Loading(
-                        self.loader
-                            .spawn(0, move |_| prepare(&path, clothes.as_deref())),
-                    )
-                }
+            let state = match self.paths.get(&name).cloned() {
+                Some(path) => State::Loading(self.loader.spawn(0, move |_| prepare(&path))),
                 None => {
                     log::debug!("the asset cache has no model {name}");
                     State::Missing
@@ -295,9 +338,13 @@ impl Models {
             return Asked::Never;
         };
         if let State::Loading(job) = state {
+            if self.time.is_zero() {
+                return Asked::Wait;
+            }
             let Some(result) = job.poll() else {
                 return Asked::Wait;
             };
+            let begin = Instant::now();
             let result = result.map_err(|error| error.to_string());
             let result = result.and_then(|read| read.map_err(|error| error.to_string()));
             let shown = result.and_then(|read| {
@@ -310,6 +357,7 @@ impl Models {
                 },
                 |model| State::Ready(Arc::new(model)),
             );
+            self.time = self.time.saturating_sub(begin.elapsed());
         }
         match state {
             State::Ready(model) => Asked::Here(Arc::clone(model)),
@@ -326,8 +374,9 @@ impl Models {
             .count()
     }
 
-    /// Let go of the models that nothing shows any more.
+    /// Let go of the models that nothing shows any more, and of all pictures: those who wear one keep it.
     pub fn forget_unused(&mut self) {
+        self.pictures.clear();
         self.states.retain(|_, state| match state {
             State::Ready(model) => {
                 Arc::strong_count(model) > 1 || Arc::strong_count(&model.model) > 1
@@ -347,5 +396,6 @@ fn upload(tree: &mut Tree, materials: &Materials, read: Prepared) -> Result<Area
         lamps: read.lamps,
         light_mapped: read.light_mapped,
         walls: read.walls,
+        cloth: read.cloth,
     })
 }

@@ -225,7 +225,7 @@ impl Director {
                 clip,
                 siloxide::asset::Play {
                     fade: 0.0,
-                    speed: 1.0,
+                    ..Default::default()
                 },
             );
             rig.player.seek(time.min(length));

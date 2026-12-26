@@ -2,7 +2,7 @@
 //! How the interface looks: the colours, letters and boxes with cut corners of `specs/ui-design-language.md`.
 //! No picture of the game is used for it; everything is drawn.
 
-use siloxide::canvas::{Canvas, FontId, Fonts, Rect, Sides};
+use siloxide::canvas::{BoxStyle, Canvas, Corners, FontId, Fonts, Rect, Sides};
 use siloxide::prelude::*;
 use siloxide::ui::{Metric, Piece, State, Style, StyleBox};
 
@@ -29,35 +29,28 @@ pub const SIZE: f32 = 15.0;
 /// How high the window is, in units of the interface, whatever its size in pixels.
 pub const HEIGHT: f32 = 54.0 * SIZE;
 
-/// The corners of a box of which the top left and the bottom right are cut off.
-fn cut(rect: Rect, by: f32) -> [Vec2; 6] {
-    let by = by.min(rect.size().min_element() / 2.0);
-    let Rect { min, max } = rect;
-    [
-        Vec2::new(min.x + by, min.y),
-        Vec2::new(max.x, min.y),
-        Vec2::new(max.x, max.y - by),
-        Vec2::new(max.x - by, max.y),
-        Vec2::new(min.x, max.y),
-        Vec2::new(min.x, min.y + by),
-    ]
+/// A box of which the top left and the bottom right corners are cut off.
+#[must_use]
+pub fn box_style(by: f32, fill: Color, line: Color) -> BoxStyle {
+    let mut style = BoxStyle::new(fill).with_cut(by);
+    style.radius = Corners {
+        top_left: by,
+        bottom_right: by,
+        ..Corners::all(0.0)
+    };
+    if line.a > 0 {
+        style = style.with_border(1.0, line);
+    }
+    style
 }
 
 /// Draw a box with cut corners.
 pub fn draw_box(canvas: &mut Canvas, rect: Rect, by: f32, fill: Color, line: Color) {
-    canvas.fill_polygon(&cut(rect, by), fill);
-    if line.a > 0 {
-        // In a small window a line is thinner than a pixel. With hard edges it would miss some of them.
-        canvas.set_antialias(true);
-        canvas.stroke_polygon(&cut(rect.inset(0.5), by), 1.0, line);
-        canvas.set_antialias(false);
-    }
+    canvas.styled_box(rect, &box_style(by, fill, line));
 }
 
 fn boxed(fill: Color, line: Color, by: f32, margin: Sides<f32>) -> StyleBox {
-    StyleBox::drawn(margin, move |canvas, rect| {
-        draw_box(canvas, rect, by, fill, line);
-    })
+    StyleBox::flat(box_style(by, fill, line), margin)
 }
 
 fn bar(color: Color) -> Style {

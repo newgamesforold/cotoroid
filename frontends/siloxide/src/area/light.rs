@@ -8,6 +8,7 @@ use siloxide::prelude::*;
 use siloxide::render::{
     Adjustments, Environment, Fog, FogKind, Glow, GlowBlend, Light, LightKind, Ssao, Tonemap,
 };
+use siloxide::world::{LampKind, LampLimits, LampWeight};
 
 use super::models::{AreaModel, Lamp};
 
@@ -27,11 +28,13 @@ const FILL_ENERGY: f32 = 0.5;
 
 /// How many lamps are lit at once.
 const BUDGET: usize = 20;
+/// How many of them are kept for lamps that only light who moves, and how many effects may have.
+const FOR_ACTORS: usize = 12;
+const FOR_EFFECTS: usize = 8;
 /// Lamps that begin further away than this from the camera are out.
 const MAX_DISTANCE: f32 = 45.0;
-const FADE_IN: f32 = 0.3;
-const FADE_OUT: f32 = 0.15;
-/// How often lamps are chosen anew, in seconds.
+const FADE: f32 = 0.25;
+/// How often it is worked out who stands in the light of which lamp, in seconds.
 const CHOOSE_EVERY: f32 = 0.1;
 /// Someone's middle, for whom a lamp is chosen.
 const ACTOR_MIDDLE: f32 = 1.1;
@@ -152,22 +155,22 @@ pub fn add_fill(tree: &mut Tree, parent: NodeId) -> NodeId {
     node
 }
 
-/// A lamp of a model in the scene.
-#[derive(Debug, Clone)]
-struct Placed {
-    node: NodeId,
-    lamp: Lamp,
-    energy: f32,
-    /// It only lights actors, because its light on the rooms is in their light maps.
-    for_actors: bool,
-    fade: f32,
-    wanted: bool,
+/// How many lamps shine at once. The look of the game is made for the few that matter.
+#[must_use]
+pub fn limits() -> LampLimits {
+    LampLimits {
+        lit: BUDGET,
+        for_characters: FOR_ACTORS,
+        effects: FOR_EFFECTS,
+        seconds: FADE,
+        ..LampLimits::default()
+    }
 }
 
-/// All lamps of an area. The GPU could show them all, but the look of the game is made for the few that matter.
+/// The lamps of an area that only light who moves, because their light on the rooms is in the light maps.
 #[derive(Debug, Default)]
 pub struct Lamps {
-    placed: Vec<Placed>,
+    placed: Vec<(NodeId, Lamp)>,
     until_choice: f32,
 }
 
@@ -216,116 +219,61 @@ impl Lamps {
             let light = Light {
                 kind,
                 specular,
-                visible: false,
                 layers: if model.light_mapped {
                     ACTORS
                 } else {
                     ACTORS | BAKED
                 },
-                ..Light::omni(Vec3::ZERO, lamp.radius, linear(Vec3::from(lamp.color)), 0.0)
+                fade: Some((MAX_DISTANCE - 5.0 + lamp.radius, 5.0)),
+                ..Light::omni(
+                    Vec3::ZERO,
+                    lamp.radius,
+                    linear(Vec3::from(lamp.color)),
+                    energy,
+                )
             };
             let node = tree.spawn_3d(parent, "lamp", siloxide::asset::Transform::default());
             tree.insert(node, Light3d(light));
-            self.placed.push(Placed {
-                node,
-                lamp: lamp.clone(),
-                energy,
-                for_actors: model.light_mapped && !lamp.ambient_only,
-                fade: 0.0,
-                wanted: false,
-            });
+            if model.light_mapped && !lamp.ambient_only {
+                let weight = LampWeight {
+                    importance: 0.0,
+                    kind: LampKind::Character,
+                };
+                tree.insert(node, weight);
+                self.placed.push((node, lamp.clone()));
+            }
         }
         self.until_choice = 0.0;
     }
 
-    /// Choose lamps for the camera and for the places where someone stands, and fade them in and out.
-    pub fn update(&mut self, tree: &mut Tree, eye: Vec3, actors: &[Vec3], delta: f32) {
+    /// The lamps for actors go by who stands in their light, and not only by where the camera is.
+    pub fn update(&mut self, tree: &mut Tree, actors: &[Vec3], delta: f32) {
         self.until_choice -= delta;
-        if self.until_choice <= 0.0 {
-            self.until_choice = CHOOSE_EVERY;
-            self.placed.retain(|lamp| tree.contains(lamp.node));
-            self.choose(tree, eye, actors);
+        if self.until_choice > 0.0 {
+            return;
         }
-        for lamp in &mut self.placed {
-            let target = if lamp.wanted { 1.0 } else { 0.0 };
-            if lamp.fade == target {
-                continue;
-            }
-            let step = delta / if lamp.wanted { FADE_IN } else { FADE_OUT };
-            lamp.fade = if lamp.fade < target {
-                (lamp.fade + step).min(1.0)
-            } else {
-                (lamp.fade - step).max(0.0)
-            };
-            if let Some(Light3d(light)) = tree.get_mut(lamp.node) {
-                light.energy = lamp.energy * lamp.fade;
-                light.visible = lamp.fade > 0.001;
+        self.until_choice = CHOOSE_EVERY;
+        self.placed.retain(|(node, _)| tree.contains(*node));
+        for (node, lamp) in &self.placed {
+            let place = Vec3::from(tree.global_transform(*node).translation);
+            let middles = actors.iter().map(|actor| *actor + Vec3::Y * ACTOR_MIDDLE);
+            let nearest = middles
+                .map(|middle| middle.distance(place))
+                .reduce(f32::min)
+                .unwrap_or(f32::INFINITY);
+            let importance = importance(lamp, nearest / lamp.radius.max(0.1));
+            if let Some(weight) = tree.get_mut::<LampWeight>(*node) {
+                weight.importance = importance;
             }
         }
-    }
-
-    fn choose(&mut self, tree: &Tree, eye: Vec3, actors: &[Vec3]) {
-        let mut near: Vec<(f32, usize, Vec3)> = Vec::new();
-        for (index, lamp) in self.placed.iter_mut().enumerate() {
-            lamp.wanted = false;
-            let place = Vec3::from(tree.global_transform(lamp.node).translation);
-            let distance = place.distance(eye) - lamp.lamp.radius;
-            if distance <= MAX_DISTANCE && tree.is_shown(lamp.node) {
-                near.push((distance, index, place));
-            }
-        }
-        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let first = &near[..near.len().min(BUDGET)];
-        let (for_actors, others): (Vec<_>, Vec<_>) = first
-            .iter()
-            .map(|(_, index, _)| *index)
-            .partition(|index| self.placed[*index].for_actors);
-        let places = for_actors.len();
-        // The lamps of the rooms go by the camera. Those for actors go by who stands in their light, as far as there is
-        // room for them.
-        let chosen: Vec<usize> = if actors.is_empty() {
-            for_actors
-        } else {
-            let mut reaching: Vec<_> = near
-                .iter()
-                .filter(|(_, index, _)| self.placed[*index].for_actors)
-                .filter_map(|(_, index, place)| {
-                    let middles = actors.iter().map(|actor| *actor + Vec3::Y * ACTOR_MIDDLE);
-                    let nearest = middles
-                        .map(|middle| middle.distance(*place))
-                        .reduce(f32::min)?;
-                    let share = nearest / self.placed[*index].lamp.radius.max(0.1);
-                    (share <= 1.0).then_some((*index, share))
-                })
-                .collect();
-            reaching.sort_by(|a, b| {
-                let rank = |index: usize| rank(&self.placed[index].lamp);
-                rank(a.0)
-                    .cmp(&rank(b.0))
-                    .then(a.1.total_cmp(&b.1))
-                    .then(a.0.cmp(&b.0))
-            });
-            reaching
-                .into_iter()
-                .take(places)
-                .map(|(index, _)| index)
-                .collect()
-        };
-        for index in chosen.into_iter().chain(others) {
-            self.placed[index].wanted = true;
-        }
-    }
-
-    /// How many lamps are lit.
-    #[must_use]
-    pub fn lit(&self) -> usize {
-        self.placed.iter().filter(|lamp| lamp.wanted).count()
     }
 }
 
-/// Which lamps go first. Smaller is earlier.
-fn rank(lamp: &Lamp) -> (bool, i32, i32) {
-    let is_black = lamp.color.iter().all(|value| *value <= 0.0);
+/// How much a lamp matters to whoever is nearest to it, at a share of its radius.
+fn importance(lamp: &Lamp, share: f32) -> f32 {
+    if share > 1.0 || lamp.color.iter().all(|value| *value <= 0.0) {
+        return 0.0;
+    }
     let priority = if (1..=5).contains(&lamp.priority) {
         lamp.priority
     } else {
@@ -337,7 +285,8 @@ fn rank(lamp: &Lamp) -> (bool, i32, i32) {
         0 => 2,
         _ => 3,
     };
-    (is_black, -priority, kind)
+    // The priority counts first, then the kind, then how near someone is.
+    (priority * 4 - kind) as f32 * 4.0 + 3.0 * (1.0 - share)
 }
 
 #[cfg(test)]
@@ -401,8 +350,9 @@ mod tests {
             dynamic_type,
             ..Lamp::default()
         };
-        assert!(rank(&lamp(5, 1)) < rank(&lamp(3, 1)));
-        assert!(rank(&lamp(3, 1)) < rank(&lamp(3, 0)));
-        assert!(rank(&lamp(1, 0)) < rank(&Lamp::default()));
+        assert!(importance(&lamp(5, 1), 0.9) > importance(&lamp(3, 1), 0.1));
+        assert!(importance(&lamp(3, 1), 0.9) > importance(&lamp(3, 0), 0.1));
+        assert!(importance(&lamp(1, 0), 0.9) > importance(&lamp(5, 1), 1.1));
+        assert_eq!(importance(&Lamp::default(), 0.1), 0.0);
     }
 }

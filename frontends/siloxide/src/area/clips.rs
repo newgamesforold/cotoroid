@@ -135,11 +135,7 @@ impl Driver {
         };
         if starts {
             // From a walk to a run and back, the feet go on where they are.
-            let step = (wanted.locomotion && self.locomotion)
-                .then(|| player.current().map(|clip| clip.duration))
-                .flatten()
-                .filter(|length| *length > 0.0)
-                .map(|length| (player.position() / length).rem_euclid(1.0));
+            let in_step = wanted.locomotion && self.locomotion && !is_gesture;
             let mode = if wanted.looping {
                 LoopMode::Loop
             } else {
@@ -152,18 +148,21 @@ impl Driver {
             };
             // It is known, or its length would not have been found.
             _ = player.set_looping(name, mode);
-            _ = player.play_with(name, Play { fade, speed: 1.0 });
+            let how = Play {
+                fade,
+                in_step,
+                ..Play::default()
+            };
+            _ = player.play_with(name, how);
             let turns = name == TURN_LEFT || name == TURN_RIGHT;
             let phase = if turns || wanted.locomotion {
                 0.0
             } else {
                 wanted.phase
             };
-            player.seek(if is_gesture {
-                0.0
-            } else {
-                step.unwrap_or(phase) * length
-            });
+            if !in_step {
+                player.seek(if is_gesture { 0.0 } else { phase * length });
+            }
             self.clip = Some(name.to_owned());
         }
         player.set_speed(wanted.speed);

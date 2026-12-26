@@ -5,11 +5,16 @@
 //! see ADR-0070, and `docs/SILOXIDE_PORT.md` for how far it has come.
 
 pub mod area;
+pub mod fx;
 pub mod keys;
+pub mod menu;
+pub mod minigame;
 pub mod options;
+pub mod people;
 pub mod play;
 pub mod saving;
 pub mod sound;
+pub mod story;
 pub mod ui;
 
 use siloxide::prelude::*;
@@ -35,8 +40,13 @@ pub fn start(tree: &mut Tree, fonts: &mut Fonts, play: Play) -> Result<(), BoxEr
     }
     tree.insert_resource(play);
     let root = tree.root();
+    // Each moves on after those before it, so everything else sees where the area put everyone in this frame.
     area::spawn(tree, root)?;
+    people::spawn(tree, root)?;
+    fx::spawn(tree, root)?;
     sound::spawn(tree, root)?;
     ui::install(tree, fonts, root)?;
+    minigame::spawn(tree, root)?;
+    story::spawn(tree, root)?;
     Ok(())
 }

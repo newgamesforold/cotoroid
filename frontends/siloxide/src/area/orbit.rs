@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 
 use cotoroid_protocol::AreaCameraStyleView;
 use glam::{Vec2, Vec3};
-use siloxide::asset::{Ray, RayScene};
+use siloxide::world::{KeepClear, Orbit as Shot};
 
 /// Walls of rooms.
 pub const ROOM: u32 = 1;
@@ -25,17 +25,8 @@ const DISTANCES: (f32, f32) = (2.0, 80.0);
 const NEAREST_DEFAULT: f32 = 1.2;
 /// How far the camera stays from a wall, in metres.
 const MARGIN: f32 = 0.2;
-const MIN_DISTANCE: f32 = 0.4;
 /// How long the camera takes to go out again when the way is free, in seconds.
 const EASE_OUT: f32 = 0.3;
-/// Rays beside the middle one, so that the corner of a wall does not come into view.
-const BESIDE: [Vec2; 5] = [
-    Vec2::ZERO,
-    Vec2::new(0.2, 0.0),
-    Vec2::new(-0.2, 0.0),
-    Vec2::new(0.0, 0.2),
-    Vec2::new(0.0, -0.2),
-];
 
 /// Where the camera is around its target.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,8 +39,6 @@ pub struct Orbit {
     pub distance: f32,
     default_pitch: f32,
     default_distance: f32,
-    /// How far walls let it be.
-    limit: f32,
 }
 
 impl Default for Orbit {
@@ -60,7 +49,6 @@ impl Default for Orbit {
             distance: DEFAULT_DISTANCE,
             default_pitch: DEFAULT_PITCH,
             default_distance: DEFAULT_DISTANCE,
-            limit: f32::INFINITY,
         }
     }
 }
@@ -78,7 +66,6 @@ impl Orbit {
             }
         }
         (self.pitch, self.distance) = (self.default_pitch, self.default_distance);
-        self.limit = f32::INFINITY;
     }
 
     /// Go behind someone who faces `yaw`.
@@ -86,11 +73,6 @@ impl Orbit {
         self.yaw = yaw;
         self.pitch = self.default_pitch;
         self.distance = self.distance.min(self.default_distance);
-    }
-
-    /// Forget how near walls had brought it.
-    pub fn forget_walls(&mut self) {
-        self.limit = f32::INFINITY;
     }
 
     pub fn turn(&mut self, by: Vec2) {
@@ -114,57 +96,28 @@ impl Orbit {
         )
     }
 
-    /// Where the camera is when it looks at `target`. It comes in at once if a wall is in the way, and goes out again
-    /// little by little.
-    pub fn eye(&mut self, target: Vec3, walls: &RayScene, delta: f32) -> Vec3 {
-        let way = self.direction();
-        let right = (-way).cross(Vec3::Y).normalize_or(Vec3::X);
-        let up = right.cross(-way);
-        let end = target + way * self.distance;
-        let blocked = BESIDE.iter().filter_map(|side| {
-            let (ray, length) = Ray::between(target, end + right * side.x + up * side.y);
-            let hit = walls.cast(&ray, length, ROOM | DOOR)?;
-            Some((hit.point - target).dot(way))
-        });
-        let free = blocked.reduce(f32::min).map_or(f32::INFINITY, |distance| {
-            (distance - MARGIN).max(MIN_DISTANCE.min(self.distance))
-        });
-        self.limit = if free <= self.limit {
-            free
-        } else {
-            free.min(self.limit + self.distance / EASE_OUT * delta)
-        };
-        target + way * self.distance.min(self.limit)
+    /// The same for the engine, which brings the camera in at once if a wall is in the way, and lets it out again slowly.
+    #[must_use]
+    pub fn shot(&self, target: Vec3, fov_y: f32) -> Shot {
+        Shot {
+            height: 0.0,
+            yaw: self.yaw,
+            pitch: -self.pitch,
+            walls: Some(KeepClear {
+                room: MARGIN,
+                seconds: EASE_OUT,
+                ..KeepClear::new(ROOM | DOOR)
+            }),
+            seconds: 0.0,
+            fov_y: Some(fov_y),
+            ..Shot::new(target, self.distance)
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use glam::Affine3A;
-    use siloxide::asset::{MeshData, RayMesh};
-
     use super::*;
-
-    #[test]
-    fn a_wall_brings_the_camera_in_at_once_and_lets_it_out_slowly() {
-        let mut walls = RayScene::new();
-        let wall = Arc::new(RayMesh::new(Arc::new(MeshData::cuboid(Vec3::new(
-            10.0, 10.0, 0.1,
-        )))));
-        let id = walls.insert(wall, Affine3A::from_translation(Vec3::Z * 2.0), ROOM);
-        let mut orbit = Orbit {
-            pitch: 0.0,
-            ..Orbit::default()
-        };
-        let eye = orbit.eye(Vec3::ZERO, &walls, 0.016);
-        assert!((eye.z - 1.75).abs() < 0.01, "{eye}");
-        walls.remove(id);
-        let eye = orbit.eye(Vec3::ZERO, &walls, 0.05);
-        assert!((eye.z - 2.25).abs() < 0.01, "{eye}");
-        assert!((orbit.eye(Vec3::ZERO, &walls, 1.0).z - 3.0).abs() < 0.01);
-    }
 
     #[test]
     fn the_area_says_where_the_camera_usually_is() {
@@ -176,7 +129,7 @@ mod tests {
         };
         orbit.set_style(Some(&style));
         assert!((orbit.distance - 3.0_f32.hypot(1.0)).abs() < 1e-4);
-        let eye = orbit.eye(Vec3::ZERO, &RayScene::new(), 0.0);
+        let eye = orbit.direction() * orbit.distance;
         assert!((eye - Vec3::new(0.0, 1.0, 3.0)).length() < 1e-3, "{eye}");
     }
 

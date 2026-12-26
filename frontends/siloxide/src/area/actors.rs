@@ -10,14 +10,14 @@ use cotoroid_frontend::stepper::turning::{
     TELEPORT_SNAP_M, TURN_ENTRY_RAD, tilt_blend, tilt_target, turn_remaining, turn_step,
 };
 use cotoroid_protocol::EntityKind;
-use glam::Affine3A;
-use siloxide::asset::{Pose, RayId, RayScene, Transform};
+use siloxide::asset::Transform;
 use siloxide::prelude::*;
-use siloxide::world::Rig;
+use siloxide::world::{Rig, SharedPicture, Solid3d};
 
+use super::cast::{Member, Part};
 use super::clips::{self, Choice, Driver, Wanted};
 use super::light::{ACTORS, BAKED, Lamps};
-use super::models::{AreaModel, Asked, Models};
+use super::models::{AreaModel, Asked, AskedPicture, Models};
 use super::orbit::{DOOR, SWINGING};
 use crate::play::Play;
 
@@ -55,7 +55,8 @@ pub struct Actor {
     was_at: Vec3,
     turning: Option<&'static str>,
     tilt: Option<[f32; 4]>,
-    walls: Vec<RayId>,
+    /// The solid parts of a door.
+    walls: Vec<NodeId>,
     open_for: f32,
     /// Its model is not there yet.
     pub waits: bool,
@@ -65,7 +66,6 @@ pub struct Actor {
 pub struct Scene<'a> {
     pub play: &'a Play,
     pub models: &'a mut Models,
-    pub walls: &'a mut RayScene,
     pub lamps: &'a mut Lamps,
     pub delta: f32,
 }
@@ -89,28 +89,32 @@ pub fn bone(tree: &mut Tree, node: NodeId, model: &AreaModel, name: &str) -> Opt
     tree.bone_node(node, &own.name)
 }
 
-/// Put a model's meshes on layers.
+/// Put a model, and whatever is going to be on it, on layers.
 pub fn set_layers(tree: &mut Tree, node: NodeId, layers: u32) {
-    let below: Vec<NodeId> = tree.children(node).to_vec();
-    for child in below {
-        if let Some(mesh) = tree.get_mut::<Mesh3d>(child) {
-            mesh.instance.layers = layers;
-        }
+    if let Some(rig) = tree.get_mut::<Rig>(node) {
+        rig.whole.layers = Some(layers);
     }
 }
 
-/// Give rays the solid meshes of a model.
-pub fn add_walls(
-    walls: &mut RayScene,
-    model: &AreaModel,
-    place: Affine3A,
-    mask: u32,
-) -> Vec<RayId> {
-    let pose = Pose::new(Arc::clone(&model.model.skeleton));
-    let meshes = model.walls.iter();
-    meshes
-        .map(|(node, mesh)| walls.insert(Arc::clone(mesh), place * pose.global(*node), mask))
-        .collect()
+/// Give rays the solid meshes of a model that is in the scene. They go where its parts go.
+pub fn add_walls(tree: &mut Tree, node: NodeId, model: &AreaModel, mask: u32) -> Vec<NodeId> {
+    let mut walls = Vec::with_capacity(model.walls.len());
+    for (part, mesh) in &model.walls {
+        let name = &model.model.model.nodes[*part].name;
+        let Some(bone) = tree.bone_node(node, name) else {
+            continue;
+        };
+        let wall = tree.spawn_3d(bone, "wall", Transform::default());
+        tree.insert(
+            wall,
+            Solid3d {
+                mesh: Arc::clone(mesh),
+                mask,
+            },
+        );
+        walls.push(wall);
+    }
+    walls
 }
 
 impl Actor {
@@ -136,6 +140,28 @@ impl Actor {
         }
     }
 
+    /// What others may know of it.
+    pub fn member(&self) -> Member {
+        let part = |worn: &Option<Worn>| {
+            let worn = worn.as_ref()?;
+            Some(Part {
+                node: worn.node?,
+                model: worn.model.clone()?,
+            })
+        };
+        Member {
+            id: None,
+            holder: self.holder,
+            body: self
+                .body
+                .zip(self.model.clone())
+                .map(|(node, model)| Part { node, model }),
+            head: part(&self.head),
+            hands: [part(&self.hands[0]), part(&self.hands[1])],
+            clip: self.body_clips.clip().map(str::to_owned),
+        }
+    }
+
     fn is_someone(&self) -> bool {
         matches!(
             self.kind,
@@ -149,7 +175,7 @@ impl Actor {
         let is_there = stepper.entity_alive(index);
         tree.set_visible(self.holder, is_there && !stepper.entity_hidden(index));
         if !is_there {
-            self.take_down_walls(scene.walls);
+            self.take_down_walls(tree);
             self.waits = false;
             return;
         }
@@ -177,8 +203,8 @@ impl Actor {
             picture.and_then(|name| texture_file(&scene.play.cache_dir, &name)),
         );
         if self.model.is_none() || wears != self.wears {
-            match scene.models.ask_dressed(tree, &wears.0, wears.1.as_deref()) {
-                // What it wore before is shown until the new one is there.
+            // What it wore before is shown until the new clothes are there.
+            let model = match scene.models.ask(tree, &wears.0) {
                 Asked::Wait => {
                     self.waits = true;
                     return;
@@ -187,8 +213,20 @@ impl Actor {
                     self.waits = false;
                     return;
                 }
-                Asked::Here(model) => self.put_on(tree, scene.lamps, model, wears),
-            }
+                Asked::Here(model) => model,
+            };
+            let picture = match &wears.1 {
+                None => None,
+                Some(path) => match scene.models.ask_picture(tree, path) {
+                    AskedPicture::Wait => {
+                        self.waits = true;
+                        return;
+                    }
+                    AskedPicture::Here(picture) => Some(picture),
+                    AskedPicture::Never => None,
+                },
+            };
+            self.put_on(tree, scene.lamps, model, wears, picture.as_ref());
         }
         self.waits = false;
         let (Some(body), Some(model)) = (self.body, self.model.clone()) else {
@@ -232,15 +270,25 @@ impl Actor {
         lamps: &mut Lamps,
         model: Arc<AreaModel>,
         wears: (String, Option<PathBuf>),
+        picture: Option<&SharedPicture>,
     ) {
         let body = match self.body {
             Some(body) => {
-                tree.change_model(body, &model.model);
+                if self
+                    .model
+                    .as_ref()
+                    .is_none_or(|worn| !Arc::ptr_eq(worn, &model))
+                {
+                    tree.change_model(body, &model.model);
+                }
                 body
             }
             None => tree.spawn_model(self.holder, &model.model, Transform::default()),
         };
         set_layers(tree, body, if model.light_mapped { BAKED } else { ACTORS });
+        for own in &model.cloth {
+            tree.change_picture(body, *own, picture);
+        }
         if self.body.is_none() {
             lamps.add(tree, body, &model);
         }
@@ -376,14 +424,15 @@ impl Actor {
     }
 
     /// A door is a wall while it is closed.
-    fn set_walls(&mut self, tree: &Tree, scene: &mut Scene<'_>, index: usize) {
+    fn set_walls(&mut self, tree: &mut Tree, scene: &Scene<'_>, index: usize) {
         if self.kind != EntityKind::Door {
             return;
         }
-        let Some(model) = &self.model else { return };
+        let (Some(body), Some(model)) = (self.body, &self.model) else {
+            return;
+        };
         if self.walls.is_empty() {
-            let place = tree.global_transform(self.holder);
-            self.walls = add_walls(scene.walls, model, place, DOOR);
+            self.walls = add_walls(tree, body, model, DOOR);
         }
         let is_open = scene.play.stepper.entity_open(index).unwrap_or(false);
         self.open_for = if is_open {
@@ -397,13 +446,15 @@ impl Actor {
             true => 0,
         };
         for wall in &self.walls {
-            scene.walls.set_mask(*wall, mask);
+            if let Some(solid) = tree.get_mut::<Solid3d>(*wall) {
+                solid.mask = mask;
+            }
         }
     }
 
-    fn take_down_walls(&mut self, walls: &mut RayScene) {
+    fn take_down_walls(&mut self, tree: &mut Tree) {
         for wall in self.walls.drain(..) {
-            walls.remove(wall);
+            tree.free(wall);
         }
     }
 

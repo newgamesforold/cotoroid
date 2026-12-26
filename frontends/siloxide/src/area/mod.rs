@@ -5,6 +5,7 @@
 //! it, such as what the mouse points at, is in the resource [`View`].
 
 pub mod actors;
+pub mod cast;
 pub mod clips;
 pub mod light;
 pub mod materials;
@@ -17,16 +18,16 @@ use std::collections::BTreeMap;
 use cotoroid_frontend::input::click_command;
 use cotoroid_frontend::stepper::Stepper;
 use cotoroid_protocol::{CameraOwner, EntityId, EntityKind};
-use glam::Affine3A;
-use siloxide::asset::{LoopMode, RayScene, Transform};
+use siloxide::asset::{LoopMode, Transform};
 use siloxide::input::MouseButton;
 use siloxide::prelude::*;
 use siloxide::render::{Camera, Projection};
-use siloxide::world::{Pick, Rig};
+use siloxide::world::{Director3d, Framing, Pick, Rig, Shot};
 
 use crate::keys;
 use crate::play::{Play, from_core};
 use actors::{Actor, Scene, add_walls, set_layers};
+use cast::{Cast, Member, Part, Place};
 use light::{BAKED, Lamps};
 use models::{AreaModel, Asked, Models};
 use orbit::{DOOR, Orbit, ROOM, SWINGING, TARGET_HEIGHT};
@@ -67,7 +68,7 @@ pub struct View {
 struct Room {
     name: String,
     place: Vec3,
-    node: Option<NodeId>,
+    model: Option<Part>,
     is_asked: bool,
 }
 
@@ -85,7 +86,6 @@ pub struct Area {
     /// The loop that a script started in each room.
     room_loops: BTreeMap<String, i32>,
     actors: Vec<Actor>,
-    walls: RayScene,
     lamps: Lamps,
     orbit: Orbit,
     director: shot::Director,
@@ -107,6 +107,11 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
     let hall = tree.spawn_3d(stage, "rooms", Transform::default());
     let camera = tree.spawn_3d(node, "camera", Transform::default());
     tree.insert(camera, Camera3d(player_camera()));
+    tree.insert(
+        camera,
+        Director3d::new(Framing::looking_at(Vec3::Z, Vec3::ZERO)),
+    );
+    tree.insert_resource(light::limits());
     light::add_fill(tree, node);
     let screen = tree.spawn(node, "picture");
     let mut shown = Screen3d::new(camera);
@@ -123,7 +128,6 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
         rooms: Vec::new(),
         room_loops: BTreeMap::new(),
         actors: Vec::new(),
-        walls: RayScene::new(),
         lamps: Lamps::default(),
         orbit: Orbit::default(),
         director: shot::Director::default(),
@@ -187,11 +191,13 @@ impl Behavior for Area {
 
     fn exit(&mut self, tree: &mut Tree, _: NodeId) {
         tree.remove_resource::<View>();
+        tree.remove_resource::<Cast>();
     }
 }
 
 impl Area {
     fn show(&mut self, tree: &mut Tree, play: &mut Play, delta: f32) {
+        self.models.begin_frame(self.is_ready);
         if self.is_ready {
             self.steer(tree, play, delta);
             play.advance(f64::from(delta));
@@ -212,8 +218,8 @@ impl Area {
         let delta = if self.is_ready { delta } else { 0.0 };
         self.show_rooms(tree, play);
         self.show_actors(tree, play, delta);
-        self.move_camera(tree, play, delta);
-        let eye = tree.global_transform(self.camera).translation.into();
+        self.tell_cast(tree, play);
+        self.move_camera(tree, play);
         let standing: Vec<Vec3> = (0..self.actors.len())
             .filter(|index| {
                 let kind = play.stepper.entity_kind(*index);
@@ -223,7 +229,7 @@ impl Area {
             })
             .map(|index| play.position(index))
             .collect();
-        self.lamps.update(tree, eye, &standing, delta);
+        self.lamps.update(tree, &standing, delta);
         if !self.is_ready {
             self.finish_loading(tree);
         }
@@ -239,7 +245,6 @@ impl Area {
         self.rooms.clear();
         self.room_loops.clear();
         self.actors.clear();
-        self.walls = RayScene::new();
         self.lamps = Lamps::default();
         self.director.leave_area();
         self.before_shot = None;
@@ -249,7 +254,7 @@ impl Area {
         self.rooms.extend(module.rooms.iter().map(|room| Room {
             name: room.model.clone(),
             place: from_core(room.position),
-            node: None,
+            model: None,
             is_asked: false,
         }));
         if let Some(screen) = tree.get_mut::<Screen3d>(self.screen) {
@@ -287,14 +292,9 @@ impl Area {
             let node = tree.spawn_model(self.hall, &model.model, Transform::at(room.place));
             set_layers(tree, node, BAKED);
             self.lamps.add(tree, node, &model);
-            add_walls(
-                &mut self.walls,
-                &model,
-                Affine3A::from_translation(room.place),
-                ROOM,
-            );
+            add_walls(tree, node, &model, ROOM);
             start_loops(tree, node, &model);
-            room.node = Some(node);
+            room.model = Some(Part { node, model });
         }
         let held = play.stepper.clock_is_held();
         tree.set_node_speed(self.hall, if held { 0.0 } else { 1.0 });
@@ -306,7 +306,7 @@ impl Area {
                 .rooms
                 .iter()
                 .filter(|room| room.name.eq_ignore_ascii_case(&wanted.room));
-            let Some(node) = rooms.find_map(|room| room.node) else {
+            let Some(node) = rooms.find_map(|room| Some(room.model.as_ref()?.node)) else {
                 continue;
             };
             self.room_loops
@@ -327,7 +327,6 @@ impl Area {
         let mut scene = Scene {
             play,
             models: &mut self.models,
-            walls: &mut self.walls,
             lamps: &mut self.lamps,
             delta,
         };
@@ -336,7 +335,7 @@ impl Area {
         }
     }
 
-    fn move_camera(&mut self, tree: &mut Tree, play: &Play, delta: f32) {
+    fn move_camera(&mut self, tree: &mut Tree, play: &Play) {
         let now = tree
             .get::<Camera3d>(self.camera)
             .map_or_else(player_camera, |camera| camera.0);
@@ -348,11 +347,22 @@ impl Area {
         let mut director = std::mem::take(&mut self.director);
         let directed = director.camera(tree, self, play, now);
         self.director = director;
-        let camera = if let Some(camera) = directed {
+        let was_shot = self.before_shot.is_some();
+        let (shot, near) = if let Some(camera) = directed {
             if self.before_shot.is_none() {
                 self.before_shot = Some((self.orbit, leader.unwrap_or(Vec3::ZERO)));
             }
-            camera
+            let (_, rotation, place) = camera.transform.to_scale_rotation_translation();
+            let fov_y = match camera.projection {
+                Projection::Perspective { fov_y } => Some(fov_y),
+                Projection::Orthographic { .. } => None,
+            };
+            let framing = Framing {
+                place,
+                rotation,
+                fov_y,
+            };
+            (Shot::Still(framing), camera.near)
         } else {
             if let Some((orbit, stood)) = self.before_shot.take() {
                 if leader.is_some_and(|leader| leader.distance(stood) <= STAYED) {
@@ -360,7 +370,6 @@ impl Area {
                 } else {
                     self.go_behind(play);
                 }
-                self.orbit.forget_walls();
             }
             let told = play.stepper.snapshot().presentation.camera;
             if told.facing_serial != self.facing_serial {
@@ -370,15 +379,19 @@ impl Area {
                 }
             }
             let target = leader.unwrap_or(Vec3::ZERO) + Vec3::Y * TARGET_HEIGHT;
-            let eye = self.orbit.eye(target, &self.walls, delta);
-            let place = Affine3A::look_to_rh(eye, -self.orbit.direction(), Vec3::Y).inverse();
-            Camera {
-                transform: place,
-                ..player_camera()
-            }
+            (Shot::Orbit(self.orbit.shot(target, FOV.to_radians())), NEAR)
         };
-        tree.set_global_transform(self.camera, camera.transform);
-        tree.insert(self.camera, Camera3d(camera));
+        let is_cut = was_shot != self.before_shot.is_some();
+        if let Some(Camera3d(camera)) = tree.get_mut(self.camera) {
+            camera.near = near;
+        }
+        if let Some(director) = tree.get_mut::<Director3d>(self.camera) {
+            if is_cut {
+                director.cut(shot);
+            } else {
+                *director.shot() = shot;
+            }
+        }
     }
 
     /// Hand the keys that are held to the core.
@@ -447,13 +460,11 @@ impl Area {
         let size = tree.resource::<Window>()?.size();
         let mut pick = Pick::at(&camera, position, size, PICK_ROOM);
         // What is behind a wall cannot be meant. A door may be, though the ray ends at it.
-        if let Some(hit) = self.walls.cast(&pick.ray, pick.max_distance, ROOM) {
-            pick.max_distance = hit.hit.distance;
+        if let Some(met) = tree.cast_ray(self.stage, &pick.ray, pick.max_distance, ROOM) {
+            pick.max_distance = met.hit.distance;
         }
-        let shut = self
-            .walls
-            .cast(&pick.ray, pick.max_distance, DOOR | SWINGING);
-        let shut = shut.map_or(f32::INFINITY, |hit| hit.hit.distance);
+        let shut = tree.cast_ray(self.stage, &pick.ray, pick.max_distance, DOOR | SWINGING);
+        let shut = shut.map_or(f32::INFINITY, |met| met.hit.distance);
         let followers = |id: EntityId| stepper.control().party.contains(&id);
         let mut best = None;
         for found in tree.pick_models(self.stage, &pick) {
@@ -515,6 +526,32 @@ impl Area {
         }
     }
 
+    fn tell_cast(&self, tree: &mut Tree, play: &Play) {
+        let members = self.actors.iter().enumerate();
+        let cast = Cast {
+            stage: self.stage,
+            camera: self.camera,
+            screen: self.screen,
+            serial: self.module_serial,
+            members: members
+                .map(|(index, actor)| Member {
+                    id: play.stepper.entity_id(index),
+                    ..actor.member()
+                })
+                .collect(),
+            rooms: self
+                .rooms
+                .iter()
+                .map(|room| Place {
+                    name: room.name.clone(),
+                    at: room.place,
+                    model: room.model.clone(),
+                })
+                .collect(),
+        };
+        tree.insert_resource(cast);
+    }
+
     fn tell(&self, tree: &mut Tree, play: &Play) {
         let stepper = &play.stepper;
         let pointer = tree.resource::<Input>().and_then(Input::pointer);
@@ -572,7 +609,7 @@ fn start_loops(tree: &mut Tree, node: NodeId, model: &AreaModel) {
     };
     let at_once = siloxide::asset::Play {
         fade: 0.0,
-        speed: 1.0,
+        ..Default::default()
     };
     for name in loops {
         // The names come from the model itself.
@@ -598,7 +635,7 @@ fn start_script_loop(tree: &mut Tree, node: NodeId, number: i32) {
     _ = rig.player.set_looping(&name, LoopMode::Loop);
     let at_once = siloxide::asset::Play {
         fade: 0.0,
-        speed: 1.0,
+        ..Default::default()
     };
     _ = rig.player.layer("script").play_with(&name, at_once);
 }

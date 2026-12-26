@@ -205,6 +205,7 @@ pub fn member(tree: &Tree) -> Option<EntityId> {
 /// Add the interface over the world.
 pub fn install(tree: &mut Tree, fonts: &mut Fonts, parent: NodeId) -> Result<(), BoxError> {
     tree.set_theme(theme::theme(fonts)?);
+    tree.set_design_height(Some(HEIGHT));
     tree.insert_resource(icons::Icons::default());
     tree.insert_resource(Screens::default());
     let root = tree.add(
@@ -250,19 +251,12 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
     }
 }
 
-/// Opens and closes the pages with their keys, and keeps the size of the letters in proportion to the window.
+/// Opens and closes the pages with their keys.
 #[derive(Debug)]
 struct Interface;
 
 impl Behavior for Interface {
     fn process(&mut self, tree: &mut Tree, _: NodeId, _: f32) {
-        let height = tree
-            .resource::<Window>()
-            .map_or(HEIGHT, |window| window.size().y);
-        let scale = height / HEIGHT;
-        if (tree.ui_scale() - scale).abs() > 0.001 {
-            tree.set_ui_scale(scale);
-        }
         saves::finish(tree);
         level_up::finish(tree);
         workbench::finish(tree);
