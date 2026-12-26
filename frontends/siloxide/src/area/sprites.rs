@@ -29,6 +29,7 @@ use super::emitters::{
 use super::light::linear;
 use super::materials::notes;
 use super::models::{AreaModel, small};
+use super::tiers::Tiers;
 use super::tracks::{BURST, Changed, REST};
 
 /// How bright the light of a fire is, and how much of it goes and comes again how often in a second.
@@ -501,6 +502,8 @@ pub struct Effects {
 /// What of a model's node belongs to its emitters.
 #[derive(Debug, Default)]
 struct Attached {
+    /// Which views see it, when the player wants to see any of it.
+    layers: u32,
     /// The bones with something on them.
     bones: Vec<NodeId>,
     /// Nodes of their own.
@@ -537,6 +540,37 @@ impl Effects {
     }
 }
 
+impl Attached {
+    fn show(&self, tree: &mut Tree, is_shown: bool) {
+        let layers = if is_shown { self.layers } else { 0 };
+        for node in self.nodes.iter().chain(&self.bones) {
+            if let Some(mesh) = tree.get_mut::<Mesh3d>(*node) {
+                mesh.instance.layers = layers;
+            }
+            if let Some(particles) = tree.get_mut::<Particles3d>(*node) {
+                particles.instance.layers = layers;
+            }
+            if let Some(band) = tree.get_mut::<Band3d>(*node) {
+                band.layers = layers;
+            }
+            if let Some(beam) = tree.get_mut::<Beam3d>(*node) {
+                beam.layers = layers;
+            }
+        }
+    }
+}
+
+/// Show what all emitters make, or none of it.
+pub fn show_all(tree: &mut Tree, is_shown: bool) {
+    let all: Vec<NodeId> = tree.iter::<Attached>().map(|(node, _)| node).collect();
+    for node in all {
+        if let Some(attached) = tree.remove::<Attached>(node) {
+            attached.show(tree, is_shown);
+            tree.insert(node, attached);
+        }
+    }
+}
+
 /// Light the emitters of a model that is in the scene, on some layers. If it had others before, because it changed its clothes,
 /// those are put out.
 pub fn attach(tree: &mut Tree, node: NodeId, model: &AreaModel, layers: u32) {
@@ -544,7 +578,10 @@ pub fn attach(tree: &mut Tree, node: NodeId, model: &AreaModel, layers: u32) {
     detach(tree, node);
     let effects = &model.effects;
     let Some(quad) = effects.quad else { return };
-    let mut attached = Attached::default();
+    let mut attached = Attached {
+        layers,
+        ..Attached::default()
+    };
     let plain = |mesh: MeshId, material: MaterialId, reach: f32| Instance {
         layers,
         shadow: ShadowCasting::Off,
@@ -672,6 +709,9 @@ pub fn attach(tree: &mut Tree, node: NodeId, model: &AreaModel, layers: u32) {
             }
         }
         attached.bones.push(bone);
+    }
+    if !Tiers::read(tree).has_sprites {
+        attached.show(tree, false);
     }
     tree.insert(node, attached);
     if is_new {

@@ -20,6 +20,7 @@ use siloxide::prelude::*;
 use siloxide::world::{Director3d, Framing, Shot};
 
 use crate::area::cast::Cast;
+use crate::area::tiers::{Level, Tiers};
 use crate::keys;
 use crate::play::Play;
 use crate::settings;
@@ -203,7 +204,8 @@ impl Minigames {
         } else {
             0.0
         };
-        session.rush = course::rush(session.rush, view.speed_blur_milli, seconds);
+        let blur = view.speed_blur_milli.filter(|_| has_effects(tree));
+        session.rush = course::rush(session.rush, blur, seconds);
         let aim = if is_race {
             Quat::IDENTITY
         } else {
@@ -275,6 +277,11 @@ impl Session {
             camera.far = metres(view.clip_mm.1).max(self.far.unwrap_or_default());
         }
     }
+}
+
+/// Whether the player wants more than the original had: sparks, explosions, a red flash and a wider view at speed.
+fn has_effects(tree: &Tree) -> bool {
+    Tiers::read(tree).at_least(Level::Low)
 }
 
 /// Whether all that has been read can be drawn at once, so that nothing halts the first moments.

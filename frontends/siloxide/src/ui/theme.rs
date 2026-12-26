@@ -165,8 +165,6 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
             .body(State::Disabled, boxed(REST.with_alpha(60), none, 5.0, slim))
             .body(State::Focus, boxed(none, CYAN, 5.0, slim)),
     );
-    // Until everything uses the new name.
-    theme.set("Row", Style::of("Entry"));
     // What draws itself and only wants the sounds and the keys of a button.
     let nothing = || boxed(none, none, 0.0, Sides::all(0.0));
     let bare = [

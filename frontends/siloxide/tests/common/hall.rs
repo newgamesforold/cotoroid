@@ -21,9 +21,10 @@ pub const BLADE: &str = "syn_blade";
 /// Every model with its name.
 pub fn models() -> Vec<SyntheticModel> {
     vec![
-        room("syn_r0", 6.0, 4.0, 0.0),
-        room("syn_r1", 4.0, 4.0, 1.0),
-        room("syn_r2", 4.0, 4.0, 0.0),
+        // The layout puts each model 4 m after the last one, and the ground is from 0 to 6, 10 and 12 m.
+        room("syn_r0", [0.0, 6.0], [0.0, 0.0]),
+        room("syn_r1", [2.0, 6.0], [0.0, 1.0]),
+        room("syn_r2", [2.0, 4.0], [1.0, 1.0]),
         body(BODY, "cloth"),
         body("syn_mc", "metal"),
         title_scene(),
@@ -158,10 +159,11 @@ pub fn part(name: &str, middle: [f32; 3], size: [f32; 3], bitmap: &str) -> Synth
     model
 }
 
-/// A floor that rises by `rise`, walls at both sides, and a lamp. Its middle on the left is the origin.
-fn room(name: &str, length: f32, width: f32, rise: f32) -> SyntheticModel {
+/// A floor along X with its heights at both ends, walls at its sides, and a lamp. Y is 0 in its middle.
+fn room(name: &str, [from, to]: [f32; 2], [low, high]: [f32; 2]) -> SyntheticModel {
     let mut model = SyntheticModel::new(name);
-    let steep = (rise / length).atan();
+    let (length, width) = (to - from, 4.0);
+    let steep = ((high - low) / length).atan();
     let up = [-steep.sin(), 0.0, steep.cos()];
     let mut quad = |name: &str, corners: [[f32; 3]; 4], normal: [f32; 3], tiles: [f32; 2]| {
         let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
@@ -185,10 +187,10 @@ fn room(name: &str, length: f32, width: f32, rise: f32) -> SyntheticModel {
     quad(
         "floor",
         [
-            [0.0, -half, 0.0],
-            [length, -half, rise],
-            [length, half, rise],
-            [0.0, half, 0.0],
+            [from, -half, low],
+            [to, -half, high],
+            [to, half, high],
+            [from, half, low],
         ],
         up,
         [length / 2.0, width / 2.0],
@@ -197,16 +199,16 @@ fn room(name: &str, length: f32, width: f32, rise: f32) -> SyntheticModel {
     quad(
         "far wall",
         [
-            [length, half, rise],
-            [length, half, top],
-            [0.0, half, top],
-            [0.0, half, 0.0],
+            [to, half, high],
+            [to, half, top],
+            [from, half, top],
+            [from, half, low],
         ],
         [0.0, -1.0, 0.0],
         [1.5, length / 2.0],
     );
     model.add(SynNode {
-        position: [length / 2.0, 0.0, 2.6],
+        position: [(from + to) / 2.0, 0.0, 2.6],
         kind: SynKind::Light,
         controllers: vec![
             key(COLOR, 3, &[0.0], &[1.0, 0.85, 0.6]),

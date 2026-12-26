@@ -59,6 +59,9 @@ impl Bursts {
 
     fn show(&mut self, tree: &mut Tree, parent: NodeId, effect: Option<Arc<Effect>>, at: Vec3) {
         self.shown.retain(|node| tree.contains(*node));
+        if !super::has_effects(tree) {
+            return;
+        }
         if let Some(effect) = effect.filter(|_| self.shown.len() < MOST) {
             let node = tree.play_effect(parent, &effect, Transform::at(at));
             self.shown.push(node);

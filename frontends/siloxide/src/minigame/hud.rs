@@ -74,7 +74,11 @@ pub fn update(
     }
     notices.notice.take_if(|(_, left)| *left <= 0.0);
     notices.flash = (notices.flash - seconds).max(0.0);
-    let flash = tree.comfort().flash(notices.flash / FLASH);
+    let flash = if super::has_effects(tree) {
+        tree.comfort().flash(notices.flash / FLASH)
+    } else {
+        0.0
+    };
     tree.insert_resource(Flash(flash));
     let readout = Readout {
         is_loading: false,

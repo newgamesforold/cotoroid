@@ -37,6 +37,8 @@ pub struct Tiers {
     pub has_room_light: bool,
     /// Hair, cloth and the like swing.
     pub swings: bool,
+    /// What emitters make is seen.
+    pub has_sprites: bool,
     /// From 0 to 100.
     pub brightness: f32,
 }
@@ -49,6 +51,7 @@ impl Default for Tiers {
             most_surfaces: 4,
             has_room_light: true,
             swings: true,
+            has_sprites: true,
             brightness: BRIGHTNESS,
         }
     }
@@ -77,6 +80,7 @@ impl Tiers {
             most_surfaces: choice("graphics.surfaces").parse().unwrap_or(4),
             has_room_light: tree.setting("graphics.probes").is_on(),
             swings: tree.setting("graphics.dangly").is_on(),
+            has_sprites: tree.setting("graphics.emitter_sprites").is_on(),
             brightness: tree.setting("graphics.brightness").number(),
         }
     }

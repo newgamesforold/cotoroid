@@ -130,12 +130,6 @@ fn looks(list: SettingsList) -> SettingsList {
             .help("Dangly meshes: hair, robes, lekku, plants."),
     )
     .add(
-        Setting::switch("graphics.modern_fx", "Modern effects", true).help(
-            "Smoke, fire, sparks, blaster bolts, fog, water and the rest drawn with today's techniques, as far as the \
-             effects level allows. Off: the original sprites and materials, for comparing.",
-        ),
-    )
-    .add(
         Setting::choice(
             "graphics.movie_upscaling",
             "Movie upscaling",

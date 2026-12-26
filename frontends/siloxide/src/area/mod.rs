@@ -402,6 +402,7 @@ impl Area {
             log::error!("could not set the light of the area: {error}");
         }
         dangly::set_all(tree, self.tiers.swings);
+        sprites::show_all(tree, self.tiers.has_sprites);
         for actor in self.actors.iter().filter(|actor| actor.is_someone()) {
             if let Some(body) = actor.body {
                 shadows::lay_patch(tree, body, &self.tiers);

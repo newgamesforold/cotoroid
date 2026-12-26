@@ -10,12 +10,13 @@ use crate::ui::theme::SIZE;
 use crate::ui::{self, Page, Shown, shown};
 
 /// The pages in their order, with their names on the strip.
-const TABS: [(Page, &str); 7] = [
+const TABS: [(Page, &str); 8] = [
     (Page::Inventory, "Inventory"),
     (Page::Character, "Character"),
     (Page::Abilities, "Abilities"),
     (Page::Journal, "Journal"),
     (Page::Map, "Map"),
+    (Page::Party, "Party"),
     (Page::Log, "Log"),
     (Page::Settings, "Options"),
 ];
