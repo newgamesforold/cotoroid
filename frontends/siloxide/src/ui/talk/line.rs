@@ -48,6 +48,8 @@ pub struct Line {
     pub speaker: String,
     pub tag: Option<Tag>,
     pub text: String,
+    /// All its pages, if it has more than the one that is shown.
+    pub whole: String,
     pub replies: Vec<Reply>,
     pub awaits_reply: bool,
     pub can_skip: bool,
@@ -180,7 +182,8 @@ pub fn line(play: &Play) -> Option<Line> {
         .speaker
         .and_then(|id| stepper.character_sheet(id))
         .and_then(|sheet| sheet.name);
-    let said = subtitle_first_page(&spoken_line(entry));
+    let whole = spoken_line(entry);
+    let said = subtitle_first_page(&whole);
     let (tag, text) = if is_terminal {
         (None, said.as_str())
     } else {
@@ -193,6 +196,7 @@ pub fn line(play: &Play) -> Option<Line> {
         speaker: speaker.unwrap_or_default(),
         tag,
         text: text.to_owned(),
+        whole,
         replies,
         awaits_reply: stepper.dialogue_awaiting_reply(),
         can_skip: stepper.dialogue_can_skip(),

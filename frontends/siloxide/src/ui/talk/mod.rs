@@ -2,6 +2,7 @@
 //! Conversations: who speaks, what they say, and what one can answer. The core decides which line is spoken, for how long,
 //! and what an answer does.
 
+mod carried;
 mod line;
 mod spoken;
 mod terminal;
@@ -10,6 +11,7 @@ use std::collections::BTreeSet;
 
 use siloxide::prelude::*;
 
+use self::carried::Carried;
 use self::line::{Line, line};
 use self::spoken::Reading;
 use super::choices::Choices;
@@ -17,6 +19,7 @@ use super::kit::u;
 use super::with_play;
 use crate::keys;
 use crate::play::Play;
+use crate::sound::Spoken;
 
 /// How much of what was said before is kept.
 const HISTORY: usize = 200;
@@ -48,6 +51,8 @@ struct Talk {
     letters: usize,
     typed: f32,
     speed: f32,
+    /// The words of a voice that goes on under lines without any.
+    carried: Carried,
 }
 
 impl Behavior for Talk {
@@ -64,6 +69,7 @@ impl Behavior for Talk {
         if self.node != Some(line.node) {
             self.begin(tree, &line);
         }
+        self.carry(tree, &line);
         self.type_on(tree, delta);
         if crate::story::holds_keys(tree) {
             return;
@@ -124,6 +130,18 @@ impl Talk {
         };
         self.typed = 0.0;
         self.speed = terminal::speed(self.letters, line.awaits_reply);
+    }
+
+    /// Follow the voice of an earlier line.
+    fn carry(&mut self, tree: &Tree, line: &Line) {
+        let spoken = tree
+            .resource::<Spoken>()
+            .and_then(|spoken| spoken.line.as_ref());
+        let voice = spoken.and_then(|voice| Some((voice.node?.0, voice.position, voice.length)));
+        let texts = (&*line.speaker, &*line.whole, &*line.text);
+        if let Some((who, text)) = self.carried.update(voice, line.node, texts) {
+            self.remember(Some(who), text);
+        }
     }
 
     fn is_typing(&self) -> bool {
@@ -214,8 +232,14 @@ pub fn panel() -> Element<Plain> {
         .then(|tree, talk| {
             tree.attach(talk, Talk::default());
             let watch = move |tree: &Tree| {
-                let line = tree.resource::<Play>().and_then(line).unwrap_or_default();
+                let mut line = tree.resource::<Play>().and_then(line).unwrap_or_default();
                 let own = tree.behavior::<Talk>(talk);
+                if line.text.is_empty()
+                    && let Some((who, text)) = own.and_then(|own| own.carried.shown())
+                {
+                    line.speaker.clone_from(who);
+                    line.text.clone_from(text);
+                }
                 // The behaviour hears of a new line in the next frame.
                 let is_new = own.is_some_and(|own| own.node != Some(line.node));
                 let is_typing = line.is_terminal && (is_new || own.is_some_and(Talk::is_typing));
