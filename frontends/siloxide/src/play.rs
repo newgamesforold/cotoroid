@@ -18,7 +18,7 @@ use cotoroid_frontend::kept_loader::{KeptJob, KeptLoader};
 use cotoroid_frontend::play_clock::PlayClock;
 use cotoroid_frontend::session::{AudioResources, ModuleSession};
 use cotoroid_frontend::session_save::SaveOrigin;
-use cotoroid_frontend::stepper::{StepBatch, Stepper, StepperConfig};
+use cotoroid_frontend::stepper::{StepBatch, Stepper, StepperConfig, minigame_mode_for};
 use cotoroid_protocol::{CoreEvent, EntityId, ModuleView};
 use glam::Vec3;
 
@@ -103,6 +103,8 @@ impl Play {
         stepper.set_combat_fx(session.combat_fx);
         stepper.set_credits(session.credits);
         stepper.set_hold_clock_for_screens(config.hold_clock);
+        // There is no screen for the races and the turrets yet. Without one a player could never leave them.
+        stepper.set_minigame_stand_in(minigame_mode_for(true));
         let play_clock = PlayClock::starting_now(session.origin.play_seconds);
         let mut play = Self {
             game: 0,

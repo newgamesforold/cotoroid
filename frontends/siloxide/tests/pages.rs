@@ -5,10 +5,18 @@
 mod common;
 #[path = "../../../crates/cotoroid-core/tests/dialogue_common/mod.rs"]
 mod dialogue_common;
+#[path = "../../../crates/cotoroid-godot/tests/galaxy_fixture/mod.rs"]
+mod galaxy_fixture;
 #[path = "../../../crates/cotoroid-core/tests/interact_common/mod.rs"]
 mod interact_common;
 #[path = "../../../crates/cotoroid-core/tests/items_common/mod.rs"]
 mod items_common;
+#[path = "../../../crates/cotoroid-core/tests/k2_common/mod.rs"]
+mod k2_common;
+#[path = "../../../crates/cotoroid-core/tests/party_common/mod.rs"]
+mod party_common;
+#[path = "../../../crates/cotoroid-godot/tests/pazaak_fixture/mod.rs"]
+mod pazaak_fixture;
 #[path = "../../../crates/cotoroid-godot/tests/screens_fixture/mod.rs"]
 mod screens_fixture;
 #[path = "../../../crates/cotoroid-core/tests/scripts_common/mod.rs"]
@@ -16,9 +24,11 @@ mod scripts_common;
 
 use cotoroid_core::items::slots;
 use cotoroid_formats::gff::{Struct, Value};
+use cotoroid_formats::twoda::TwoDa;
 use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::{Shown, shown};
+use k2_common::K2Module;
 use scripts_common::{E, St, TestModule, call, d, s, tag};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
@@ -239,5 +249,140 @@ fn the_map_shows_the_notes_of_places_that_were_seen() -> Checked {
     let (_content, mut robot) = robot(&module, None)?;
     robot.wait(0.3)?.press("KeyM")?.expect("#map > Notes")?;
     look(&mut robot, "map")?;
+    Ok(())
+}
+
+#[test]
+fn a_planet_is_chosen_on_the_galaxy_map() -> Checked {
+    let (_content, mut robot) = robot(&galaxy_fixture::module(), None)?;
+    robot
+        .expect("#galaxy map")?
+        .expect("Home > You are here")?
+        .expect("Beta > Out of reach")?
+        .expect_gone("Hidden")?;
+    look(&mut robot, "galaxy map")?;
+    robot.click("Alpha")?.expect_gone("#galaxy map")?;
+    assert_eq!(shown(robot.tree()), Shown::World);
+    Ok(())
+}
+
+#[test]
+fn a_match_of_pazaak_is_played_and_given_up() -> Checked {
+    let (_content, mut robot) = robot(&pazaak_fixture::module(), None)?;
+    robot
+        .expect("#pazaak")?
+        .expect("Side deck: 10 of 10")?
+        .expect("1 of at most 50")?;
+    look(&mut robot, "pazaak stake")?;
+    robot
+        .click("+10")?
+        .expect("11 of at most 50")?
+        .click("Start the match")?
+        .expect("Your turn")?;
+    look(&mut robot, "pazaak")?;
+    robot
+        .click("Stand")?
+        .expect_gone("Your turn")?
+        .click("Forfeit")?
+        .expect("Give up")?;
+    robot.click("Give up")?.expect_gone("#pazaak")?;
+    robot.expect("You forfeited the match. Stake 11, credits now 189.")?;
+    assert_eq!(play(&mut robot)?.stepper.credits(), 189);
+    Ok(())
+}
+
+#[test]
+fn a_part_is_put_into_a_weapon_and_taken_out() -> Checked {
+    let mut module = items_common::items_module();
+    let mut parts = TwoDa::new(
+        ["label", "template", "upgradetype"]
+            .map(String::from)
+            .to_vec(),
+    );
+    parts.push_row(
+        ["Scope", "syn_medpac", "4"]
+            .map(|cell| Some(cell.to_owned()))
+            .to_vec(),
+    );
+    module.file("upgrade.2da", parts.to_binary()?);
+    let mut better = Struct::new(0);
+    better.push("PropertyName", Value::Word(38));
+    better.push("Subtype", Value::Word(0));
+    better.push("CostTable", Value::Byte(1));
+    better.push("CostValue", Value::Word(2));
+    better.push("UpgradeType", Value::Byte(0));
+    module.set(
+        "syn_blaster.uti",
+        "PropertiesList",
+        Value::List(vec![better]),
+    );
+    let give = |name: &str| d("CreateItemOnObject", vec![s(name), player(), E::I(1)]);
+    at_load(
+        &mut module,
+        vec![
+            give("syn_blaster"),
+            give("syn_medpac"),
+            d("ShowUpgradeScreen", vec![E::Invalid]),
+        ],
+    );
+    let (_content, mut robot) = robot(&module, None)?;
+    robot
+        .expect("#workbench")?
+        .expect("SYN_BLASTER > 0 / 1")?
+        .expect("#Slot 1 > SYN_MEDPAC")?;
+    look(&mut robot, "workbench")?;
+    robot
+        .click("#Slot 1 > Put in")?
+        .expect("SYN_BLASTER > 1 / 1")?
+        .click("Take out")?
+        .expect("SYN_BLASTER > 0 / 1")?
+        .press("Escape")?
+        .expect_gone("#workbench")?;
+    assert_eq!(shown(robot.tree()), Shown::World);
+    Ok(())
+}
+
+#[test]
+fn a_swoop_gets_another_engine() -> Checked {
+    let mut module = TestModule::new();
+    let columns = ["label", "template", "level", "group"].map(String::from);
+    let mut parts = TwoDa::new(columns.to_vec());
+    for row in [
+        ["Stock", "", "0", "0"],
+        ["Fast", "syn_fast", "1", "0"],
+        ["Light", "syn_light", "1", "2"],
+    ] {
+        let cells = row.map(|cell| (!cell.is_empty()).then(|| cell.to_owned()));
+        parts.push_row(cells.to_vec());
+    }
+    module.file("swoopupgrade.2da", parts.to_binary()?);
+    let engine = items_common::uti(
+        "syn_fast",
+        vec![
+            ("BaseItem", Value::Int(0)),
+            ("Tag", items_common::tag_of("syn_fast")),
+        ],
+    );
+    module.file("syn_fast.uti", engine);
+    module.k2_script(
+        "syn_begin",
+        vec![
+            d("CreateItemOnObject", vec![s("syn_fast"), player(), E::I(1)]),
+            d("ShowSwoopUpgradeScreen", vec![]),
+        ],
+    );
+    module.on_module_load("syn_begin");
+    let (_content, mut robot) = robot(&module, None)?;
+    robot
+        .expect("#swoop upgrades")?
+        .expect("#Engine > Stock > Fitted")?
+        .expect("#Frame > Light > Level 1, not owned")?;
+    look(&mut robot, "swoop")?;
+    robot
+        .click("#Engine > Fast")?
+        .expect("#Engine > Fast > Fitted")?
+        .click("Close")?
+        .expect_gone("#swoop upgrades")?;
+    assert_eq!(shown(robot.tree()), Shown::World);
     Ok(())
 }

@@ -27,6 +27,11 @@ fn main() -> Result<(), BoxError> {
     play.config_file.clone_from(&options.config);
     match &options.picture {
         Some(path) => draw(play, path, options.after),
+        None if options.mute => Ok(siloxide::app::run(config(), |context| {
+            Game::new(context, Audio::silent(), |tree, fonts| {
+                start(tree, fonts, play)
+            })
+        })?),
         None => Ok(siloxide::run(config(), |tree, fonts| {
             start(tree, fonts, play)
         })?),

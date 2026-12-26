@@ -6,6 +6,7 @@
 //! again whenever what they show has changed (`follow`), so none of them has to be told.
 
 pub mod character;
+pub mod galaxy;
 pub mod hud;
 pub mod icons;
 pub mod inventory;
@@ -13,11 +14,15 @@ pub mod journal;
 pub mod level_up;
 pub mod map;
 pub mod party;
+pub mod pazaak;
 pub mod saves;
 pub mod store;
+pub mod swoop;
 pub mod talk;
 pub mod theme;
+pub mod workbench;
 
+use cotoroid_frontend::stepper::Stepper;
 use cotoroid_protocol::{CommandId, EntityId};
 use siloxide::prelude::*;
 
@@ -51,6 +56,9 @@ const KEYS: [(&str, Page); 6] = [
     ("open_map", Page::Map),
 ];
 
+/// Why the core refused something, in words. Nothing if it did not.
+type Excuse = fn(&Stepper, CommandId) -> String;
+
 /// What the player looks at. A resource of the tree.
 #[derive(Debug, Default)]
 pub struct Screens {
@@ -63,6 +71,10 @@ pub struct Screens {
     /// The level that the core was asked for, until it has answered.
     pub level_up_sent: Option<CommandId>,
     pub picks: party::Picks,
+    pub pazaak: pazaak::Choices,
+    pub bench: workbench::Bench,
+    /// Something that the core was asked for, and how to say why it was refused, until it has answered.
+    asked: Option<(CommandId, Excuse)>,
 }
 
 impl Screens {
@@ -83,6 +95,10 @@ pub enum Shown {
     Store,
     Container,
     PartySelection,
+    GalaxyMap,
+    Pazaak,
+    Workbench,
+    Swoop,
     Over,
     Page(Page),
 }
@@ -106,6 +122,14 @@ pub fn shown(tree: &Tree) -> Shown {
         Shown::Over
     } else if stepper.party_screen_open() {
         Shown::PartySelection
+    } else if stepper.galaxy_map_open() {
+        Shown::GalaxyMap
+    } else if stepper.pazaak_open() {
+        Shown::Pazaak
+    } else if stepper.upgrade_screen_open() {
+        Shown::Workbench
+    } else if stepper.swoop_screen_open() {
+        Shown::Swoop
     } else if stepper.dialogue_active() {
         Shown::Talk
     } else if stepper.store_shown().is_some() {
@@ -132,6 +156,31 @@ pub fn open(tree: &mut Tree, page: Option<Page>) {
 /// Do something with the game that is being played.
 pub fn with_play<R: Default>(tree: &mut Tree, act: impl FnOnce(&mut Play) -> R) -> R {
     tree.resource_mut::<Play>().map(act).unwrap_or_default()
+}
+
+/// Say so if the core refuses the command `id`, once it has answered.
+fn ask(tree: &mut Tree, id: Option<CommandId>, excuse: Excuse) {
+    if let Some(screens) = tree.resource_mut::<Screens>() {
+        screens.message.clear();
+        screens.asked = id.map(|id| (id, excuse));
+    }
+}
+
+fn listen(tree: &mut Tree) {
+    let asked = tree.resource::<Screens>().and_then(|screens| screens.asked);
+    let (Some((id, excuse)), Some(play)) = (asked, tree.resource::<Play>()) else {
+        return;
+    };
+    if play.stepper.result(id).is_none() {
+        return;
+    }
+    let why = excuse(&play.stepper, id);
+    if let Some(screens) = tree.resource_mut::<Screens>() {
+        screens.asked = None;
+    }
+    if !why.is_empty() {
+        complain(tree, why);
+    }
 }
 
 /// Say why something did not work.
@@ -181,6 +230,10 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
         Shown::Store => store::screen().into(),
         Shown::Container => inventory::container().into(),
         Shown::PartySelection => party::screen(tree).into(),
+        Shown::GalaxyMap => galaxy::screen().into(),
+        Shown::Pazaak => pazaak::screen().into(),
+        Shown::Workbench => workbench::screen().into(),
+        Shown::Swoop => swoop::screen().into(),
         Shown::Over => saves::over().into(),
         Shown::Page(page) => match page {
             Page::Pause => saves::pause().into(),
@@ -212,6 +265,9 @@ impl Behavior for Interface {
         }
         saves::finish(tree);
         level_up::finish(tree);
+        workbench::finish(tree);
+        pazaak::watch(tree);
+        listen(tree);
         let shown = shown(tree);
         // What was open when a conversation began does not come back after it.
         let page = tree.resource::<Screens>().and_then(Screens::page);
@@ -244,6 +300,9 @@ impl Behavior for Interface {
                 with_play(tree, |play| _ = play.stepper.close_container())
             }
             Shown::Container if takes_all => with_play(tree, |play| _ = play.stepper.take_all()),
+            Shown::GalaxyMap if closes => galaxy::cancel(tree),
+            Shown::Workbench if closes => workbench::close(tree),
+            Shown::Swoop if closes => swoop::close(tree),
             Shown::Store if closes => with_play(tree, |play| _ = play.stepper.close_store()),
             _ => {}
         }

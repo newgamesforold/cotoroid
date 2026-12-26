@@ -27,9 +27,13 @@ siloxide = { path = "../../../Siloxide/crates/siloxide" }
 
 ## Tests
 
-The tests play a small module that they make themselves, without a window. They need a Vulkan driver; the one of Mesa that
-draws on the processor is enough. To look at that module:
+The tests play small modules that they make themselves, without a window. They need a Vulkan driver; the one of Mesa that
+draws on the processor is enough. To look at what they show:
 
 ```sh
-COTOROID_PICTURE=hall.png cargo test --test area -- --ignored picture
+COTOROID_PICTURE=hall.png cargo test --test area -- --ignored picture         # an area
+COTOROID_PICTURES=folder cargo test --test screens -- --ignored pictures      # what is over it
+COTOROID_PICTURES=folder cargo test --test pages                              # pages with something on them
 ```
+
+The folder has to exist. `tests/pages.rs` uses the modules of the core's own tests.
