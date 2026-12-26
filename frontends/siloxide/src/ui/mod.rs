@@ -6,11 +6,20 @@
 //! again whenever what they show has changed (`follow`), so none of them has to be told.
 
 pub mod character;
+pub mod chart;
+pub mod choices;
+pub mod container;
+pub mod figure;
+pub mod figures;
 pub mod galaxy;
+pub mod glyphs;
+pub mod goods;
 pub mod hud;
 pub mod icons;
 pub mod inventory;
+pub mod item_tip;
 pub mod journal;
+pub mod kit;
 pub mod level_up;
 pub mod map;
 pub mod party;
@@ -20,6 +29,7 @@ pub mod store;
 pub mod swoop;
 pub mod talk;
 pub mod theme;
+pub mod tips;
 pub mod workbench;
 
 use cotoroid_frontend::stepper::Stepper;
@@ -44,6 +54,10 @@ pub enum Page {
     Journal,
     Log,
     Map,
+    /// What stands on the action bar.
+    Bar,
+    /// The Force forms of the leader.
+    Forms,
 }
 
 /// The pages that have a key of their own.
@@ -67,6 +81,8 @@ pub struct Screens {
     pub member: Option<EntityId>,
     /// The last thing that did not work, for the foot of the page.
     pub message: String,
+    /// It is something that worked instead.
+    is_praise: bool,
     pub level_up: level_up::Choices,
     /// The level that the core was asked for, until it has answered.
     pub level_up_sent: Option<CommandId>,
@@ -147,6 +163,9 @@ pub fn open(tree: &mut Tree, page: Option<Page>) {
         screens.page = page;
         screens.message.clear();
     }
+    if page == Some(Page::Inventory) {
+        inventory::begin(tree);
+    }
     if let Some(play) = tree.resource_mut::<Play>() {
         // The world stands still meanwhile.
         play.stepper.set_inventory_open(page.is_some());
@@ -186,9 +205,18 @@ fn listen(tree: &mut Tree) {
 /// Say why something did not work.
 pub fn complain(tree: &mut Tree, why: impl std::fmt::Display) {
     let why = why.to_string();
-    log::warn!("{why}");
+    if !why.is_empty() {
+        log::warn!("{why}");
+    }
     if let Some(screens) = tree.resource_mut::<Screens>() {
-        screens.message = why;
+        (screens.message, screens.is_praise) = (why, false);
+    }
+}
+
+/// Say that something worked.
+fn praise(tree: &mut Tree, what: String) {
+    if let Some(screens) = tree.resource_mut::<Screens>() {
+        (screens.message, screens.is_praise) = (what, true);
     }
 }
 
@@ -206,7 +234,8 @@ pub fn member(tree: &Tree) -> Option<EntityId> {
 pub fn install(tree: &mut Tree, fonts: &mut Fonts, parent: NodeId) -> Result<(), BoxError> {
     tree.set_theme(theme::theme(fonts)?);
     tree.set_design_height(Some(HEIGHT));
-    tree.insert_resource(icons::Icons::default());
+    icons::install(tree);
+    tree.insert_resource(choices::Choices::default());
     tree.insert_resource(Screens::default());
     let root = tree.add(
         parent,
@@ -228,8 +257,8 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
         Shown::Loading => hud::loading().into(),
         Shown::World => plain().fill().untouchable().into(),
         Shown::Talk => talk::panel().into(),
-        Shown::Store => store::screen().into(),
-        Shown::Container => inventory::container().into(),
+        Shown::Store => store::screen(tree).into(),
+        Shown::Container => container::screen(tree).into(),
         Shown::PartySelection => party::screen(tree).into(),
         Shown::GalaxyMap => galaxy::screen().into(),
         Shown::Pazaak => pazaak::screen().into(),
@@ -240,13 +269,15 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
             Page::Pause => saves::pause().into(),
             Page::Save => saves::save(tree).into(),
             Page::Load => saves::load(tree).into(),
-            Page::Inventory => inventory::screen().into(),
+            Page::Inventory => inventory::screen(tree).into(),
             Page::Character => character::screen().into(),
             Page::LevelUp => level_up::screen(tree).into(),
             Page::Abilities => character::abilities().into(),
             Page::Journal => journal::screen().into(),
             Page::Log => journal::log().into(),
             Page::Map => map::screen(tree).into(),
+            Page::Bar => hud::picker::screen().into(),
+            Page::Forms => hud::forms::screen().into(),
         },
     }
 }
@@ -256,12 +287,17 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
 struct Interface;
 
 impl Behavior for Interface {
-    fn process(&mut self, tree: &mut Tree, _: NodeId, _: f32) {
+    fn process(&mut self, tree: &mut Tree, _: NodeId, delta: f32) {
         saves::finish(tree);
         level_up::finish(tree);
         workbench::finish(tree);
         pazaak::watch(tree);
         listen(tree);
+        icons::update(tree);
+        figure::update(tree, delta);
+        map::finish(tree);
+        inventory::update(tree);
+        store::finish(tree);
         let shown = shown(tree);
         // What was open when a conversation began does not come back after it.
         let page = tree.resource::<Screens>().and_then(Screens::page);
@@ -281,15 +317,42 @@ impl Behavior for Interface {
             input.actions.pressed("quick_load"),
         );
         let takes_all = input.actions.pressed("loot_take_all");
+        let (edits, forms) = (
+            input.actions.pressed("open_bar_picker"),
+            input.actions.pressed("open_forms"),
+        );
+        let digit =
+            (0..hud::bar::SLOTS).find(|place| input.actions.pressed(&crate::keys::slot(*place)));
         match shown {
+            // What was to be used on someone is put down first.
+            Shown::World if closes && hud::fight::disarm(tree) => {}
             Shown::World if closes => open(tree, Some(Page::Pause)),
+            Shown::World if opened == Some(Page::Map) => {
+                map::visit(tree);
+            }
             Shown::World if opened.is_some() => open(tree, opened),
+            Shown::World if edits => hud::picker::open(tree),
+            Shown::World if forms => hud::forms::open(tree),
             Shown::World if saves => saves::quick_save(tree),
             Shown::World | Shown::Over if loads => saves::quick_load(tree),
+            Shown::Page(Page::Bar) if closes && hud::picker::put_down(tree) => {}
+            Shown::Page(Page::Bar) if digit.is_some() => {
+                hud::picker::press_digit(tree, digit.unwrap_or_default());
+            }
+            Shown::Page(Page::Bar) if edits => open(tree, None),
+            Shown::Page(Page::Forms) if forms => open(tree, None),
+            // From the pack one comes back to what is worn.
+            Shown::Page(Page::Inventory) if closes && inventory::back(tree) => {}
             Shown::Page(page) if closes => open(tree, before(page)),
             Shown::Page(page) if opened == Some(page) => open(tree, None),
             // A name may be being typed there.
-            Shown::Page(page) if opened.is_some() && page != Page::Save => open(tree, opened),
+            Shown::Page(page) if opened.is_some() && page != Page::Save => {
+                if opened == Some(Page::Map) {
+                    map::visit(tree);
+                } else {
+                    open(tree, opened);
+                }
+            }
             Shown::Container if closes => {
                 with_play(tree, |play| _ = play.stepper.close_container())
             }
@@ -320,11 +383,13 @@ fn workspace(title: &str, beside: impl Into<Child>, content: impl Into<Child>) -
         .child(row().expand_x().align_y(Align::Center).child(beside));
     let message = follow(
         |tree| {
-            tree.resource::<Screens>()
-                .map(|screens| screens.message.clone())
-                .unwrap_or_default()
+            let screens = tree.resource::<Screens>();
+            screens.map(|screens| (screens.message.clone(), screens.is_praise))
         },
-        |_, message| label(message).style("Error"),
+        |_, message| {
+            let (message, is_praise) = message.clone().unwrap_or_default();
+            label(&message).style(if is_praise { "Good" } else { "Error" })
+        },
     );
     let content = margin(0.0).expand().child(content);
     panel()

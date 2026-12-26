@@ -35,6 +35,17 @@ const ACTIONS: &[(&str, &[&str], &[&str])] = &[
     ("clear_last_order", &["Backspace"], &[WORLD]),
     ("clear_all_orders", &["Shift+Backspace"], &[WORLD]),
     ("toggle_stealth", &["KeyZ"], &[WORLD]),
+    ("quick_item_1", &["KeyV"], &[WORLD]),
+    ("quick_item_2", &["KeyB"], &[WORLD]),
+    ("quick_throw", &["KeyG"], &[WORLD]),
+    ("quick_shield", &["KeyH"], &[WORLD]),
+    ("open_bar_picker", &["KeyY"], &[WORLD]),
+    ("pin_action_bar", &["KeyX"], &[WORLD]),
+    ("open_forms", &["KeyU"], &[WORLD]),
+    ("show_hit_terms", &["AltLeft", "AltRight"], &[WORLD]),
+    ("inventory_prev_member", &["PageUp"], &[WORLD]),
+    ("inventory_next_tab", &["BracketRight"], &[WORLD]),
+    ("inventory_prev_tab", &["BracketLeft"], &[WORLD]),
     (
         "dialogue_continue",
         &["Enter", "NumpadEnter", "Space"],
@@ -55,6 +66,16 @@ pub const MOVES: [&str; 7] = [
     "walk",
 ];
 
+/// With Shift these put something into the queue instead of doing it at once, and what shows more may be held with anything.
+const LOOSE: [&str; 6] = [
+    "attack_target",
+    "quick_item_1",
+    "quick_item_2",
+    "quick_throw",
+    "quick_shield",
+    "show_hit_terms",
+];
+
 /// The action that picks a reply, or a slot of the action bar, by its place from 0.
 #[must_use]
 pub fn reply(place: usize) -> String {
@@ -71,7 +92,8 @@ pub fn install(actions: &mut ActionMap) {
     let mut add = |name: &str, keys: &[&str], sets: &[&str]| {
         let keys = keys.iter().filter_map(|key| key.parse::<Binding>().ok());
         actions.add(name, keys);
-        actions.set_exact(name, !MOVES.contains(&name));
+        let is_loose = MOVES.contains(&name) || LOOSE.contains(&name);
+        actions.set_exact(name, !is_loose && !name.starts_with("action_bar_"));
         actions.set_sets(name, sets);
     };
     for (name, keys, sets) in ACTIONS {

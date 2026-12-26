@@ -114,10 +114,8 @@ pub fn screen(tree: &mut Tree) -> Element<Panel> {
 
 fn card(tree: &Tree, one: &Companion, is_full: bool) -> Element<ButtonBox> {
     let mut words = column().gap(6.0).min_size(130.0, 170.0);
-    words = match icons::find(tree, one.portrait.as_deref()) {
-        Some((picture, _)) => {
-            words.child(siloxide::ui::picture(picture, Vec2::splat(110.0)).align_x(Align::Center))
-        }
+    words = match icons::icon(tree, one.portrait.as_deref(), 110.0) {
+        Some(face) => words.child(face.align_x(Align::Center)),
         None => words.child(plain().min_height(110.0)),
     };
     let words = words.child(label(&one.name).align_x(Align::Center));

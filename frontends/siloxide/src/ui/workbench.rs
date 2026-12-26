@@ -8,7 +8,8 @@ use cotoroid_protocol::{
 };
 use siloxide::prelude::*;
 
-use super::inventory::{line_of, thing};
+use super::container::line_with;
+use super::inventory::thing;
 use super::store::sentence;
 use super::{Screens, complain, section_title, with_play, workspace};
 use crate::play::Play;
@@ -278,7 +279,7 @@ fn upgrades(tree: &Tree, shop: &Shop) -> Element<Row> {
                 beside = beside.child(label(&wearer).style("Faint").align_y(Align::Center));
             }
             let filled = label(&format!("{} / {}", host.filled, host.slot_count));
-            line_of(
+            line_with(
                 tree,
                 &thing(play, &host.item),
                 beside.child(filled.align_y(Align::Center)),
@@ -347,7 +348,7 @@ fn slot_of(tree: &Tree, play: &Play, host: ItemId, slot: &UpgradeSlotView) -> El
         let install = button("Put in")
             .style("Slot")
             .on_press(move |tree, _| wish(tree, deed, None));
-        line_of(tree, &thing(play, &fit.item), install)
+        line_with(tree, &thing(play, &fit.item), install)
     });
     part.children(fits)
 }
@@ -428,7 +429,7 @@ fn breakdown(tree: &Tree, craft: &CraftScreenView) -> Element<Column> {
                     .style("Slot")
                     .on_press(move |tree, _| wish(tree, deed, doubt.clone())),
             );
-        line_of(tree, &thing(play, &one.item), beside)
+        line_with(tree, &thing(play, &one.item), beside)
     });
     let title = format!("You have {} {kind}", craft.pieces);
     list(

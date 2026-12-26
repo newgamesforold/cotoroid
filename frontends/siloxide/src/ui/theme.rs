@@ -19,9 +19,9 @@ pub const WARN: Color = Color::rgb(255, 184, 77);
 pub const ERROR: Color = Color::rgb(255, 122, 107);
 pub const HP: Color = Color::rgb(115, 230, 140);
 pub const FP: Color = Color::rgb(102, 179, 255);
-const CHOSEN: Color = Color::rgba(51, 38, 10, 235);
-const HOVER: Color = Color::rgba(15, 36, 56, 242);
-const REST: Color = Color::rgba(10, 23, 38, 230);
+pub const CHOSEN: Color = Color::rgba(51, 38, 10, 235);
+pub const HOVER: Color = Color::rgba(15, 36, 56, 242);
+pub const REST: Color = Color::rgba(10, 23, 38, 230);
 const PRIMARY: Color = Color::rgba(20, 69, 97, 240);
 
 /// The size of ordinary letters, in units of the interface.
@@ -138,12 +138,46 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
             ),
     );
 
+    // What draws itself.
+    let mut bare = Style::of("Button").font(medium).text(TEXT);
+    for state in [
+        State::Normal,
+        State::Hover,
+        State::Pressed,
+        State::HoverPressed,
+        State::Disabled,
+        State::Focus,
+    ] {
+        bare = bare.body(state, StyleBox::empty(Sides::all(0.0)));
+    }
+    theme.set("Bare", bare);
+    let small = Sides::symmetric(SIZE * 0.45, SIZE * 0.2);
+    theme.set(
+        "SmallButton",
+        Style::of("Choice")
+            .size((SIZE * 0.8).round())
+            .body(State::Normal, boxed(REST, LINE, 5.0, small))
+            .body(State::Hover, boxed(HOVER, CYAN, 5.0, small))
+            .body(State::Pressed, boxed(CHOSEN, GOLD, 5.0, small)),
+    );
+
     let framed = |fill, line, margin| {
         Style::of("Panel").body(State::Normal, boxed(fill, line, 13.0, Sides::all(margin)))
     };
     theme.set("Frame", framed(PANEL, LINE, 16.0));
     theme.set("Card", framed(DEEP, LINE.with_alpha(120), 12.0));
+    theme.set("Well", framed(DEEP, LINE, 5.0));
     theme.set("Small", framed(PANEL, LINE.with_alpha(150), 8.0));
+    // A line of text over the world, a box that a slot opens, and what is told about something the mouse rests on.
+    let padded = |cut: f32, pad: f32, fill, line| {
+        let pad = Sides::all(pad * SIZE);
+        Style::of("Panel").body(State::Normal, boxed(fill, line, cut * SIZE, pad))
+    };
+    theme.set("Chip", padded(0.45, 0.5, DEEP, LINE));
+    theme.set("Hud", padded(0.45, 0.6, DEEP, LINE));
+    theme.set("Fold", padded(0.45, 0.25, DEEP, LINE));
+    theme.set("Tip", padded(0.5, 0.8, PANEL.with_alpha(247), CYAN));
+    theme.set("Tooltip", padded(0.5, 0.8, PANEL.with_alpha(247), CYAN));
     theme.set("Alarm", framed(DEEP, ERROR, 24.0));
     theme.set("Terminal", framed(Color::rgba(2, 14, 14, 242), CYAN, 24.0));
 
@@ -160,6 +194,24 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
         words(0.87, CYAN).font(medium).metric(Metric::GlyphGap, 1.5),
     );
     theme.set("Faint", words(0.85, DIM));
+    theme.set("GoldStrong", words(1.0, GOLD).font(bold));
+    theme.set("HudReason", words(0.75, TEXT).font(medium));
+    theme.set("Strong", words(1.0, TEXT).font(medium));
+    // Over the world: who is in the party, and what the leader does.
+    theme.set("HudName", words(0.95, TEXT).font(medium));
+    theme.set("HudNumber", words(0.8, HP).font(medium));
+    theme.set("HudSmall", words(0.75, DIM).font(medium));
+    theme.set("HudTiny", words(0.7, CYAN).font(medium));
+    theme.set("HudCaption", words(0.58, TEXT).font(medium));
+    theme.set("HudKey", words(0.6, TEXT).font(bold));
+    theme.set("HudOdds", words(0.9, CYAN).font(medium));
+    theme.set("TipTitle", words(0.95, GOLD).font(bold));
+    theme.set(
+        "TipKind",
+        words(0.7, CYAN).font(medium).metric(Metric::GlyphGap, 1.0),
+    );
+    theme.set("TipText", words(0.95, Color::rgb(200, 216, 232)));
+    theme.set("TipNote", words(0.95, WARN));
     theme.set(
         "Caption",
         words(0.7, STEEL).font(medium).metric(Metric::GlyphGap, 1.0),

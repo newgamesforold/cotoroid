@@ -106,18 +106,25 @@ fn things_are_taken_out_of_a_box_and_worn() -> Checked {
         .click("Close")?
         .expect_gone("#container")?;
 
-    robot.press("KeyI")?.expect("#pack > SYN_BLASTER")?;
+    robot
+        .press("KeyI")?
+        .click("#to the pack")?
+        .expect("#pack > SYN_BLASTER")?;
     look(&mut robot, "inventory")?;
     robot
-        .click("#pack > SYN_BLASTER > Right hand")?
-        .expect("Take off")?;
+        .click("#pack > SYN_BLASTER")?
+        .click("#Equip")?
+        .expect("Equipped SYN_BLASTER.")?;
     assert_eq!(
         worn(&mut robot)?,
         [(slots::RIGHT_WEAPON, "SYN_BLASTER".to_owned())]
     );
+    // The slot leads to the pack, where what is worn is selected.
     robot
-        .click("#inventory > SYN_BLASTER")?
-        .expect_gone("Take off")?;
+        .press("Escape")?
+        .click("#Right hand")?
+        .click("Unequip")?
+        .expect("SYN_BLASTER is back in the pack.")?;
     assert_eq!(worn(&mut robot)?, []);
     Ok(())
 }
@@ -158,20 +165,27 @@ fn a_store_sells_and_buys() -> Checked {
     let (_content, mut robot) = robot(&module, None)?;
     robot
         .expect("#store")?
-        .expect("200 credits")?
+        .expect("#credits > 200")?
         .expect("SYN_GREAT")?;
     look(&mut robot, "store")?;
     robot
-        .click("SYN_BLASTER > Buy")?
-        .expect("80 credits")?
+        .click("#For sale > SYN_BLASTER")?
+        .click("Buy")?
+        .expect("#credits > 80")?
         .expect("#Your pack > SYN_BLASTER")?;
-    robot.click("SYN_GREAT > Buy")?.expect("#store")?;
+    robot
+        .click("#For sale > SYN_GREAT")?
+        .click("Buy")?
+        .expect("Not enough credits.")?;
     assert_eq!(
         play(&mut robot)?.stepper.credits(),
         80,
         "it was bought without the credits for it"
     );
-    robot.click("SYN_BLASTER > Sell")?.expect("140 credits")?;
+    robot
+        .click("#Your pack > SYN_BLASTER")?
+        .click("Sell")?
+        .expect("#credits > 140")?;
     robot.click("Close")?.expect_gone("#store")?;
     assert_eq!(shown(robot.tree()), Shown::World);
     Ok(())

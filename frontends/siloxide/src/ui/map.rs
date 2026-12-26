@@ -1,203 +1,226 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The map of the area: what has been explored, the notes on it and where the party is.
+//! The map of the area (`map_panel.gd`): what has been explored, the notes on it, where the party is, and the way back to
+//! the ship.
 
-use cotoroid_frontend::area_map::AreaMap;
-use cotoroid_resources::ResourceType;
+use cotoroid_frontend::stepper::TransitOutcome;
+use cotoroid_protocol::CommandId;
 use siloxide::prelude::*;
 
-use super::theme::{CYAN, DEEP, GOLD, LINE};
-use super::{close_button, icons, open, section_title, with_play, workspace};
+use super::chart::Chart;
+use super::theme::{DEEP, LINE, SIZE, draw_box};
+use super::{Page, close_button, hud, open, section_title, with_play, workspace};
 use crate::play::Play;
 
-/// The map as it is known when the page is opened. The world stands still while one looks at it.
-struct Shown {
-    name: String,
-    picture: Option<siloxide::canvas::TextureId>,
-    /// How wide the map is for its height.
-    ratio: f32,
-    /// Columns and rows, and which cells have been explored.
-    grid: (i32, i32),
-    explored: Vec<u8>,
-    notes: Vec<(String, Vec2)>,
-    /// Where each of the party is, where they look, and whether they lead.
-    party: Vec<(Vec2, Vec2, bool)>,
+/// What the game calls yes and no there.
+const YES: (u32, &str) = (1580, "OK");
+const NO: (u32, &str) = (1581, "Cancel");
+
+/// What was asked of the core with the map, until it has answered. A resource of the tree.
+#[derive(Debug, Default)]
+pub struct Journey {
+    /// The script that runs when the map is opened, which may change the button.
+    opening: Option<CommandId>,
+    /// The way back.
+    leaving: Option<CommandId>,
+    /// The note that the player picked.
+    note: Option<usize>,
 }
 
-fn read(tree: &Tree) -> Option<Shown> {
-    let play = tree.resource::<Play>()?;
-    let area = &play.module()?.area;
-    let are = play.audio.read(area, ResourceType::Are).ok()??;
-    let git = play.audio.read(area, ResourceType::Git).ok().flatten();
-    let map = AreaMap::read(
-        &are,
-        git.as_deref(),
-        play.audio.manager.game().traits().map_domain,
-    )?;
-    let stepper = &play.stepper;
-    let explored = map.explored(stepper.explored_ground(), &stepper.revealed_map());
-    let is_explored = |x: f32, y: f32| {
-        let cell = map
-            .cell(x, y)
-            .and_then(|(column, row)| usize::try_from(row * map.columns() + column).ok());
-        cell.and_then(|cell| explored.get(cell))
-            .is_some_and(|cell| *cell != 0)
-    };
-    let pins = stepper.map_pin_overrides();
-    let notes = map.notes.iter().filter_map(|note| {
-        let (x, y) = note.position;
-        let is_on = pins.get(&note.tag).copied().unwrap_or(note.enabled);
-        if !is_on || !is_explored(x, y) {
-            return None;
-        }
-        let text = note.strref.and_then(|text| stepper.talk_text(text));
-        let text = text.or_else(|| note.text.as_deref().map(|text| stepper.own_text(text)))?;
-        Some((text, Vec2::from(map.to_map(x, y))))
+/// Look at the map, unless a script has turned it off.
+pub fn visit(tree: &mut Tree) {
+    if with_play(tree, |play| play.stepper.map_disabled()) {
+        return;
+    }
+    tree.with_resource::<Chart, _>(|chart, tree| {
+        tree.with_resource::<Play, _>(|play, tree| chart.update(tree, play, 0.0, true));
     });
-    let party = stepper
-        .map_party()
-        .into_iter()
-        .map(|(_, leads, x, y, facing)| {
-            let at = Vec2::from(map.to_map(x, y));
-            let ahead = Vec2::from(map.to_map(x + facing.cos(), y + facing.sin())) - at;
-            (at, ahead, leads)
-        });
-    let own = map
-        .name
-        .substrings
-        .first()
-        .map(|part| stepper.own_text(&part.text));
-    let name = map
-        .name
-        .strref
-        .and_then(|text| stepper.talk_text(text))
-        .or(own);
-    Some(Shown {
-        name: name.unwrap_or_default(),
-        picture: icons::find(tree, Some(&format!("lbl_map{area}"))).map(|(picture, _)| picture),
-        ratio: map.domain.0 as f32 / map.domain.1.max(1) as f32,
-        grid: (map.columns(), map.rows()),
-        notes: notes.collect(),
-        party: party.collect(),
-        explored,
-    })
+    open(tree, Some(Page::Map));
+    let opening = with_play(tree, |play| Some(play.stepper.map_opened()));
+    tree.insert_resource(Journey {
+        opening,
+        ..Journey::default()
+    });
+}
+
+/// Listen for what the core says.
+pub fn finish(tree: &mut Tree) {
+    let Some(journey) = tree.resource::<Journey>() else {
+        return;
+    };
+    let (opening, leaving) = (journey.opening, journey.leaving);
+    let Some(play) = tree.resource::<Play>() else {
+        return;
+    };
+    let outcome = |id: Option<CommandId>| id.map(|id| play.stepper.transit_outcome(id));
+    let is_answered = |outcome: Option<TransitOutcome>| {
+        outcome.is_some_and(|outcome| outcome != TransitOutcome::Pending)
+    };
+    let (opened, left) = (outcome(opening), outcome(leaving));
+    if let Some(journey) = tree.resource_mut::<Journey>() {
+        if is_answered(opened) {
+            journey.opening = None;
+        }
+        if is_answered(left) {
+            journey.leaving = None;
+        }
+    }
+    let refusal = left.map(TransitOutcome::sentence).unwrap_or_default();
+    if !refusal.is_empty() {
+        hud::tell(tree, &refusal);
+    }
+}
+
+fn words(play: &Play, (text, otherwise): (u32, &str)) -> String {
+    let known = play.stepper.named_text(text);
+    known.unwrap_or_else(|| otherwise.to_owned())
+}
+
+/// The way back, where there is one. It is not there until the script has said what it says.
+fn way_back() -> Element<Follow> {
+    follow(
+        |tree| {
+            let is_known = tree
+                .resource::<Journey>()
+                .is_none_or(|journey| journey.opening.is_none());
+            let play = tree.resource::<Play>().filter(|_| is_known)?;
+            let back = play.stepper.return_button();
+            Some((back, words(play, YES), words(play, NO)))
+        },
+        |_, shown| {
+            let Some((back, yes, no)) = shown else {
+                return Child::from(plain().untouchable());
+            };
+            let name = if back.label.is_empty() {
+                "Return"
+            } else {
+                &back.label
+            };
+            let faint = if back.enabled { 255 } else { 128 };
+            let (back, yes, no) = (back.clone(), yes.clone(), no.clone());
+            let title = name.to_owned();
+            button(name)
+                .style("Choice")
+                .tint(Color::WHITE.with_alpha(faint))
+                .on_press(move |tree, _| {
+                    if !back.enabled {
+                        dialog(&title)
+                            .text(&back.refusal_text)
+                            .confirm(&yes)
+                            .open(tree);
+                        return;
+                    }
+                    let sure = dialog(&title).text(&back.query).confirm(&yes).cancel(&no);
+                    sure.on_confirm(|tree, _| {
+                        open(tree, None);
+                        let leaving = with_play(tree, |play| Some(play.stepper.rapid_transit()));
+                        if let Some(journey) = tree.resource_mut::<Journey>() {
+                            journey.leaving = leaving;
+                        }
+                    })
+                    .open(tree);
+                })
+                .into()
+        },
+    )
 }
 
 pub fn screen(tree: &mut Tree) -> Element<Panel> {
-    let play = tree.resource::<Play>();
-    let is_off = play.is_some_and(|play| play.stepper.map_disabled());
-    let back = play
-        .map(|play| play.stepper.return_button())
-        .unwrap_or_default();
-    let shown = if is_off { None } else { read(tree) };
-    let mut beside = row().gap(12.0).expand_x().child(spacer());
-    if back.shown && !back.label.is_empty() {
-        let label = back.label.clone();
-        let ask = move |tree: &mut Tree, _| {
-            if back.enabled {
-                let sure = dialog(&back.label)
-                    .text(&back.query)
-                    .confirm("Go")
-                    .cancel("Stay");
-                sure.on_confirm(|tree, _| {
-                    open(tree, None);
-                    with_play(tree, |play| _ = play.stepper.rapid_transit());
-                })
-                .open(tree);
-            } else {
-                dialog(&back.label)
-                    .text(&back.refusal_text)
-                    .confirm("Close")
-                    .open(tree);
-            }
-        };
-        beside = beside.child(button(&label).style("Choice").on_press(ask));
-    }
-    let beside = beside.child(close_button());
-    let Some(shown) = shown else {
-        return workspace(
-            "Map",
-            beside,
-            label("There is no map of this place.").style("Faint"),
-        )
-        .name("map");
+    let beside = row()
+        .gap(12.0)
+        .expand_x()
+        .child(spacer())
+        .child(way_back())
+        .child(close_button());
+    let there = tree.resource::<Chart>().and_then(|chart| {
+        let play = tree.resource::<Play>()?;
+        Some((chart.domain()?, chart.view(chart.marks(play, 1.0, None))?))
+    });
+    let Some((domain, view)) = there else {
+        let nothing = label("This area has no map.").style("Faint");
+        return workspace("Map", beside, nothing).name("map");
     };
-    let title = if shown.name.is_empty() {
-        "Map".to_owned()
-    } else {
-        shown.name.clone()
-    };
-    let notes = shown
-        .notes
-        .iter()
-        .map(|(text, _)| label(text).wrap(Wrap::WordSmart).expand_x())
-        .collect::<Vec<_>>();
-    let notes = column()
-        .gap(6.0)
-        .min_width(260.0)
-        .expand_y()
-        .child(section_title("Notes"))
-        .children(notes);
-    let ratio = shown.ratio;
-    let picture = plain()
+    let frame = margin(1.0)
         .expand()
-        .draw(move |_, _, painter| draw(painter, &shown));
+        .draw(|_, _, painter| {
+            let room = painter.rect();
+            draw_box(painter.canvas, room, 0.0, DEEP.with_alpha(255), LINE);
+        })
+        .child(view.name("area map").expand().behavior(Marks));
     let content = row()
-        .gap(16.0)
+        .gap(SIZE)
         .expand()
-        .child(aspect(ratio).expand().child(picture))
-        .child(notes);
-    workspace(&title, beside, content).name("map")
+        .child(aspect(domain.x / domain.y).expand().child(frame))
+        .child(notes(tree));
+    workspace("Map", beside, content).name("map")
 }
 
-fn draw(painter: &mut Painter<'_>, map: &Shown) {
-    let size = painter.size();
-    let everything = painter.rect();
-    let canvas = &mut *painter.canvas;
-    match map.picture {
-        Some(picture) => canvas.image(picture, everything),
-        // Not every area has one, but where one has been is known all the same.
-        None => canvas.fill_rect(everything, LINE.with_alpha(110)),
+/// The name of the area and what is noted on its map.
+fn notes(tree: &Tree) -> Element<Panel> {
+    let chart = tree.resource::<Chart>();
+    let name = chart.map(|chart| chart.name.clone()).unwrap_or_default();
+    let list = follow(
+        |tree| {
+            let notes = tree.resource::<Chart>().map(|chart| &chart.notes);
+            let chosen = tree.resource::<Journey>().and_then(|journey| journey.note);
+            (notes.cloned().unwrap_or_default(), chosen)
+        },
+        |_, (notes, chosen)| {
+            if notes.is_empty() {
+                let nothing = label("No notes on the ground explored so far.");
+                return Child::from(nothing.style("Faint").wrap(Wrap::WordSmart));
+            }
+            let rows = notes.iter().enumerate().map(|(place, note)| {
+                button(&note.text)
+                    .style("Row")
+                    .toggle()
+                    .on_if(*chosen == Some(place))
+                    .ellipsis()
+                    .tooltip(&note.text)
+                    .name(&note.text)
+                    .on_press(move |tree, _| {
+                        if let Some(journey) = tree.resource_mut::<Journey>() {
+                            journey.note = Some(place);
+                        }
+                    })
+            });
+            column().gap(SIZE * 0.25).expand_x().children(rows).into()
+        },
+    );
+    let mut words = column().gap(SIZE * 0.5).expand_y();
+    if !name.is_empty() {
+        words = words.child(label(&name).style("Name").wrap(Wrap::WordSmart));
     }
-    let (columns, rows) = map.grid;
-    let cell = size / Vec2::new(columns.max(1) as f32, rows.max(1) as f32);
-    for (place, _) in map
-        .explored
-        .iter()
-        .enumerate()
-        .filter(|(_, is_explored)| **is_explored == 0)
-    {
-        let place = place as i32;
-        let at = Vec2::new(
-            (place % columns.max(1)) as f32,
-            (place / columns.max(1)) as f32,
-        ) * cell;
-        // A little larger, so that no line is left between two.
-        canvas.fill_rect(
-            Rect {
-                min: at,
-                max: at + cell + Vec2::splat(0.5),
-            },
-            DEEP.with_alpha(255),
-        );
-    }
-    for (_, at) in &map.notes {
-        canvas.fill_circle(*at * size, 5.0, GOLD);
-    }
-    for (at, ahead, leads) in &map.party {
-        let (at, ahead) = (*at * size, (*ahead * size).normalize_or(Vec2::Y));
-        let (color, long) = if *leads {
-            (Color::WHITE, 12.0)
-        } else {
-            (CYAN, 9.0)
-        };
-        let side = ahead.perp() * long * 0.6;
-        canvas.fill_polygon(
-            &[
-                at + ahead * long,
-                at - ahead * long * 0.7 + side,
-                at - ahead * long * 0.7 - side,
-            ],
-            color,
-        );
+    words = words
+        .child(section_title("Map notes"))
+        .child(scroll().expand().child(list));
+    panel()
+        .style("Card")
+        .min_width(SIZE * 18.0)
+        .expand_y()
+        .child(words)
+}
+
+/// Keeps the marks on the map as they are now.
+#[derive(Debug)]
+struct Marks;
+
+impl Behavior for Marks {
+    fn process(&mut self, tree: &mut Tree, node: NodeId, _: f32) {
+        let chosen = tree.resource::<Journey>().and_then(|journey| journey.note);
+        let marks = tree
+            .resource::<Chart>()
+            .zip(tree.resource::<Play>())
+            .map(|(chart, play)| chart.marks(play, 1.0, chosen))
+            .unwrap_or_default();
+        if tree
+            .get::<MapView>(node)
+            .is_none_or(|map| map.marks == marks)
+        {
+            return;
+        }
+        if let Some(map) = tree.get_mut::<MapView>(node) {
+            map.marks = marks;
+        }
+        tree.redraw(node);
     }
 }

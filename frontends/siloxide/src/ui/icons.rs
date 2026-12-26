@@ -1,42 +1,138 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The pictures of the game's own interface: items, powers, portraits and maps. Each is converted when it is first
-//! wanted (`AudioResources::icon_file`), and kept for as long as the game runs.
+//! The pictures of the game's own interface: items, powers, portraits and maps.
+//!
+//! The engine asks for each by its name on a thread of its own, converts it when it is first wanted and lets go of it when
+//! nothing shows it any more ([`Pictures`]). Names with a slash are files instead.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use siloxide::asset::ImageData;
+use cotoroid_assets::convert::convert_icon;
+use cotoroid_resources::{ResRef, ResourceManager};
+use siloxide::asset::{ImageData, ImageError};
 use siloxide::canvas::TextureId;
 use siloxide::gpu::Gpu;
+use siloxide::pictures::{AskedPicture, NamedPicture, PictureFile, Pictures};
 use siloxide::prelude::*;
 use siloxide::world::upload_image;
 
 use crate::play::Play;
 
-/// The pictures that have been looked for, by name. A resource of the tree.
-#[derive(Debug, Default)]
-pub struct Icons(RefCell<BTreeMap<String, Option<(TextureId, Vec2)>>>);
+/// Where the pictures of the present module come from.
+type Source = Arc<Mutex<Option<(Arc<ResourceManager>, PathBuf)>>>;
 
-/// The picture of that name and its size in pixels, if the content has one.
+/// Which pictures there are. A resource of the tree.
+#[derive(Debug, Default)]
+pub struct Icons {
+    source: Source,
+    /// The game and the module that the source is for.
+    serial: Option<(u64, u64)>,
+    known: RefCell<BTreeMap<String, bool>>,
+}
+
+/// Have the engine take the names of pictures as those of the game.
+pub fn install(tree: &mut Tree) {
+    let icons = Icons::default();
+    let source = Arc::clone(&icons.source);
+    tree.insert_resource(Pictures::new(move |name| read_named(&source, name)));
+    tree.insert_resource(icons);
+}
+
+fn read_named(source: &Source, name: &str) -> Result<PictureFile, ImageError> {
+    if name.contains(['/', '\\']) {
+        return PictureFile::open(name);
+    }
+    // Only the manager is taken out under the lock, so that several pictures can be read at once.
+    let from = source
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let (manager, cache) = from.ok_or_else(|| ImageError::Invalid("no game is played".into()))?;
+    let file = convert_icon(&manager, &cache, name)
+        .map_err(|error| ImageError::Invalid(error.to_string()))?
+        .ok_or_else(|| ImageError::Invalid(format!("there is no flat picture {name}")))?;
+    PictureFile::open(file)
+}
+
+/// Take the pictures from the module that the party is in now.
+pub fn update(tree: &mut Tree) {
+    let Some(play) = tree.resource::<Play>() else {
+        return;
+    };
+    let serial = Some((play.game, play.stepper.module_serial()));
+    let Some(icons) = tree.resource::<Icons>().filter(|one| one.serial != serial) else {
+        return;
+    };
+    let from = (
+        Arc::new(play.audio.manager.share_layers()),
+        play.cache_dir.clone(),
+    );
+    *icons.source.lock().unwrap_or_else(PoisonError::into_inner) = Some(from);
+    let gone: Vec<String> = icons
+        .known
+        .borrow()
+        .iter()
+        .filter(|(_, is_there)| !**is_there)
+        .map(|(name, _)| name.clone())
+        .collect();
+    // What was missing may be there now.
+    if let Some(pictures) = tree.resource_mut::<Pictures>() {
+        for name in &gone {
+            pictures.forget(name);
+        }
+    }
+    if let Some(icons) = tree.resource_mut::<Icons>() {
+        icons.serial = serial;
+        icons.known.borrow_mut().clear();
+    }
+}
+
+/// The name as the engine is asked for it, if the content has such a picture. This only looks into the lists of files.
 #[must_use]
-pub fn find(tree: &Tree, name: Option<&str>) -> Option<(TextureId, Vec2)> {
-    let name = name.filter(|name| !name.is_empty())?.to_ascii_lowercase();
+pub fn known(tree: &Tree, name: Option<&str>) -> Option<String> {
+    let name = name
+        .filter(|name| !name.trim().is_empty())?
+        .to_ascii_lowercase();
     let icons = tree.resource::<Icons>()?;
-    if let Some(known) = icons.0.borrow().get(&name) {
-        return *known;
+    if let Some(is_there) = icons.known.borrow().get(&name) {
+        return is_there.then_some(name);
     }
     let play = tree.resource::<Play>()?;
-    let file = play.audio.icon_file(&play.cache_dir, &name);
-    let picture = file.and_then(|file| match read(tree, &file) {
-        Ok(picture) => Some(picture),
-        Err(error) => {
-            log::warn!("could not show the picture {name}: {error}");
-            None
-        }
+    let manager = &play.audio.manager;
+    let found = ResRef::new(&name).ok().and_then(|name| {
+        let candidates = manager.trace_texture(&name).ok()?;
+        (!candidates.is_empty()).then_some(())
     });
-    icons.0.borrow_mut().insert(name, picture);
-    picture
+    icons
+        .known
+        .borrow_mut()
+        .insert(name.clone(), found.is_some());
+    found.map(|()| name)
+}
+
+/// The picture of that name in this much room, if the content has it. It appears as soon as it has been read.
+#[must_use]
+pub fn icon(tree: &Tree, name: Option<&str>, side: f32) -> Option<Element<Picture>> {
+    let name = known(tree, name)?;
+    Some(
+        named_picture(&name, side, side)
+            .min_size(side, side)
+            .untouchable(),
+    )
+}
+
+/// The picture itself, for what draws with textures. `None` until it has been read.
+pub fn texture(tree: &mut Tree, name: &str) -> Option<NamedPicture> {
+    let name = known(tree, Some(name))?;
+    match tree
+        .resource_mut::<Pictures>()?
+        .ask(&name, glam::UVec2::ONE)
+    {
+        AskedPicture::Here(picture) => Some(picture),
+        AskedPicture::Wait | AskedPicture::Never(_) => None,
+    }
 }
 
 /// Show a picture file.

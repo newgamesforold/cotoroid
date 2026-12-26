@@ -1,0 +1,403 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What stands on the action bar, to change it (`bar_picker.gd`): with a click on a card and one on a slot, by dragging,
+//! or with the key of a slot while the mouse is on a card.
+
+use siloxide::input::MouseButton;
+use siloxide::prelude::*;
+
+use super::bar::{Bars, Deed, Known, SLOTS, Section, Slot, mode_label};
+use super::fight::{Fight, with_fight};
+use super::slots::key_text;
+use crate::keys;
+use crate::play::Play;
+use crate::ui::theme::{self, CYAN, DEEP, DIM, GOLD, LINE, SIZE, draw_box};
+use crate::ui::tips::Tip;
+use crate::ui::{Page, Screens, icons, kit, modal, open as open_page, section_title};
+
+const WIDE: f32 = 58.0 * SIZE;
+const SLOT: Vec2 = Vec2::new(4.6 * SIZE, 5.4 * SIZE);
+const CARD: Vec2 = Vec2::new(18.0 * SIZE, 3.5 * SIZE);
+const HINT: &str = "Drag a card onto a slot, or click a card then a slot, or point at a card and press the slot's key. \
+    Right-click a slot, or drag it off the row, to clear it.";
+const SECTIONS: [(Section, &str); 3] = [
+    (Section::Attack, "Attacks"),
+    (Section::Hostile, "Force: against enemies"),
+    (Section::Support, "Force: support"),
+];
+
+/// What the player has picked up. A resource of the tree.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Picking {
+    card: Option<Deed>,
+    slot: Option<usize>,
+    /// The card that the mouse is on.
+    hovered: Option<Deed>,
+}
+
+/// What is dragged.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Held {
+    Card(Deed),
+    Slot(usize, Deed),
+}
+
+pub fn open(tree: &mut Tree) {
+    let has_leader = tree
+        .resource::<Fight>()
+        .is_some_and(|fight| fight.leader.is_some());
+    if has_leader {
+        tree.insert_resource(Picking::default());
+        open_page(tree, Some(Page::Bar));
+    }
+}
+
+/// Escape first puts down what was picked up. Returns whether there was anything.
+pub fn put_down(tree: &mut Tree) -> bool {
+    let picking = tree.resource_mut::<Picking>();
+    picking.is_some_and(|picking| picking.card.take().is_some() | picking.slot.take().is_some())
+}
+
+/// Change the bar of the leader.
+fn change(tree: &mut Tree, act: impl FnOnce(&mut Bars, &str, &Known, bool)) {
+    tree.with_resource::<Bars, _>(|bars, tree| {
+        with_fight(tree, |fight, play, _| {
+            let known = Known::of(&play.stepper);
+            act(bars, &fight.who, &known, fight.is_fighting);
+            fight.wake();
+        });
+    });
+    tree.insert_resource(Picking::default());
+}
+
+fn assign(tree: &mut Tree, slot: usize, deed: Deed) {
+    change(tree, |bars, who, known, in_fight| {
+        bars.assign(who, known, in_fight, slot, deed);
+    });
+}
+
+/// The key of a slot puts the card there that the mouse is on.
+pub fn press_digit(tree: &mut Tree, slot: usize) {
+    let hovered = tree
+        .resource::<Picking>()
+        .and_then(|picking| picking.hovered);
+    if let Some(deed) = hovered {
+        assign(tree, slot, deed);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Shown {
+    name: String,
+    slots: Vec<Slot>,
+    cards: Vec<Slot>,
+    keys: Vec<String>,
+    is_own: bool,
+    card: Option<Deed>,
+    slot: Option<usize>,
+}
+
+fn watch(tree: &Tree) -> Option<Shown> {
+    let (fight, play) = (tree.resource::<Fight>()?, tree.resource::<Play>()?);
+    let (bars, picking) = (tree.resource::<Bars>()?, tree.resource::<Picking>()?);
+    let row = fight.leader.as_ref()?;
+    let known = Known::of(&play.stepper);
+    let name = match (row.name.is_empty(), row.player) {
+        (false, _) => row.name.clone(),
+        (true, true) => "Player".to_owned(),
+        (true, false) => String::new(),
+    };
+    Some(Shown {
+        name,
+        slots: bars
+            .clone()
+            .slots(&fight.who, &known, fight.is_fighting, true),
+        cards: bars.all(&fight.who, &known),
+        keys: (0..SLOTS)
+            .map(|place| key_text(tree, &keys::slot(place)))
+            .collect(),
+        is_own: bars.is_own(&fight.who),
+        card: picking.card,
+        slot: picking.slot,
+    })
+}
+
+pub fn screen() -> Element<Center> {
+    let content = follow(watch, |tree, shown| match shown {
+        Some(shown) => build(tree, shown),
+        None => column(),
+    });
+    modal("Frame", WIDE, column().child(content.expand_x()))
+        .name("bar picker")
+        .drop_target::<Held>(
+            |_, _, held, _| matches!(held, Held::Slot(..)),
+            |tree, _, held, _| {
+                if let Held::Slot(slot, _) = *held {
+                    change(tree, |bars, who, known, in_fight| {
+                        bars.clear(who, known, in_fight, slot);
+                    });
+                }
+            },
+        )
+}
+
+fn name_of(shown: &Shown, deed: Deed) -> String {
+    let all = shown.slots.iter().chain(&shown.cards);
+    let known = all
+        .filter(|slot| slot.deed == Some(deed))
+        .map(|slot| &slot.label);
+    known.into_iter().next().cloned().unwrap_or_default()
+}
+
+fn status(shown: &Shown) -> String {
+    match (shown.card, shown.slot) {
+        (Some(card), _) => {
+            let name = name_of(shown, card);
+            format!("{name} picked up: click a slot, or press its key.")
+        }
+        (None, Some(slot)) => {
+            let key = shown.keys.get(slot).cloned().unwrap_or_default();
+            format!("Slot {key} picked: click a card, or another slot to swap.")
+        }
+        (None, None) => " ".to_owned(),
+    }
+}
+
+fn build(tree: &Tree, shown: &Shown) -> Element<Column> {
+    let head = row()
+        .gap(SIZE * 0.8)
+        .child(label("Action bar").uppercase().style("Heading"))
+        .child(label(&shown.name).style("Name").align_y(Align::Center));
+    let slots = shown
+        .slots
+        .iter()
+        .enumerate()
+        .map(|(place, slot)| slot_of(tree, place, slot, shown));
+    let slots = row()
+        .gap(SIZE * 0.3)
+        .align_x(Align::Center)
+        .children(slots.collect::<Vec<_>>());
+    let mut list = column().gap(SIZE * 0.35).expand_x();
+    for (section, title) in SECTIONS {
+        let cards: Vec<_> = shown
+            .cards
+            .iter()
+            .filter(|card| card.section == section)
+            .map(|card| card_of(tree, card, shown))
+            .collect();
+        if !cards.is_empty() {
+            list = list
+                .child(section_title(title))
+                .child(grid(3).gap(SIZE * 0.35, SIZE * 0.35).children(cards));
+        }
+    }
+    let foot = row()
+        .gap(SIZE * 0.5)
+        .child(
+            button("Reset to automatic")
+                .style("Choice")
+                .disabled(!shown.is_own)
+                .on_press(|tree, _| change(tree, |bars, who, _, _| bars.reset(who))),
+        )
+        .child(spacer())
+        .child(
+            button("Close")
+                .style("Choice")
+                .on_press(|tree, _| open_page(tree, None)),
+        );
+    column()
+        .gap(SIZE * 0.55)
+        .expand_x()
+        .child(head)
+        .child(slots)
+        .child(
+            label(&status(shown))
+                .style("Faint")
+                .tint(GOLD)
+                .name("status"),
+        )
+        .child(scroll().min_size(0.0, SIZE * 20.0).child(list))
+        .child(label(HINT).style("Faint").wrap(Wrap::WordSmart))
+        .child(foot)
+}
+
+fn preview(name: &str) -> Element<Panel> {
+    panel().style("Chip").child(label(name).style("Gold"))
+}
+
+fn slot_of(tree: &Tree, place: usize, slot: &Slot, shown: &Shown) -> Element<ButtonBox> {
+    let icon = icons::icon(tree, slot.icon.as_deref(), 2.6 * SIZE);
+    let mut content = plain().min_size(SLOT.x, SLOT.y).untouchable();
+    if let Some(icon) = icon {
+        let side = 2.6 * SIZE;
+        content = content.child(icon.at((SLOT.x - side) / 2.0, SIZE * 0.9, side, side));
+    }
+    let is_picked = shown.slot == Some(place);
+    let key = shown.keys.get(place).cloned().unwrap_or_default();
+    let (caption, deed) = (slot.label.clone(), slot.deed);
+    let name = slot.label.clone();
+    let shown_name = format!("slot {}", place + 1);
+    let mut button = button_box(content)
+        .style("Bare")
+        .name(&shown_name)
+        .label(&format!("{shown_name}: {caption}"))
+        .draw(move |_, _, painter| {
+            let room = painter.rect();
+            let is_hot = painter.is_hovered() || painter.is_focused();
+            let (fill, line) = match (is_picked, is_hot) {
+                (true, _) => (theme::CHOSEN, GOLD),
+                (false, true) => (theme::HOVER, CYAN),
+                (false, false) => (DEEP, LINE),
+            };
+            draw_box(painter.canvas, room, SIZE * 0.45, fill, line);
+            let style = kit::letters(painter, "HudSmall");
+            let line = Rect {
+                min: Vec2::new(room.min.x + 3.0, room.max.y - SIZE * 1.4),
+                max: room.max - Vec2::new(3.0, 3.0),
+            };
+            kit::write(painter, line, &caption, style, Align::Center);
+            let mut style = kit::letters(painter, "HudKey");
+            style.color = GOLD;
+            let corner = Rect {
+                min: room.min + 4.0,
+                max: room.min + Vec2::new(SIZE * 1.4, SIZE),
+            };
+            painter.text_in(corner, &key, style, Align::Start);
+        })
+        .on_click(move |tree, _, click| {
+            let picking = tree.resource::<Picking>().cloned().unwrap_or_default();
+            if click.button == MouseButton::Right {
+                if deed.is_some() {
+                    change(tree, |bars, who, known, in_fight| {
+                        bars.clear(who, known, in_fight, place);
+                    });
+                }
+                return;
+            }
+            match (picking.card, picking.slot) {
+                (Some(card), _) => assign(tree, place, card),
+                (None, Some(other)) if other == place => _ = put_down(tree),
+                (None, Some(other)) => change(tree, |bars, who, known, in_fight| {
+                    bars.swap(who, known, in_fight, other, place);
+                }),
+                (None, None) => {
+                    if let Some(picking) = tree.resource_mut::<Picking>() {
+                        picking.slot = Some(place);
+                    }
+                }
+            }
+        })
+        .drop_target::<Held>(
+            move |_, _, held, _| !matches!(held, Held::Slot(from, _) if *from == place),
+            move |tree, _, held, _| match *held {
+                Held::Card(deed) => assign(tree, place, deed),
+                Held::Slot(from, _) => change(tree, |bars, who, known, in_fight| {
+                    bars.swap(who, known, in_fight, from, place);
+                }),
+            },
+        );
+    if let Some(deed) = deed {
+        button = button
+            .drag(move |_, _, _| Some(Drag::new(Held::Slot(place, deed)).preview(preview(&name))));
+    }
+    button
+}
+
+/// What is said below the name on a card.
+fn note(card: &Slot) -> String {
+    match card.deed {
+        Some(Deed::Attack) => "Weapon attack".to_owned(),
+        Some(Deed::Mode(_)) if card.is_usable => "Attack mode".to_owned(),
+        Some(Deed::Mode(_)) => "Not for the weapon in hand".to_owned(),
+        Some(Deed::Power(_)) => {
+            let cost = card.power().map_or(0, |power| power.cost);
+            format!("Force {cost}")
+        }
+        None => String::new(),
+    }
+}
+
+fn card_of(tree: &Tree, card: &Slot, shown: &Shown) -> Element<ButtonBox> {
+    let deed = card.deed.unwrap_or(Deed::Attack);
+    let title = match deed {
+        Deed::Mode(mode) if card.label.is_empty() => mode_label(mode).to_owned(),
+        _ => card.label.clone(),
+    };
+    let place = shown.slots.iter().position(|slot| slot.deed == Some(deed));
+    let place = place.and_then(|place| shown.keys.get(place));
+    let on_bar = place
+        .map(|key| format!("On bar: {key}"))
+        .unwrap_or_default();
+    let icon = icons::icon(tree, card.icon.as_deref(), 2.3 * SIZE);
+    let mut content = plain().min_size(CARD.x, CARD.y).untouchable();
+    if let Some(icon) = icon {
+        let side = 2.3 * SIZE;
+        content = content.child(icon.at(SIZE * 0.5, (CARD.y - side) / 2.0, side, side));
+    }
+    let is_picked = shown.card == Some(deed);
+    let (name, sub, tip) = (title.clone(), note(card), card.clone());
+    let dragged = title.clone();
+    button_box(content)
+        .style("Bare")
+        .name(&title)
+        .label(&title)
+        .draw(move |_, _, painter| {
+            let room = painter.rect();
+            let is_hot = painter.is_hovered() || painter.is_focused();
+            let (fill, line) = match (is_picked, is_hot) {
+                (true, _) => (theme::CHOSEN, GOLD),
+                (false, true) => (theme::HOVER, CYAN),
+                (false, false) => (theme::REST, LINE),
+            };
+            draw_box(painter.canvas, room, SIZE * 0.45, fill, line);
+            let left = room.min.x + SIZE * 3.2;
+            let (top, middle) = (room.min.y + SIZE * 0.45, room.center().y);
+            let style = kit::letters(painter, "Strong");
+            let upper = Rect {
+                min: Vec2::new(left, top),
+                max: Vec2::new(room.max.x - 4.0, middle),
+            };
+            kit::write(painter, upper, &name, style, Align::Start);
+            let mut style = kit::letters(painter, "HudSmall");
+            style.color = DIM;
+            let lower = Rect {
+                min: Vec2::new(left, middle + 2.0),
+                max: Vec2::new(room.max.x - 6.0, room.max.y - SIZE * 0.4),
+            };
+            kit::write(painter, lower, &sub, style, Align::Start);
+            style.color = GOLD;
+            kit::write(painter, lower, &on_bar, style, Align::End);
+        })
+        .tooltip_with(move |tree, node| {
+            let stepper = tree.resource::<Play>().map(|play| &play.stepper);
+            if let Some(tip) = stepper.and_then(|stepper| Tip::slot(stepper, &tip)) {
+                tip.add(tree, node);
+            }
+        })
+        .on::<MouseEntered>(move |tree, _, _| {
+            if let Some(picking) = tree.resource_mut::<Picking>() {
+                picking.hovered = Some(deed);
+            }
+        })
+        .on::<MouseExited>(move |tree, _, _| {
+            let picking = tree.resource_mut::<Picking>();
+            if let Some(picking) = picking.filter(|picking| picking.hovered == Some(deed)) {
+                picking.hovered = None;
+            }
+        })
+        .drag(move |_, _, _| Some(Drag::new(Held::Card(deed)).preview(preview(&dragged))))
+        .on_press(move |tree, _| {
+            let picking = tree.resource::<Picking>().cloned().unwrap_or_default();
+            if let Some(slot) = picking.slot {
+                assign(tree, slot, deed);
+            } else if let Some(now) = tree.resource_mut::<Picking>() {
+                now.card = (picking.card != Some(deed)).then_some(deed);
+            }
+        })
+}
+
+/// Whether it is open.
+#[must_use]
+pub fn is_open(tree: &Tree) -> bool {
+    let page = tree.resource::<Screens>().and_then(Screens::page);
+    page == Some(Page::Bar)
+}

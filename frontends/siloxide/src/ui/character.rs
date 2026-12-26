@@ -54,8 +54,8 @@ fn figures(tree: &Tree, sheet: &CharacterSheetView) -> Element<Column> {
     let play = tree.resource::<Play>();
     let portrait = play.and_then(|play| hud::portrait(play, play.stepper.index_of(sheet.actor)?));
     let mut who = row().gap(12.0);
-    if let Some((picture, _)) = icons::find(tree, portrait.as_deref()) {
-        who = who.child(siloxide::ui::picture(picture, Vec2::splat(84.0)));
+    if let Some(face) = icons::icon(tree, portrait.as_deref(), 84.0) {
+        who = who.child(face);
     }
     let classes: Vec<String> = sheet
         .classes
@@ -190,8 +190,8 @@ pub fn abilities() -> Element<Panel> {
             .map(|power| {
                 let (spell, is_hostile) = (power.spell, power.is_hostile);
                 let mut line = row().gap(8.0).expand_x();
-                if let Some((picture, _)) = icons::find(tree, power.icon.as_deref()) {
-                    line = line.child(siloxide::ui::picture(picture, Vec2::splat(30.0)));
+                if let Some(icon) = icons::icon(tree, power.icon.as_deref(), 30.0) {
+                    line = line.child(icon);
                 }
                 let line = line
                     .child(label(&power.name).expand_x())
