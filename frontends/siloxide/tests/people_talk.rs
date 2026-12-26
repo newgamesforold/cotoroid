@@ -53,7 +53,7 @@ fn robot(module: &TestModule) -> Result<(Content, Robot), BoxError> {
     if std::env::var_os("COTOROID_PICTURES").is_none() {
         content = unseen(content);
     }
-    let robot = content.robot()?;
+    let robot = content.robot_covered(|_| {})?;
     Ok((content, robot))
 }
 

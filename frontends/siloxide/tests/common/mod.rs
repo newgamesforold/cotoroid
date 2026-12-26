@@ -400,6 +400,17 @@ impl Content {
 
     /// The same, where something is done before the first frame.
     pub fn robot_after(&self, first: impl FnOnce(&mut Tree)) -> Result<Robot, BoxError> {
+        let mut robot = self.robot_covered(first)?;
+        robot.wait_until("the first picture", |robot| {
+            let tree = robot.tree();
+            let cover = tree.find(tree.root(), "loading");
+            cover.is_none_or(|cover| !tree.is_shown(cover))
+        })?;
+        Ok(robot)
+    }
+
+    /// The same as soon as the game goes on, while the cover still fades: for what is heard or said in its first moments.
+    pub fn robot_covered(&self, first: impl FnOnce(&mut Tree)) -> Result<Robot, BoxError> {
         let play = PlayConfig {
             seed: 1,
             tick_limit: None,
@@ -420,12 +431,6 @@ impl Content {
                 .tree()
                 .resource::<View>()
                 .is_some_and(|view| view.ready)
-        })?;
-        // It is covered for a moment longer.
-        robot.wait_until("the first picture", |robot| {
-            let tree = robot.tree();
-            let cover = tree.find(tree.root(), "loading");
-            cover.is_none_or(|cover| !tree.is_shown(cover))
         })?;
         Ok(robot)
     }

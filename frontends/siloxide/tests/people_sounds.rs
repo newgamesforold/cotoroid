@@ -181,7 +181,7 @@ fn a_remark_in_passing_is_heard_and_told_to_others() -> Checked {
     );
     module.hook("syn_area.are", "OnEnter", "syn_begin");
     let content = unseen(Content::of(module.files(), None)?);
-    let mut robot = content.robot()?;
+    let mut robot = content.robot_covered(|_| {})?;
     let heard = listen(&mut robot, 0.3)?;
     assert!(loudest(&heard) > 0.01, "nothing is heard");
     let spoken = robot.tree().resource::<Spoken>().ok_or("no resource")?;
