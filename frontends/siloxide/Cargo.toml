@@ -23,6 +23,7 @@ path = "src/main.rs"
 siloxide = { git = "https://github.com/newgamesforold/Siloxide", rev = "b6ac860461163d953f95799ba261650640655959" }
 cotoroid-assets = { path = "../../crates/cotoroid-assets" }
 cotoroid-core = { path = "../../crates/cotoroid-core" }
+cotoroid-formats = { path = "../../crates/cotoroid-formats" }
 cotoroid-frontend = { path = "../../crates/cotoroid-frontend" }
 cotoroid-protocol = { path = "../../crates/cotoroid-protocol" }
 cotoroid-resources = { path = "../../crates/cotoroid-resources" }
@@ -34,7 +35,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
-cotoroid-formats = { path = "../../crates/cotoroid-formats" }
 cotoroid-ncs = { path = "../../crates/cotoroid-ncs" }
 cotoroid-rules = { path = "../../crates/cotoroid-rules" }
 tempfile = "3"

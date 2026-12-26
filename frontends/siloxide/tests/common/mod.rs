@@ -87,6 +87,38 @@ impl Content {
         Self::with(files, &[], "")
     }
 
+    /// Files with the models and pictures of the hall, for someone who looks like a row of the table of looks.
+    pub fn dressed(
+        files: impl IntoIterator<Item = (String, Vec<u8>)>,
+        looks: &'static str,
+    ) -> Result<Self, BoxError> {
+        Self::with(files.into_iter().collect(), &hall::pictures(), looks)
+    }
+
+    /// Convert the clips of a scene for a body, as the asset builder does for each that a module needs.
+    pub fn stage(&self, body: &str, scene: &str) -> Result<(), BoxError> {
+        let content = self.dir.path().join("content");
+        let read = |name: &str| fs::read(content.join(name));
+        let mdl = Mdl::parse(
+            &read(&format!("{body}.mdl"))?,
+            &read(&format!("{body}.mdx"))?,
+        )?;
+        let (_, stunt_animations) = Mdl::parse_animations(&read(&format!("{scene}.mdl"))?)?;
+        let options = ModelOptions {
+            stunt_animations,
+            ..ModelOptions::default()
+        };
+        let cache = self.dir.path().join("cache");
+        let file = format!("models/{body}__{scene}.glb");
+        fs::write(cache.join(&file), convert_model(&mdl, &options)?.glb)?;
+        let path = cache.join("index.json");
+        let mut index: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+        index["stunts"][format!("{body}__{scene}")] =
+            serde_json::json!({ "file": file, "body": body, "stunt": scene });
+        fs::write(path, serde_json::to_vec(&index)?)?;
+        Ok(())
+    }
+
     /// The module with things to look at. The player has a body, a head and a companion of the same looks.
     pub fn hall() -> Result<Self, BoxError> {
         let mut files: BTreeMap<String, Vec<u8>> = module_files().into_iter().collect();

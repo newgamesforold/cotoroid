@@ -2,6 +2,13 @@
 //! What is heard: the music and the background of an area, voices, and the sounds of things. The core says when; this
 //! finds the file and plays it. Its rules are those of `frontends/godot/scripts/audio_frontend.gd`.
 
+mod combat;
+mod desk;
+pub mod interface;
+mod rooms;
+mod steps;
+mod voices;
+
 use std::collections::BTreeMap;
 
 use cotoroid_frontend::audio_runtime::ScheduledAudio;
@@ -9,50 +16,69 @@ use cotoroid_frontend::dialogue_music::ambient_track;
 use cotoroid_frontend::object_sounds::{self, ObjectSounds};
 use cotoroid_protocol::{
     AmbientCue, AudioTrackView, ConversationId, CoreEvent, DialogueEndReason, DialogueKind,
-    DialoguePhase, EntityId, EntityKind, InteractEffect, MusicCue, PresentationChange, SoundCue,
-    SoundSwitch,
+    DialogueNodeId, DialoguePhase, EntityId, EntityKind, InteractEffect, MusicCue,
+    PresentationChange, SoundCue, SoundSwitch,
 };
 use cotoroid_resources::ResourceType;
-use siloxide::audio::{Bus, Looping, Spatial, Voice};
+use siloxide::InterfaceSounds;
+use siloxide::audio::Voice;
 use siloxide::prelude::*;
 
 use crate::area::View;
 use crate::play::{Play, from_core};
+use crate::ui::shown;
+use combat::Fights;
+use desk::{Desk, HERE, Kind, Way};
+use interface::Clicks;
+use rooms::Echo;
+use steps::Steps;
+use voices::Cries;
+
+pub use desk::{Hush, Volumes};
 
 const TICKS: f64 = 60.0;
+/// How far a mouth is above the ground, in metres.
+const MOUTH: f32 = 1.7;
 /// The loudest that the core's volumes get.
 const LOUDEST: f32 = 127.0;
 
-/// How a sound is played.
-#[derive(Debug, Clone, Copy)]
-struct Way {
-    /// Where it is, how near it has its own volume, and from how far it is heard, in metres.
-    place: Option<(Vec3, f32, f32)>,
-    volume: f32,
-    pitch: f32,
-    repeats: bool,
+/// A line that is being said.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    /// Which line of a conversation it is. `None` for a remark in passing.
+    pub node: Option<DialogueNodeId>,
+    /// The name of its file, which its lips have too.
+    pub name: String,
+    /// How much of it has been heard, and how long it is, in seconds.
+    pub position: f64,
+    pub length: f64,
 }
 
-const HERE: Way = Way {
-    place: None,
-    volume: 1.0,
-    pitch: 1.0,
-    repeats: false,
-};
+/// A resource of the tree with what is being said, for lips and for the words on the screen. It is brought up to date once a frame.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Spoken {
+    /// Of a conversation. A line can go on under later ones that have no voice of their own.
+    pub line: Option<Line>,
+    /// Of someone who says something in passing, and who that is.
+    pub bark: Option<(EntityId, Line)>,
+    /// They wait, such as while a page is open.
+    pub is_held: bool,
+}
 
-impl Way {
-    fn at(place: Vec3, near: f32, far: f32) -> Self {
-        Self {
-            place: Some((place, near, far)),
-            ..HERE
-        }
-    }
+/// A voice, and what it says.
+#[derive(Debug)]
+struct Speech {
+    voice: Voice,
+    line: Line,
+}
 
-    fn repeating(self) -> Self {
-        Self {
-            repeats: true,
-            ..self
-        }
+impl Speech {
+    /// How far it is, or nothing once it is over.
+    fn now(&self) -> Option<Line> {
+        (!self.voice.is_finished()).then(|| Line {
+            position: self.voice.audible_position(),
+            ..self.line.clone()
+        })
     }
 }
 
@@ -70,16 +96,24 @@ struct Lasting {
     place: Vec3,
 }
 
+/// A sound that a sound object plays.
+#[derive(Debug)]
+struct Playing {
+    voice: Voice,
+    volume: f32,
+    /// Where it is, as seen from the object. `None` if it is heard everywhere.
+    at: Option<Vec3>,
+}
+
 /// The behaviour that plays everything. Nodes that come later in the tree see the same events.
 #[derive(Debug)]
 pub struct Sounds {
-    audio: Audio,
-    music_bus: Bus,
-    ambient_bus: Bus,
-    voice_bus: Bus,
-    effect_bus: Bus,
-    /// What was read, or that it could not be.
-    files: BTreeMap<String, Option<Sound>>,
+    desk: Desk,
+    steps: Steps,
+    fights: Fights,
+    cries: Cries,
+    echo: Echo,
+    clicks: Clicks,
     /// Which game and which of its modules this is.
     serial: Option<(u64, u64)>,
 
@@ -98,9 +132,10 @@ pub struct Sounds {
     ambient_track: Option<String>,
 
     /// The line that is spoken.
-    line: Option<Voice>,
+    line: Option<Speech>,
+    bark: Option<(EntityId, Speech)>,
     /// What the sound objects play, and what scripts have set for them.
-    objects: BTreeMap<EntityId, Vec<Voice>>,
+    objects: BTreeMap<EntityId, Vec<Playing>>,
     volumes: BTreeMap<EntityId, f32>,
     pitches: BTreeMap<EntityId, f32>,
     lasting: Vec<Lasting>,
@@ -114,13 +149,19 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
         .ok_or("there is nothing to play sounds on")?
         .clone();
     let node = tree.spawn(parent, "sounds");
+    let desk = Desk::new(audio);
+    let volumes = tree.resource::<Volumes>().copied().unwrap_or_default();
+    desk.set_volumes(&volumes);
+    tree.insert_resource(volumes);
+    tree.insert_resource(Hush::default());
+    tree.insert_resource(Spoken::default());
     let sounds = Sounds {
-        music_bus: audio.add_bus("music"),
-        ambient_bus: audio.add_bus("ambient"),
-        voice_bus: audio.add_bus("voices"),
-        effect_bus: audio.add_bus("effects"),
-        audio,
-        files: BTreeMap::new(),
+        echo: Echo::new(&desk),
+        desk,
+        steps: Steps::default(),
+        fights: Fights::default(),
+        cries: Cries::default(),
+        clicks: Clicks::default(),
         serial: None,
         music: None,
         track: None,
@@ -134,6 +175,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
         ambient: None,
         ambient_track: None,
         line: None,
+        bark: None,
         objects: BTreeMap::new(),
         volumes: BTreeMap::new(),
         pitches: BTreeMap::new(),
@@ -147,64 +189,52 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
 impl Behavior for Sounds {
     fn process(&mut self, tree: &mut Tree, _: NodeId, delta: f32) {
         let is_ready = tree.resource::<View>().is_some_and(|view| view.ready);
-        let Some(play) = tree.resource_mut::<Play>() else {
-            return;
-        };
-        if !is_ready {
-            self.silence();
-            return;
+        let over = shown(tree);
+        if let Some(volumes) = tree.resource::<Volumes>() {
+            self.desk.set_volumes(volumes);
         }
-        let serial = (play.game, play.stepper.module_serial());
-        if self.serial == Some(serial) {
-            let events = std::mem::take(&mut play.events);
-            for event in &events {
-                self.hear(play, event);
+        let is_hushed = tree.resource::<Hush>().is_some_and(|hush| hush.0);
+        tree.with_resource::<Play, _>(|play, tree| {
+            if is_ready {
+                self.play(tree, play, delta, is_hushed);
+            } else {
+                self.silence();
             }
-            play.events = events;
-        } else {
-            self.begin(play);
-            self.serial = Some(serial);
-        }
-        for cue in std::mem::take(&mut play.sounds) {
-            self.play_object(play, &cue);
-        }
-
-        // Voices and sounds wait while the world does. Music goes on.
-        let is_held = play.stepper.clock_is_held();
-        for bus in [&self.voice_bus, &self.effect_bus] {
-            if is_held { bus.pause() } else { bus.resume() }
-        }
-        self.keep_music(play, f64::from(delta));
-        self.keep_lasting(play);
-        self.objects.retain(|entity, voices| {
-            let is_there = play
-                .stepper
-                .index_of(*entity)
-                .is_some_and(|index| play.stepper.entity_alive(index));
-            if !is_there {
-                voices.iter().for_each(Voice::stop);
-            }
-            voices.retain(|voice| !voice.is_finished());
-            !voices.is_empty()
         });
+        self.clicks.update(tree, &self.desk, over);
+        let is_held = tree
+            .resource::<Play>()
+            .is_some_and(|play| play.stepper.clock_is_held());
+        let spoken = Spoken {
+            line: self.line.as_ref().and_then(Speech::now),
+            bark: self
+                .bark
+                .as_ref()
+                .and_then(|(who, speech)| Some((*who, speech.now()?))),
+            is_held: is_held || is_hushed,
+        };
+        if tree.resource::<Spoken>() != Some(&spoken) {
+            tree.insert_resource(spoken);
+        }
     }
 
-    fn exit(&mut self, _: &mut Tree, _: NodeId) {
+    fn exit(&mut self, tree: &mut Tree, _: NodeId) {
         self.silence();
-        for bus in [
-            &self.music_bus,
-            &self.ambient_bus,
-            &self.voice_bus,
-            &self.effect_bus,
-        ] {
-            bus.remove();
-        }
+        self.desk.close();
+        tree.remove_resource::<Spoken>();
+        tree.remove_resource::<InterfaceSounds>();
     }
 }
 
 fn stop(voice: &mut Option<Voice>) {
     if let Some(voice) = voice.take() {
         voice.stop();
+    }
+}
+
+fn stop_all(sounds: Option<Vec<Playing>>) {
+    for sound in sounds.into_iter().flatten() {
+        sound.voice.stop();
     }
 }
 
@@ -270,36 +300,96 @@ fn place_of(play: &Play, entity: EntityId) -> Option<Vec3> {
     Some(play.position(index))
 }
 
+/// The core's speed of a sound as a factor.
+fn rate(milli: u16) -> f32 {
+    (f32::from(milli) / 1000.0).clamp(0.5, 2.0)
+}
+
 /// The core's volume as a factor.
 fn loudness(volume: i32) -> f32 {
     (volume as f32 / LOUDEST).clamp(0.0, 1.0)
 }
 
 impl Sounds {
+    /// Play what this frame brings.
+    fn play(&mut self, tree: &mut Tree, play: &mut Play, delta: f32, is_hushed: bool) {
+        let serial = (play.game, play.stepper.module_serial());
+        if self.serial == Some(serial) {
+            let events = std::mem::take(&mut play.events);
+            for event in &events {
+                self.hear(play, event);
+            }
+            self.cries.hear(&mut self.desk, play, &events);
+            self.fights.hear(play, &events);
+            interface::tell(tree, &self.desk, &events);
+            play.events = events;
+        } else {
+            self.begin(play);
+            self.clicks.begin(tree, &mut self.desk, play);
+            self.serial = Some(serial);
+        }
+        for cue in std::mem::take(&mut play.sounds) {
+            self.play_object(play, &cue);
+        }
+
+        // Voices and sounds wait while the world does. Music goes on.
+        let is_held = play.stepper.clock_is_held();
+        self.desk.hold(is_held, is_hushed);
+        self.keep_music(play, if is_hushed { 0.0 } else { f64::from(delta) });
+        self.keep_lasting(play);
+        self.steps.update(tree, &mut self.desk, play, delta);
+        self.fights.update(tree, &mut self.desk, play);
+        self.cries.update(play, delta);
+        self.echo.update(play, delta);
+        self.keep_objects(play);
+        if let Some((who, speech)) = &self.bark
+            && let Some(place) = place_of(play, *who)
+        {
+            speech.voice.set_position(place + Vec3::Y * MOUTH);
+        }
+    }
+
+    /// Let the sounds of sound objects go as those do, and stay as loud as the room lets them be.
+    fn keep_objects(&mut self, play: &Play) {
+        let scale = self.echo.scale();
+        self.objects.retain(|entity, sounds| {
+            let is_there = place_of(play, *entity).is_some();
+            sounds.retain(|sound| {
+                if !is_there {
+                    sound.voice.stop();
+                } else if sound.at.is_none() {
+                    sound.voice.set_volume(sound.volume * scale);
+                }
+                !sound.voice.is_finished()
+            });
+            !sounds.is_empty()
+        });
+    }
+
     /// End everything that belongs to the module.
     fn silence(&mut self) {
         if self.serial.take().is_none() {
             return;
         }
-        for voice in [
-            &mut self.music,
-            &mut self.battle,
-            &mut self.ambient,
-            &mut self.line,
-        ] {
+        for voice in [&mut self.music, &mut self.battle, &mut self.ambient] {
             stop(voice);
         }
+        self.stop_line();
+        self.stop_bark();
+        self.steps.end();
+        self.fights.end();
+        self.cries.end();
+        self.echo.end();
         if let Some((_, voice)) = self.talk_music.take() {
             voice.stop();
         }
-        for voice in std::mem::take(&mut self.objects).into_values().flatten() {
-            voice.stop();
+        for sounds in std::mem::take(&mut self.objects).into_values() {
+            stop_all(Some(sounds));
         }
         for lasting in self.lasting.drain(..) {
             lasting.voice.iter().for_each(Voice::stop);
         }
-        // Another module can have other files of the same names.
-        self.files.clear();
+        self.desk.forget();
         self.of_objects.clear();
         self.volumes.clear();
         self.pitches.clear();
@@ -324,7 +414,7 @@ impl Sounds {
             .stepper
             .dialogue()
             .filter(|talk| matches!(talk.phase, DialoguePhase::Speaking { .. }));
-        let line = line.and_then(|talk| talk.voice_resref.clone());
+        let line = line.and_then(|talk| Some((talk.voice_resref.clone()?, talk.node)));
 
         // There is no clock for the time of day: it is always day.
         let music_track = |id: Option<i32>| resource(&area.music_tracks, id);
@@ -334,9 +424,10 @@ impl Sounds {
         let ambient_track = |id: Option<i32>| resource(&area.ambient_tracks, id);
         self.ambient_track =
             ambient_track(ambient.day_track).or_else(|| ambient_track(area.ambient_day));
-        self.music_bus
+        self.desk
+            .music
             .set_volume(f32::from(music.volume_permille.unwrap_or(1000)) / 1000.0);
-        self.ambient_bus.set_volume(loudness(
+        self.desk.ambient.set_volume(loudness(
             ambient
                 .day_volume
                 .or(area.ambient_day_volume)
@@ -349,68 +440,73 @@ impl Sounds {
         if ambient.switch != SoundSwitch::Stopped {
             self.start_ambient(play);
         }
-        if let Some(line) = line {
-            self.speak(play, &line);
+        if let Some((line, node)) = line {
+            self.speak(play, &line, node);
         }
+        self.steps.begin(play);
+        self.cries.begin(play);
+        self.echo.begin(play);
         for entity in playing(play) {
             self.start_object(play, entity);
         }
     }
 
-    /// Read a sound, or find that it cannot be read, which is said once.
-    fn file(&mut self, play: &mut Play, name: &str) -> Option<Sound> {
-        let name = name.trim().to_ascii_lowercase();
-        if name.is_empty() {
-            return None;
-        }
-        if let Some(known) = self.files.get(&name) {
-            return known.clone();
-        }
-        let mut read = || -> Result<Sound, BoxError> {
-            let (provider, bytes) = play.audio.resolve(&name)?.ok_or("there is no such file")?;
-            let asset = play.audio_cache.prepare(&name, &provider, &bytes)?;
-            Ok(Sound::from_bytes(std::fs::read(asset.path)?)?)
-        };
-        let sound = read()
-            .inspect_err(|error| log::warn!("the sound {name}: {error}"))
-            .ok();
-        self.files.insert(name, sound.clone());
-        sound
-    }
-
-    fn sound(&mut self, play: &mut Play, bus: &Bus, name: &str, way: Way) -> Option<Voice> {
-        let sound = self.file(play, name)?;
-        let spatial = way.place.map(|(position, near, far)| Spatial {
-            position,
-            unit_size: near.max(0.1),
-            max_distance: far.max(0.0),
-            ..Spatial::default()
-        });
-        let options = PlayOptions {
-            bus: Some(bus.clone()),
-            volume: way.volume,
-            pitch: way.pitch,
-            looping: if way.repeats {
-                Looping::All
-            } else {
-                Looping::Off
-            },
-            spatial,
-            ..PlayOptions::default()
-        };
-        Some(self.audio.play_with(&sound, options))
-    }
-
     /// Play a sound of the world once.
     fn once(&mut self, play: &mut Play, name: &str, way: Way) -> Option<Voice> {
-        let bus = self.effect_bus.clone();
-        self.sound(play, &bus, name, way)
+        self.desk.play(play, Kind::Effects, name, way)
     }
 
-    fn speak(&mut self, play: &mut Play, name: &str) {
-        stop(&mut self.line);
-        let bus = self.voice_bus.clone();
-        self.line = self.sound(play, &bus, name, HERE);
+    fn speak(&mut self, play: &mut Play, name: &str, node: DialogueNodeId) {
+        self.stop_line();
+        self.line = self.speech(play, name, Some(node), HERE);
+    }
+
+    fn speech(
+        &mut self,
+        play: &mut Play,
+        name: &str,
+        node: Option<DialogueNodeId>,
+        way: Way,
+    ) -> Option<Speech> {
+        let voice = self.desk.play(play, Kind::Voices, name, way)?;
+        let length = self
+            .desk
+            .file(play, name)
+            .map_or(0.0, |sound| sound.duration());
+        let line = Line {
+            node,
+            name: name.to_owned(),
+            position: 0.0,
+            length,
+        };
+        Some(Speech { voice, line })
+    }
+
+    fn stop_line(&mut self) {
+        if let Some(speech) = self.line.take() {
+            speech.voice.stop();
+        }
+    }
+
+    fn stop_bark(&mut self) {
+        if let Some((_, speech)) = self.bark.take() {
+            speech.voice.stop();
+        }
+    }
+
+    /// Someone says something in passing. The words are in the talk table, and the voice with them.
+    fn bark(&mut self, play: &mut Play, who: EntityId, words: i32) {
+        self.stop_bark();
+        let words = u32::try_from(words).ok();
+        let talk = play.stepper.world.talk_table();
+        let name = words.and_then(|words| talk?.sound_resref(words));
+        let place = place_of(play, who);
+        if let (Some(name), Some(place)) = (name, place) {
+            let way = Way::at(place + Vec3::Y * MOUTH, 3.0, 40.0);
+            self.bark = self
+                .speech(play, &name, None, way)
+                .map(|speech| (who, speech));
+        }
     }
 
     fn start_music(&mut self, play: &mut Play) {
@@ -420,29 +516,26 @@ impl Sounds {
         if !self.has_music || self.is_battle || self.talk_music.is_some() {
             return;
         }
-        let bus = self.music_bus.clone();
         self.music = self
             .track
             .clone()
-            .and_then(|track| self.sound(play, &bus, &track, HERE));
+            .and_then(|track| self.desk.play(play, Kind::Music, &track, HERE));
     }
 
     fn start_battle(&mut self, play: &mut Play) {
         stop(&mut self.battle);
-        let bus = self.music_bus.clone();
         self.battle = self
             .battle_track
             .clone()
-            .and_then(|track| self.sound(play, &bus, &track, HERE.repeating()));
+            .and_then(|track| self.desk.play(play, Kind::Music, &track, HERE.repeating()));
     }
 
     fn start_ambient(&mut self, play: &mut Play) {
         stop(&mut self.ambient);
-        let bus = self.ambient_bus.clone();
-        self.ambient = self
-            .ambient_track
-            .clone()
-            .and_then(|track| self.sound(play, &bus, &track, HERE.repeating()));
+        self.ambient = self.ambient_track.clone().and_then(|track| {
+            self.desk
+                .play(play, Kind::Ambient, &track, HERE.repeating())
+        });
     }
 
     /// Change between the music of the area and that of a fight, and play the area's again after its pause.
@@ -484,17 +577,18 @@ impl Sounds {
                 kind,
                 ..
             } if *kind != DialogueKind::Bark => {
-                stop(&mut self.line);
+                self.stop_line();
                 self.start_talk_music(play, *conversation, dialogue);
             }
             // A line without a voice does not end the one before: some go on under several.
             CoreEvent::DialogueNodeEntered {
+                node,
                 voice_resref: Some(voice),
                 ..
             } if !voice.is_empty() => {
-                self.speak(play, voice);
+                self.speak(play, voice, *node);
             }
-            CoreEvent::DialogueNodeSkipped { .. } => stop(&mut self.line),
+            CoreEvent::DialogueNodeSkipped { .. } => self.stop_line(),
             CoreEvent::DialogueEnded {
                 conversation,
                 reason,
@@ -508,7 +602,7 @@ impl Sounds {
                         | DialogueEndReason::ContentChanged
                 );
                 if is_cut {
-                    stop(&mut self.line);
+                    self.stop_line();
                 }
             }
             CoreEvent::Presentation { change, .. } => self.present(play, change),
@@ -552,7 +646,7 @@ impl Sounds {
                         self.start_ambient(play);
                     }
                 }
-                AmbientCue::DayVolume(volume) => self.ambient_bus.set_volume(loudness(*volume)),
+                AmbientCue::DayVolume(volume) => self.desk.ambient.set_volume(loudness(*volume)),
                 // There is no night.
                 _ => {}
             },
@@ -562,6 +656,7 @@ impl Sounds {
                     self.once(play, name, Way::at(place, 10.0, 0.0));
                 }
             }
+            PresentationChange::Bark { entity, strref } => self.bark(play, *entity, *strref),
             PresentationChange::Sound { entity, cue } => self.change_object(play, *entity, cue),
             PresentationChange::VisualEffectAtLocation {
                 effect,
@@ -613,7 +708,8 @@ impl Sounds {
                 }
             }
             MusicCue::Volume(volume) => self
-                .music_bus
+                .desk
+                .music
                 .set_volume((f32::from(*volume) / 1000.0).min(1.0)),
             // Whether there is music for a fight is read from the snapshot. There is no night.
             _ => {}
@@ -626,8 +722,7 @@ impl Sounds {
         let Some(track) = file.and_then(|file| ambient_track(&file)) else {
             return;
         };
-        let bus = self.music_bus.clone();
-        let Some(voice) = self.sound(play, &bus, &track, HERE.repeating()) else {
+        let Some(voice) = self.desk.play(play, Kind::Music, &track, HERE.repeating()) else {
             return;
         };
         if let Some((_, before)) = self.talk_music.replace((conversation, voice)) {
@@ -675,72 +770,78 @@ impl Sounds {
                 .copied()
                 .unwrap_or(f32::from(cue.cue.pitch_milli) / 1000.0),
             repeats: cue.settings.resources.len() == 1 && cue.settings.continuous,
-            place: None,
+            ..HERE
         };
+        let mut at = None;
         if cue.positional {
             let (x, y) = cue.cue.position_offset_mm.unwrap_or_default();
             let offset = Vec3::new(x as f32, cue.elevation_mm as f32, -y as f32) / 1000.0;
             let metres = |millimetres: u32| millimetres as f32 / 1000.0;
+            at = Some(offset);
             way.place = Some((
                 place + offset,
                 metres(cue.min_distance_mm),
                 metres(cue.max_distance_mm),
             ));
         }
+        let (volume, pitch) = (way.volume, way.pitch);
+        if at.is_none() {
+            way.volume *= self.echo.scale();
+        }
         match self.once(play, &name, way) {
             Some(voice) => {
-                let seconds = self.file(play, &name).map_or(0.0, |sound| sound.duration());
-                let ticks = (seconds / f64::from(way.pitch.max(0.001)) * TICKS).ceil() as u64;
+                let seconds = self
+                    .desk
+                    .file(play, &name)
+                    .map_or(0.0, |sound| sound.duration());
+                let ticks = (seconds / f64::from(pitch.max(0.001)) * TICKS).ceil() as u64;
                 play.sound_started(cue.entity, ticks, cue.cue.resource_index);
-                self.objects.entry(cue.entity).or_default().push(voice);
+                self.objects
+                    .entry(cue.entity)
+                    .or_default()
+                    .push(Playing { voice, volume, at });
             }
             None => play.sound_failed(cue.entity, cue.cue.tick, cue.cue.resource_index),
         }
     }
 
     fn change_object(&mut self, play: &mut Play, entity: EntityId, cue: &SoundCue) {
-        let voices = |sounds: &Self| sounds.objects.get(&entity).cloned().unwrap_or_default();
         match cue {
             SoundCue::Play => {
-                self.objects
-                    .remove(&entity)
-                    .iter()
-                    .flatten()
-                    .for_each(Voice::stop);
+                stop_all(self.objects.remove(&entity));
                 play.set_sound_active(entity, true);
                 self.start_object(play, entity);
+                return;
             }
             SoundCue::Stop => {
                 play.set_sound_active(entity, false);
-                self.objects
-                    .remove(&entity)
-                    .iter()
-                    .flatten()
-                    .for_each(Voice::stop);
+                stop_all(self.objects.remove(&entity));
+                return;
             }
-            SoundCue::FadeAndStop { ticks } => {
-                play.set_sound_active(entity, false);
-                voices(self)
-                    .iter()
-                    .for_each(|voice| voice.fade_out(*ticks as f64 / TICKS));
-            }
+            SoundCue::FadeAndStop { .. } => play.set_sound_active(entity, false),
             SoundCue::Volume(volume) => {
                 self.volumes.insert(entity, loudness(*volume));
-                voices(self)
-                    .iter()
-                    .for_each(|voice| voice.set_volume(loudness(*volume)));
             }
             SoundCue::PlaybackRate { rate_milli } => {
-                let pitch = (f32::from(*rate_milli) / 1000.0).clamp(0.5, 2.0);
-                self.pitches.insert(entity, pitch);
-                voices(self).iter().for_each(|voice| voice.set_pitch(pitch));
-            }
-            SoundCue::Position { position } => {
-                voices(self)
-                    .iter()
-                    .for_each(|voice| voice.set_position(from_core(*position)));
+                self.pitches.insert(entity, rate(*rate_milli));
             }
             _ => {}
+        }
+        for sound in self.objects.get_mut(&entity).into_iter().flatten() {
+            let voice = &sound.voice;
+            match cue {
+                SoundCue::FadeAndStop { ticks } => voice.fade_out(*ticks as f64 / TICKS),
+                SoundCue::Volume(volume) => {
+                    sound.volume = loudness(*volume);
+                    voice.set_volume(sound.volume);
+                }
+                SoundCue::PlaybackRate { rate_milli } => voice.set_pitch(rate(*rate_milli)),
+                SoundCue::Position { position } => {
+                    let offset = sound.at.unwrap_or_default();
+                    voice.set_position(from_core(*position) + offset);
+                }
+                _ => {}
+            }
         }
     }
 
@@ -774,7 +875,7 @@ impl Sounds {
     ) {
         let sounds = play.stepper.visual_effect_sounds(effect.into());
         let way = Way::at(place, 4.0, 60.0);
-        self.once(play, &sounds.impact, way);
+        self.once(play, &sounds.impact, way.clone());
         // Nothing says when one ends that is neither kept nor timed.
         if kept.is_none() && ticks.is_none() {
             if sounds.impact.is_empty() {

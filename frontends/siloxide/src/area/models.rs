@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
-use siloxide::asset::{ImageData, Job, Loader, RayMesh};
+use siloxide::asset::{ImageData, Job, Loader, Moment, RayMesh};
 use siloxide::prelude::*;
 use siloxide::render::RenderError;
 use siloxide::world::{LoadedModel, ModelError, ModelFile, SharedPicture};
@@ -62,6 +62,8 @@ fn is_set(value: &serde_json::Value) -> bool {
 #[serde(default)]
 struct ClipNotes {
     transition: Option<f32>,
+    /// What happens in it, such as a foot that lands, and when.
+    events: Vec<(f32, String)>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -148,6 +150,15 @@ fn prepare(path: &Path) -> Result<Prepared, ModelError> {
     for index in light_maps {
         if let Some(slot) = file.images.get_mut(index) {
             *slot = slot.take().map(|image| image.with_srgb(true));
+        }
+    }
+    for clip in &mut file.model.clips {
+        let notes: ClipNotes = notes(clip.extras.as_deref());
+        if !notes.events.is_empty() {
+            let moments = notes.events.into_iter();
+            Arc::make_mut(clip).moments = moments
+                .map(|(time, name)| Moment::new(time, name))
+                .collect();
         }
     }
     let model = &file.model;
