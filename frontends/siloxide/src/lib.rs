@@ -43,7 +43,7 @@ pub fn start(tree: &mut Tree, fonts: &mut Fonts, play: Play) -> Result<(), BoxEr
     // Each moves on after those before it, so everything else sees where the area put everyone in this frame.
     area::spawn(tree, root)?;
     people::spawn(tree, root)?;
-    fx::spawn(tree, root)?;
+    fx::spawn(tree, fonts, root)?;
     sound::spawn(tree, root)?;
     ui::install(tree, fonts, root)?;
     minigame::spawn(tree, root)?;

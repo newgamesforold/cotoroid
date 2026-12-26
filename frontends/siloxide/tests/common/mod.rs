@@ -88,6 +88,14 @@ impl Content {
         Self::with(files, &[], "")
     }
 
+    /// Files with the models and pictures of the hall, for someone who looks like a row of the table of looks.
+    pub fn dressed(
+        files: impl IntoIterator<Item = (String, Vec<u8>)>,
+        looks: &'static str,
+    ) -> Result<Self, BoxError> {
+        Self::with(files.into_iter().collect(), &hall::pictures(), looks)
+    }
+
     /// The module with things to look at. The player has a body, a head and a companion of the same looks.
     pub fn hall() -> Result<Self, BoxError> {
         let mut files: BTreeMap<String, Vec<u8>> = module_files().into_iter().collect();

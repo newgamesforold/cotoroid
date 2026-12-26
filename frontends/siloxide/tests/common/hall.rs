@@ -80,6 +80,15 @@ pub fn pictures() -> Vec<(&'static str, Vec<u8>)> {
         ),
         ("metal", picture(&striped)),
         ("skin", picture(&|_, _| [205, 160, 130])),
+        // Of a lightsaber: white in the middle and blue at both sides.
+        (
+            "blade",
+            picture(&|x, _| match x.abs_diff(16) {
+                0..4 => [255, 255, 255],
+                4..13 => [30, 70, 255],
+                _ => [0, 0, 0],
+            }),
+        ),
     ]
 }
 
@@ -93,7 +102,7 @@ fn key(type_id: u32, columns: u8, times: &[f32], values: &[f32]) -> SynControlle
 }
 
 /// A box of a size around a middle.
-fn cuboid(middle: [f32; 3], size: [f32; 3], bitmap: &str) -> SynMesh {
+pub fn cuboid(middle: [f32; 3], size: [f32; 3], bitmap: &str) -> SynMesh {
     let mut mesh = SynMesh {
         bitmap: bitmap.to_owned(),
         render: true,
