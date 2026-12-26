@@ -11,6 +11,7 @@ use std::f32::consts::TAU;
 use cotoroid_frontend::stepper::TrapMarker;
 use cotoroid_protocol::EntityId;
 use glam::Vec4;
+use siloxide::asset::Transform;
 use siloxide::gpu::Cull;
 use siloxide::prelude::*;
 use siloxide::render::{
@@ -290,7 +291,7 @@ fn mark(tree: &mut Tree, stage: NodeId, trap: &TrapMarker) -> Result<Option<Mark
     let Some(meshes) = meshes else {
         return Ok(None);
     };
-    let node = tree.spawn(stage, "trap");
+    let node = tree.spawn_3d(stage, "trap", Transform::IDENTITY);
     let renderer = tree.renderer()?;
     let mut parts = Vec::new();
     for mesh in &meshes {
@@ -302,7 +303,7 @@ fn mark(tree: &mut Tree, stage: NodeId, trap: &TrapMarker) -> Result<Option<Mark
     for part in &parts {
         let mut shown = Mesh3d::new(part.mesh, part.material);
         shown.instance.shadow = ShadowCasting::Off;
-        let own = tree.spawn(node, "part");
+        let own = tree.spawn_3d(node, "part", Transform::IDENTITY);
         tree.insert(own, shown);
     }
     let parts = parts.try_into().map_err(|_| "a trap has two parts")?;

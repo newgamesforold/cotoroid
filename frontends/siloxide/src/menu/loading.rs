@@ -205,7 +205,9 @@ impl Loader {
             } => {
                 let grace = if self.is_new { GRACE_NEW } else { GRACE };
                 let is_right = play.is_none_or(|play| {
-                    play.stepper.dialogue_active() || tick.saturating_sub(since) >= grace
+                    play.stepper.dialogue_active()
+                        || play.stepper.minigame_open()
+                        || tick.saturating_sub(since) >= grace
                 });
                 if (is_right || seconds >= LONGEST_WAIT) && frames >= FRAMES {
                     // The next area of the same game has no opening to wait for.

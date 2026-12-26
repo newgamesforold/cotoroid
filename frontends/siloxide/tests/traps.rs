@@ -70,6 +70,15 @@ fn a_mine_that_was_found_glows_on_the_floor_and_tells_its_name() -> Checked {
     robot.wait(0.1)?;
     assert!(robot.sees("found a mine."), "one is told");
     let trap = trap(&mut robot).ok_or("no mine")?;
+    let camera = |robot: &mut Robot| robot.tree().resource::<View>().map(|view| view.camera);
+    let camera = camera(&mut robot).ok_or("no view")?;
+    let at = camera.project(metres(trap.center), content.size);
+    let at = at.ok_or("the mine is behind the camera")?;
+    let red = |robot: &mut Robot| -> Result<u8, BoxError> {
+        let picture = robot.picture()?;
+        let scale = picture.width as f32 / content.size.x;
+        Ok(picture.pixel((at.x * scale) as u32, (at.y * scale) as u32)[0])
+    };
     let marks = |robot: &mut Robot| {
         let tree = robot.tree();
         tree.find_anywhere(tree.root(), "trap")
@@ -77,14 +86,23 @@ fn a_mine_that_was_found_glows_on_the_floor_and_tells_its_name() -> Checked {
     };
     assert!(marks(&mut robot).is_some());
     look(&mut robot, "trap_low")?;
-    robot.wait(0.7)?;
+    let mut seen = Vec::new();
+    // Half a beat, wherever it is now.
+    for _ in 0..8 {
+        robot.wait(0.1)?;
+        seen.push(red(&mut robot)?);
+    }
     look(&mut robot, "trap_high")?;
+    let (least, most) = (seen.iter().min(), seen.iter().max());
+    assert!(
+        least
+            .zip(most)
+            .is_some_and(|(least, most)| *most > least + 10),
+        "{seen:?}"
+    );
 
     // The mouse on it.
     let tree = robot.tree();
-    let camera = tree.resource::<View>().ok_or("no view")?.camera;
-    let at = camera.project(metres(trap.center), content.size);
-    let at = at.ok_or("the mine is behind the camera")?;
     assert!(tree.resource::<Named>().is_none());
     robot.hover_at(at)?.wait(0.1)?;
     let named = robot.tree().resource::<Named>().cloned();
