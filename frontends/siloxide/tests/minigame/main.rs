@@ -10,6 +10,7 @@ mod scripts_common;
 use cotoroid_protocol::MinigameView;
 use cotoroid_siloxide::area::cast::Cast;
 use cotoroid_siloxide::play::Play;
+use siloxide::input::{PadAxis, PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
 use siloxide::testing::Robot;
@@ -99,8 +100,37 @@ fn a_race_is_steered_and_its_instruments_are_in_front_of_the_camera() -> Checked
     assert!(after.offset_micro[0] > before.offset_micro[0]);
     assert!(after.position.y_mm > before.position.y_mm);
 
+    // The gamepad steers as well, back to the other side, and shifts the gear.
+    let pad = PadId(0);
+    let event = |robot: &mut Robot, event: InputEvent| -> Checked {
+        robot.game().event(event);
+        robot.wait(0.3)?;
+        Ok(())
+    };
+    let name = "Pad".to_owned();
+    event(&mut robot, InputEvent::PadConnected { pad, name })?;
+    let axis = PadAxis::LeftX;
+    let tilt = |value: f32| InputEvent::PadAxis { pad, axis, value };
+    event(&mut robot, tilt(-0.8))?;
+    // It still slides to the side for a while.
+    robot.wait_until("the way back", |robot| {
+        view(robot).is_ok_and(|view| view.craft.offset_micro[0] < after.offset_micro[0])
+    })?;
+    event(&mut robot, tilt(0.0))?;
+
     // The next gear.
-    robot.press("Space")?.expect("Speed-ups  2")?;
+    let button = PadButton::South;
+    for pressed in [true, false] {
+        event(
+            &mut robot,
+            InputEvent::PadButton {
+                pad,
+                button,
+                pressed,
+            },
+        )?;
+    }
+    robot.expect("Speed-ups  2")?;
     // What moves the camera leaves the instruments where they are.
     robot.press("KeyW")?.wait(0.5)?;
     look(&mut robot, "race_shake")?;
