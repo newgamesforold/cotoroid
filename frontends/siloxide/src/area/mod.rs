@@ -818,6 +818,10 @@ impl Area {
         let camera = tree
             .get::<Camera3d>(self.camera)
             .map_or_else(player_camera, |camera| camera.0);
+        let camera = Camera {
+            transform: tree.global_transform(self.camera),
+            ..camera
+        };
         let Some(view) = tree.resource_mut::<View>() else {
             return;
         };
