@@ -7,6 +7,7 @@ use cotoroid_protocol::PartyStance;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::{Page, Shown, icons, shown};
 use siloxide::prelude::*;
+use siloxide::settings::SettingsTree;
 use siloxide::testing::Robot;
 
 type Checked = Result<(), BoxError>;
@@ -38,10 +39,16 @@ fn the_party_stands_there_and_each_of_them_has_a_stance() -> Checked {
         let play = robot.tree().resource::<Play>()?;
         Some(play.stepper.party_stance(play.stepper.leader_id()?))
     };
-    robot.expect("Stances need Party tactics set to Smart (Settings).")?;
-    let play = robot.tree().resource_mut::<Play>().ok_or("no game")?;
-    play.stepper
-        .set_party_tactics(cotoroid_protocol::PartyTactics::Smart);
+    // They are smart unless the player wants it otherwise.
+    robot
+        .expect("Aggressive")?
+        .expect_gone("Stances need Party tactics set to Smart (Settings).")?
+        .tree()
+        .set_setting("gameplay.party_tactics", "classic");
+    robot
+        .expect("Stances need Party tactics set to Smart (Settings).")?
+        .tree()
+        .set_setting("gameplay.party_tactics", "smart");
     robot
         .expect_gone("Stances need Party tactics set to Smart (Settings).")?
         .click("Aggressive")?;
