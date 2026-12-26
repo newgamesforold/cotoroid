@@ -4,13 +4,16 @@
 use siloxide::prelude::*;
 use siloxide::settings::{SettingsList, settings_page};
 
-use super::back;
+use super::{back, game_files, title};
 use crate::settings::keys::PREFIX;
 use crate::ui::theme::SIZE;
 use crate::ui::workspace;
 
 /// How wide the list of the sections is.
 const LIST_WIDTH: f32 = 11.0 * SIZE;
+
+/// The page about the installed game, which is only there at the title.
+const FILES: &str = "gamefiles";
 
 /// The entry of all the sections of keys, and the group that is open there first.
 const KEYS: &str = "keys";
@@ -32,13 +35,14 @@ fn intro(section: &str) -> &'static str {
 }
 
 /// The order of the sections. What is not in it comes last.
-const ORDER: [&str; 11] = [
+const ORDER: [&str; 12] = [
     "gameplay",
     "display",
     "dialogue",
     "cutscenes",
     "minigames",
     "saves",
+    "content",
     "comfort",
     "graphics",
     "audio",
@@ -52,6 +56,7 @@ fn sections(tree: &Tree) -> Vec<(String, String)> {
     };
     let sections = list.sections();
     let mut sections: Vec<_> = sections
+        .filter(|(name, _)| *name != crate::settings::HIDDEN)
         .map(|(name, title)| (name.to_owned(), title.to_owned()))
         .collect();
     let place = |name: &str| ORDER.iter().position(|known| *known == name);
@@ -68,6 +73,16 @@ pub fn screen(tree: &mut Tree) -> Element<Panel> {
         tree.insert_resource(Section(first.clone()));
     }
     let group = ButtonGroup::new();
+    let is_at_title = title::page(tree).is_some();
+    if !is_at_title
+        && tree
+            .resource::<Section>()
+            .is_some_and(|open| open.0 == FILES)
+    {
+        tree.insert_resource(Section(ORDER[0].to_owned()));
+    }
+    let files = (FILES.to_owned(), "Game files".to_owned());
+    let files = is_at_title.then_some(files);
     let open = tree.resource::<Section>().cloned();
     let open = open.map_or_else(String::new, |open| open.0);
     let of_keys = |name: &str| name.starts_with(PREFIX);
@@ -76,7 +91,12 @@ pub fn screen(tree: &mut Tree) -> Element<Panel> {
         .iter()
         .filter(|(name, _)| !of_keys(name))
         .map(|(name, title)| (name.as_str(), name, title.as_str()))
-        .chain(first_keys.map(|(name, _)| (KEYS, name, "Keys")));
+        .chain(first_keys.map(|(name, _)| (KEYS, name, "Keys")))
+        .chain(
+            files
+                .iter()
+                .map(|(name, title)| (name.as_str(), name, title.as_str())),
+        );
     let names = entries.map(|(entry, name, title)| {
         let is_open = open == *name || entry == KEYS && of_keys(&open);
         let name = name.clone();
@@ -110,8 +130,11 @@ pub fn screen(tree: &mut Tree) -> Element<Panel> {
         );
     let page = follow(
         |tree| tree.resource::<Section>().cloned(),
-        move |_, open| {
+        move |tree, open| {
             let open = open.as_ref().map_or("", |open| &open.0);
+            if open == FILES {
+                return game_files::page(tree);
+            }
             let title = sections.iter().find(|(name, _)| name == open);
             let title = title.map_or("", |(_, title)| title);
             let mut page = column()

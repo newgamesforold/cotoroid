@@ -2,8 +2,11 @@
 //! The title: where the program begins, and where a game that ends leads back to. The rules, the texts and the sizes are
 //! those of `frontends/godot/scripts/title.gd`.
 
+mod backdrop;
+pub mod cards;
 mod logo;
 mod look;
+mod shots;
 
 use std::path::Path;
 
@@ -14,11 +17,12 @@ use siloxide::input::MouseButton;
 use siloxide::prelude::*;
 
 use super::games::{self, Game};
-use super::setup::Other;
-use super::{loading, noise, setup};
+use super::setup::{Other, work};
+use super::{creation, first_run, loading, mods, noise, patch_page, setup};
 use crate::saved::{self, Saved};
 use crate::ui::saves::browse;
 use crate::{saving, settings};
+use cards::Cards;
 use logo::Logo;
 
 /// How long the title takes to come and to go, in seconds.
@@ -36,6 +40,7 @@ pub enum What {
     New,
     Load,
     Settings,
+    Mods,
     SwitchGame,
     Quit,
 }
@@ -58,12 +63,21 @@ pub enum Page {
     Menu,
     Load,
     Settings,
+    /// Making a character for a new game.
+    Creation,
+    /// The first setup, or adding the second game.
+    FirstRun,
+    /// What there is to do about the patches of the community and the converted files.
+    Patches,
+    Mods,
 }
 
 /// The title that is shown. A resource of the tree, and only there while it is.
 #[derive(Debug)]
 pub struct Title {
     node: NodeId,
+    backdrop: NodeId,
+    has_world: bool,
     pub game: &'static Game,
     /// The content of the game, if it could be opened.
     pub profile: Option<ProfileSession>,
@@ -74,6 +88,8 @@ pub struct Title {
     can_begin: bool,
     pub saves: Vec<Saved>,
     other: Option<Other>,
+    /// What there is to say beside the menu.
+    pub cards: Cards,
     page: Page,
     /// What was chosen last, to come back to.
     chosen: What,
@@ -90,6 +106,12 @@ impl Title {
     #[must_use]
     pub fn notice(&self) -> &str {
         &self.notice
+    }
+
+    /// Whether there is something behind the menu that can be seen.
+    #[must_use]
+    pub fn has_world(&self) -> bool {
+        self.has_world
     }
 
     /// Why no game can be played.
@@ -109,6 +131,11 @@ pub fn show(tree: &mut Tree, notice: &str) {
         return;
     }
     settings::connect_sound(tree);
+    mods::begin(tree);
+    let profile = mods::profile(tree);
+    if let Some(program) = tree.resource_mut::<super::Program>() {
+        program.options.profile = profile;
+    }
     let options = super::options(tree);
     let opened = open_profile_only(options.config.as_deref(), Path::new("."), &options.profile);
     let (mut profile, problem) = match opened {
@@ -131,11 +158,21 @@ pub fn show(tree: &mut Tree, notice: &str) {
         .and_then(|profile| Logo::read(tree, &profile.cache_dir, game.logo));
     let can_begin = !new_game_module(saving::place(tree).ok().as_ref()).is_empty();
     let root = tree.root();
+    let backdrop = backdrop::spawn(tree, root);
     let node = tree.add(root, look::screen());
     tree.attach(node, Screen);
     let other = setup::other_game(tree);
+    let cards = Cards::read(tree);
+    // Nothing can be played before the converted files fit the game's folder again.
+    let page = if cards.status.rebuild {
+        Page::Patches
+    } else {
+        Page::Menu
+    };
     tree.insert_resource(Title {
         node,
+        backdrop,
+        has_world: false,
         game,
         profile,
         problem,
@@ -143,7 +180,8 @@ pub fn show(tree: &mut Tree, notice: &str) {
         can_begin,
         saves: Vec::new(),
         other,
-        page: Page::Menu,
+        cards,
+        page,
         chosen: What::Continue,
         logo,
         music: None,
@@ -159,13 +197,41 @@ pub fn show(tree: &mut Tree, notice: &str) {
     }
 }
 
+/// Begin with the title again, after something has changed that it depends on.
+pub fn reload(tree: &mut Tree, notice: &str) {
+    let notice = notice.to_owned();
+    // Whoever asks may belong to it.
+    tree.defer(move |tree| {
+        hide(tree);
+        show(tree, &notice);
+    });
+}
+
+/// Look again which games there are, once that may have changed.
+pub fn look_at_games(tree: &mut Tree) {
+    let other = setup::other_game(tree);
+    if let Some(title) = tree.resource_mut::<Title>() {
+        title.other = other;
+    }
+    cards::refresh(tree);
+}
+
+/// Say something under the menu.
+pub fn say(tree: &mut Tree, text: &str) {
+    if let Some(title) = tree.resource_mut::<Title>() {
+        text.clone_into(&mut title.notice);
+    }
+}
+
 /// Take the title away.
 pub fn hide(tree: &mut Tree) {
+    creation::close(tree);
     if let Some(title) = tree.remove_resource::<Title>() {
         if let Some(music) = &title.music {
             music.fade_out(0.1);
         }
         tree.free(title.node);
+        tree.free(title.backdrop);
     }
 }
 
@@ -198,6 +264,12 @@ pub fn open(tree: &mut Tree, page: Page) {
         title.page = page;
         title.notice.clear();
     }
+}
+
+/// Whether the title and what is over it can be used: not while it comes or goes.
+#[must_use]
+pub fn is_armed(tree: &Tree) -> bool {
+    tree.resource::<Title>().is_some_and(|title| title.is_armed)
 }
 
 /// The page that is open over the title.
@@ -240,8 +312,12 @@ fn begin_music(tree: &mut Tree) {
 }
 
 /// The menu, from its first line to the last.
-fn items(title: &Title) -> Vec<Item> {
-    let is_usable = title.profile.is_some();
+fn items(tree: &Tree) -> Vec<Item> {
+    let Some(title) = tree.resource::<Title>() else {
+        return Vec::new();
+    };
+    let is_applying = mods::is_applying(tree);
+    let is_usable = title.profile.is_some() && !is_applying && !title.cards.status.rebuild;
     let item = |what, text, below: &str, is_enabled| Item {
         what,
         text,
@@ -259,8 +335,14 @@ fn items(title: &Title) -> Vec<Item> {
     let below = if has_saves { "" } else { "No saves yet" };
     items.push(item(What::Load, "Load", below, is_usable && has_saves));
     items.push(item(What::Settings, "Settings", "", true));
+    items.push(item(What::Mods, "Mods", mods::in_short(tree), true));
     if let Some(other) = &title.other {
-        items.push(item(What::SwitchGame, "Switch game", &other.title, true));
+        items.push(item(
+            What::SwitchGame,
+            "Switch game",
+            &other.title,
+            !is_applying,
+        ));
     }
     items.push(item(What::Quit, "Quit", "", true));
     items
@@ -279,9 +361,15 @@ fn choose(tree: &mut Tree, what: What) {
                 loading::load(tree, &file);
             }
         }
-        What::New => super::new_game(tree, None),
+        What::New => {
+            // Without the tables for it the game's usual character plays.
+            if !creation::open(tree) {
+                super::new_game(tree, None);
+            }
+        }
         What::Load => open(tree, Page::Load),
         What::Settings => open(tree, Page::Settings),
+        What::Mods => mods::open(tree),
         What::SwitchGame => switch_game(tree),
         What::Quit => tree.exit(),
     }
@@ -296,15 +384,11 @@ fn switch_game(tree: &mut Tree) {
             // The configuration file says now which game it is.
             if let Some(program) = tree.resource_mut::<super::Program>() {
                 program.options.profile.clear();
+                program.asked_profile.clear();
             }
-            hide(tree);
-            show(tree, "");
+            reload(tree, "");
         }
-        Err(error) => {
-            if let Some(title) = tree.resource_mut::<Title>() {
-                title.notice = error;
-            }
-        }
+        Err(error) => say(tree, &error),
     }
 }
 
@@ -317,6 +401,10 @@ impl Behavior for Screen {
         let is_held = tree.resource::<Input>().is_some_and(|input| {
             HELD.iter().any(|key| input.key_down(*key)) || input.button_down(MouseButton::Left)
         });
+        work::watch(tree, delta);
+        first_run::process(tree, delta);
+        mods::process(tree, delta);
+        patch_page::process(tree);
         let Some(title) = tree.resource_mut::<Title>() else {
             return;
         };
@@ -350,10 +438,14 @@ impl Behavior for Screen {
             .resource::<Input>()
             .is_some_and(|input| input.actions.pressed("close_panel"));
         if is_open && (closes || event.is_press(Key::Escape)) {
-            if title_page == Some(Page::Load) {
-                browse::step_back(tree);
-            } else {
-                super::back(tree);
+            match title_page {
+                Some(Page::Load) => browse::step_back(tree),
+                Some(Page::Creation) => creation::step_back(tree),
+                Some(Page::Mods) => mods::leave(tree),
+                Some(Page::FirstRun) => first_run::step_back(tree),
+                // What goes on there is stopped with its own button.
+                Some(Page::Patches) if work::goes_on(tree) => {}
+                _ => super::back(tree),
             }
             return true;
         }

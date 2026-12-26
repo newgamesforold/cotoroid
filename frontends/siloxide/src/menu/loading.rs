@@ -111,6 +111,13 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) {
     tree.attach(node, loader);
 }
 
+/// Whether something of the loading screen can still be seen.
+#[must_use]
+pub fn is_covering(tree: &Tree) -> bool {
+    let cover = tree.find_anywhere(tree.root(), "loading");
+    cover.is_some_and(|cover| tree.visible(cover))
+}
+
 impl Behavior for Loader {
     fn process(&mut self, tree: &mut Tree, _: NodeId, delta: f32) {
         // Nothing covers the title until it has gone.
@@ -281,9 +288,21 @@ fn finish_reading(tree: &mut Tree) {
     let wanted = reading.wanted.clone();
     let result = reading.finish();
     match (result, wanted) {
-        (Ok(session), _) => {
+        (Ok(session), wanted) => {
             if let Err(error) = begin(tree, session) {
                 to_title(tree, &format!("The game could not begin: {error}"));
+                return;
+            }
+            if let Wanted::Save(file, LoadMode::BringForward) = wanted {
+                let note = saving::save_forward_copy(tree, &file);
+                log::info!("content: {note}");
+                if let Some(play) = tree.resource_mut::<Play>() {
+                    let known = &mut play.content_note;
+                    if !known.is_empty() {
+                        known.push(' ');
+                    }
+                    known.push_str(&note);
+                }
             }
         }
         (Err(error), Wanted::Save(file, LoadMode::Exact)) => check(tree, &file, Some(error)),

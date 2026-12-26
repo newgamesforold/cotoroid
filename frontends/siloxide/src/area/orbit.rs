@@ -20,7 +20,9 @@ pub const TARGET_HEIGHT: f32 = 1.2;
 const CREATURE_CAMERA_HEIGHT: f32 = 1.6;
 const DEFAULT_PITCH: f32 = -0.3;
 const DEFAULT_DISTANCE: f32 = 3.0;
-const PITCHES: (f32, f32) = (-1.5, -0.1);
+const PITCHES: (f32, f32) = (-1.5, HIGHEST);
+/// How far up the camera usually looks, in radians.
+pub const HIGHEST: f32 = -0.1;
 const DISTANCES: (f32, f32) = (2.0, 80.0);
 const NEAREST_DEFAULT: f32 = 1.2;
 /// How far the camera stays from a wall, in metres.
@@ -76,8 +78,13 @@ impl Orbit {
     }
 
     pub fn turn(&mut self, by: Vec2) {
+        self.turn_below(by, HIGHEST);
+    }
+
+    /// Turn it, but no further up than this.
+    pub fn turn_below(&mut self, by: Vec2, highest: f32) {
         self.yaw = (self.yaw - by.x + PI).rem_euclid(TAU) - PI;
-        self.pitch = (self.pitch - by.y).clamp(PITCHES.0, PITCHES.1);
+        self.pitch = (self.pitch - by.y).clamp(PITCHES.0, highest);
     }
 
     /// Go nearer or further away. One step of a mouse wheel is 1.

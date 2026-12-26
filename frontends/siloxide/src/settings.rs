@@ -6,6 +6,7 @@
 //! it. What the engine does itself, such as the window and the volumes, is told to it here.
 
 mod audio;
+pub mod card;
 mod combat;
 mod conversation;
 mod general;
@@ -24,6 +25,9 @@ pub use rules::spawn;
 
 /// The file, beside whatever else the program keeps for this user.
 const FILE: &str = "siloxide.toml";
+
+/// The section of what is remembered but not shown.
+pub const HIDDEN: &str = "hidden";
 
 /// Read the settings and put them into effect, unless they are there already.
 pub fn install(tree: &mut Tree) -> Result<(), BoxError> {

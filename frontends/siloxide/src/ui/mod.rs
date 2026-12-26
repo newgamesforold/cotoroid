@@ -27,7 +27,7 @@ use cotoroid_protocol::{CommandId, EntityId};
 use siloxide::prelude::*;
 
 use crate::area::View;
-use crate::menu::settings_page;
+use crate::menu::{report, settings_page};
 use crate::play::Play;
 use crate::saving::Reading;
 use theme::HEIGHT;
@@ -46,6 +46,7 @@ pub enum Page {
     Log,
     Map,
     Settings,
+    Report,
 }
 
 /// The pages that have a key of their own.
@@ -200,6 +201,13 @@ pub fn complain(tree: &mut Tree, why: impl std::fmt::Display) {
     }
 }
 
+/// Say nothing more at the foot of the page.
+pub(crate) fn clear_message(tree: &mut Tree) {
+    if let Some(screens) = tree.resource_mut::<Screens>() {
+        screens.message.clear();
+    }
+}
+
 /// Whose things the pages show.
 #[must_use]
 pub fn member(tree: &Tree) -> Option<EntityId> {
@@ -260,6 +268,7 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
             Page::Log => journal::log().into(),
             Page::Map => map::screen(tree).into(),
             Page::Settings => settings_page::screen(tree).into(),
+            Page::Report => report::screen().into(),
         },
     }
 }
@@ -299,10 +308,11 @@ impl Behavior for Interface {
             Shown::World if saves => saves::quick_save(tree),
             Shown::World | Shown::Over if loads => saves::quick_load(tree),
             Shown::Page(Page::Load) if closes => saves::browse::step_back(tree),
+            Shown::Page(Page::Report) if closes => report::step_back(tree),
             Shown::Page(page) if closes => open(tree, before(page)),
             Shown::Page(page) if opened == Some(page) => open(tree, None),
             // Something may be being typed there.
-            Shown::Page(Page::Save | Page::Load | Page::Settings) => {}
+            Shown::Page(Page::Save | Page::Load | Page::Settings | Page::Report) => {}
             Shown::Page(_) if opened.is_some() => open(tree, opened),
             Shown::Container if closes => {
                 with_play(tree, |play| _ = play.stepper.close_container())
@@ -320,7 +330,7 @@ impl Behavior for Interface {
 /// Where one is after leaving a page.
 fn before(page: Page) -> Option<Page> {
     match page {
-        Page::Save | Page::Load | Page::Settings => Some(Page::Pause),
+        Page::Save | Page::Load | Page::Settings | Page::Report => Some(Page::Pause),
         Page::LevelUp => Some(Page::Character),
         _ => None,
     }
@@ -336,14 +346,6 @@ pub(crate) fn workspace(
         .gap(16.0)
         .child(label(title).uppercase().style("Heading"))
         .child(row().expand_x().align_y(Align::Center).child(beside));
-    let message = follow(
-        |tree| {
-            tree.resource::<Screens>()
-                .map(|screens| screens.message.clone())
-                .unwrap_or_default()
-        },
-        |_, message| label(message).style("Error"),
-    );
     let content = margin(0.0).expand().child(content);
     panel()
         .style("Frame")
@@ -355,8 +357,20 @@ pub(crate) fn workspace(
                 .child(head)
                 .child(separator(Axis::X))
                 .child(content)
-                .child(message),
+                .child(message_line()),
         )
+}
+
+/// The last thing that did not work, for the foot of a page.
+pub(crate) fn message_line() -> Element<Follow> {
+    follow(
+        |tree| {
+            tree.resource::<Screens>()
+                .map(|screens| screens.message.clone())
+                .unwrap_or_default()
+        },
+        |_, message| label(message).style("Error").wrap(Wrap::WordSmart),
+    )
 }
 
 /// A framed box in the middle, in front of a darkened world.

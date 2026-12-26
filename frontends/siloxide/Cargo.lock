@@ -1079,6 +1079,7 @@ dependencies = [
  "cotoroid-resources",
  "cotoroid-rules",
  "cotoroid-save",
+ "flate2",
  "glam",
  "jiff",
  "log",

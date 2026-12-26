@@ -2,6 +2,10 @@
 //! The installed games: which there are, what is known of them, and which is played. All of it is
 //! `cotoroid_frontend::setup_ctl`'s; this keeps it as a resource of the tree.
 
+pub mod model;
+pub mod words;
+pub mod work;
+
 use std::path::PathBuf;
 
 use cotoroid_frontend::setup_ctl::{SetupCtl, SetupOptions};
@@ -28,6 +32,12 @@ pub fn with<R>(tree: &mut Tree, act: impl FnOnce(&mut SetupCtl) -> R) -> R {
     let result = act(&mut setup.0);
     tree.insert_resource(setup);
     result
+}
+
+/// Which game a profile is of, as the setup calls it: `k1` or `k2`.
+#[must_use]
+pub fn game_of(profile: &str) -> &'static str {
+    cotoroid_resources::ProfileId::parse(profile).map_or("", |profile| profile.game().as_str())
 }
 
 /// The other game that can be played too.

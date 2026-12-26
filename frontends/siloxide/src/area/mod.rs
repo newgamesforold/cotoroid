@@ -25,6 +25,7 @@ use siloxide::render::{Camera, Projection};
 use siloxide::world::{Director3d, Framing, Pick, Rig, Shot};
 
 use crate::keys;
+use crate::menu::{aim, pad};
 use crate::play::{Play, from_core};
 use crate::settings;
 use actors::{Actor, Scene, add_walls, set_layers};
@@ -73,6 +74,9 @@ struct Room {
     is_asked: bool,
 }
 
+/// The name of the node with the picture of the world.
+pub const SCREEN: &str = "world picture";
+
 /// The behaviour that shows an area.
 #[derive(Debug)]
 pub struct Area {
@@ -114,7 +118,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
     );
     tree.insert_resource(light::limits());
     light::add_fill(tree, node);
-    let screen = tree.spawn(node, "picture");
+    let screen = tree.spawn(node, SCREEN);
     let mut shown = Screen3d::new(camera);
     shown.quality = settings::graphics::quality(tree);
     shown.hears = true;
@@ -380,6 +384,7 @@ impl Area {
                 }
             }
             let target = leader.unwrap_or(Vec3::ZERO) + Vec3::Y * TARGET_HEIGHT;
+            let target = target + aim::shoulder(tree, self.camera, target, self.orbit.yaw);
             (Shot::Orbit(self.orbit.shot(target, FOV.to_radians())), NEAR)
         };
         let is_cut = was_shot != self.before_shot.is_some();
@@ -409,9 +414,24 @@ impl Area {
         if !input.actions.uses_set(set) || input.actions.uses_set("") {
             input.actions.use_sets(&[set]);
         }
-        for name in keys::MOVES {
-            play.controller.action_event(name, input.actions.down(name));
+        let held = keys::MOVES.map(|name| (name, input.actions.down(name)));
+        for (name, is_down) in held {
+            let is_down = is_down || pad::holds(tree, name);
+            play.controller.action_event(name, is_down);
         }
+        let highest = if aim::is_soft(tree) {
+            aim::HIGHEST
+        } else {
+            // Back from where only the middle of the picture may look.
+            orbit::HIGHEST.max(self.orbit.pitch - delta)
+        };
+        self.orbit.turn_below(aim::take_turn(tree), highest);
+        if pad::take_goes_behind(tree) {
+            self.go_behind(play);
+        }
+        let Some(input) = tree.resource::<Input>() else {
+            return;
+        };
         if takes_input && input.actions.pressed("next_party_member") {
             // It is refused when there is nobody else, and then nothing should happen.
             _ = play.stepper.cycle_leader();
@@ -557,10 +577,18 @@ impl Area {
         let stepper = &play.stepper;
         let pointer = tree.resource::<Input>().and_then(Input::pointer);
         let hovered = pointer.filter(|_| self.is_ready && play.takes_world_input());
-        let hovered = hovered.and_then(|at| self.at(tree, stepper, at));
+        let hovered = if aim::is_soft(tree) {
+            aim::target(tree).and_then(|index| stepper.entity_id(index))
+        } else {
+            hovered.and_then(|at| self.at(tree, stepper, at))
+        };
         let camera = tree
             .get::<Camera3d>(self.camera)
             .map_or_else(player_camera, |camera| camera.0);
+        let camera = Camera {
+            transform: tree.global_transform(self.camera),
+            ..camera
+        };
         let Some(view) = tree.resource_mut::<View>() else {
             return;
         };
@@ -596,7 +624,7 @@ fn is_pickable(stepper: &Stepper, index: usize) -> bool {
 }
 
 /// Play all loops that a room has, side by side.
-fn start_loops(tree: &mut Tree, node: NodeId, model: &AreaModel) {
+pub fn start_loops(tree: &mut Tree, node: NodeId, model: &AreaModel) {
     let clips = &model.model.model.clips;
     let is_loop = |name: &str| name.to_ascii_lowercase().starts_with("animloop");
     let mut loops: Vec<&str> = clips

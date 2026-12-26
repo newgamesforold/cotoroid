@@ -56,7 +56,7 @@ fn a_game_begins_at_the_title_and_leads_back_to_it() -> Checked {
     robot
         .click("Load")?
         .expect("#load page")?
-        .expect("No picture")?
+        .expect_gone("No picture")?
         .press("Escape")?
         .expect_gone("#load page")?;
     robot.expect("Continue")?.click("Continue")?;
@@ -79,11 +79,14 @@ fn the_menu_is_used_with_the_keys_alone() -> Checked {
     // Nothing can be loaded, so that line is left out. After the last comes the first.
     robot.press("ArrowDown")?;
     assert_eq!(focused(&mut robot).as_deref(), Some("Settings"));
-    robot.press("ArrowDown")?.press("ArrowDown")?;
+    for _ in ["Mods", "Quit", "New Game"] {
+        robot.press("ArrowDown")?;
+    }
     assert_eq!(focused(&mut robot).as_deref(), Some("New Game"));
     robot.press("ArrowUp")?;
     assert_eq!(focused(&mut robot).as_deref(), Some("Quit"));
     robot
+        .press("ArrowUp")?
         .press("ArrowUp")?
         .press("Enter")?
         .expect("#settings")?

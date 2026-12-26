@@ -51,7 +51,7 @@ impl Install {
         for folder in ["data", "modules", "Override", "streamwaves", "streamsounds"] {
             fs::create_dir_all(game.join(folder))?;
         }
-        // Tables and what scripts can call are for every module, and the rest is in the only one.
+        // Tables, pictures, names, clothes and what scripts can call are for every module, and the rest is in the only one.
         let (mut module, mut all) = (Rim::default(), Vec::new());
         let mut files: Vec<_> = fs::read_dir(root.join("content"))?
             .map(|file| file.map(|file| file.path()))
@@ -68,7 +68,7 @@ impl Install {
                 .ok_or_else(|| format!("no kind of file: {kind}"))?
                 .id();
             let bytes = fs::read(&file)?;
-            if ["2da", "nss"].contains(&kind.as_str()) {
+            if ["2da", "nss", "ltr", "uti", "tga"].contains(&kind.as_str()) {
                 all.push((ResRef16::new(&name)?, kind_id, bytes));
             } else {
                 module.push(ResRef16::new(&name)?, kind_id, bytes);
@@ -106,7 +106,9 @@ impl Install {
         };
         fs::write(game.join("chitin.key"), key.to_bytes()?)?;
         let mut talk = Tlk::new(0);
-        talk.push(TlkRecord::with_text("one")?);
+        for text in &self.content.texts {
+            talk.push(TlkRecord::with_text(text)?);
+        }
         fs::write(game.join("dialog.tlk"), talk.to_bytes()?)?;
 
         // The converted models and pictures, where a build would have put them.
@@ -118,6 +120,7 @@ impl Install {
         let folder = |name: &str| serde_json::json!(root.join(name));
         let paths = [
             format!("lab_root = {}", folder("lab")),
+            format!("private_root = {}", folder("private")),
             format!("cotoroid_saves = {}", folder("saves")),
             format!("vanilla_reference = {}", folder("game")),
             format!("vanilla_source = {}", folder("game")),
@@ -134,6 +137,7 @@ impl Install {
             config: Some(self.folder().join("paths.toml")),
             setup_root: Some(self.folder().join("setup")),
             seed: 1,
+            mouse_look: Some(false),
             ..Options::default()
         }
     }

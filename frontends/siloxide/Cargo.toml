@@ -29,6 +29,7 @@ cotoroid-protocol = { path = "../../crates/cotoroid-protocol" }
 cotoroid-resources = { path = "../../crates/cotoroid-resources" }
 cotoroid-save = { path = "../../crates/cotoroid-save" }
 clap = { version = "4", features = ["derive"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 glam = "0.30"
 jiff = "1"
 log = "0.4"

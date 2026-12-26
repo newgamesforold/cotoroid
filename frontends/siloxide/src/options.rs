@@ -43,12 +43,24 @@ pub struct Options {
     pub patch_archives: bool,
     #[arg(long, default_value_t = 1)]
     pub seed: u64,
+    /// Have chance offer the same names and faces each time when a character is made.
+    #[arg(long)]
+    pub creation_seed: Option<u64>,
     /// Draw one picture into this PNG file, without a window, and end.
     #[arg(long)]
     pub picture: Option<PathBuf>,
     /// How long the game runs before that picture, in seconds.
     #[arg(long, default_value_t = 2.0)]
     pub after: f32,
+    /// Whether the game saves by itself, whatever the settings say.
+    #[arg(long)]
+    pub autosave: Option<bool>,
+    /// Another table of the views behind the menu.
+    #[arg(long, hide = true)]
+    pub title_shots: Option<PathBuf>,
+    /// Whether the mouse may turn the camera without a button, if the settings want it to.
+    #[arg(long, hide = true)]
+    pub mouse_look: Option<bool>,
     /// Be silent.
     #[arg(long)]
     pub mute: bool,
