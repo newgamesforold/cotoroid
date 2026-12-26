@@ -101,6 +101,8 @@ pub enum Shown {
     Pazaak,
     Workbench,
     Swoop,
+    /// A race or a turret game.
+    Minigame,
     Over,
     Page(Page),
 }
@@ -132,6 +134,8 @@ pub fn shown(tree: &Tree) -> Shown {
         Shown::Workbench
     } else if stepper.swoop_screen_open() {
         Shown::Swoop
+    } else if stepper.minigame_open() {
+        Shown::Minigame
     } else if stepper.dialogue_active() {
         Shown::Talk
     } else if stepper.store_shown().is_some() {
@@ -247,6 +251,7 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
         Shown::Pazaak => pazaak::screen().into(),
         Shown::Workbench => workbench::screen().into(),
         Shown::Swoop => swoop::screen().into(),
+        Shown::Minigame => crate::minigame::hud::screen().into(),
         Shown::Over => saves::over(tree).into(),
         Shown::Page(page) => match page {
             Page::Pause => saves::pause().into(),
@@ -297,7 +302,7 @@ impl Behavior for Interface {
         );
         let takes_all = input.actions.pressed("loot_take_all");
         match shown {
-            Shown::World if closes => open(tree, Some(Page::Pause)),
+            Shown::World | Shown::Minigame if closes => open(tree, Some(Page::Pause)),
             Shown::World if opened.is_some() => open(tree, opened),
             Shown::World if saves => saves::quick_save(tree),
             Shown::World | Shown::Over if loads => saves::quick_load(tree),

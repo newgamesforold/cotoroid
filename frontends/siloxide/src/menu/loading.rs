@@ -173,7 +173,8 @@ impl Loader {
         let view = tree.resource::<View>()?;
         if view.ready {
             self.most = 0;
-            return None;
+            // A race has models of its own.
+            return crate::minigame::is_loading(tree).then_some(1.0);
         }
         self.most = self.most.max(view.waiting);
         let done = if self.most == 0 {

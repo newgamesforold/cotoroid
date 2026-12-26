@@ -189,6 +189,14 @@ impl Content {
         })
     }
 
+    /// Files of a module and the pictures of its models.
+    pub fn seen(
+        files: Vec<(String, Vec<u8>)>,
+        pictures: &[(&str, Vec<u8>)],
+    ) -> Result<Self, BoxError> {
+        Self::with(files.into_iter().collect(), pictures, "")
+    }
+
     fn with(
         files: BTreeMap<String, Vec<u8>>,
         pictures: &[(&str, Vec<u8>)],
@@ -290,6 +298,11 @@ impl Content {
 
     /// Someone who plays the game, once it has loaded.
     pub fn robot(&self) -> Result<Robot, BoxError> {
+        self.robot_after(|_| {})
+    }
+
+    /// The same, where something is done before the first frame.
+    pub fn robot_after(&self, first: impl FnOnce(&mut Tree)) -> Result<Robot, BoxError> {
         let play = PlayConfig {
             seed: 1,
             tick_limit: None,
@@ -304,6 +317,7 @@ impl Content {
             level: Level::Low,
             ..Tiers::default()
         });
+        first(robot.tree());
         robot.wait_until("the area", |robot| {
             robot
                 .tree()

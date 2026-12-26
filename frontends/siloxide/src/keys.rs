@@ -6,6 +6,13 @@ use siloxide::input::{ActionMap, Binding};
 /// The sets of actions, of which one is in use at a time.
 pub const WORLD: &str = "world";
 pub const TALK: &str = "talk";
+pub const MINIGAME: &str = "minigame";
+
+/// What one does in a race or a turret game.
+pub const STEER_LEFT: &str = "minigame_steer_left";
+pub const STEER_RIGHT: &str = "minigame_steer_right";
+pub const FIRE: &str = "minigame_fire";
+pub const JUMP: &str = "minigame_jump";
 
 /// Something that the player can do with a key.
 #[derive(Debug)]
@@ -46,7 +53,7 @@ impl Action {
 }
 
 /// The groups of actions, with their titles and when they work.
-pub const GROUPS: [(&str, &str, &str); 7] = [
+pub const GROUPS: [(&str, &str, &str); 8] = [
     ("movement", "Movement and camera", WORLD),
     ("play", "Party and pause", WORLD),
     ("screens", "Screens", WORLD),
@@ -54,6 +61,7 @@ pub const GROUPS: [(&str, &str, &str); 7] = [
     ("conversation", "Conversation", TALK),
     ("bar", "Action bar", WORLD),
     ("combat", "Combat", WORLD),
+    ("minigame", "Minigames (races and turrets)", MINIGAME),
 ];
 
 /// Everything but the replies and the slots of the action bar, which [`install`] counts.
@@ -256,6 +264,15 @@ pub const ACTIONS: &[Action] = &[
         "Action bar and weapons out of combat",
         &["KeyX"],
     ),
+    new(STEER_LEFT, "minigame", "Swoop race: steer left", &["KeyA", "ArrowLeft"]),
+    new(STEER_RIGHT, "minigame", "Swoop race: steer right", &["KeyD", "ArrowRight"]),
+    new(
+        FIRE,
+        "minigame",
+        "Swoop race: shift gear; turret: fire",
+        &["Space", "Mouse Left", "Pad South", "Pad RightTrigger+"],
+    ),
+    new(JUMP, "minigame", "Swoop race: jump (KotOR II)", &["KeyW", "ArrowUp", "Pad West"]),
 ];
 
 /// The Escape key is the menu's and the skipping's, and nothing else can be put in its place.
@@ -320,12 +337,16 @@ pub fn install(actions: &mut ActionMap, layout: Layout) {
         let keys = keys.iter().filter_map(|key| key.parse::<Binding>().ok());
         actions.add(name, keys);
         // Shift with a slot of the bar puts it into the queue.
-        let is_loose = MOVES.contains(&name) || LOOSE.contains(&name) || group == "bar";
+        let is_loose =
+            MOVES.contains(&name) || LOOSE.contains(&name) || ["bar", "minigame"].contains(&group);
         actions.set_exact(name, !is_loose);
         let set = GROUPS.iter().find(|(known, ..)| *known == group);
-        // The last save can be loaded also when the player is dead or someone talks.
-        if name != "quick_load" {
-            actions.set_sets(name, &[set.map_or(WORLD, |(.., set)| set)]);
+        let set = set.map_or(WORLD, |(.., set)| set);
+        match name {
+            // The last save can be loaded also when the player is dead or someone talks.
+            "quick_load" => {}
+            "close_panel" => actions.set_sets(name, &[set, MINIGAME]),
+            _ => actions.set_sets(name, &[set]),
         }
     };
     for action in ACTIONS {

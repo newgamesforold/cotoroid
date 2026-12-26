@@ -138,6 +138,8 @@ pub struct Area {
     director: shot::Director,
     /// Where the camera and the leader were when the content took the camera.
     before_shot: Option<(Orbit, Vec3)>,
+    /// A minigame has the camera.
+    is_away: bool,
     /// How often a script has turned the camera.
     facing_serial: u32,
     /// Which game this is, and which of its modules.
@@ -193,6 +195,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
         orbit: Orbit::default(),
         director: shot::Director::default(),
         before_shot: None,
+        is_away: false,
         facing_serial: 0,
         module_serial: None,
         is_ready: false,
@@ -556,6 +559,10 @@ impl Area {
     }
 
     fn move_camera(&mut self, tree: &mut Tree, play: &Play, models: &mut Models) {
+        if play.stepper.minigame_open() {
+            self.is_away = true;
+            return;
+        }
         let now = tree
             .get::<Camera3d>(self.camera)
             .map_or_else(player_camera, |camera| camera.0);
@@ -601,7 +608,7 @@ impl Area {
             let target = leader.unwrap_or(Vec3::ZERO) + Vec3::Y * TARGET_HEIGHT;
             (Shot::Orbit(self.orbit.shot(target, FOV.to_radians())), NEAR)
         };
-        let is_cut = was_shot != self.before_shot.is_some();
+        let is_cut = was_shot != self.before_shot.is_some() || std::mem::take(&mut self.is_away);
         if let Some(Camera3d(camera)) = tree.get_mut(self.camera) {
             camera.near = near;
         }
@@ -620,7 +627,9 @@ impl Area {
         let Some(input) = tree.resource_mut::<Input>() else {
             return;
         };
-        let set = if play.stepper.dialogue().is_some() {
+        let set = if play.stepper.minigame_open() {
+            keys::MINIGAME
+        } else if play.stepper.dialogue().is_some() {
             keys::TALK
         } else {
             keys::WORLD

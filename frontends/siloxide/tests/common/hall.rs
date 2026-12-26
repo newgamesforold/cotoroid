@@ -93,7 +93,7 @@ fn key(type_id: u32, columns: u8, times: &[f32], values: &[f32]) -> SynControlle
 }
 
 /// A box of a size around a middle.
-fn cuboid(middle: [f32; 3], size: [f32; 3], bitmap: &str) -> SynMesh {
+pub fn cuboid(middle: [f32; 3], size: [f32; 3], bitmap: &str) -> SynMesh {
     let mut mesh = SynMesh {
         bitmap: bitmap.to_owned(),
         render: true,
@@ -134,7 +134,7 @@ fn cuboid(middle: [f32; 3], size: [f32; 3], bitmap: &str) -> SynMesh {
     mesh
 }
 
-fn mesh(name: &str, parent: usize, position: [f32; 3], mesh: SynMesh) -> SynNode {
+pub fn mesh(name: &str, parent: usize, position: [f32; 3], mesh: SynMesh) -> SynNode {
     SynNode {
         position,
         kind: SynKind::TriMesh(mesh),
@@ -142,7 +142,7 @@ fn mesh(name: &str, parent: usize, position: [f32; 3], mesh: SynMesh) -> SynNode
     }
 }
 
-fn part(name: &str, middle: [f32; 3], size: [f32; 3], bitmap: &str) -> SyntheticModel {
+pub fn part(name: &str, middle: [f32; 3], size: [f32; 3], bitmap: &str) -> SyntheticModel {
     let mut model = SyntheticModel::new(name);
     model.add(mesh("shape", 0, [0.0; 3], cuboid(middle, size, bitmap)));
     model
