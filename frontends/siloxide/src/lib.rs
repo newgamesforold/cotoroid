@@ -47,6 +47,7 @@ fn prepare(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<(), B
     tree.insert_resource(Program::new(options));
     let root = tree.root();
     menu::loading::spawn(tree, root);
+    story::prepare(tree, root);
     Ok(())
 }
 
@@ -92,7 +93,7 @@ pub(crate) fn play_game(tree: &mut Tree, play: Play) -> Result<(), BoxError> {
     story::video::spawn(tree, game)?;
     ui::spawn(tree, game);
     minigame::spawn(tree, game)?;
-    story::spawn(tree, game)?;
+    story::spawn(tree, game);
     Ok(())
 }
 
@@ -107,6 +108,7 @@ pub(crate) fn leave_game(tree: &mut Tree) {
     tree.remove_resource::<Play>();
     tree.remove_resource::<ui::Screens>();
     tree.remove_resource::<area::View>();
+    story::forget(tree);
     if let Some(input) = tree.resource_mut::<Input>() {
         input.actions.use_sets(&[keys::WORLD]);
     }

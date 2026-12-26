@@ -23,6 +23,7 @@ use siloxide::world::{Director3d, Framing, Shot};
 use crate::area::cast::Cast;
 use crate::keys;
 use crate::play::Play;
+use crate::settings;
 use crate::ui::Screens;
 use bursts::Bursts;
 use noises::Noises;
@@ -32,25 +33,6 @@ use stage::{CRAFT, Stage};
 const DEAD_ZONE: f32 = 0.25;
 /// All that one can steer, in the core's thousandths.
 const FULL: f32 = 1000.0;
-
-/// How the player wants the minigames. A resource of the tree.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MinigameChoices {
-    /// Races and turret games are not played but won at once, for those who cannot or do not want to play them: the setting
-    /// `minigames/stand_in`. It counts from the next one on.
-    pub stand_in: bool,
-    /// How far the guns turn for each pixel of the mouse, in degrees: the setting `minigames/aim_sensitivity`.
-    pub aim_sensitivity: f32,
-}
-
-impl Default for MinigameChoices {
-    fn default() -> Self {
-        Self {
-            stand_in: false,
-            aim_sensitivity: 0.1,
-        }
-    }
-}
 
 /// Where the camera is to be. The clips of this frame shake it afterwards.
 type Wanted = Rc<Cell<Option<Framing>>>;
@@ -84,9 +66,6 @@ struct Minigames {
 
 /// Show the races and turret games of the game that is being played.
 pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<(), BoxError> {
-    if tree.resource::<MinigameChoices>().is_none() {
-        tree.insert_resource(MinigameChoices::default());
-    }
     let node = tree.spawn(parent, "minigames");
     tree.attach(node, Minigames::default());
     Ok(())
@@ -101,14 +80,14 @@ pub fn is_loading(tree: &Tree) -> bool {
 
 impl Behavior for Minigames {
     fn process(&mut self, tree: &mut Tree, _: NodeId, delta: f32) {
-        let choices = tree.resource::<MinigameChoices>().copied();
-        let choices = choices.unwrap_or_default();
+        // Those who cannot or do not want to play win at once. It counts from the next one on.
+        let stand_in = settings::is_on(tree, "minigames.stand_in");
         tree.with_resource(|play: &mut Play, tree| {
-            let said = Some((play.game, choices.stand_in));
+            let said = Some((play.game, stand_in));
             if self.said != said {
                 self.said = said;
                 play.stepper
-                    .set_minigame_stand_in(minigame_mode_for(choices.stand_in));
+                    .set_minigame_stand_in(minigame_mode_for(stand_in));
             }
             let serial = (play.game, play.stepper.minigame_serial());
             let is_open = play.stepper.minigame_open();
@@ -139,8 +118,7 @@ impl Behavior for Minigames {
         if session.stage.is_none() || session.scene.kind != MinigameKind::Turret {
             return false;
         }
-        let choices = tree.resource::<MinigameChoices>().copied();
-        let turn = *delta * choices.unwrap_or_default().aim_sensitivity;
+        let turn = *delta * settings::number(tree, "minigames.aim_sensitivity");
         if let Some(play) = tree.resource_mut::<Play>() {
             // Up first, then to the left.
             let turn = turn.as_dvec2();
@@ -200,7 +178,7 @@ impl Minigames {
             return;
         };
         if session.stage.is_none() {
-            if !stage::is_read(tree, &session.scene) {
+            if !stage::is_read(tree, &session.scene) || !can_be_drawn(tree) {
                 play.stepper.set_inventory_open(true);
                 hud::wait(tree);
                 return;
@@ -263,8 +241,11 @@ impl Session {
         let camera = cast.camera;
         self.far = tree.get::<Camera3d>(camera).map(|camera| camera.0.far);
         let (wanted, moved) = (Rc::clone(&self.wanted), Rc::clone(&stage.moved));
-        let shot = Shot::own(move |_, _| {
+        let shot = Shot::own(move |tree, _| {
             let framing = wanted.get()?;
+            if tree.comfort().less_motion {
+                return Some(framing);
+            }
             // The content's own clips shake the camera and pull it back.
             let own = Affine3A::from_rotation_translation(framing.rotation, framing.place);
             let (_, rotation, place) = (own * moved.get()).to_scale_rotation_translation();
@@ -305,6 +286,17 @@ impl Session {
             camera.far = metres(view.clip_mm.1).max(self.far.unwrap_or_default());
         }
     }
+}
+
+/// Whether all that has been read can be drawn at once, so that nothing halts the first moments.
+fn can_be_drawn(tree: &mut Tree) -> bool {
+    let Some(screen) = tree.resource::<Cast>().map(|cast| cast.screen) else {
+        return false;
+    };
+    tree.prepare_screen(screen).unwrap_or_else(|error| {
+        log::error!("could not prepare the picture: {error}");
+        0
+    }) == 0
 }
 
 /// Nobody else is there while a race goes on.

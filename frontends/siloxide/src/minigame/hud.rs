@@ -74,7 +74,8 @@ pub fn update(
     }
     notices.notice.take_if(|(_, left)| *left <= 0.0);
     notices.flash = (notices.flash - seconds).max(0.0);
-    tree.insert_resource(Flash(notices.flash / FLASH));
+    let flash = tree.comfort().flash(notices.flash / FLASH);
+    tree.insert_resource(Flash(flash));
     let readout = Readout {
         is_loading: false,
         hull: [view.craft.hit_points, view.craft.max_hit_points.max(1)],

@@ -79,11 +79,15 @@ fn the_menu_is_used_with_the_keys_alone() -> Checked {
     // Nothing can be loaded, so that line is left out. After the last comes the first.
     robot.press("ArrowDown")?;
     assert_eq!(focused(&mut robot).as_deref(), Some("Settings"));
-    robot.press("ArrowDown")?.press("ArrowDown")?;
+    robot
+        .press("ArrowDown")?
+        .press("ArrowDown")?
+        .press("ArrowDown")?;
     assert_eq!(focused(&mut robot).as_deref(), Some("New Game"));
     robot.press("ArrowUp")?;
     assert_eq!(focused(&mut robot).as_deref(), Some("Quit"));
     robot
+        .press("ArrowUp")?
         .press("ArrowUp")?
         .press("Enter")?
         .expect("#settings")?

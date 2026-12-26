@@ -85,6 +85,7 @@ fn over(tree: &mut Tree, page: Page) -> Child {
         Page::Menu => return plain().fill().untouchable().into(),
         Page::Load => saves::load(tree).into(),
         Page::Settings => settings_page::screen(tree).into(),
+        Page::Movies => crate::story::shelf::screen(tree).into(),
     };
     plain()
         .fill()

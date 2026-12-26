@@ -10,6 +10,8 @@ pub struct Game {
     pub title: &'static str,
     pub music: &'static str,
     pub logo: &'static str,
+    /// The films before the title.
+    pub films: &'static [&'static str],
     /// The scenes behind the menu. How the story went in the last save decides between them.
     pub scenes: &'static [&'static str],
     /// Parts of them that are not shown.
@@ -22,6 +24,7 @@ static FIRST: Game = Game {
     title: "Knights of the Old Republic",
     music: "mus_theme_cult",
     logo: "logo_sw_02",
+    films: &["legal", "biologo", "leclogo"],
     scenes: &["mainmenu"],
     hidden: &[],
     accent: Color::rgb(102, 219, 255),
@@ -32,6 +35,7 @@ static SECOND: Game = Game {
     title: "Knights of the Old Republic II",
     music: "mus_sion",
     logo: "kotor2logo",
+    films: &["legal", "obsidianent", "leclogo"],
     scenes: &[
         "mainmenu01",
         "mainmenu02",

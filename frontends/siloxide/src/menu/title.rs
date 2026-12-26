@@ -17,6 +17,7 @@ use super::games::{self, Game};
 use super::setup::Other;
 use super::{loading, noise, setup};
 use crate::saved::{self, Saved};
+use crate::story::{film, shelf};
 use crate::ui::saves::browse;
 use crate::{saving, settings};
 use logo::Logo;
@@ -36,6 +37,7 @@ pub enum What {
     New,
     Load,
     Settings,
+    Movies,
     SwitchGame,
     Quit,
 }
@@ -58,6 +60,8 @@ pub enum Page {
     Menu,
     Load,
     Settings,
+    /// The films that were seen.
+    Movies,
 }
 
 /// The title that is shown. A resource of the tree, and only there while it is.
@@ -90,6 +94,12 @@ impl Title {
     #[must_use]
     pub fn notice(&self) -> &str {
         &self.notice
+    }
+
+    /// Whether it has come, and takes what the player chooses.
+    #[must_use]
+    pub fn can_be_used(&self) -> bool {
+        self.is_armed
     }
 
     /// Why no game can be played.
@@ -153,6 +163,7 @@ pub fn show(tree: &mut Tree, notice: &str) {
     });
     read_saves(tree);
     begin_music(tree);
+    shelf::before_title(tree);
     tree.shift(node, Vec2::ZERO, Color::TRANSPARENT);
     if let Some(control) = tree.control(node) {
         control.untouchable = true;
@@ -259,6 +270,7 @@ fn items(title: &Title) -> Vec<Item> {
     let below = if has_saves { "" } else { "No saves yet" };
     items.push(item(What::Load, "Load", below, is_usable && has_saves));
     items.push(item(What::Settings, "Settings", "", true));
+    items.push(item(What::Movies, "Movies", "", is_usable));
     if let Some(other) = &title.other {
         items.push(item(What::SwitchGame, "Switch game", &other.title, true));
     }
@@ -282,6 +294,7 @@ fn choose(tree: &mut Tree, what: What) {
         What::New => super::new_game(tree, None),
         What::Load => open(tree, Page::Load),
         What::Settings => open(tree, Page::Settings),
+        What::Movies => open(tree, Page::Movies),
         What::SwitchGame => switch_game(tree),
         What::Quit => tree.exit(),
     }
@@ -314,6 +327,10 @@ struct Screen;
 
 impl Behavior for Screen {
     fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
+        // The title comes only after the films before it.
+        if film::is_showing(tree) {
+            return;
+        }
         let is_held = tree.resource::<Input>().is_some_and(|input| {
             HELD.iter().any(|key| input.key_down(*key)) || input.button_down(MouseButton::Left)
         });

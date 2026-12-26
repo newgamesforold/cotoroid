@@ -8,11 +8,14 @@ mod scripts_common;
 use cotoroid_formats::tlk::{Tlk, TlkRecord};
 use cotoroid_formats::twoda::TwoDa;
 use cotoroid_resources::GameId;
+use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::story::{self, Part, film, seen};
 use scripts_common::{E, St, TestModule, d, s};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
+
+use common::install::Install;
 
 type Checked = Result<(), BoxError>;
 
@@ -128,6 +131,59 @@ fn a_film_is_shown_before_what_comes_with_it_and_is_remembered() -> Checked {
 }
 
 #[test]
+fn the_title_comes_after_its_films_and_shows_them_again() -> Checked {
+    let install = Install::new()?;
+    let films = install.folder().join("game/movies");
+    std::fs::create_dir_all(&films)?;
+    // The others are not there, and are left out.
+    for name in ["legal", "leclogo"] {
+        std::fs::write(films.join(format!("{name}.bik")), common::film::film(600))?;
+    }
+    let is_ready = |robot: &mut Robot| {
+        robot
+            .tree()
+            .resource::<Title>()
+            .is_some_and(|title| title.can_be_used())
+    };
+    let mut robot = install.robot()?;
+    wait_for(&mut robot, Part::Film)?;
+    // Longer than the title takes to come.
+    robot.wait(1.0)?;
+    assert!(!is_ready(&mut robot));
+    let screen = |robot: &mut Robot| {
+        let tree = robot.tree();
+        tree.find_anywhere(tree.root(), "film")
+    };
+    let first = screen(&mut robot);
+    robot.press("Escape")?.wait(0.2)?;
+    let second = screen(&mut robot);
+    assert!(second.is_some() && second != first, "there are two");
+    robot.press("Space")?;
+    robot.wait_until("the title", is_ready)?;
+    assert!(!film::is_showing(robot.tree()));
+    let tree = robot.tree();
+    let focused = tree.focused().map(|node| tree.name(node).to_owned());
+    assert_eq!(focused.as_deref(), Some("New Game"));
+    robot.click("Movies")?.expect("leclogo")?;
+    look(&mut robot, "films")?;
+    robot.click("legal")?;
+    wait_for(&mut robot, Part::Film)?;
+    robot
+        .press("Escape")?
+        .wait(0.3)?
+        .expect("#films page")?
+        .press("Escape")?
+        .expect_gone("#films page")?;
+    drop(robot);
+
+    // Once is enough, unless the player wants them every time.
+    let mut robot = install.robot()?;
+    robot.wait_until("the title", is_ready)?;
+    robot.click("Movies")?.expect("legal")?;
+    Ok(())
+}
+
+#[test]
 fn a_film_that_is_missing_does_not_hold_the_world_up() -> Checked {
     let module = module(vec![d("PlayMovie", vec![s("syn_gone")])], &[])?;
     let content = content(&module)?;
@@ -158,10 +214,16 @@ fn the_names_go_up_at_the_end_and_then_one_can_leave() -> Checked {
     robot
         .press("Escape")?
         .expect("The end.")?
+        .expect("Main menu")?
         .expect("Quit to desktop")?
         .expect_gone("Someone else")?;
     look(&mut robot, "the_end")?;
     robot.press("Escape")?.wait(0.2)?.expect("The end.")?;
+    robot.click("Main menu")?;
+    robot.wait_until("the title", |robot| {
+        robot.tree().resource::<Title>().is_some()
+    })?;
+    assert!(!story::holds_keys(robot.tree()));
     Ok(())
 }
 

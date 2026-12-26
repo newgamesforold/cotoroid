@@ -7,6 +7,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use siloxide::prelude::*;
+
+use crate::saving;
+
+/// Its name.
+pub const FILE: &str = "movies.json";
 
 /// The films of one game.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +53,18 @@ impl Startup {
             "never" => Self::Never,
             _ => Self::First,
         }
+    }
+}
+
+/// Read what has been seen, unless that has been done. It is beside the saves, because it is about the player and not about
+/// a game.
+pub fn open(tree: &mut Tree) {
+    if tree.resource::<Seen>().is_none() {
+        let seen = saving::place(tree).map_or_else(
+            |_| Seen::default(),
+            |config| Seen::open(&config.cotoroid_saves.join(FILE)),
+        );
+        tree.insert_resource(seen);
     }
 }
 

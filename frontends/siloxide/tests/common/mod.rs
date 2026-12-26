@@ -175,6 +175,20 @@ impl Content {
         Ok(fs::write(folder.join(format!("{name}.bik")), bytes)?)
     }
 
+    /// Let scripts run, and what only is there with them, such as mines.
+    pub fn run_scripts(&self) -> Result<(), BoxError> {
+        let file = self.dir.path().join("content/nwscript.nss");
+        Ok(fs::write(file, NSS)?)
+    }
+
+    /// Change one of the files of the module, such as `syn_t.utt`.
+    pub fn change(&self, name: &str, change: impl FnOnce(&mut Struct)) -> Result<(), BoxError> {
+        let file = self.dir.path().join("content").join(name);
+        let mut content = Gff::parse(&fs::read(&file)?)?;
+        change(&mut content.root);
+        Ok(fs::write(file, content.to_bytes()?)?)
+    }
+
     /// Where the saves go.
     pub fn saves(&self) -> PathBuf {
         self.dir.path().join("saves")

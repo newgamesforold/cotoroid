@@ -4,16 +4,12 @@
 pub mod ending;
 pub mod film;
 pub mod seen;
+pub mod shelf;
 pub mod skip;
 pub mod video;
 pub mod windows;
 
 use siloxide::prelude::*;
-
-use crate::play::Play;
-
-/// The file with the films that were seen, in the folder of the saves.
-pub const SEEN: &str = "movies.json";
 
 /// A black screen over everything. A popup is as large as it has to be, but never larger than the window.
 fn black() -> Element<Plain> {
@@ -70,19 +66,22 @@ pub fn tells(tree: &Tree, part: Part) -> bool {
         .is_some_and(|telling| telling.0.contains(&part))
 }
 
-/// Show what the game that is being played tells.
-pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<(), BoxError> {
+/// Add what tells something without a game too, for as long as the program runs.
+pub fn prepare(tree: &mut Tree, root: NodeId) {
     tree.insert_resource(Telling::default());
-    if tree.resource::<seen::Seen>().is_none() {
-        // Beside the saves, because it is about the player and not about a game.
-        let config = tree.resource::<Play>().map(crate::saving::configuration);
-        let seen = config
-            .and_then(Result::ok)
-            .map_or_else(Default::default, |config| {
-                seen::Seen::open(&config.cotoroid_saves.join(SEEN))
-            });
-        tree.insert_resource(seen);
+    film::spawn(tree, root);
+}
+
+/// Forget what the game that has gone was telling.
+pub fn forget(tree: &mut Tree) {
+    for part in [Part::Window, Part::Skipping, Part::Ending] {
+        Telling::set(tree, part, false);
     }
+}
+
+/// Show what the game that is being played tells.
+pub fn spawn(tree: &mut Tree, parent: NodeId) {
+    seen::open(tree);
     let root = tree.add(
         parent,
         plain().name("story").fill().mouse(MouseFilter::Ignore),
@@ -90,6 +89,4 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<(), BoxError> {
     skip::spawn(tree, root);
     windows::spawn(tree, root);
     ending::spawn(tree, root);
-    film::spawn(tree, root);
-    Ok(())
 }

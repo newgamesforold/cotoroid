@@ -25,7 +25,7 @@ const NARROW: f32 = 28.0 * SIZE;
 #[derive(Debug, Default)]
 struct LastName(String);
 
-fn heading(text: &str) -> Element<Label> {
+pub(crate) fn heading(text: &str) -> Element<Label> {
     label(text)
         .uppercase()
         .style("Heading")
@@ -33,7 +33,7 @@ fn heading(text: &str) -> Element<Label> {
 }
 
 /// A line of a small page.
-fn choice(text: &str, act: impl Fn(&mut Tree) + 'static) -> Element<Button> {
+pub(crate) fn choice(text: &str, act: impl Fn(&mut Tree) + 'static) -> Element<Button> {
     button(text)
         .style("Choice")
         .expand_x()

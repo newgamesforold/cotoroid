@@ -9,9 +9,9 @@ mod scripts_common;
 
 use cotoroid_protocol::MinigameView;
 use cotoroid_siloxide::area::cast::Cast;
-use cotoroid_siloxide::minigame::MinigameChoices;
 use cotoroid_siloxide::play::Play;
 use siloxide::prelude::*;
+use siloxide::settings::SettingsTree;
 use siloxide::testing::Robot;
 
 type Checked = Result<(), BoxError>;
@@ -194,10 +194,7 @@ fn a_turret_is_aimed_and_fired_until_the_target_is_gone() -> Checked {
 fn whoever_does_not_want_to_play_is_not_made_to() -> Checked {
     let content = made::race()?;
     let mut robot = content.robot_after(|tree| {
-        tree.insert_resource(MinigameChoices {
-            stand_in: true,
-            ..MinigameChoices::default()
-        });
+        tree.set_setting("minigames.stand_in", true);
     })?;
     robot.wait(0.5)?;
     assert!(!play(&mut robot)?.stepper.minigame_open());

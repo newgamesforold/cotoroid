@@ -6,6 +6,7 @@ use siloxide::prelude::*;
 use siloxide::ui::Canceled;
 
 use super::{Part, Telling, black};
+use crate::menu;
 use crate::play::Play;
 use crate::ui::theme::{HEIGHT, SIZE};
 
@@ -13,10 +14,6 @@ use crate::ui::theme::{HEIGHT, SIZE};
 const SPEED: f32 = 2.4 * SIZE;
 const WIDTH: f32 = 30.0 * SIZE;
 const GAP: f32 = 1.6 * SIZE;
-
-/// How to get to the title from a game. A resource of the tree; without it, one can only quit.
-#[derive(Debug, Clone, Copy)]
-pub struct ToTitle(pub fn(&mut Tree));
 
 /// Shows the end when it has come.
 #[derive(Debug, Default)]
@@ -146,24 +143,21 @@ impl Ending {
     /// The last page.
     fn close(&mut self, tree: &mut Tree, node: NodeId, game: u64) {
         self.clear(tree);
-        let title = tree.resource::<ToTitle>().copied();
-        let mut choices = column()
+        let choices = column()
             .gap(8.0)
             .min_width(28.0 * SIZE)
             .child(label("The end.").style("Heading"))
-            .child(separator(Axis::X));
-        if let Some(ToTitle(leave)) = title {
-            choices = choices.child(
+            .child(separator(Axis::X))
+            .child(
                 button("Main menu")
                     .style("Primary")
-                    .on_press(move |tree, _| leave(tree)),
+                    .on_press(|tree, _| menu::to_title(tree, "")),
+            )
+            .child(
+                button("Quit to desktop")
+                    .style("Choice")
+                    .on_press(|tree, _| tree.exit()),
             );
-        }
-        choices = choices.child(
-            button("Quit to desktop")
-                .style("Choice")
-                .on_press(|tree, _| tree.exit()),
-        );
         let page = black().child(
             panel()
                 .style("Frame")

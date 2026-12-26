@@ -17,50 +17,53 @@ use siloxide::prelude::*;
 
 use super::seen::Seen;
 use super::{Part, Telling, black};
+use crate::menu::{self, title::Title};
 use crate::play::Play;
+use crate::settings;
 
 /// Films fill as much of this as they can.
 const SHAPE: f32 = 16.0 / 9.0;
 
-/// Where films come from, and how they are shown. A resource of the tree.
-#[derive(Debug, Clone, Default)]
-pub struct FilmChoices {
-    /// The configuration file and the content whose films are played while there is no game, such as in the title. A game knows
-    /// its own.
-    pub config_file: Option<PathBuf>,
-    pub profile: String,
-    /// How they are enlarged: the setting `graphics/movie_upscaling`.
-    pub scaling: Upscaling,
+/// A film that is to be shown.
+#[derive(Debug)]
+struct Wanted {
+    name: String,
+    can_skip: bool,
+    from: From,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Upscaling {
-    Off,
-    Smooth,
-    #[default]
-    Sharp,
-}
-
-impl Upscaling {
-    #[must_use]
-    pub fn from_setting(value: &str) -> Self {
-        match value {
-            "off" => Self::Off,
-            "smooth" => Self::Smooth,
-            _ => Self::Sharp,
-        }
-    }
+/// Who wants a film to be shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum From {
+    /// A script, and the world waits.
+    Script,
+    /// It comes before the title.
+    Start,
+    Player,
 }
 
 /// The films that wait although no script asked for them.
 #[derive(Debug, Default)]
-struct Asked(VecDeque<(String, bool)>);
+struct Asked(VecDeque<Wanted>);
 
-/// Show films one after the other, such as before the title. Those that cannot be read are left out. While any of them is
-/// there, [`is_showing`] is true.
+/// Show films one after the other. Those that cannot be read are left out. While any of them is there, [`is_showing`] is
+/// true.
 pub fn show(tree: &mut Tree, names: &[&str], can_skip: bool) {
+    ask(tree, names, can_skip, From::Player);
+}
+
+/// The same with those that come before the title.
+pub fn show_before_title(tree: &mut Tree, names: &[&str]) {
+    ask(tree, names, true, From::Start);
+}
+
+fn ask(tree: &mut Tree, names: &[&str], can_skip: bool, from: From) {
     if let Some(Asked(waiting)) = tree.resource_mut::<Asked>() {
-        waiting.extend(names.iter().map(|name| ((*name).to_owned(), can_skip)));
+        waiting.extend(names.iter().map(|name| Wanted {
+            name: (*name).to_owned(),
+            can_skip,
+            from,
+        }));
     }
 }
 
@@ -77,9 +80,10 @@ pub fn is_showing(tree: &Tree) -> bool {
 #[derive(Debug)]
 struct Shown {
     node: NodeId,
-    name: String,
-    /// A script asked for it, and the world waits.
-    is_of_game: bool,
+    film: NodeId,
+    /// What has tried to take the keyboard since. It gets it when the film is over.
+    waiting: Option<NodeId>,
+    wanted: Wanted,
 }
 
 #[derive(Debug)]
@@ -87,14 +91,13 @@ struct Films {
     shown: Option<Shown>,
     /// The one that just ended.
     ended: bool,
+    /// Only the film is heard.
+    is_quiet: bool,
     bus: Option<Bus>,
 }
 
-/// Add films under `root`. They need no game.
+/// Add films under `root`, for as long as the program runs. They need no game.
 pub fn spawn(tree: &mut Tree, root: NodeId) {
-    if tree.resource::<FilmChoices>().is_none() {
-        tree.insert_resource(FilmChoices::default());
-    }
     tree.insert_resource(Asked::default());
     let bus = tree.resource::<Audio>().map(|audio| audio.add_bus("films"));
     let node = tree.add(
@@ -106,50 +109,62 @@ pub fn spawn(tree: &mut Tree, root: NodeId) {
         Films {
             shown: None,
             ended: false,
+            is_quiet: false,
             bus,
         },
     );
+    // After the world, so that a film covers it in the frame in which a script asks for one, and after whatever asks for
+    // keys, so that the one that ends a film does nothing else.
+    tree.set_process_priority(node, 1);
 }
 
 impl Behavior for Films {
     fn process(&mut self, tree: &mut Tree, node: NodeId, _: f32) {
-        if std::mem::take(&mut self.ended)
+        // A film of a game goes with it.
+        let is_lost = self.shown.as_ref().is_some_and(|shown| {
+            shown.wanted.from == From::Script && tree.resource::<Play>().is_none()
+        });
+        if (std::mem::take(&mut self.ended) || is_lost)
             && let Some(shown) = self.shown.take()
         {
             tree.close_popup(shown.node);
             tree.free_later(shown.node);
-            if shown.is_of_game
-                && let Some(play) = tree.resource_mut::<Play>()
-            {
-                play.stepper.movie_done();
+            if let Some(waiting) = shown.waiting.filter(|node| tree.is_shown(*node)) {
+                tree.grab_focus(waiting);
             }
-            remember(tree, &shown.name);
+            done(tree, &shown.wanted);
+            if !is_lost {
+                remember(tree, &shown.wanted);
+            }
         }
-        let was_showing = super::tells(tree, Part::Film);
         // The next one follows at once, so that the world is not seen between two.
         while self.shown.is_none() {
-            let Some((name, can_skip, is_of_game)) = next(tree) else {
+            let Some(wanted) = next(tree) else {
                 break;
             };
-            match self.begin(tree, node, &name, can_skip) {
-                Ok(film) => {
+            match self.begin(tree, node, &wanted) {
+                Ok(node) => {
+                    let film = tree.find_anywhere(node, "film").unwrap_or(node);
                     self.shown = Some(Shown {
-                        node: film,
-                        name,
-                        is_of_game,
+                        node,
+                        film,
+                        waiting: None,
+                        wanted,
                     });
                 }
                 Err(error) => {
                     // The world must not wait for what never comes.
-                    log::warn!("the film {name} cannot be shown: {error}");
-                    if is_of_game && let Some(play) = tree.resource_mut::<Play>() {
-                        play.stepper.movie_done();
-                    }
+                    log::warn!("the film {} cannot be shown: {error}", wanted.name);
+                    done(tree, &wanted);
                 }
             }
         }
+        if let Some(shown) = &mut self.shown {
+            shown.keep_focus(tree);
+        }
         let is_showing = self.shown.is_some();
-        if is_showing != was_showing {
+        if is_showing != self.is_quiet {
+            self.is_quiet = is_showing;
             hush(tree, is_showing);
             if let Some(play) = tree.resource_mut::<Play>() {
                 play.controller.release_all();
@@ -159,7 +174,7 @@ impl Behavior for Films {
     }
 
     fn exit(&mut self, tree: &mut Tree, _: NodeId) {
-        if self.shown.is_some() {
+        if self.is_quiet {
             hush(tree, false);
         }
         if let Some(bus) = &self.bus {
@@ -168,20 +183,24 @@ impl Behavior for Films {
     }
 }
 
+impl Shown {
+    /// What is built behind a film, such as the title, takes the keyboard. The keys that end the film must reach it, though.
+    fn keep_focus(&mut self, tree: &mut Tree) {
+        let focused = tree.focused();
+        if self.wanted.can_skip && focused != Some(self.film) {
+            self.waiting = focused.or(self.waiting);
+            tree.grab_focus(self.film);
+        }
+    }
+}
+
 impl Films {
-    fn begin(
-        &self,
-        tree: &mut Tree,
-        node: NodeId,
-        name: &str,
-        can_skip: bool,
-    ) -> Result<NodeId, String> {
-        let film = open(tree, name)?;
-        let choices = tree.resource::<FilmChoices>();
-        let scaling = match choices.map(|choices| choices.scaling).unwrap_or_default() {
-            Upscaling::Off => MovieScaling::Linear,
-            Upscaling::Smooth => MovieScaling::Smooth,
-            Upscaling::Sharp => MovieScaling::Sharp,
+    fn begin(&self, tree: &mut Tree, node: NodeId, wanted: &Wanted) -> Result<NodeId, String> {
+        let film = open(tree, &wanted.name)?;
+        let scaling = match settings::choice(tree, "graphics.movie_upscaling").as_str() {
+            "off" => MovieScaling::Linear,
+            "smooth" => MovieScaling::Smooth,
+            _ => MovieScaling::Sharp,
         };
         let mut sound = PlayOptions::default();
         if let (Some(bus), Some(audio)) = (&self.bus, tree.resource::<Audio>()) {
@@ -190,7 +209,7 @@ impl Films {
             sound.bus = Some(bus.clone());
         }
         let mut film = movie(film).scaling(scaling).sound(sound).name("film");
-        if can_skip {
+        if wanted.can_skip {
             film = film.skip();
         }
         let film = film.on(move |tree, _, ended: &MovieEnded| {
@@ -205,47 +224,68 @@ impl Films {
     }
 }
 
-/// What is to be shown next, whether it can be skipped, and whether a script asked for it.
-fn next(tree: &mut Tree) -> Option<(String, bool, bool)> {
+/// The world goes on if it has waited for this film.
+fn done(tree: &mut Tree, wanted: &Wanted) {
+    if wanted.from == From::Script
+        && let Some(play) = tree.resource_mut::<Play>()
+    {
+        play.stepper.movie_done();
+    }
+}
+
+fn next(tree: &mut Tree) -> Option<Wanted> {
     let of_game = tree.resource::<Play>().and_then(|play| {
         let (name, can_skip) = play.stepper.movie_current()?;
-        Some((name.to_owned(), can_skip, true))
+        Some(Wanted {
+            name: name.to_owned(),
+            can_skip,
+            from: From::Script,
+        })
     });
-    of_game.or_else(|| {
-        let (name, can_skip) = tree.resource_mut::<Asked>()?.0.pop_front()?;
-        Some((name, can_skip, false))
-    })
+    of_game.or_else(|| tree.resource_mut::<Asked>()?.0.pop_front())
+}
+
+/// The configuration file and the content whose films are shown: those of the game that is played, or of the title.
+fn place(tree: &Tree) -> (Option<PathBuf>, String) {
+    if let Some(play) = tree.resource::<Play>() {
+        return (play.config_file.clone(), play.save_info.profile.clone());
+    }
+    let options = menu::options(tree);
+    let of_title = tree
+        .resource::<Title>()
+        .and_then(|title| title.profile.as_ref());
+    let profile = of_title.map_or(options.profile, |profile| profile.profile.clone());
+    (options.config, profile)
 }
 
 fn open(tree: &Tree, name: &str) -> Result<Film, String> {
     let begin = Instant::now();
-    let bytes = if let Some(play) = tree.resource::<Play>() {
-        let profile = &play.save_info.profile;
-        // The name that a tool gives to content of its own is no profile.
-        let known = ProfileId::parse(profile).map_or("", |_| profile.as_str());
-        find_movie(play.config_file.as_deref(), Path::new("."), known, name)?
-    } else {
-        let choices = tree.resource::<FilmChoices>().ok_or("no films here")?;
-        let file = choices.config_file.as_deref();
-        find_movie(file, Path::new("."), &choices.profile, name)?
-    };
-    let film = Film::new(bytes)?;
+    let (file, profile) = place(tree);
+    // The name that a tool gives to content of its own is no profile.
+    let known = ProfileId::parse(&profile).map_or("", |_| profile.as_str());
+    let film = Film::new(find_movie(file.as_deref(), Path::new("."), known, name)?)?;
     log::info!("read the film {name} in {:?}", begin.elapsed());
     Ok(film)
 }
 
+/// The game whose films are shown, by its short name.
+#[must_use]
+pub fn game(tree: &Tree) -> String {
+    if let Some(play) = tree.resource::<Play>() {
+        return play.audio.manager.game().as_str().to_owned();
+    }
+    let known = ProfileId::parse(&place(tree).1);
+    known.map_or("k1", |known| known.game().as_str()).to_owned()
+}
+
 /// The film was shown, so the title may offer it.
-fn remember(tree: &mut Tree, name: &str) {
-    let game = tree
-        .resource::<Play>()
-        .map(|play| play.audio.manager.game().as_str().to_owned());
-    let game = game.or_else(|| {
-        let choices = tree.resource::<FilmChoices>()?;
-        let known = ProfileId::parse(&choices.profile)?;
-        Some(known.game().as_str().to_owned())
-    });
+fn remember(tree: &mut Tree, wanted: &Wanted) {
+    let game = game(tree);
     if let Some(seen) = tree.resource_mut::<Seen>() {
-        seen.add(game.as_deref().unwrap_or("k1"), name);
+        seen.add(&game, &wanted.name);
+        if wanted.from == From::Start {
+            seen.add_startup(&game);
+        }
     }
 }
 

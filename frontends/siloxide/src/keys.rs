@@ -264,15 +264,30 @@ pub const ACTIONS: &[Action] = &[
         "Action bar and weapons out of combat",
         &["KeyX"],
     ),
-    new(STEER_LEFT, "minigame", "Swoop race: steer left", &["KeyA", "ArrowLeft"]),
-    new(STEER_RIGHT, "minigame", "Swoop race: steer right", &["KeyD", "ArrowRight"]),
+    new(
+        STEER_LEFT,
+        "minigame",
+        "Swoop race: steer left",
+        &["KeyA", "ArrowLeft"],
+    ),
+    new(
+        STEER_RIGHT,
+        "minigame",
+        "Swoop race: steer right",
+        &["KeyD", "ArrowRight"],
+    ),
     new(
         FIRE,
         "minigame",
         "Swoop race: shift gear; turret: fire",
         &["Space", "Mouse Left", "Pad South", "Pad RightTrigger+"],
     ),
-    new(JUMP, "minigame", "Swoop race: jump (KotOR II)", &["KeyW", "ArrowUp", "Pad West"]),
+    new(
+        JUMP,
+        "minigame",
+        "Swoop race: jump (KotOR II)",
+        &["KeyW", "ArrowUp", "Pad West"],
+    ),
 ];
 
 /// The Escape key is the menu's and the skipping's, and nothing else can be put in its place.
