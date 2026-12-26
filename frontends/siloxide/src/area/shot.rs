@@ -16,7 +16,7 @@ use siloxide::render::{Camera, Projection};
 use siloxide::world::{Pick, Rig};
 
 use super::Area;
-use super::models::Asked;
+use super::models::{Asked, Models};
 use crate::play::{Play, metres};
 
 /// How near the camera shows things during a conversation. Faces come close to it.
@@ -71,7 +71,7 @@ impl Director {
     pub fn camera(
         &mut self,
         tree: &mut Tree,
-        area: &mut Area,
+        (area, models): (&Area, &mut Models),
         play: &Play,
         now: Camera,
     ) -> Option<Camera> {
@@ -97,7 +97,7 @@ impl Director {
                 fov_deg,
             } => {
                 let seconds = (active.elapsed_playback_ticks as f64 + stepper.alpha()) / 60.0;
-                match self.on_rail(tree, area, (model, clip), seconds as f32) {
+                match self.on_rail(tree, (area, models), (model, clip), seconds as f32) {
                     Rail::Wait => return Some(now),
                     Rail::Here(transform) => {
                         let fov = fov_deg.unwrap_or(ANIMATED_FOV_DEG) as f32;
@@ -184,11 +184,11 @@ impl Director {
     fn on_rail(
         &mut self,
         tree: &mut Tree,
-        area: &mut Area,
+        (area, models): (&Area, &mut Models),
         (name, clip): (&str, &str),
         time: f32,
     ) -> Rail {
-        let model = match area.models.ask(tree, name) {
+        let model = match models.ask(tree, name) {
             Asked::Wait => return Rail::Wait,
             Asked::Never => return Rail::Missing,
             Asked::Here(model) => model,
@@ -201,7 +201,7 @@ impl Director {
             if let Some((_, old)) = self.rail.take() {
                 tree.free(old);
             }
-            let node = tree.spawn_model(area.stage, &model.model, Transform::default());
+            let node = model.spawn(tree, area.stage, Transform::default());
             if let Some(rig) = tree.get_mut::<Rig>(node) {
                 rig.manual = true;
             }

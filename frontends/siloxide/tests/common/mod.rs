@@ -18,6 +18,7 @@ use cotoroid_formats::gff::{FileType, Gff, LocString, LocSubstring, ResRef, Stru
 use cotoroid_formats::mdl::Mdl;
 use cotoroid_formats::twoda::TwoDa;
 use cotoroid_siloxide::area::View;
+use cotoroid_siloxide::area::tiers::{Level, Tiers};
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::{Play, PlayConfig};
 use cotoroid_siloxide::{config, start};
@@ -251,6 +252,11 @@ impl Content {
         let (audio, sound) = Audio::offline(RATE);
         let mut robot = Robot::with_sound(self.game_with(play, audio)?, sound)?;
         robot.patience = std::time::Duration::from_secs(20);
+        // The processor draws, and nobody looks at most of what it draws.
+        robot.tree().insert_resource(Tiers {
+            level: Level::Low,
+            ..Tiers::default()
+        });
         robot.wait_until("the area", |robot| {
             robot
                 .tree()
