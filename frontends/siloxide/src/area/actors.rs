@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Everyone and everything that is in an area, as the core says.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cotoroid_frontend::session::texture_file;
@@ -12,19 +12,30 @@ use cotoroid_frontend::stepper::turning::{
 use cotoroid_protocol::EntityKind;
 use siloxide::asset::Transform;
 use siloxide::prelude::*;
+use siloxide::render::ShadowCasting;
 use siloxide::world::{Rig, SharedPicture, Solid3d};
 
 use super::cast::{Member, Part};
 use super::clips::{self, Choice, Driver, Wanted};
-use super::light::{ACTORS, BAKED, Lamps};
-use super::models::{AreaModel, Asked, AskedPicture, Models};
+use super::halo::Kind;
+use super::light::{ACTORS, BAKED, Lamps, PEOPLE, SHADED, THINGS};
+use super::materials::{is_light_mapped, notes};
+use super::models::{AreaModel, Asked, AskedPicture, Models, is_set};
 use super::orbit::{DOOR, SWINGING};
+use super::shadows::lay_patch;
+use super::sprites;
+use super::tiers::Tiers;
 use crate::play::Play;
 
 /// How fast someone may run between two frames without being taken for someone who was put elsewhere.
 const FASTEST_RUN: f32 = 12.0;
 /// How long a door swings open before one can see through it, in seconds.
 const DOOR_SWING: f32 = 1.0;
+
+/// How much one sees of someone whom the leader goes through, and how long it takes until then, in seconds.
+const PASSED: (f32, f32) = (0.38, 0.2);
+/// And afterwards.
+const WHOLE: (f32, f32) = (1.0, 0.3);
 
 /// Something that hangs on a bone of a body.
 #[derive(Debug)]
@@ -46,6 +57,10 @@ pub struct Actor {
     pub body: Option<NodeId>,
     model: Option<Arc<AreaModel>>,
     head: Option<Worn>,
+    /// What the head wears.
+    gear: Option<Worn>,
+    /// The face of someone on the dark side, and the head that shows it.
+    face: Option<(NodeId, PathBuf)>,
     hands: [Option<Worn>; 2],
     body_clips: Driver,
     head_clips: Driver,
@@ -58,6 +73,8 @@ pub struct Actor {
     /// The solid parts of a door.
     walls: Vec<NodeId>,
     open_for: f32,
+    /// The leader is going through whoever this is, who can be seen through as long.
+    is_passed: bool,
     /// Its model is not there yet.
     pub waits: bool,
 }
@@ -67,6 +84,7 @@ pub struct Scene<'a> {
     pub play: &'a Play,
     pub models: &'a mut Models,
     pub lamps: &'a mut Lamps,
+    pub tiers: Tiers,
     pub delta: f32,
 }
 
@@ -89,18 +107,46 @@ pub fn bone(tree: &mut Tree, node: NodeId, model: &AreaModel, name: &str) -> Opt
     tree.bone_node(node, &own.name)
 }
 
-/// Put a model, and whatever is going to be on it, on layers.
-pub fn set_layers(tree: &mut Tree, node: NodeId, layers: u32) {
-    if let Some(rig) = tree.get_mut::<Rig>(node) {
-        rig.whole.layers = Some(layers);
+/// Say what lights each mesh of a model that has just been put into the scene: the lamps, or its light map alone. What is put on it
+/// later says so itself.
+pub fn set_layers(tree: &mut Tree, node: NodeId, model: &AreaModel, is_room: bool) {
+    for (part, bone, mesh) in model.parts(tree, node) {
+        let parts = &model.model.model;
+        let material = mesh.material.and_then(|index| parts.materials.get(index));
+        let has_light = material.is_some_and(is_light_mapped);
+        let shown: MeshNotes = notes(parts.nodes[bone].extras.as_deref());
+        let Some(own) = tree.get_mut::<Mesh3d>(part) else {
+            continue;
+        };
+        own.instance.layers = match (has_light, is_room) {
+            (true, true) => BAKED | SHADED,
+            (true, false) => BAKED,
+            (false, _) => THINGS,
+        };
+        // Signs, grates and the like of a room only throw a shadow if the original lets them.
+        if is_room && !has_light && !shown.mesh.is_some_and(|mesh| is_set(&mesh.shadow)) {
+            own.instance.shadow = ShadowCasting::Off;
+        }
     }
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+struct MeshNotes {
+    mesh: Option<MeshShadow>,
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+struct MeshShadow {
+    shadow: serde_json::Value,
 }
 
 /// Give rays the solid meshes of a model that is in the scene. They go where its parts go.
 pub fn add_walls(tree: &mut Tree, node: NodeId, model: &AreaModel, mask: u32) -> Vec<NodeId> {
     let mut walls = Vec::with_capacity(model.walls.len());
-    for (part, mesh) in &model.walls {
-        let name = &model.model.model.nodes[*part].name;
+    for own in &model.walls {
+        let name = &model.model.model.nodes[own.node].name;
         let Some(bone) = tree.bone_node(node, name) else {
             continue;
         };
@@ -108,10 +154,13 @@ pub fn add_walls(tree: &mut Tree, node: NodeId, model: &AreaModel, mask: u32) ->
         tree.insert(
             wall,
             Solid3d {
-                mesh: Arc::clone(mesh),
+                mesh: Arc::clone(&own.mesh),
                 mask,
             },
         );
+        if let Some(light) = &own.light {
+            tree.insert(wall, light.clone());
+        }
         walls.push(wall);
     }
     walls
@@ -127,6 +176,8 @@ impl Actor {
             body: None,
             model: None,
             head: None,
+            gear: None,
+            face: None,
             hands: [None, None],
             body_clips: Driver::default(),
             head_clips: Driver::default(),
@@ -136,6 +187,7 @@ impl Actor {
             tilt: None,
             walls: Vec::new(),
             open_for: 0.0,
+            is_passed: false,
             waits: false,
         }
     }
@@ -162,7 +214,21 @@ impl Actor {
         }
     }
 
-    fn is_someone(&self) -> bool {
+    /// Whether there is anything to see of it. Some things of the game are only there to be used.
+    pub fn can_be_seen(&self, tree: &Tree) -> bool {
+        self.body
+            .is_some_and(|body| tree.model_bounds(body).is_some())
+    }
+
+    pub fn halo_kind(&self) -> Kind {
+        match self.kind {
+            EntityKind::Door => Kind::Door,
+            _ if self.is_someone() => Kind::Creature,
+            _ => Kind::Thing,
+        }
+    }
+
+    pub fn is_someone(&self) -> bool {
         matches!(
             self.kind,
             EntityKind::Creature | EntityKind::Player | EntityKind::Generic
@@ -183,6 +249,37 @@ impl Actor {
         self.place(tree, scene, index);
         self.animate(tree, stepper, index);
         self.set_walls(tree, scene, index);
+        self.let_pass(tree, stepper.entity_passed_through(index));
+    }
+
+    /// Nobody stands in the leader's way: whoever would is gone through, and can be seen through meanwhile.
+    fn let_pass(&mut self, tree: &mut Tree, is_passed: bool) {
+        let rig = self.body.and_then(|body| tree.get_mut::<Rig>(body));
+        if let Some(rig) = rig.filter(|_| is_passed != self.is_passed) {
+            let (opacity, seconds) = if is_passed { PASSED } else { WHOLE };
+            rig.whole.fade(opacity, seconds);
+            self.is_passed = is_passed;
+        }
+    }
+
+    /// Leave the body, with all that is on it, to whoever asks for it. It stays where it is in the scene, on a node of its own.
+    pub fn leave_body(&mut self, tree: &mut Tree) -> Option<NodeId> {
+        let body = self.body.take()?;
+        let above = tree.parent(self.holder)?;
+        let place = tree.get::<Spatial>(self.holder)?.local;
+        let left = tree.spawn_3d(above, "what is left", place);
+        tree.reparent(body, left);
+        self.walls.clear();
+        self.wears = (String::new(), None);
+        self.model = None;
+        self.head = None;
+        self.gear = None;
+        self.face = None;
+        self.hands = [None, None];
+        self.body_clips = Driver::default();
+        self.head_clips = Driver::default();
+        self.is_passed = false;
+        Some(left)
     }
 
     /// Give the entity the body, the head and the weapons that it has now.
@@ -200,7 +297,7 @@ impl Actor {
         let picture = stepper.entity_body_texture(index);
         let wears = (
             name,
-            picture.and_then(|name| texture_file(&scene.play.cache_dir, &name)),
+            picture.and_then(|name| cloth_file(&scene.play.cache_dir, &name)),
         );
         if self.model.is_none() || wears != self.wears {
             // What it wore before is shown until the new clothes are there.
@@ -226,7 +323,13 @@ impl Actor {
                     AskedPicture::Never => None,
                 },
             };
-            self.put_on(tree, scene.lamps, model, wears, picture.as_ref());
+            self.put_on(
+                tree,
+                (&mut *scene.lamps, &scene.tiers),
+                model,
+                wears,
+                picture.as_ref(),
+            );
         }
         self.waits = false;
         let (Some(body), Some(model)) = (self.body, self.model.clone()) else {
@@ -245,7 +348,10 @@ impl Actor {
             );
             if self.head.as_ref().and_then(|head| head.node) != before {
                 self.head_clips = Driver::default();
+                // What it wore went with it.
+                self.gear = None;
             }
+            self.dress_head(tree, scene, index);
         }
         let shows = !stepper.entity_weapons_hidden(index)
             && !self
@@ -264,10 +370,55 @@ impl Actor {
         }
     }
 
+    /// Give the head the mask that it wears, and the face that goes with what its owner did.
+    fn dress_head(&mut self, tree: &mut Tree, scene: &mut Scene<'_>, index: usize) {
+        let stepper = &scene.play.stepper;
+        let head = self.head.as_ref();
+        let Some((name, node, model)) =
+            head.and_then(|head| Some((head.name.as_str(), head.node?, head.model.clone()?)))
+        else {
+            self.gear = None;
+            return;
+        };
+        let wears = stepper.entity_head_gear_model(index);
+        let hook = (node, &*model, "gogglehook");
+        self.waits |= hang(tree, scene.models, &mut self.gear, hook, wears.as_deref());
+        if let Some(gear) = self.gear.as_ref().and_then(|gear| gear.node) {
+            tree.set_visible(gear, !stepper.entity_head_gear_hidden(index));
+        }
+        let stage = stepper.dark_stage(index);
+        let face = (stage > 0)
+            .then(|| {
+                let looks = scene.play.audio.dark_looks();
+                let face = looks.head_texture(stepper.sheet_appearance(index)?, name, stage)?;
+                cloth_file(&scene.play.cache_dir, face)
+            })
+            .flatten();
+        let shown = self.face.as_ref().filter(|(head, _)| *head == node);
+        if shown.map(|(_, file)| file) == face.as_ref() {
+            return;
+        }
+        let picture = match &face {
+            None => None,
+            Some(file) => match scene.models.ask_picture(tree, file) {
+                AskedPicture::Wait => {
+                    self.waits = true;
+                    return;
+                }
+                AskedPicture::Here(picture) => Some(picture),
+                AskedPicture::Never => None,
+            },
+        };
+        if let Some(own) = model.main_picture {
+            tree.change_picture(node, own, picture.as_ref());
+        }
+        self.face = face.map(|file| (node, file));
+    }
+
     fn put_on(
         &mut self,
         tree: &mut Tree,
-        lamps: &mut Lamps,
+        (lamps, tiers): (&mut Lamps, &Tiers),
         model: Arc<AreaModel>,
         wears: (String, Option<PathBuf>),
         picture: Option<&SharedPicture>,
@@ -280,17 +431,41 @@ impl Actor {
                     .is_none_or(|worn| !Arc::ptr_eq(worn, &model))
                 {
                     tree.change_model(body, &model.model);
+                    model.dress(tree, body);
                 }
                 body
             }
-            None => tree.spawn_model(self.holder, &model.model, Transform::default()),
+            None => model.spawn(tree, self.holder, Transform::default()),
         };
-        set_layers(tree, body, if model.light_mapped { BAKED } else { ACTORS });
+        let whole = match (self.is_someone(), model.light_mapped) {
+            (true, _) => Some(PEOPLE),
+            (false, true) => None,
+            (false, false) => Some(THINGS),
+        };
+        if let Some(rig) = tree.get_mut::<Rig>(body)
+            && rig.whole.layers.is_none()
+        {
+            rig.whole.layers = whole;
+        }
+        if whole.is_none() {
+            set_layers(tree, body, &model, false);
+        }
+        if self.is_someone() {
+            lay_patch(tree, body, tiers);
+        }
         for own in &model.cloth {
             tree.change_picture(body, *own, picture);
         }
         if self.body.is_none() {
             lamps.add(tree, body, &model);
+        }
+        if self
+            .model
+            .as_ref()
+            .is_none_or(|worn| !Arc::ptr_eq(worn, &model))
+        {
+            let layers = if model.light_mapped { BAKED } else { ACTORS };
+            sprites::attach(tree, body, &model, layers);
         }
         self.body = Some(body);
         self.model = Some(model);
@@ -411,6 +586,7 @@ impl Actor {
                     clips::stride_rate(stepper.entity_stride_cycle(index), length, state.speed);
             }
             self.body_clips.drive(&mut rig.player, &wanted);
+            sprites::play_rest(rig, model);
         }
         if let Some((node, model)) = head
             && let Some(rig) = tree.get_mut::<Rig>(node)
@@ -420,6 +596,7 @@ impl Actor {
                 ..wanted(head_clip.as_deref(), &model)
             };
             self.head_clips.drive(&mut rig.player, &wanted);
+            sprites::play_rest(rig, &model);
         }
     }
 
@@ -465,6 +642,15 @@ impl Actor {
     }
 }
 
+/// The picture of clothes or of a face. Where a variation is missing, the first one takes its place.
+fn cloth_file(cache: &Path, name: &str) -> Option<PathBuf> {
+    texture_file(cache, name).or_else(|| {
+        let (own, variation) = name.split_at_checked(name.len().checked_sub(2)?)?;
+        let is_number = variation.bytes().all(|byte| byte.is_ascii_digit());
+        texture_file(cache, &format!("{own}01")).filter(|_| is_number)
+    })
+}
+
 /// Bring what hangs on a bone up to date. Returns whether it has to wait for a model.
 fn hang(
     tree: &mut Tree,
@@ -492,8 +678,11 @@ fn hang(
         Asked::Never => false,
         Asked::Here(own) => {
             if let Some(bone) = bone(tree, body, model, hook) {
-                let node = tree.spawn_model(bone, &own.model, Transform::default());
-                set_layers(tree, node, ACTORS);
+                let node = own.spawn(tree, bone, Transform::default());
+                sprites::attach(tree, node, &own, ACTORS);
+                if let Some(rig) = tree.get_mut::<Rig>(node) {
+                    sprites::play_rest(rig, &own);
+                }
                 worn.node = Some(node);
                 worn.model = Some(own);
             }

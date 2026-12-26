@@ -4,18 +4,45 @@
 use cotoroid_frontend::lighting::{decode_colour, mm_to_m};
 use cotoroid_protocol::AreaLightingView;
 use glam::{EulerRot, Quat, Vec3};
+use siloxide::asset::{ImageData, ImageFormat, ImageShape, Transform};
 use siloxide::prelude::*;
 use siloxide::render::{
-    Adjustments, Environment, Fog, FogKind, Glow, GlowBlend, Light, LightKind, Ssao, Tonemap,
+    Adjustments, Environment, Fog, FogKind, Glow, GlowBlend, Light, LightKind, Shadow, Ssao, Ssil,
+    Ssr, Tonemap,
 };
-use siloxide::world::{LampKind, LampLimits, LampWeight};
+use siloxide::world::{LampKind, LampWeight, SharedPicture};
 
 use super::models::{AreaModel, Lamp};
+use super::room_light;
+use super::shadows::Caster;
+use super::tiers::{Level, Tiers};
 
-/// Rooms whose light is in light maps.
+// What lights a surface. A mesh can be on several of these layers.
+
+/// Surfaces whose light is in light maps.
 pub const BAKED: u32 = 1;
-/// Everything else.
+/// What the lamps shine on that only light who moves.
 pub const ACTORS: u32 = 2;
+/// The ground of an area without light maps, under its suns.
+pub const SUNLIT: u32 = 4;
+/// Rooms with light maps, which show the shadows of people.
+pub const SHADED: u32 = 8;
+/// People throw shadows on those.
+pub const CASTERS: u32 = 16;
+/// The light that keeps everything that has no light map from looking flat, and the part of it that is left for those who take
+/// the light of their room.
+const FILLED: u32 = 32;
+const HALF_FILLED: u32 = 64;
+
+/// Things without a light map.
+pub const THINGS: u32 = ACTORS | FILLED;
+/// People, and people who take the light of their room.
+pub const PEOPLE: u32 = ACTORS | FILLED | CASTERS;
+pub const PEOPLE_IN_ROOMS: u32 = ACTORS | HALF_FILLED | CASTERS;
+
+/// How bright light maps are shown: with today's tone curve and as they are.
+pub const GAIN: f32 = 1.1;
+const CLASSIC_GAIN: f32 = 1.0;
 
 /// Where the area's own sun is.
 const SUN: Vec3 = Vec3::new(0.3, 0.71, -0.64);
@@ -26,20 +53,14 @@ const DEFAULT_BACKGROUND: Vec3 = Vec3::new(0.03, 0.035, 0.05);
 const FILL: Vec3 = Vec3::new(1.0, 0.97, 0.92);
 const FILL_ENERGY: f32 = 0.5;
 
-/// How many lamps are lit at once.
-const BUDGET: usize = 20;
-/// How many of them are kept for lamps that only light who moves, and how many effects may have.
-const FOR_ACTORS: usize = 12;
-const FOR_EFFECTS: usize = 8;
 /// Lamps that begin further away than this from the camera are out.
 const MAX_DISTANCE: f32 = 45.0;
-const FADE: f32 = 0.25;
 /// How often it is worked out who stands in the light of which lamp, in seconds.
 const CHOOSE_EVERY: f32 = 0.1;
 /// Someone's middle, for whom a lamp is chosen.
 const ACTOR_MIDDLE: f32 = 1.1;
-const ACTOR_LAMP_DECAY: f32 = 0.35;
-const MAX_MULTIPLIER: f32 = 3.0;
+pub const ACTOR_LAMP_DECAY: f32 = 0.35;
+pub const MAX_MULTIPLIER: f32 = 3.0;
 
 /// A colour of an area file, from 0 to 1 as it is stored.
 #[must_use]
@@ -60,12 +81,22 @@ pub fn linear(color: Vec3) -> Vec3 {
     Vec3::new(curve(color.x), curve(color.y), curve(color.z))
 }
 
-/// The surroundings that an area asks for.
+/// How bright a linear colour looks.
 #[must_use]
-pub fn environment(area: &AreaLightingView) -> Environment {
-    let ambient = stored(area.dynamic_ambient)
-        .unwrap_or(DEFAULT_AMBIENT)
-        .max(Vec3::splat(AMBIENT_FLOOR));
+pub fn luminance(color: Vec3) -> f32 {
+    color.dot(Vec3::new(0.2126, 0.7152, 0.0722))
+}
+
+/// The ambient light of an area on who moves, as it is stored. `suns` is what its suns add.
+#[must_use]
+pub fn ambient(area: &AreaLightingView, suns: Vec3) -> Vec3 {
+    let own = stored(area.dynamic_ambient).unwrap_or(DEFAULT_AMBIENT);
+    (own + suns).max(Vec3::splat(AMBIENT_FLOOR))
+}
+
+/// The surroundings that an area asks for. `suns` is what its suns add to the ambient light.
+#[must_use]
+pub fn environment(area: &AreaLightingView, suns: Vec3, tiers: &Tiers) -> Environment {
     let fog = (area.fog_on && area.fog_far_mm > 0).then(|| {
         let begin = mm_to_m(area.fog_near_mm).max(0.0);
         let end = mm_to_m(area.fog_far_mm).max(begin + 0.5);
@@ -86,9 +117,11 @@ pub fn environment(area: &AreaLightingView) -> Environment {
     Environment {
         // Through a gap in a room one sees more fog.
         background: fog.map_or(linear(DEFAULT_BACKGROUND), |fog| fog.color),
-        ambient: linear(ambient),
+        ambient: linear(ambient(area, suns)),
+        // The shadows of people take a share of the baked light, and leave the rest.
+        baked_shade: Some(Vec3::ZERO),
         fog,
-        ssao: Some(Ssao {
+        ssao: tiers.at_least(Level::Fast).then(|| Ssao {
             radius: 1.2,
             intensity: 2.0,
             power: 1.6,
@@ -97,18 +130,29 @@ pub fn environment(area: &AreaLightingView) -> Environment {
             ao_channel_affect: 0.0,
             ..Ssao::default()
         }),
-        glow: Some(Glow {
+        // For the polished and the wet.
+        ssr: (tiers.surfaces() >= 4).then(Ssr::default),
+        ssil: tiers.at_least(Level::Ultra).then(|| Ssil {
+            radius: 4.0,
+            intensity: 0.8,
+            ..Ssil::default()
+        }),
+        glow: tiers.at_least(Level::Low).then(|| Glow {
             intensity: 0.55,
             bloom: 0.04,
             threshold: 0.95,
             blend: GlowBlend::Screen,
             ..Glow::default()
         }),
-        tonemap: Tonemap::Agx {
-            white: 16.29,
-            contrast: 1.1,
+        tonemap: if tiers.is_classic {
+            Tonemap::Linear
+        } else {
+            Tonemap::Agx {
+                white: 16.29,
+                contrast: 1.1,
+            }
         },
-        adjustments: Some(Adjustments {
+        adjustments: (!tiers.is_classic).then(|| Adjustments {
             saturation: 1.08,
             ..Adjustments::default()
         }),
@@ -116,8 +160,24 @@ pub fn environment(area: &AreaLightingView) -> Environment {
     }
 }
 
-/// Tell the light-map shader about the sun of an area.
-pub fn set_sun(tree: &mut Tree, area: &AreaLightingView) -> Result<(), BoxError> {
+/// A picture that raises every value to a power, for [`Adjustments::correction`].
+pub fn curve(tree: &mut Tree, power: f32) -> Result<SharedPicture, BoxError> {
+    let values = (0..=255_u8).flat_map(|index| {
+        let value = (f32::from(index) / 255.0).powf(power) * 255.0;
+        [value as u8, value as u8, value as u8, 255]
+    });
+    let pixels = values.collect();
+    let image = ImageData::new(256, 1, ImageShape::Flat, ImageFormat::Rgba8, 1, pixels)?;
+    Ok(tree.share_picture(&image)?)
+}
+
+/// Tell the shader of surfaces about the light of an area, and how much of its features to show.
+pub fn set_surfaces(
+    tree: &mut Tree,
+    area: &AreaLightingView,
+    tiers: &Tiers,
+    has_sky: bool,
+) -> Result<(), BoxError> {
     let renderer = tree.renderer()?;
     renderer.set_global(
         "sun_ambient",
@@ -128,42 +188,69 @@ pub fn set_sun(tree: &mut Tree, area: &AreaLightingView) -> Result<(), BoxError>
         stored(area.sun_diffuse).unwrap_or(Vec3::ZERO),
     )?;
     renderer.set_global("sun_direction", SUN.normalize())?;
+    let gain = if tiers.is_classic { CLASSIC_GAIN } else { GAIN };
+    renderer.set_global("light_gain", gain)?;
+    renderer.set_global("surface_level", f32::from(tiers.surfaces()))?;
+    renderer.set_global("effects_level", f32::from(tiers.level as u8))?;
+    let around = linear(ambient(area, Vec3::ZERO));
+    renderer.set_global("around_light", around.element_sum() / 3.0)?;
+    renderer.set_global("has_sky", f32::from(u8::from(has_sky)))?;
     Ok(())
 }
 
-/// The light that keeps actors from looking flat.
-pub fn add_fill(tree: &mut Tree, parent: NodeId) -> NodeId {
-    let node = tree.spawn_3d(
-        parent,
-        "fill",
-        siloxide::asset::Transform {
-            rotation: Quat::from_euler(
-                EulerRot::YXZ,
-                35_f32.to_radians(),
-                -58_f32.to_radians(),
-                0.0,
-            ),
-            ..Default::default()
-        },
-    );
-    let light = Light {
-        layers: ACTORS,
-        specular: 0.0,
-        ..Light::directional(Vec3::NEG_Z, linear(FILL), FILL_ENERGY)
-    };
-    tree.insert(node, Light3d(light));
-    node
+/// The light that keeps people and things from looking flat.
+#[derive(Debug, Clone, Copy)]
+pub struct Fill {
+    whole: NodeId,
+    /// For those who take the light of their room. The other half of it comes from there.
+    half: NodeId,
 }
 
-/// How many lamps shine at once. The look of the game is made for the few that matter.
-#[must_use]
-pub fn limits() -> LampLimits {
-    LampLimits {
-        lit: BUDGET,
-        for_characters: FOR_ACTORS,
-        effects: FOR_EFFECTS,
-        seconds: FADE,
-        ..LampLimits::default()
+fn fill_turn() -> Quat {
+    Quat::from_euler(
+        EulerRot::YXZ,
+        35_f32.to_radians(),
+        -58_f32.to_radians(),
+        0.0,
+    )
+}
+
+impl Fill {
+    pub fn add(tree: &mut Tree, parent: NodeId) -> Self {
+        let mut add = |name: &str, layers: u32| {
+            let place = Transform {
+                rotation: fill_turn(),
+                ..Transform::IDENTITY
+            };
+            let node = tree.spawn_3d(parent, name, place);
+            let light = Light {
+                layers,
+                specular: 0.0,
+                ..Light::directional(Vec3::NEG_Z, linear(FILL), FILL_ENERGY)
+            };
+            tree.insert(node, Light3d(light));
+            node
+        };
+        Self {
+            whole: add("fill", FILLED),
+            half: add("half fill", HALF_FILLED),
+        }
+    }
+
+    /// `share` is what is left of it beside the suns.
+    pub fn set(&self, tree: &mut Tree, share: f32, tiers: &Tiers) {
+        for (node, part) in [(self.whole, 1.0), (self.half, room_light::KEPT)] {
+            if let Some(Light3d(light)) = tree.get_mut(node) {
+                light.energy = FILL_ENERGY * share * part;
+                light.visible = !tiers.is_classic;
+            }
+        }
+    }
+
+    /// All of it, linear, and where it comes from.
+    #[must_use]
+    pub fn whole(share: f32) -> (Vec3, Vec3) {
+        (linear(FILL) * FILL_ENERGY * share, fill_turn() * Vec3::Z)
     }
 }
 
@@ -171,79 +258,160 @@ pub fn limits() -> LampLimits {
 #[derive(Debug, Default)]
 pub struct Lamps {
     placed: Vec<(NodeId, Lamp)>,
+    /// Those that only make the ambient light around them brighter.
+    ambient: Vec<(NodeId, Lamp)>,
+    /// Those that throw shadows, with how far they reach.
+    casters: Vec<(NodeId, f32)>,
     until_choice: f32,
 }
 
+/// What [`put_up`] did.
+#[derive(Debug, Default)]
+pub struct PutUp {
+    /// Lamps that only light who moves, because their light on the rooms is in the light maps.
+    pub for_actors: Vec<(NodeId, Lamp)>,
+    /// The places of lamps that only add to the ambient light of whoever is near.
+    pub ambient: Vec<(NodeId, Lamp)>,
+    pub casters: Vec<(NodeId, f32)>,
+}
+
 /// The original's light at a distance from a lamp.
-fn original_strength(distance: f32, radius: f32) -> f32 {
+#[must_use]
+pub fn original_strength(distance: f32, radius: f32) -> f32 {
     let radius = radius.max(0.1);
     1.0 / (1.0 + 9.0 * distance * distance / (2.0 * radius * radius))
 }
 
 /// The energy with which a lamp here is as bright as in the original at half its radius.
-fn fitted_energy(radius: f32, multiplier: f32) -> f32 {
+#[must_use]
+pub fn fitted_energy(radius: f32, multiplier: f32) -> f32 {
     let radius = radius.max(0.1);
     let at_half = (1.0 - 0.5_f32.powi(4)).powi(2) * (radius * 0.5).powf(-ACTOR_LAMP_DECAY);
     original_strength(radius * 0.5, radius) / at_half * multiplier.min(MAX_MULTIPLIER)
 }
 
+/// How bright a lamp is drawn.
+#[must_use]
+pub fn energy(lamp: &Lamp, light_mapped: bool) -> f32 {
+    let multiplier = lamp.multiplier.max(0.0);
+    match (lamp.ambient_only, light_mapped) {
+        (true, _) => multiplier * 0.5,
+        (false, true) => fitted_energy(lamp.radius, multiplier),
+        (false, false) => multiplier,
+    }
+}
+
+/// Put up the lamps of a model that is in the scene.
+pub fn put_up(tree: &mut Tree, node: NodeId, model: &AreaModel, kind: LampKind) -> PutUp {
+    let mut out = PutUp::default();
+    for (bone, lamp) in &model.lamps {
+        // What it does to the rooms is in their light maps.
+        if model.light_mapped && !lamp.lights_actors() {
+            continue;
+        }
+        // It is on the bone itself, where clips look for what they change.
+        let Some(node) = tree.bone_node(node, bone) else {
+            continue;
+        };
+        if model.light_mapped && lamp.ambient_only {
+            out.ambient.push((node, lamp.clone()));
+            continue;
+        }
+        if lamp.has_shadow() {
+            out.casters.push((node, lamp.radius));
+        }
+        let (decay, specular) = match (lamp.ambient_only, model.light_mapped) {
+            (true, _) => (0.8, 0.0),
+            (false, true) => (ACTOR_LAMP_DECAY, 0.5),
+            (false, false) => (1.4, 0.5),
+        };
+        let shape = LightKind::Omni {
+            position: Vec3::ZERO,
+            range: lamp.radius,
+            decay,
+            size: 0.0,
+        };
+        let light = Light {
+            kind: shape,
+            specular,
+            layers: if model.light_mapped {
+                ACTORS
+            } else {
+                ACTORS | BAKED
+            },
+            shadow: lamp.has_shadow().then(|| Shadow {
+                bias: 0.05,
+                ..Shadow::default()
+            }),
+            fade: Some((MAX_DISTANCE - 5.0 + lamp.radius, 5.0)),
+            ..Light::omni(
+                Vec3::ZERO,
+                lamp.radius,
+                linear(Vec3::from(lamp.color)),
+                energy(lamp, model.light_mapped),
+            )
+        };
+        tree.insert(node, Light3d(light));
+        if model.light_mapped && !lamp.ambient_only {
+            let weight = LampWeight {
+                importance: 0.0,
+                kind: LampKind::Character,
+            };
+            tree.insert(node, weight);
+            out.for_actors.push((node, lamp.clone()));
+        } else if kind == LampKind::Effect {
+            let weight = LampWeight {
+                importance: importance(lamp, 0.0),
+                kind,
+            };
+            tree.insert(node, weight);
+        }
+    }
+    out
+}
+
 impl Lamps {
     /// Put up the lamps of a model that is in the scene.
     pub fn add(&mut self, tree: &mut Tree, node: NodeId, model: &AreaModel) {
-        for (bone, lamp) in &model.lamps {
-            // What it does to the rooms is in their light maps.
-            if model.light_mapped && !lamp.lights_actors() {
-                continue;
-            }
-            let Some(parent) = tree.bone_node(node, bone) else {
-                continue;
-            };
-            let multiplier = lamp.multiplier.max(0.0);
-            let (energy, decay, specular) = if lamp.ambient_only {
-                (multiplier * 0.5, 0.8, 0.0)
-            } else if model.light_mapped {
-                (
-                    fitted_energy(lamp.radius, multiplier),
-                    ACTOR_LAMP_DECAY,
-                    0.5,
-                )
-            } else {
-                (multiplier, 1.4, 0.5)
-            };
-            let kind = LightKind::Omni {
-                position: Vec3::ZERO,
-                range: lamp.radius,
-                decay,
-                size: 0.0,
-            };
-            let light = Light {
-                kind,
-                specular,
-                layers: if model.light_mapped {
-                    ACTORS
-                } else {
-                    ACTORS | BAKED
-                },
-                fade: Some((MAX_DISTANCE - 5.0 + lamp.radius, 5.0)),
-                ..Light::omni(
-                    Vec3::ZERO,
-                    lamp.radius,
-                    linear(Vec3::from(lamp.color)),
-                    energy,
-                )
-            };
-            let node = tree.spawn_3d(parent, "lamp", siloxide::asset::Transform::default());
-            tree.insert(node, Light3d(light));
-            if model.light_mapped && !lamp.ambient_only {
-                let weight = LampWeight {
-                    importance: 0.0,
-                    kind: LampKind::Character,
-                };
-                tree.insert(node, weight);
-                self.placed.push((node, lamp.clone()));
-            }
-        }
+        let own = put_up(tree, node, model, LampKind::default());
+        self.placed.extend(own.for_actors);
+        self.ambient.extend(own.ambient);
+        self.casters.extend(own.casters);
         self.until_choice = 0.0;
+    }
+
+    /// The lamps that can throw someone's shadow now.
+    #[must_use]
+    pub fn casters(&self, tree: &Tree) -> Vec<Caster> {
+        let shown = self
+            .casters
+            .iter()
+            .filter(|(node, _)| tree.contains(*node) && tree.is_shown(*node));
+        let casters = shown.map(|(node, range)| Caster {
+            node: *node,
+            at: tree.global_transform(*node).translation.into(),
+            range: *range,
+        });
+        casters.collect()
+    }
+
+    /// What lamps add to the ambient light at a place, as it is stored.
+    #[must_use]
+    pub fn ambient_at(&self, tree: &Tree, at: Vec3) -> Vec3 {
+        let shown = self
+            .ambient
+            .iter()
+            .filter(|(node, _)| tree.contains(*node) && tree.is_shown(*node));
+        let light = shown.map(|(node, lamp)| {
+            let place = Vec3::from(tree.global_transform(*node).translation);
+            let distance = place.distance(at);
+            if distance > lamp.radius {
+                return Vec3::ZERO;
+            }
+            let strength = lamp.multiplier.max(0.0) * original_strength(distance, lamp.radius);
+            Vec3::from(lamp.color) * strength
+        });
+        light.sum()
     }
 
     /// The lamps for actors go by who stands in their light, and not only by where the camera is.
@@ -254,6 +422,8 @@ impl Lamps {
         }
         self.until_choice = CHOOSE_EVERY;
         self.placed.retain(|(node, _)| tree.contains(*node));
+        self.ambient.retain(|(node, _)| tree.contains(*node));
+        self.casters.retain(|(node, _)| tree.contains(*node));
         for (node, lamp) in &self.placed {
             let place = Vec3::from(tree.global_transform(*node).translation);
             let middles = actors.iter().map(|actor| *actor + Vec3::Y * ACTOR_MIDDLE);
@@ -309,7 +479,7 @@ mod tests {
             fog_color: Some(0x0080_8080),
             ..Default::default()
         };
-        let environment = environment(&area);
+        let environment = environment(&area, Vec3::ZERO, &Tiers::default());
         let fog = environment.fog.expect("it is on");
         assert_eq!(fog.color, environment.background);
         assert_eq!(
@@ -327,11 +497,11 @@ mod tests {
     }
 
     fn environment_ambient(color: Option<u32>) -> Vec3 {
-        environment(&AreaLightingView {
+        let area = AreaLightingView {
             dynamic_ambient: color,
             ..Default::default()
-        })
-        .ambient
+        };
+        environment(&area, Vec3::ZERO, &Tiers::default()).ambient
     }
 
     #[test]

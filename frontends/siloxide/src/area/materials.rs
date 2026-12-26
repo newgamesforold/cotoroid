@@ -4,13 +4,19 @@
 //! What the converter writes is described in ADR-0004: the light map is in the place of glTF's occlusion texture,
 //! and what glTF has no word for is under `extras.kotor`.
 
-use serde::Deserialize;
-use siloxide::asset::{AlphaMode as FileAlpha, ModelMaterial};
-use siloxide::gpu::{Cull, TextureId};
-use siloxide::render::{AlphaMode, BlendMode, Material, RenderError, SurfaceShader};
-use siloxide::world::{ModelTextures, standard_material};
+use std::collections::BTreeMap;
 
-const ROOM: &str = include_str!("room.wgsl");
+use serde::Deserialize;
+use siloxide::asset::{AlphaMode as FileAlpha, ImageData, ModelMaterial, TextureUse};
+use siloxide::gpu::{Cull, TextureId};
+use siloxide::prelude::*;
+use siloxide::render::{AlphaMode, BlendMode, DepthWrite, Material, RenderError, SurfaceShader};
+use siloxide::world::{ModelTextures, SharedPicture, standard_material};
+
+use super::relief;
+use super::surfaces::{Around, Features, Kind};
+
+const SURFACE: &str = include_str!("surface.wgsl");
 
 /// What the converter says about a material beyond glTF.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -50,106 +56,230 @@ pub fn is_light_mapped(material: &ModelMaterial) -> bool {
         && (material.occlusion_texture.is_some() || notes.lightmap_missing)
 }
 
+/// What a surface is made of beside the pictures that its model names.
+#[derive(Debug, Clone, Default)]
+pub struct Extra {
+    pub features: Features,
+    /// What it reflects.
+    pub around: Option<ImageData>,
+    pub relief: Option<ImageData>,
+}
+
 /// Makes materials.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Materials {
-    /// The shader for light maps: opaque, cut out and blended, each with the light map on the second and on the first
-    /// coordinates.
-    room: [[SurfaceShader; 2]; 3],
+    shaders: BTreeMap<Vec<&'static str>, SurfaceShader>,
+    /// The waves of water, once there is some.
+    waves: Option<[SharedPicture; 2]>,
+}
+
+/// The same on the GPU. It has to be kept as long as the material.
+#[derive(Debug, Clone, Default)]
+pub struct Ready {
+    features: Features,
+    around: Option<SharedPicture>,
+    relief: Option<SharedPicture>,
+    waves: Option<[SharedPicture; 2]>,
 }
 
 impl Materials {
     pub fn new() -> Result<Self, RenderError> {
-        let shader = |first: Option<&str>, second: Option<&str>| {
-            let defines: Vec<&str> = [first, second].into_iter().flatten().collect();
-            SurfaceShader::with_options("room.wgsl", ROOM, &[], &defines)
+        let mut made = Self {
+            shaders: BTreeMap::new(),
+            waves: None,
         };
-        let both = |define| {
-            Ok::<_, RenderError>([
-                shader(define, None)?,
-                shader(define, Some("LIGHT_ON_FIRST_UV"))?,
-            ])
+        // Most rooms are made of these.
+        for defines in [vec!["LIGHT_MAP"], vec!["LIGHT_MAP", "CUT"]] {
+            made.shader(defines)?;
+        }
+        Ok(made)
+    }
+
+    fn shader(&mut self, defines: Vec<&'static str>) -> Result<SurfaceShader, RenderError> {
+        if let Some(known) = self.shaders.get(&defines) {
+            return Ok(known.clone());
+        }
+        let shader = SurfaceShader::with_options("surface.wgsl", SURFACE, &[], &defines)?;
+        self.shaders.insert(defines, shader.clone());
+        Ok(shader)
+    }
+
+    /// Bring the pictures of a surface to the GPU.
+    pub fn bring(&mut self, tree: &mut Tree, extra: Extra) -> Result<Ready, BoxError> {
+        let mut share =
+            |image: Option<ImageData>| image.map(|image| tree.share_picture(&image)).transpose();
+        let (around, relief) = (share(extra.around)?, share(extra.relief)?);
+        let waves = match extra.features.kind {
+            Kind::Water => Some(self.waves(tree)?),
+            _ => None,
         };
-        Ok(Self {
-            room: [both(None)?, both(Some("CUT"))?, both(Some("BLEND"))?],
+        Ok(Ready {
+            features: extra.features,
+            around,
+            relief,
+            waves,
         })
     }
 
     /// `fogged` is whether the model it is for disappears in fog.
-    #[must_use]
     pub fn make(
-        &self,
+        &mut self,
         material: &ModelMaterial,
         textures: &ModelTextures,
+        extra: &Ready,
         fogged: bool,
     ) -> Material {
-        if is_light_mapped(material) {
-            match self.light_mapped(material, textures, fogged) {
+        let has_picture = material.base_color_texture.is_some();
+        if is_light_mapped(material) || has_picture && extra.features.any() {
+            match self.surface(material, textures, extra, fogged) {
                 Ok(made) => return made,
                 Err(error) => log::warn!(
-                    "the material {} is shown without its light map: {error}",
+                    "the material {} is shown without its light map and the like: {error}",
                     material.name
                 ),
             }
         }
-        let mut standard = standard_material(material, textures);
-        // The texture there is a light map, whatever glTF says.
-        standard.ao_map = None;
-        standard.state.fog = fogged;
-        standard.state.specular = false;
-        standard.state.lambert = true;
-        if is_glow(material) {
-            standard.state.unshaded = true;
-            standard.state.blend = BlendMode::Add;
-            standard.state.fog = false;
-        }
-        match material.alpha {
-            FileAlpha::Mask(_) => {
-                standard.state.alpha = AlphaMode::Coverage;
-                standard.alpha_edge = 0.3;
-            }
-            // Hair and the like: its solid parts must hide what is behind them.
-            FileAlpha::Blend if !is_glow(material) && !material.double_sided => {
-                standard.state.alpha = AlphaMode::DepthPrepass;
-            }
-            FileAlpha::Blend | FileAlpha::Opaque => {}
-        }
-        standard.into()
+        standard(material, textures, fogged)
     }
 
-    fn light_mapped(
-        &self,
+    fn waves(&mut self, tree: &mut Tree) -> Result<[SharedPicture; 2], BoxError> {
+        if let Some(waves) = &self.waves {
+            return Ok(waves.clone());
+        }
+        let first = tree.share_picture(&relief::waves(false)?)?;
+        let second = tree.share_picture(&relief::waves(true)?)?;
+        Ok(self.waves.insert([first, second]).clone())
+    }
+
+    fn surface(
+        &mut self,
         material: &ModelMaterial,
         textures: &ModelTextures,
+        extra: &Ready,
         fogged: bool,
     ) -> Result<Material, RenderError> {
-        let kind = match material.alpha {
-            FileAlpha::Opaque => 0,
-            FileAlpha::Mask(_) => 1,
-            FileAlpha::Blend => 2,
-        };
+        let features = &extra.features;
+        let kind = features.kind;
+        let is_glow = is_glow(material);
+        let is_lit = !is_glow && kind != Kind::Sky;
+        let is_mapped = is_lit && is_light_mapped(material);
         let light_map = material.occlusion_texture;
-        let on_first = light_map.is_some_and(|usage| usage.uv == 0);
-        let shader = &self.room[kind][usize::from(on_first)];
-        // Without its light map a surface is dark. With the light of the actors it would shine in a dark room.
-        let light = light_map.and_then(|usage| textures.get(usage.texture));
-        let picture = material
-            .base_color_texture
-            .and_then(|usage| textures.get(usage.texture));
-        let mut made = Material::new(shader)
+        let is_water = kind == Kind::Water;
+        let is_blended = material.alpha == FileAlpha::Blend;
+        let around = match (&features.around, &extra.around) {
+            (None, _) => None,
+            (Some(Around::Cube(_)), Some(_)) => Some("ENV_CUBE"),
+            (Some(Around::Ball(_)), Some(_)) => Some("ENV_BALL"),
+            _ => Some("ENV_SKY"),
+        };
+        let own = [
+            (is_mapped, "LIGHT_MAP"),
+            (
+                is_mapped && light_map.is_some_and(|usage| usage.uv == 0),
+                "LIGHT_ON_FIRST_UV",
+            ),
+            (
+                is_lit && matches!(material.alpha, FileAlpha::Mask(_)),
+                "CUT",
+            ),
+            (is_lit && is_blended && !is_water, "BLEND"),
+            (features.alpha_is_mask && !is_water, "MASK"),
+            (is_glow, "GLOW"),
+            (kind == Kind::Sky, "SKY"),
+            (kind == Kind::Sky && features.is_once, "CLAMP"),
+            (kind == Kind::ForceField, "FIELD"),
+            (is_water, "WATER"),
+            (kind == Kind::Decal, "DECAL"),
+            (features.cycle.is_some(), "CYCLE"),
+            (features.scrolls && features.cycle.is_none(), "SCROLL"),
+            (features.is_keyed, "KEYED"),
+            (extra.relief.is_some(), "RELIEF"),
+        ];
+        let own = own.into_iter().filter_map(|(is, name)| is.then_some(name));
+        let shader = self.shader(own.chain(around).collect())?;
+        let id = |usage: Option<TextureUse>| textures.get(usage?.texture).map(|(id, _)| id);
+        let mut made = Material::new(&shader)
             .with("tint", material.base_color)?
-            .with("picture", picture.map_or(TextureId::WHITE, |(id, _)| id))?;
-        if let Some((light, _)) = light {
+            .with(
+                "picture",
+                id(material.base_color_texture).unwrap_or(TextureId::WHITE),
+            )?
+            .with("roughness", material.roughness)?
+            .with("metallic", material.metallic)?;
+        // Without its light map a surface is dark. With the light of the actors it would shine in a dark room.
+        if let Some(light) = id(light_map).filter(|_| is_mapped) {
             made.set("light_map", light)?;
         }
-        if let FileAlpha::Mask(threshold) = material.alpha {
+        for (name, picture) in [("surroundings", &extra.around), ("relief", &extra.relief)] {
+            if let Some(picture) = picture {
+                made.set(name, picture.id())?;
+            }
+        }
+        if let Some(cycle) = features.cycle {
+            made.set("cycle", cycle)?;
+        }
+        if is_water {
+            made.set("water_alpha", features.water_alpha)?;
+            if let Some([first, second]) = &extra.waves {
+                made.set("waves_a", first.id())?;
+                made.set("waves_b", second.id())?;
+            }
+            made.state.alpha = AlphaMode::Blend;
+            made.state.depth_write = DepthWrite::Always;
+            made.state.cull = Cull::None;
+            // Whatever lies under it shows through it, and is drawn first.
+            made.priority = 1;
+        } else if is_glow {
+            made.state.alpha = AlphaMode::Blend;
+            made.state.blend = BlendMode::Add;
+            made.state.unshaded = true;
+        } else if let FileAlpha::Mask(threshold) = material.alpha {
             made.set("cut", threshold)?;
             made.state.alpha = AlphaMode::Coverage;
+        } else if is_blended && kind != Kind::Decal {
+            // Hair and the like: its solid parts must hide what is behind them. What only has a mask is as solid everywhere.
+            made.state.alpha = AlphaMode::DepthPrepass;
+            if features.alpha_is_mask {
+                made.state.alpha = AlphaMode::Blend;
+                made.state.depth_write = DepthWrite::Always;
+            }
+        } else if is_blended {
+            made.state.alpha = AlphaMode::Blend;
         }
+        made.state.unshaded |= kind == Kind::Sky;
+        made.state.specular = is_lit && (is_water || around == Some("ENV_SKY"));
+        made.state.ambient = !is_mapped && !is_water;
         if material.double_sided {
             made.state.cull = Cull::None;
         }
-        made.state.fog = fogged;
+        made.state.fog = fogged && !is_glow;
         Ok(made)
     }
+}
+
+/// A plain surface under the lamps.
+fn standard(material: &ModelMaterial, textures: &ModelTextures, fogged: bool) -> Material {
+    let mut standard = standard_material(material, textures);
+    // The texture there is a light map, whatever glTF says.
+    standard.ao_map = None;
+    standard.state.fog = fogged;
+    standard.state.specular = false;
+    standard.state.lambert = true;
+    if is_glow(material) {
+        standard.state.unshaded = true;
+        standard.state.blend = BlendMode::Add;
+        standard.state.fog = false;
+    }
+    match material.alpha {
+        FileAlpha::Mask(_) => {
+            standard.state.alpha = AlphaMode::Coverage;
+            standard.alpha_edge = 0.3;
+        }
+        // Hair and the like: its solid parts must hide what is behind them.
+        FileAlpha::Blend if !is_glow(material) && !material.double_sided => {
+            standard.state.alpha = AlphaMode::DepthPrepass;
+        }
+        FileAlpha::Blend | FileAlpha::Opaque => {}
+    }
+    standard.into()
 }
