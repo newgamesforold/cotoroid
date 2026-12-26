@@ -69,7 +69,7 @@ pub fn release(scene: &mut Scene<'_>, power: &Power) {
             let seconds = (radius / 40.0).max(CROSSES);
             scene.ground(power, at, radius);
             scene.wall(at, radius, seconds, 1.1);
-            scene.bend(at + Vec3::Y * 0.9, [0.3, radius.min(5.0)], seconds, 0.03);
+            scene.bend(at + Vec3::Y * 0.9, [0.3, radius.min(5.0)], seconds, 0.018);
             let skirt = Ring {
                 color: DUST,
                 alpha: 0.55,
