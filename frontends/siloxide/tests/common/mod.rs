@@ -148,6 +148,11 @@ impl Content {
         })
     }
 
+    /// The module with some more files.
+    pub fn of_module_with(more: Vec<(String, Vec<u8>)>) -> Result<Self, BoxError> {
+        Self::of(module_files().into_iter().chain(more).collect(), None)
+    }
+
     /// A module of the core's own tests with models that can be seen, and with pictures of its own.
     pub fn furnished(
         files: Vec<(String, Vec<u8>)>,

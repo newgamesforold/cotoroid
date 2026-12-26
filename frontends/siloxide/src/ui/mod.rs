@@ -233,6 +233,11 @@ pub fn member(tree: &Tree) -> Option<EntityId> {
     chosen.filter(is_here).or_else(|| play.stepper.leader_id())
 }
 
+/// Whether the page is about one of the party.
+fn has_member(shown: Shown) -> bool {
+    matches!(shown, Shown::Page(Page::Inventory | Page::Character))
+}
+
 /// Show the things of the next one in the party, or of the one before.
 fn next_member(tree: &mut Tree, by: isize) {
     let now = member(tree);
@@ -306,6 +311,29 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
 struct Interface;
 
 impl Behavior for Interface {
+    fn input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
+        // Tab would otherwise lead from one widget to the next. With Shift it goes back.
+        let mut plain = event.clone();
+        let mut by = 1;
+        if let InputEvent::Key { modifiers, .. } = &mut plain
+            && std::mem::take(&mut modifiers.shift)
+        {
+            by = -1;
+        }
+        let input = tree.resource::<Input>();
+        let Some(turn) = input.and_then(|input| input.actions.matches("next_party_member", &plain))
+        else {
+            return false;
+        };
+        if !has_member(shown(tree)) {
+            return false;
+        }
+        if turn.pressed && !turn.repeat {
+            next_member(tree, by);
+        }
+        true
+    }
+
     fn process(&mut self, tree: &mut Tree, _: NodeId, delta: f32) {
         saves::finish(tree);
         level_up::finish(tree);
@@ -343,14 +371,11 @@ impl Behavior for Interface {
         let digit =
             (0..hud::bar::SLOTS).find(|place| input.actions.pressed(&crate::keys::slot(*place)));
         let pressed = |name| input.actions.pressed(name);
-        let turns = isize::from(pressed("next_party_member"))
-            - isize::from(pressed("inventory_prev_member"));
+        let goes_back = pressed("inventory_prev_member");
         let tabs =
             isize::from(pressed("inventory_next_tab")) - isize::from(pressed("inventory_prev_tab"));
         match shown {
-            Shown::Page(Page::Inventory | Page::Character) if turns != 0 => {
-                next_member(tree, turns)
-            }
+            shown if goes_back && has_member(shown) => next_member(tree, -1),
             Shown::Page(Page::Inventory) if tabs != 0 => inventory::step_tab(tree, tabs),
             // What was to be used on someone is put down first.
             Shown::World if closes && hud::fight::disarm(tree) => {}

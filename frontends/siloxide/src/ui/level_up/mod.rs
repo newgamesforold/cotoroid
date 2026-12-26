@@ -308,7 +308,9 @@ fn gains(form: Form<'_>, steps: &[Step], member: EntityId) -> Element<Panel> {
             .child(section_title("Granted by the class"))
             .children(feats.map(|feat| label(&feat).wrap(Wrap::WordSmart).expand_x()));
     }
-    let who = framed(move |tree| look_of(tree.resource::<Play>()?, member, None));
+    let who = framed(0.0, move |tree| {
+        look_of(tree.resource::<Play>()?, member, None)
+    });
     let content = row()
         .gap(u(1.0))
         .expand()

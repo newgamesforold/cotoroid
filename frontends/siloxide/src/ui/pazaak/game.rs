@@ -78,7 +78,7 @@ fn middle(view: &PazaakView, log: &[String]) -> Element<Column> {
     let lines = last.iter().enumerate().map(|(place, text)| {
         let line = line(text);
         if place == newest {
-            line.style("Small").ink(TEXT)
+            line.style("Faint").ink(TEXT)
         } else {
             line.style("Faint")
         }

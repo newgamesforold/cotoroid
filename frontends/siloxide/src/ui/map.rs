@@ -167,7 +167,7 @@ fn notes(tree: &Tree) -> Element<Panel> {
         |_, (notes, chosen)| {
             if notes.is_empty() {
                 let nothing = label("No notes on the ground explored so far.");
-                return Child::from(nothing.style("Faint").wrap(Wrap::WordSmart));
+                return Child::from(nothing.style("Faint").wrap(Wrap::WordSmart).expand_x());
             }
             let rows = notes.iter().enumerate().map(|(place, note)| {
                 button(&note.text)

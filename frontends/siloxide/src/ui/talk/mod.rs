@@ -232,7 +232,7 @@ pub fn panel() -> Element<Plain> {
 }
 
 /// The panel at the lower edge, with what was said before over it if that is wanted.
-fn shown(talk: NodeId, line: &Line, reading: Reading) -> Element<Column> {
+fn shown(talk: NodeId, line: &Line, reading: Reading) -> Element<Plain> {
     let watch = move |tree: &Tree| {
         let talk = tree.behavior::<Talk>(talk)?;
         talk.shows_history.then(|| talk.history.clone())
@@ -248,7 +248,8 @@ fn shown(talk: NodeId, line: &Line, reading: Reading) -> Element<Column> {
     if !(line.text.is_empty() && line.replies.is_empty()) {
         all = all.child(spoken::spoken(talk, line, reading));
     }
-    all
+    // What stands in a container cannot choose its place.
+    plain().fill().mouse(MouseFilter::Ignore).child(all)
 }
 
 /// What can be pressed.

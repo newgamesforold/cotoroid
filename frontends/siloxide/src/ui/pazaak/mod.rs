@@ -234,7 +234,7 @@ pub fn screen() -> Element<Plain> {
         .fill()
         .name("pazaak")
         .child(page)
-        .child(doubt.fill().untouchable())
+        .child(doubt.fill().mouse(MouseFilter::Ignore))
 }
 
 /// The question whether it is really meant.
