@@ -13,6 +13,7 @@ pub mod options;
 pub mod people;
 pub mod play;
 pub mod saving;
+pub mod settings;
 pub mod sound;
 pub mod story;
 pub mod ui;
@@ -38,8 +39,10 @@ pub fn start(tree: &mut Tree, fonts: &mut Fonts, play: Play) -> Result<(), BoxEr
         keys::install(&mut input.actions);
         input.actions.use_sets(&[keys::WORLD]);
     }
+    settings::install(tree)?;
     tree.insert_resource(play);
     let root = tree.root();
+    settings::spawn(tree, root);
     // Each moves on after those before it, so everything else sees where the area put everyone in this frame.
     area::spawn(tree, root)?;
     people::spawn(tree, root)?;

@@ -26,6 +26,7 @@ use siloxide::world::{Director3d, Framing, Pick, Rig, Shot};
 
 use crate::keys;
 use crate::play::{Play, from_core};
+use crate::settings;
 use actors::{Actor, Scene, add_walls, set_layers};
 use cast::{Cast, Member, Part, Place};
 use light::{BAKED, Lamps};
@@ -115,7 +116,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
     light::add_fill(tree, node);
     let screen = tree.spawn(node, "picture");
     let mut shown = Screen3d::new(camera);
-    shown.quality.samples = 4;
+    shown.quality = settings::graphics::quality(tree);
     shown.hears = true;
     tree.insert(screen, shown);
     tree.insert_resource(View::default());
@@ -177,7 +178,7 @@ impl Behavior for Area {
                     .resource::<Input>()
                     .is_some_and(|input| input.button_down(MouseButton::Right));
                 if turns {
-                    self.orbit.turn(*delta * MOUSE_TURN);
+                    self.orbit.turn(settings::turn(tree, *delta * MOUSE_TURN));
                 }
                 turns
             }
