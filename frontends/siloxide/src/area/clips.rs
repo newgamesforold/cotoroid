@@ -15,6 +15,10 @@ const DRIFT: f32 = 0.05;
 /// How much slower or faster than drawn someone may walk.
 const STRIDE_RATES: std::ops::RangeInclusive<f32> = 0.1..=4.0;
 
+/// How long the slide from one pose to another takes, in seconds, and how long a clip can be that is only a pose.
+const SLIDE: f32 = 2.0;
+const POSE: f32 = 0.05;
+
 /// The clips that a body and its head take.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Choice {
@@ -101,6 +105,12 @@ pub struct Driver {
     cut: bool,
 }
 
+/// Whether a clip is a loop of a single pose, such as one level of what is in a tank. Its author has it cut, but
+/// a slide from one to the next is what one should see.
+fn is_pose(player: &AnimationPlayer, name: &str) -> bool {
+    name.starts_with("animloop") && player.clip(name).is_some_and(|clip| clip.duration <= POSE)
+}
+
 impl Driver {
     /// The next clip starts at once, without a blend.
     pub fn cut(&mut self) {
@@ -141,8 +151,12 @@ impl Driver {
             } else {
                 LoopMode::Once
             };
+            let before = self.clip.as_deref();
             let fade = if std::mem::take(&mut self.cut) {
                 0.0
+            } else if before.is_some_and(|before| is_pose(player, before)) && is_pose(player, name)
+            {
+                SLIDE
             } else {
                 wanted.blend
             };
@@ -209,7 +223,8 @@ fn follow(player: &mut AnimationPlayer, wanted: &Wanted<'_>, length: f32) {
 mod tests {
     use std::sync::Arc;
 
-    use siloxide::asset::{Clip, Model, Skeleton};
+    use siloxide::asset::{Clip, Model, ModelNode, Pose, Skeleton, Track, TrackValues};
+    use siloxide::prelude::Vec3;
 
     use super::*;
 
@@ -336,6 +351,48 @@ mod tests {
             },
         );
         assert!((body.position() - 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn one_pose_slides_into_the_next() {
+        let bone = ModelNode {
+            name: "level".to_owned(),
+            ..ModelNode::default()
+        };
+        let model = Model {
+            nodes: vec![bone],
+            roots: vec![0],
+            ..Model::default()
+        };
+        let skeleton = Arc::new(Skeleton::new(&model));
+        let pose_at = |name: &str, height: f32| {
+            Arc::new(Clip {
+                name: name.to_owned(),
+                duration: 0.03,
+                tracks: vec![Track {
+                    target: "level".to_owned(),
+                    times: vec![0.0],
+                    values: TrackValues::Translation(vec![Vec3::Y * height]),
+                    step: false,
+                }],
+                ..Clip::default()
+            })
+        };
+        let clips = [pose_at("animloop01", 0.0), pose_at("animloop02", 1.0)];
+        let mut tank = AnimationPlayer::new(Arc::clone(&skeleton), clips);
+        let mut driver = Driver::default();
+        for clip in ["animloop01", "animloop02"] {
+            let clip = Some(clip);
+            driver.drive(&mut tank, &Wanted { clip, ..REST });
+        }
+        let mut pose = Pose::new(skeleton);
+        let mut height = |seconds: f32| {
+            tank.advance(seconds);
+            tank.apply(&mut pose);
+            pose.global(0).translation.y
+        };
+        assert!((height(1.0) - 0.5).abs() < 1e-4);
+        assert!((height(1.1) - 1.0).abs() < 1e-4);
     }
 
     #[test]
