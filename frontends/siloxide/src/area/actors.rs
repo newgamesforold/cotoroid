@@ -690,3 +690,30 @@ fn hang(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_variation_of_clothes_is_the_first_one() -> Result<(), Box<dyn std::error::Error>> {
+        let folder = tempfile::tempdir()?;
+        let index = serde_json::json!({
+            "format": "cotoroid-asset-cache-index/1",
+            "models": {},
+            "textures": {
+                "syn_a01": { "files": ["one.dds"] },
+                "syn_a02": { "files": ["two.dds"] },
+            },
+        });
+        std::fs::write(folder.path().join("index.json"), index.to_string())?;
+        for file in ["one.dds", "two.dds"] {
+            std::fs::write(folder.path().join(file), "")?;
+        }
+        let file = |name: &str| cloth_file(folder.path(), name);
+        assert_eq!(file("syn_a02"), Some(folder.path().join("two.dds")));
+        assert_eq!(file("syn_a07"), Some(folder.path().join("one.dds")));
+        assert_eq!(file("syn_bxx"), None);
+        Ok(())
+    }
+}

@@ -86,7 +86,8 @@ impl Suns {
     pub fn settle(tree: &mut Tree, rooms: &[&Part]) -> Self {
         let mut lamps = Vec::new();
         for room in rooms.iter().filter(|room| !room.model.light_mapped) {
-            for (bone, lamp) in &room.model.lamps {
+            let lamps_of = room.model.lamps.iter();
+            for (bone, lamp) in lamps_of.filter(|(_, lamp)| lamp.radius > 0.0) {
                 let Some(kind) = kind(lamp) else { continue };
                 if let Some(node) = tree.bone_node(room.node, bone) {
                     lamps.push((node, lamp.clone(), kind));

@@ -385,6 +385,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_shader_can_be_read() -> Result<(), BoxError> {
+        let shader = SurfaceShader::with_options("grass.wgsl", SHADER, &[], &[])?;
+        Material::new(&shader)
+            .with("sway", 0.1)?
+            .with("fades", Vec2::ONE)?
+            .with("walkers", vec![Vec4::ZERO; WALKERS])?;
+        Ok(())
+    }
+
+    #[test]
     fn quarters_are_shown_as_often_as_the_area_says() {
         let often = [500, 250, 250, 0];
         let shown = [0.0, 0.49, 0.6, 0.8, 1.0].map(|number| quarter(&often, number));

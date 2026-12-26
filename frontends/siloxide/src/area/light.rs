@@ -306,7 +306,8 @@ pub fn put_up(tree: &mut Tree, node: NodeId, model: &AreaModel, kind: LampKind) 
     let mut out = PutUp::default();
     for (bone, lamp) in &model.lamps {
         // What it does to the rooms is in their light maps.
-        if model.light_mapped && !lamp.lights_actors() {
+        let is_dark = lamp.radius <= 0.0;
+        if is_dark || (model.light_mapped && !lamp.lights_actors()) {
             continue;
         }
         // It is on the bone itself, where clips look for what they change.

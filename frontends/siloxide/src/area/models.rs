@@ -216,7 +216,8 @@ fn prepare(path: &Path) -> Result<Prepared, ModelError> {
     let emitters = sprites::Read::new(&model, &changed, folder);
     let lamps = model.nodes.iter().filter_map(|node| {
         let lamp = notes::<NodeNotes>(node.extras.as_deref()).light?;
-        (lamp.radius > 0.0).then(|| (node.name.clone(), lamp))
+        let shines = lamp.radius > 0.0 || lamp.flare_radius > 0.0;
+        shines.then(|| (node.name.clone(), lamp))
     });
     let lamps: Vec<(String, Lamp)> = lamps.collect();
     let light_mapped = model.materials.iter().any(is_light_mapped);
