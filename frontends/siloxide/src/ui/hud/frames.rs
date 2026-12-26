@@ -8,6 +8,7 @@ use super::fight::{self, Fight};
 use super::{effects, fight::with_fight, portrait};
 use crate::play::Play;
 use crate::ui::choices::Choices;
+use crate::ui::kit::Ink;
 use crate::ui::theme::{self, DEEP, FP, GOLD, HP, LINE, SIZE, draw_box};
 use crate::ui::{Page, icons, kit, open, with_play};
 
@@ -131,7 +132,7 @@ fn build(tree: &Tree, frame: &Frame) -> Element<Column> {
     words = words.child(kit::meter(share, HP, SIZE * 0.28));
     if frame.force[1] > 0 {
         let text = format!("Force {}/{}", frame.force[0], frame.force[1]);
-        words = words.child(label(&text).style("HudTiny").tint(FP));
+        words = words.child(label(&text).style("HudTiny").ink(FP));
         let share = kit::share(frame.force[0], frame.force[1]);
         words = words.child(kit::meter(share, FP, SIZE * 0.28));
     }

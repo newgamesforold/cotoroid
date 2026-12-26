@@ -29,6 +29,24 @@ pub const SIZE: f32 = 15.0;
 /// How high the window is, in units of the interface, whatever its size in pixels.
 pub const HEIGHT: f32 = 54.0 * SIZE;
 
+/// How wide a window of the usual shape is.
+pub const WIDTH: f32 = HEIGHT * 16.0 / 9.0;
+
+/// A colour between two others. The first alone at 0.
+#[must_use]
+pub fn between(from: Color, to: Color, share: f32) -> Color {
+    let part = |from: u8, to: u8| {
+        let (from, to) = (f32::from(from), f32::from(to));
+        (from + (to - from) * share.clamp(0.0, 1.0)).round() as u8
+    };
+    Color::rgba(
+        part(from.r, to.r),
+        part(from.g, to.g),
+        part(from.b, to.b),
+        part(from.a, to.a),
+    )
+}
+
 /// A box of which the top left and the bottom right corners are cut off.
 #[must_use]
 pub fn box_style(by: f32, fill: Color, line: Color) -> BoxStyle {
@@ -51,6 +69,12 @@ pub fn draw_box(canvas: &mut Canvas, rect: Rect, by: f32, fill: Color, line: Col
 
 fn boxed(fill: Color, line: Color, by: f32, margin: Sides<f32>) -> StyleBox {
     StyleBox::flat(box_style(by, fill, line), margin)
+}
+
+/// The looks of a large frame with another colour inside.
+#[must_use]
+pub fn frame(fill: Color) -> Style {
+    Style::default().body(State::Normal, boxed(fill, LINE, 13.0, Sides::all(16.0)))
 }
 
 fn bar(color: Color) -> Style {
@@ -114,7 +138,7 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
     // An entry of a list: a line of its own is only drawn once it matters.
     let slim = Sides::symmetric(10.0, 4.0);
     theme.set(
-        "Row",
+        "Line",
         Style::of("Choice")
             .font(font)
             .body(State::Normal, boxed(REST.with_alpha(110), none, 5.0, slim))
@@ -137,6 +161,30 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
                 boxed(REST.with_alpha(110), LINE.with_alpha(70), 5.0, tight),
             ),
     );
+
+    // What opens over the world and the pages.
+    let entry = Sides::symmetric(10.0, 5.0);
+    let menu = theme
+        .get("Menu")
+        .cloned()
+        .unwrap_or_default()
+        .body(
+            State::Normal,
+            boxed(PANEL.with_alpha(250), LINE, 9.0, Sides::all(6.0)),
+        )
+        .with_box(Piece::Row, State::Normal, StyleBox::empty(entry))
+        .with_box(Piece::Row, State::Hover, boxed(HOVER, CYAN, 4.0, entry))
+        .color(Piece::Title, State::Normal, GOLD);
+    theme.set("Menu", menu);
+    let field = Sides::symmetric(10.0, 6.0);
+    let edit = theme
+        .get("LineEdit")
+        .cloned()
+        .unwrap_or_default()
+        .body(State::Normal, boxed(DEEP, LINE, 5.0, field))
+        .body(State::Hover, boxed(DEEP, CYAN, 5.0, field))
+        .body(State::Focus, boxed(none, CYAN, 5.0, field));
+    theme.set("LineEdit", edit);
 
     // What draws itself.
     let mut bare = Style::of("Button").font(medium).text(TEXT);
@@ -165,7 +213,16 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
         Style::of("Panel").body(State::Normal, boxed(fill, line, 13.0, Sides::all(margin)))
     };
     theme.set("Frame", framed(PANEL, LINE, 16.0));
+    theme.set("Table2", framed(DEEP, LINE, 14.0));
+    theme.set("TableOn", framed(DEEP, CYAN, 14.0));
+    theme.set("SkyFrame", framed(none, LINE, 16.0));
     theme.set("Card", framed(DEEP, LINE.with_alpha(120), 12.0));
+    theme.set("Badge", framed(DEEP, LINE, 2.0));
+    theme.set(
+        "Entry",
+        framed(REST.with_alpha(110), Color::TRANSPARENT, 4.0),
+    );
+    theme.set("Chosen", framed(CHOSEN, GOLD, 4.0));
     theme.set("Well", framed(DEEP, LINE, 5.0));
     theme.set("Small", framed(PANEL, LINE.with_alpha(150), 8.0));
     // A line of text over the world, a box that a slot opens, and what is told about something the mouse rests on.
@@ -179,7 +236,7 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
     theme.set("Tip", padded(0.5, 0.8, PANEL.with_alpha(247), CYAN));
     theme.set("Tooltip", padded(0.5, 0.8, PANEL.with_alpha(247), CYAN));
     theme.set("Alarm", framed(DEEP, ERROR, 24.0));
-    theme.set("Terminal", framed(Color::rgba(2, 14, 14, 242), CYAN, 24.0));
+    theme.set("Terminal", framed(DEEP, LINE, 21.0));
 
     let words =
         |size: f32, color: Color| Style::of("Label").size((SIZE * size).round()).text(color);

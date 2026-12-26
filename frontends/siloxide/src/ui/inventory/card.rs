@@ -6,6 +6,7 @@ use siloxide::prelude::*;
 use super::{Shelf, change, emptied, slot_title, take_off, use_up, wear};
 use crate::play::Play;
 use crate::ui::item_tip::About;
+use crate::ui::kit::Ink;
 use crate::ui::kit::u;
 use crate::ui::theme::WARN;
 use crate::ui::{hud, icons};
@@ -112,7 +113,7 @@ fn filled(tree: &mut Tree, shown: &Shown) -> Element<Column> {
     }
     words = words.child(about.numbers());
     if !about.blocks.is_empty() {
-        words = words.child(text(&about.blocks).tint(WARN));
+        words = words.child(text(&about.blocks).ink(WARN));
     }
     let what = if about.text.is_empty() {
         "(no description)"
@@ -192,7 +193,7 @@ fn deeds(shown: &Shown) -> Vec<Child> {
         }
         if !shown.returned.is_empty() {
             let line = format!("Returns to the pack: {}", shown.returned.join(", "));
-            deeds.push(text(&line).tint(WARN).into());
+            deeds.push(text(&line).ink(WARN).into());
         }
         let line = match shown.goes_to {
             Some(slot) => format!("Equip to: {}", slot_title(slot)),

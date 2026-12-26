@@ -6,6 +6,7 @@ use siloxide::prelude::*;
 use super::{Shelf, Thing, change, look_for, slot_title, use_up};
 use crate::play::Play;
 use crate::ui::item_tip::About;
+use crate::ui::kit::Ink;
 use crate::ui::kit::{self, Tile, WideTile, u};
 use crate::ui::theme::DIM;
 use crate::ui::{member, section_title};
@@ -203,7 +204,7 @@ pub fn right(_: &mut Tree) -> Child {
         }
         if usable.len() > QUICK {
             let more = format!("+{}", usable.len() - QUICK);
-            quick = quick.child(label(&more).tint(DIM).align_y(Align::Center));
+            quick = quick.child(label(&more).ink(DIM).align_y(Align::Center));
         }
         if usable.is_empty() {
             quick = quick.child(label("Nothing usable in the pack").style("Faint"));

@@ -90,6 +90,27 @@ pub fn meter(share: f32, color: Color, height: f32) -> Element<Plain> {
         })
 }
 
+/// Words in another colour. A tint would only take away from the colour they have.
+pub trait Ink {
+    #[must_use]
+    fn ink(self, color: Color) -> Self;
+}
+
+impl Ink for Element<Label> {
+    fn ink(self, color: Color) -> Self {
+        self.look(Style::default().text(color))
+    }
+}
+
+/// A large number with what it is below.
+#[must_use]
+pub fn stat(value: &str, name: &str, color: Color) -> Element<Column> {
+    column()
+        .expand_x()
+        .child(label(value).style("Name").ink(color))
+        .child(label(name).uppercase().style("Caption"))
+}
+
 /// How much one has of what one can have.
 #[must_use]
 pub fn share(now: i32, most: i32) -> f32 {

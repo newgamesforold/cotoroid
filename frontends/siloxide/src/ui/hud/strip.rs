@@ -9,6 +9,7 @@ use siloxide::prelude::*;
 use super::fight::{Fight, clear_order};
 use super::{icon_of, line_of, plan};
 use crate::play::Play;
+use crate::ui::kit::Ink;
 use crate::ui::theme::{CYAN, DEEP, ERROR, GOLD, LINE, SIZE, STEEL};
 use crate::ui::{icons, kit};
 
@@ -115,7 +116,7 @@ fn build(tree: &Tree, strip: &Strip) -> Element<Row> {
             .child(disc_of(tree, then));
     }
     for reason in &strip.failures {
-        let words = label(&format!("x {reason}")).style("HudName").tint(ERROR);
+        let words = label(&format!("x {reason}")).style("HudName").ink(ERROR);
         let chip = panel().style("Chip").untouchable().child(words);
         line = line.child(chip.align_y(Align::Center));
     }

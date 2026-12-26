@@ -51,6 +51,11 @@ impl Content {
 
     /// The module with someone who talks, beside the player, and with something that hums.
     pub fn talk() -> Result<Self, BoxError> {
+        Self::talk_of(&conversation())
+    }
+
+    /// The same with another conversation.
+    pub fn talk_of(conversation: &Dlg) -> Result<Self, BoxError> {
         let mut files: BTreeMap<String, Vec<u8>> = module_files().into_iter().collect();
         let mut place = Gff::parse(files.get("syn_area.git").ok_or("there is no .git")?)?;
         let creatures = field(&mut place.root, "Creature List");
@@ -69,7 +74,7 @@ impl Content {
         files.insert("syn_c.utc".to_owned(), person.to_bytes()?);
         // Nobody can do anything with anything in a module without a list of what scripts can call.
         files.insert("nwscript.nss".to_owned(), NSS.to_vec());
-        files.insert("syn_dlg.dlg".to_owned(), conversation().to_bytes()?);
+        files.insert("syn_dlg.dlg".to_owned(), conversation.to_bytes()?);
 
         let mut hum = Gff::new(FileType(*b"UTS "));
         hum.root
@@ -295,7 +300,7 @@ fn field<'a>(of: &'a mut Struct, name: &str) -> Option<&'a mut Value> {
 }
 
 /// Someone asks something, and one can answer in two ways.
-fn conversation() -> Dlg {
+pub fn conversation() -> Dlg {
     let text = |text: &str| {
         let substrings = vec![LocSubstring {
             id: 0,

@@ -42,7 +42,7 @@ pub fn line_with(tree: &Tree, thing: &Thing, beside: impl Into<Child>) -> Elemen
         .align_y(Align::Center);
     let told = thing.clone();
     button_box(line.child(name).child(beside))
-        .style("Row")
+        .style("Line")
         .name(&thing.good.name)
         .label(&thing.good.name)
         .expand_x()

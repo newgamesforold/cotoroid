@@ -42,7 +42,7 @@ pub fn pack(tree: &mut Tree) -> Child {
         )
         .child(
             button("Reverse")
-                .style("Row")
+                .style("Line")
                 .toggle()
                 .on_if(sieve.is_reversed)
                 .on_press(|tree, _| {
@@ -117,7 +117,7 @@ fn parts() -> Element<Follow> {
             .gap(u(0.25), u(0.25))
             .children(TABS.into_iter().zip(counts).map(|((tab, name), count)| {
                 button(&format!("{name} ({count})"))
-                    .style("Row")
+                    .style("Line")
                     .toggle()
                     .on_if(tab == chosen)
                     .name(name)

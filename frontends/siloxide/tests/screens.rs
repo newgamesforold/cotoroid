@@ -76,8 +76,8 @@ fn a_conversation_is_read_and_answered() -> Checked {
     talk_to_someone(&mut robot)?;
     robot
         .expect("Is anyone there?")?
-        .expect("1   I am.")?
-        .expect("2   Farewell.")?;
+        .expect("#reply 1 > I am.")?
+        .expect("#reply 2 > Farewell.")?;
     assert_eq!(shown(robot.tree()), Shown::Talk);
     // Once the answers can be given, they stay shut for a moment more.
     robot.wait_until("an answer is awaited", |robot| {
@@ -93,7 +93,8 @@ fn a_conversation_is_read_and_answered() -> Checked {
     robot.press("Digit1")?.expect("Then come closer.")?;
     robot
         .press("KeyH")?
-        .expect("Is anyone there?")?
+        .expect("#history > Is anyone there?")?
+        .expect("YOU \u{2014} I am.")?
         .press("KeyH")?
         .expect_gone("Is anyone there?")?;
     robot.wait_until("an answer is awaited", |robot| {

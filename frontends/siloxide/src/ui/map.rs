@@ -171,7 +171,7 @@ fn notes(tree: &Tree) -> Element<Panel> {
             }
             let rows = notes.iter().enumerate().map(|(place, note)| {
                 button(&note.text)
-                    .style("Row")
+                    .style("Line")
                     .toggle()
                     .on_if(*chosen == Some(place))
                     .ellipsis()

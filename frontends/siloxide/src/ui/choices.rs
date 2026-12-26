@@ -2,7 +2,7 @@
 //! What the player has decided about the interface over the world.
 
 /// The player's choices, with the values that the Godot frontend starts with. A resource of the tree.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Choices {
     /// The chance to hit and the damage beside the target.
     pub shows_odds: bool,
@@ -17,6 +17,14 @@ pub struct Choices {
     /// In a fight, things that help are used at once and not when it is their turn.
     pub items_are_free: bool,
     pub pauses: Pauses,
+    /// How large the text of conversations is, 1 for the usual size, and how much of the panel hides the world, 0 to 1.
+    pub text_scale: f32,
+    pub panel_opacity: f32,
+    /// For so many seconds after the answers appeared none is taken, because a key that was meant to skip the line would pick
+    /// one.
+    pub input_lock: f32,
+    /// The text on the screens of computers appears letter by letter.
+    pub typewriter: bool,
 }
 
 /// When the game stops by itself in a fight.
@@ -48,6 +56,10 @@ impl Default for Choices {
                 nothing_to_do: false,
                 every_round: false,
             },
+            text_scale: 1.0,
+            panel_opacity: 0.86,
+            input_lock: 0.35,
+            typewriter: true,
         }
     }
 }

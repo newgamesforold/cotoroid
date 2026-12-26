@@ -263,7 +263,7 @@ pub fn load(tree: &mut Tree) -> Element<Panel> {
                     );
                 }
                 button_box(words)
-                    .style("Row")
+                    .style("Line")
                     .name(&save.file)
                     .label(&save.name)
                     .expand_x()

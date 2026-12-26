@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use cotoroid_frontend::stepper::ItemNoticeKind;
 use siloxide::prelude::*;
 
+use crate::ui::kit::Ink;
 use crate::ui::theme::TEXT;
 use crate::ui::{Shown, shown, with_play};
 
@@ -117,7 +118,7 @@ pub fn lines() -> Element<Follow> {
                     .untouchable()
                     .align_x(Align::Center)
                     .behavior(Fading(*number))
-                    .child(label(text).style("Strong").tint(*color).name("news"))
+                    .child(label(text).style("Strong").ink(*color).name("news"))
             });
             column().gap(4.0).children(chips.collect::<Vec<_>>())
         },

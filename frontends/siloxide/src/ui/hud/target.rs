@@ -6,6 +6,7 @@ use siloxide::prelude::*;
 
 use super::fight::{Fight, Odds, Target};
 use crate::ui::kit;
+use crate::ui::kit::Ink;
 use crate::ui::theme::{DIM, ERROR, GOLD, HP, SIZE, TEXT};
 
 const WIDE: f32 = 17.0 * SIZE;
@@ -68,7 +69,7 @@ fn build(target: &Target, odds: &Odds, shows_terms: bool) -> Element<Panel> {
         words = words.child(label(&odds_text(preview)).name("odds").style("HudOdds"));
     } else if !odds.refusal.is_empty() {
         let text = format!("Cannot attack: {}", odds.refusal);
-        words = words.child(label(&text).name("odds").style("HudOdds").tint(ERROR));
+        words = words.child(label(&text).name("odds").style("HudOdds").ink(ERROR));
     }
     if !odds.hint.is_empty() {
         let color = if odds.is_wasted { ERROR } else { GOLD };
@@ -77,13 +78,13 @@ fn build(target: &Target, odds: &Odds, shows_terms: bool) -> Element<Panel> {
                 .name("hint")
                 .style("HudName")
                 .wrap(Wrap::WordSmart)
-                .tint(color),
+                .ink(color),
         );
     }
     if shows_terms && let Some(preview) = &odds.preview {
         for (text, matters) in terms(preview) {
             let color = if matters { TEXT } else { DIM };
-            words = words.child(label(&text).style("HudReason").tint(color));
+            words = words.child(label(&text).style("HudReason").ink(color));
         }
     }
     panel()

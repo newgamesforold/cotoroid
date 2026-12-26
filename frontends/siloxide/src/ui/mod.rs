@@ -54,6 +54,8 @@ pub enum Page {
     Journal,
     Log,
     Map,
+    /// Who is in the party, and how they fight.
+    Party,
     /// What stands on the action bar.
     Bar,
     /// The Force forms of the leader.
@@ -61,13 +63,14 @@ pub enum Page {
 }
 
 /// The pages that have a key of their own.
-const KEYS: [(&str, Page); 6] = [
+const KEYS: [(&str, Page); 7] = [
     ("open_inventory", Page::Inventory),
     ("open_character", Page::Character),
     ("open_journal", Page::Journal),
     ("open_abilities", Page::Abilities),
     ("open_log", Page::Log),
     ("open_map", Page::Map),
+    ("open_party", Page::Party),
 ];
 
 /// Why the core refused something, in words. Nothing if it did not.
@@ -230,6 +233,21 @@ pub fn member(tree: &Tree) -> Option<EntityId> {
     chosen.filter(is_here).or_else(|| play.stepper.leader_id())
 }
 
+/// Show the things of the next one in the party, or of the one before.
+fn next_member(tree: &mut Tree, by: isize) {
+    let now = member(tree);
+    let party = tree.resource::<Play>();
+    let party = party.map(|play| play.stepper.party_members());
+    let party = party.unwrap_or_default();
+    let Some(at) = party.iter().position(|one| Some(one.actor) == now) else {
+        return;
+    };
+    let next = (at as isize + by).rem_euclid(party.len() as isize) as usize;
+    if let Some(screens) = tree.resource_mut::<Screens>() {
+        screens.member = Some(party[next].actor);
+    }
+}
+
 /// Add the interface over the world.
 pub fn install(tree: &mut Tree, fonts: &mut Fonts, parent: NodeId) -> Result<(), BoxError> {
     tree.set_theme(theme::theme(fonts)?);
@@ -260,7 +278,7 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
         Shown::Store => store::screen(tree).into(),
         Shown::Container => container::screen(tree).into(),
         Shown::PartySelection => party::screen(tree).into(),
-        Shown::GalaxyMap => galaxy::screen().into(),
+        Shown::GalaxyMap => galaxy::screen(tree).into(),
         Shown::Pazaak => pazaak::screen().into(),
         Shown::Workbench => workbench::screen().into(),
         Shown::Swoop => swoop::screen().into(),
@@ -276,6 +294,7 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
             Page::Journal => journal::screen().into(),
             Page::Log => journal::log().into(),
             Page::Map => map::screen(tree).into(),
+            Page::Party => party::manage().into(),
             Page::Bar => hud::picker::screen().into(),
             Page::Forms => hud::forms::screen().into(),
         },
@@ -323,7 +342,16 @@ impl Behavior for Interface {
         );
         let digit =
             (0..hud::bar::SLOTS).find(|place| input.actions.pressed(&crate::keys::slot(*place)));
+        let pressed = |name| input.actions.pressed(name);
+        let turns = isize::from(pressed("next_party_member"))
+            - isize::from(pressed("inventory_prev_member"));
+        let tabs =
+            isize::from(pressed("inventory_next_tab")) - isize::from(pressed("inventory_prev_tab"));
         match shown {
+            Shown::Page(Page::Inventory | Page::Character) if turns != 0 => {
+                next_member(tree, turns)
+            }
+            Shown::Page(Page::Inventory) if tabs != 0 => inventory::step_tab(tree, tabs),
             // What was to be used on someone is put down first.
             Shown::World if closes && hud::fight::disarm(tree) => {}
             Shown::World if closes => open(tree, Some(Page::Pause)),
@@ -357,6 +385,7 @@ impl Behavior for Interface {
                 with_play(tree, |play| _ = play.stepper.close_container())
             }
             Shown::Container if takes_all => with_play(tree, |play| _ = play.stepper.take_all()),
+            Shown::Pazaak if closes => pazaak::think_again(tree),
             Shown::GalaxyMap if closes => galaxy::cancel(tree),
             Shown::Workbench if closes => workbench::close(tree),
             Shown::Swoop if closes => swoop::close(tree),
@@ -449,7 +478,7 @@ fn members() -> Element<Follow> {
                 .children(party.iter().flatten().map(|(id, name, is_chosen)| {
                     let id = *id;
                     button(name)
-                        .style("Row")
+                        .style("Line")
                         .toggle()
                         .on_if(*is_chosen)
                         .name(name)
@@ -461,13 +490,6 @@ fn members() -> Element<Follow> {
                 }))
         },
     )
-}
-
-/// A name and what belongs to it, at the two ends of a line.
-fn fact(name: &str, value: &str) -> Element<Row> {
-    row()
-        .child(label(name).style("Faint").expand_x())
-        .child(label(value))
 }
 
 /// A small heading over a part of a page.

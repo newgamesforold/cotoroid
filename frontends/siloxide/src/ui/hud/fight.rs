@@ -272,12 +272,12 @@ impl Fight {
             match notice.kind {
                 "order_failed" | "order_dropped" => {
                     let reason = if notice.reason.is_empty() {
-                        "Order dropped"
+                        "order".to_owned()
                     } else {
-                        &notice.reason
+                        notice.reason.replace('_', " ")
                     };
                     self.failures.push(Failure {
-                        reason: reason.to_owned(),
+                        reason,
                         left: REASON,
                     });
                 }

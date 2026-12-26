@@ -10,6 +10,7 @@ use super::fight::{Fight, with_fight};
 use super::slots::key_text;
 use crate::keys;
 use crate::play::Play;
+use crate::ui::kit::Ink;
 use crate::ui::theme::{self, CYAN, DEEP, DIM, GOLD, LINE, SIZE, draw_box};
 use crate::ui::tips::Tip;
 use crate::ui::{Page, Screens, icons, kit, modal, open as open_page, section_title};
@@ -212,7 +213,7 @@ fn build(tree: &Tree, shown: &Shown) -> Element<Column> {
         .child(
             label(&status(shown))
                 .style("Faint")
-                .tint(GOLD)
+                .ink(GOLD)
                 .name("status"),
         )
         .child(scroll().min_size(0.0, SIZE * 20.0).child(list))

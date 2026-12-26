@@ -12,6 +12,7 @@ use super::kit::u;
 use super::theme::{DIM, ERROR, GOOD, SIZE, TEXT};
 use super::tips::wrapped;
 use crate::play::Play;
+use crate::ui::kit::Ink;
 
 /// The widest that such a text is.
 const WIDE: f32 = 22.0 * SIZE;
@@ -125,13 +126,13 @@ impl About {
         for fact in &self.facts {
             let mut line = row()
                 .gap(u(0.6))
-                .child(label(fact.name).style("TipText").tint(DIM))
-                .child(label(&fact.text).style("TipText").tint(TEXT));
+                .child(label(fact.name).style("TipText").ink(DIM))
+                .child(label(&fact.text).style("TipText").ink(TEXT));
             if !fact.change.is_empty() {
                 line = line.child(
                     label(&fact.change)
                         .style("TipText")
-                        .tint(color(fact.turn))
+                        .ink(color(fact.turn))
                         .name("change"),
                 );
             }
@@ -139,11 +140,11 @@ impl About {
         }
         if let Some(worn) = self.worn.as_ref().filter(|_| !self.facts.is_empty()) {
             let text = format!("compared with {worn} (worn)");
-            lines = lines.child(label(&text).style("TipText").tint(DIM));
+            lines = lines.child(label(&text).style("TipText").ink(DIM));
         }
         for property in &self.properties {
             let text = format!("-  {}", property.text);
-            lines = lines.child(wrapped(&text, "TipText", WIDE).tint(color(property.turn)));
+            lines = lines.child(wrapped(&text, "TipText", WIDE).ink(color(property.turn)));
         }
         lines
     }

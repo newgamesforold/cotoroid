@@ -9,6 +9,7 @@ use super::hud::bar::{Deed, Known, Power, Slot, mode_label};
 use super::kit;
 use super::theme::SIZE;
 use crate::play::Play;
+use crate::ui::kit::Ink;
 
 /// The widest that such a text is.
 const WIDE: f32 = 22.0 * SIZE;
@@ -161,7 +162,7 @@ pub fn stats(rows: &[(String, String)]) -> Element<Grid> {
     for (name, value) in rows {
         table = table
             .child(label(name).style("Faint"))
-            .child(label(value).tint(kit::text_color(true)));
+            .child(label(value).ink(kit::text_color(true)));
     }
     table
 }

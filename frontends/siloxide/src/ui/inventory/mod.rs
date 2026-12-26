@@ -10,7 +10,7 @@ use cotoroid_core::items::slots;
 use cotoroid_protocol::{CommandId, CommandOutcome, EntityId, ItemId, ItemView};
 use siloxide::prelude::*;
 
-use super::figure::{Trial, figure, look_of};
+use super::figure::{Trial, framed, look_of};
 use super::goods::{Good, Sieve, Tab, destination, emptied, grouped, refusal};
 use super::{complain, hud, kit, member, praise, workspace};
 use crate::play::Play;
@@ -504,22 +504,13 @@ fn middle() -> Element<Plain> {
                 )
         },
     );
-    let who = figure(|tree| {
+    let who = framed(|tree| {
         let play = tree.resource::<Play>()?;
         let trial = tree.resource::<Shelf>().and_then(Shelf::trial);
         look_of(play, member(tree)?, trial)
     });
-    plain()
-        .expand()
+    who.expand()
         .min_size(kit::u(14.7), 0.0)
         .behavior(Share([1.5, 1.0]))
-        .child(panel().style("Card").fill())
-        .child(who.name("figure").fill())
         .child(words.place(Place::Top, kit::u(0.9)).untouchable())
-        .child(
-            label("Drag to turn  -  wheel to zoom")
-                .style("Faint")
-                .place(Place::Bottom, kit::u(0.5))
-                .untouchable(),
-        )
 }

@@ -27,10 +27,12 @@ use cotoroid_frontend::stepper::{ActionRow, Stepper};
 use cotoroid_protocol::EntityId;
 use siloxide::input::MouseButton;
 use siloxide::prelude::*;
+
+use crate::ui::kit::Ink;
 use siloxide::tree::NodeId as Node;
 
 use super::chart::Chart;
-use super::theme::{DEEP, ERROR, GOLD, HP, SIZE, TEXT, WARN};
+use super::theme::{DEEP, ERROR, GOLD, SIZE, TEXT, WARN};
 use super::{Page, Shown, kit, open, shown};
 use crate::area::View;
 use crate::keys;
@@ -164,11 +166,17 @@ fn point(x: f32, y: f32) -> Rect {
     }
 }
 
+/// The file with what the player put on the bars.
+const BARS: &str = "action_bars.json";
+
 /// Over the world, below the pages.
 pub fn spawn(tree: &mut Tree, parent: Node) -> Node {
     tree.insert_resource(Fight::default());
     if tree.resource::<Bars>().is_none() {
-        tree.insert_resource(Bars::default());
+        // Without a folder of the player's own, such as in a test, the bars are forgotten.
+        let folders = tree.resource::<siloxide::app::Folders>();
+        let file = folders.map(|folders| folders.config.join(BARS));
+        tree.insert_resource(Bars::open(file));
     }
     tree.insert_resource(Chart::default());
     tree.insert_resource(news::News::default());
@@ -488,7 +496,7 @@ fn sayings() -> Element<Follow> {
             let (armed, notice, toast) = said.clone().unwrap_or_default();
             let mut lines = column().gap(4.0);
             let mut add = |text: &str, color: Color| {
-                let words = label(text).style("Strong").tint(color).name("saying");
+                let words = label(text).style("Strong").ink(color).name("saying");
                 let chip = panel().style("Chip").untouchable().child(words);
                 lines = std::mem::replace(&mut lines, column()).child(chip.align_x(Align::Center));
             };
@@ -527,7 +535,7 @@ fn paused() -> Element<Follow> {
                 label(&format!("Paused  ({key})"))
                     .uppercase()
                     .style("Section")
-                    .tint(WARN)
+                    .ink(WARN)
                     .name("paused")
                     .align_x(Align::Center),
             );
@@ -577,17 +585,6 @@ pub(super) fn line_of(play: &Play, action: &ActionRow) -> String {
         Some(who) => format!("{what} on {who}"),
         None => what,
     }
-}
-
-/// How much of its health someone has, in words for the pages.
-pub(super) fn health_bar(now: i32, most: i32) -> Element<Progress> {
-    let share = kit::share(now, most);
-    let hurt = if share < 0.3 { ERROR } else { HP };
-    progress(share)
-        .style("HealthBar")
-        .tint(hurt)
-        .min_height(8.0)
-        .expand_x()
 }
 
 /// A button that opens a page.

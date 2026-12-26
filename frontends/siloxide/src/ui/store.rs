@@ -13,6 +13,7 @@ use super::kit::{Line, u};
 use super::theme::WARN;
 use super::{complain, icons, section_title, with_play, workspace};
 use crate::play::Play;
+use crate::ui::kit::Ink;
 
 /// Which of the two lists something is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -340,7 +341,7 @@ fn card(tree: &Tree, counter: &Counter) -> Child {
         .child(scroll_down().expand().child(words))
         .child(numbers);
     if !note.is_empty() {
-        all = all.child(wrapped(&note).style("Faint").tint(WARN));
+        all = all.child(wrapped(&note).style("Faint").ink(WARN));
     }
     all.child(deeds).into()
 }

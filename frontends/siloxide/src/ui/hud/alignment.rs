@@ -10,6 +10,13 @@ const MASTERIES: [(&str, &str); 6] = [
     ("dark_sentinel", "Dark side mastery: immune to poison"),
 ];
 
+/// What a mastery gives, by the core's word for it.
+#[must_use]
+pub fn mastery(word: &str) -> Option<&'static str> {
+    let known = MASTERIES.iter().find(|(name, _)| *name == word);
+    known.map(|(_, text)| *text)
+}
+
 /// The words for a notice of the core, if it is about that.
 #[must_use]
 pub fn text(kind: &str, reason: &str) -> Option<String> {
@@ -24,11 +31,8 @@ pub fn text(kind: &str, reason: &str) -> Option<String> {
             side.to_lowercase()
         )),
         "mastery_gained" => {
-            let known = MASTERIES.iter().find(|(name, _)| *name == reason);
-            Some(known.map_or_else(
-                || format!("{side} side mastery"),
-                |(_, text)| (*text).into(),
-            ))
+            let usual = || format!("{side} side mastery");
+            Some(mastery(reason).map_or_else(usual, str::to_owned))
         }
         "mastery_lost" => Some(format!("{side} side mastery lost")),
         _ => None,

@@ -22,6 +22,28 @@ pub fn open(tree: &mut Tree) {
     }
 }
 
+/// The line of the sheet about the form that is held.
+#[must_use]
+pub fn sheet_line(forms: &cotoroid_protocol::FormsView) -> String {
+    let held = forms
+        .known
+        .iter()
+        .find(|form| Some(form.id) == forms.current);
+    let Some(held) = held else {
+        return "Force form: none".to_owned();
+    };
+    let name = match held.name.as_str() {
+        "" => format!("Form {}", held.id),
+        name => name.to_owned(),
+    };
+    let waits = if forms.active {
+        ""
+    } else {
+        " (needs a lightsaber)"
+    };
+    format!("Force form: {name}{waits}")
+}
+
 /// A form as it stands in the list.
 #[derive(Debug, Clone, PartialEq)]
 struct Row {

@@ -10,6 +10,7 @@ use siloxide::prelude::*;
 use super::fight::Fight;
 use crate::area::View;
 use crate::play::Play;
+use crate::ui::kit::Ink;
 use crate::ui::theme::{ERROR, GOOD, SIZE, TEXT};
 use crate::ui::{icons, kit};
 
@@ -205,7 +206,7 @@ fn words(group: &EffectGroup, is_tip: bool) -> Element<Column> {
     let color = if group.good { GOOD } else { ERROR };
     let mut words = column()
         .gap(1.0)
-        .child(label(&group.name).style("Strong").tint(color));
+        .child(label(&group.name).style("Strong").ink(color));
     for line in &group.lines {
         words = words.child(label(line).style("Faint"));
     }

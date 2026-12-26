@@ -103,6 +103,23 @@ struct Wardrobe {
     unused: f32,
 }
 
+/// Work with the models of those who are shown in pages. `None` if there can be none.
+pub fn with_models<R>(tree: &mut Tree, act: impl FnOnce(&mut Models, &mut Tree) -> R) -> Option<R> {
+    if tree.resource::<Wardrobe>().is_none() {
+        let play = tree.resource::<Play>()?;
+        let (game, paths) = (play.game, play.models.clone());
+        let models = Models::new(paths)
+            .inspect_err(|error| log::warn!("nobody can be shown: {error}"))
+            .ok()?;
+        _ = tree.insert_resource(Wardrobe {
+            models,
+            game,
+            unused: 0.0,
+        });
+    }
+    tree.with_resource::<Wardrobe, _>(|wardrobe, tree| act(&mut wardrobe.models, tree))
+}
+
 /// Keeps the models only as long as someone is shown now and then.
 pub fn update(tree: &mut Tree, delta: f32) {
     let game = tree.resource::<Play>().map(|play| play.game);
@@ -170,6 +187,20 @@ pub fn figure(watch: impl Fn(&Tree) -> Option<Look> + Clone + 'static) -> Elemen
     })
 }
 
+/// The same with a frame, and what one can do with it below.
+#[must_use]
+pub fn framed(watch: impl Fn(&Tree) -> Option<Look> + Clone + 'static) -> Element<Plain> {
+    plain()
+        .child(panel().style("Card").fill())
+        .child(figure(watch).name("figure").fill())
+        .child(
+            label("Drag to turn  -  wheel to zoom")
+                .style("Faint")
+                .place(Place::Bottom, 8.0)
+                .untouchable(),
+        )
+}
+
 impl<W: Fn(&Tree) -> Option<Look> + 'static> Behavior for Figure<W> {
     fn process(&mut self, tree: &mut Tree, holder: NodeId, _: f32) {
         let Some(look) = (self.watch)(tree) else {
@@ -179,30 +210,8 @@ impl<W: Fn(&Tree) -> Option<Look> + 'static> Behavior for Figure<W> {
         if is_whole {
             return;
         }
-        let Some(play) = tree.resource::<Play>() else {
-            return;
-        };
-        if tree.resource::<Wardrobe>().is_none() {
-            let (game, paths) = (play.game, play.models.clone());
-            match Models::new(paths) {
-                Ok(models) => {
-                    _ = tree.insert_resource(Wardrobe {
-                        models,
-                        game,
-                        unused: 0.0,
-                    })
-                }
-                Err(error) => {
-                    log::warn!("nobody can be shown: {error}");
-                    self.look = Some(look);
-                    return;
-                }
-            }
-        }
-        let done = tree.with_resource::<Wardrobe, _>(|wardrobe, tree| {
-            self.dress(tree, &mut wardrobe.models, holder, &look)
-        });
-        if done == Some(true) {
+        let done = with_models(tree, |models, tree| self.dress(tree, models, holder, &look));
+        if done != Some(false) {
             self.look = Some(look);
         }
     }
