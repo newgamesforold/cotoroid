@@ -120,7 +120,8 @@ fn way(offer: Option<&Offer>) -> Element<Row> {
         let words = format!("{}  {}", at + 1, step.name());
         panel()
             .style(if at == now { "Chosen" } else { "Entry" })
-            .child(label(&words).style("Faint").ink(color))
+            // Away from the corners that are cut off.
+            .child(margin(u(0.3)).child(label(&words).style("Faint").ink(color)))
     }))
 }
 

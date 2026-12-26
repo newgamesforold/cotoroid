@@ -192,7 +192,7 @@ fn notes(tree: &Tree) -> Element<Panel> {
     }
     words = words
         .child(section_title("Map notes"))
-        .child(scroll().expand().child(list));
+        .child(scroll_down().expand().child(list.expand_x()));
     panel()
         .style("Card")
         .min_width(SIZE * 18.0)

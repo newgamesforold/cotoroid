@@ -27,7 +27,7 @@ use cotoroid_formats::gff::{Struct, Value};
 use cotoroid_formats::twoda::TwoDa;
 use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::play::Play;
-use cotoroid_siloxide::ui::{Shown, member, shown};
+use cotoroid_siloxide::ui::{Page, Shown, member, shown};
 use k2_common::K2Module;
 use scripts_common::{E, St, TestModule, call, d, s, tag};
 use siloxide::prelude::*;
@@ -127,6 +127,9 @@ fn things_are_taken_out_of_a_box_and_worn() -> Checked {
         .fill("#search", "med")?
         .wait_until("one was found", listed(1))?;
     look(&mut robot, "inventory search")?;
+    // What is typed there opens no other page.
+    robot.press("KeyM")?.press("KeyP")?.press("BracketRight")?;
+    assert_eq!(shown(robot.tree()), Shown::Page(Page::Inventory));
     robot
         .fill("#search", "")?
         .wait_until("everything is there", listed(2))?;

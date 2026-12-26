@@ -399,6 +399,13 @@ impl Behavior for Interface {
             return;
         };
         let closes = input.actions.pressed("close_panel");
+        // The actions hear of a key even when it was a letter for a field.
+        let is_typing = tree
+            .focused()
+            .is_some_and(|focused| tree.get::<LineEdit>(focused).is_some());
+        if is_typing && !closes {
+            return;
+        }
         let opened = KEYS
             .iter()
             .find(|(key, _)| input.actions.pressed(key))
