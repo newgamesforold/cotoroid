@@ -274,6 +274,9 @@ impl Behavior for Interface {
         workbench::finish(tree);
         pazaak::watch(tree);
         listen(tree);
+        if crate::story::holds_keys(tree) {
+            return;
+        }
         let shown = shown(tree);
         // What was open when a conversation began does not come back after it.
         let page = tree.resource::<Screens>().and_then(Screens::page);

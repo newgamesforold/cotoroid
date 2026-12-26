@@ -95,23 +95,22 @@ impl Behavior for Talk {
                 self.remember(line.speaker.clone(), line.text.clone());
             }
         }
+        if crate::story::holds_keys(tree) {
+            return;
+        }
         let Some(input) = tree.resource::<Input>() else {
             return;
         };
         let pressed = |name: &str| input.actions.pressed(name);
         let number = (0..9).find(|place| pressed(&keys::reply(*place)));
-        let (goes_on, aborts, asks) = (
-            pressed("dialogue_continue"),
-            pressed("skip_cutscene"),
-            pressed("dialogue_history"),
-        );
+        let (goes_on, asks) = (pressed("dialogue_continue"), pressed("dialogue_history"));
         if asks {
             self.shows_history = !self.shows_history;
         } else if let Some(place) = number {
             self.answer(tree, &line, place);
         } else if goes_on && line.awaits_reply && line.replies.len() == 1 {
             self.answer(tree, &line, 0);
-        } else if (goes_on || aborts) && line.can_skip && !line.awaits_reply {
+        } else if goes_on && line.can_skip && !line.awaits_reply {
             with_play(tree, |play| _ = play.stepper.skip_node());
         }
     }

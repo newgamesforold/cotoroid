@@ -112,6 +112,8 @@ impl Play {
         stepper.set_hold_clock_for_screens(config.hold_clock);
         // There is no screen for the races and the turrets yet. Without one a player could never leave them.
         stepper.set_minigame_stand_in(minigame_mode_for(true));
+        // The world waits while a film is shown (`story::film`).
+        stepper.set_movie_hold(true);
         let play_clock = PlayClock::starting_now(session.origin.play_seconds);
         let mut play = Self {
             game: 0,

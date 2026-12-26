@@ -4,6 +4,7 @@
 // Each file of tests uses some of it.
 #![allow(dead_code)]
 
+pub mod film;
 pub mod hall;
 pub mod install;
 
@@ -51,6 +52,43 @@ impl Content {
 
     /// The module with someone who talks, beside the player, and with something that hums.
     pub fn talk() -> Result<Self, BoxError> {
+        Self::with_conversation(conversation())
+    }
+
+    /// The same, where two lines that take their time come before the first question.
+    pub fn scene() -> Result<Self, BoxError> {
+        let mut talk = conversation();
+        let words = |node: &DlgNode, words: &str, next: u32| {
+            let mut node = node.clone();
+            node.text
+                .iter_mut()
+                .for_each(|text| words.clone_into(&mut text.substrings[0].text));
+            for links in [&mut node.entry_links, &mut node.reply_links]
+                .into_iter()
+                .flatten()
+            {
+                *links = vec![DlgLink {
+                    index: Some(next),
+                    ..DlgLink::default()
+                }];
+            }
+            node
+        };
+        // The answers without words go on by themselves.
+        for (line, next) in [("Long ago.", 3), ("And far away.", 0)] {
+            let reply = talk.replies.len() as u32;
+            talk.replies.push(words(&talk.replies[0], "", next));
+            let entry = words(&talk.entries[0], line, reply);
+            talk.entries.push(DlgNode {
+                delay: Some(20),
+                ..entry
+            });
+        }
+        talk.starting[0].index = Some(2);
+        Self::with_conversation(talk)
+    }
+
+    fn with_conversation(talk: Dlg) -> Result<Self, BoxError> {
         let mut files: BTreeMap<String, Vec<u8>> = module_files().into_iter().collect();
         let mut place = Gff::parse(files.get("syn_area.git").ok_or("there is no .git")?)?;
         let creatures = field(&mut place.root, "Creature List");
@@ -69,7 +107,7 @@ impl Content {
         files.insert("syn_c.utc".to_owned(), person.to_bytes()?);
         // Nobody can do anything with anything in a module without a list of what scripts can call.
         files.insert("nwscript.nss".to_owned(), NSS.to_vec());
-        files.insert("syn_dlg.dlg".to_owned(), conversation().to_bytes()?);
+        files.insert("syn_dlg.dlg".to_owned(), talk.to_bytes()?);
 
         let mut hum = Gff::new(FileType(*b"UTS "));
         hum.root
@@ -127,6 +165,14 @@ impl Content {
         )?;
         table("heads", &["label", "head"], &[&["0", hall::HEAD]])?;
         Self::with(files, &hall::pictures(), "1")
+    }
+
+    /// Add a film to the game.
+    pub fn add_film(&self, name: &str, bytes: &[u8]) -> Result<(), BoxError> {
+        let install = "lab/private/installs/k1cp-reference/movies";
+        let folder = self.dir.path().join(install);
+        fs::create_dir_all(&folder)?;
+        Ok(fs::write(folder.join(format!("{name}.bik")), bytes)?)
     }
 
     /// Where the saves go.

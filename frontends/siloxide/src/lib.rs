@@ -89,6 +89,7 @@ pub(crate) fn play_game(tree: &mut Tree, play: Play) -> Result<(), BoxError> {
     fx::spawn(tree, game)?;
     sound::spawn(tree, game)?;
     settings::connect_sound(tree);
+    story::video::spawn(tree, game)?;
     ui::spawn(tree, game);
     minigame::spawn(tree, game)?;
     story::spawn(tree, game)?;

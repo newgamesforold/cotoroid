@@ -185,7 +185,7 @@ struct Hud {
 impl Behavior for Hud {
     fn process(&mut self, tree: &mut Tree, hud: Node, delta: f32) {
         self.show_barks(tree, hud, delta);
-        if shown(tree) != Shown::World {
+        if shown(tree) != Shown::World || crate::story::holds_keys(tree) {
             return;
         }
         let news = with_play(tree, |play| {

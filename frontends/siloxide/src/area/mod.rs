@@ -270,6 +270,10 @@ impl Area {
             play.advance(f64::from(delta));
             self.leaving.listen(&play.stepper, &play.events);
             self.shakes.listen(tree, self.camera, play, delta);
+        } else {
+            // What happened before has been told.
+            play.events.clear();
+            play.sounds.clear();
         }
         let serial = (play.game, play.stepper.module_serial());
         if self.module_serial != Some(serial) {
