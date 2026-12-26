@@ -63,38 +63,6 @@ pub fn portrait(play: &Play, index: usize) -> Option<String> {
     Some(dark.unwrap_or(usual))
 }
 
-/// Shown until the area has been read.
-pub fn loading() -> Element<Follow> {
-    follow(
-        |tree| tree.resource::<View>().map_or(0, |view| view.waiting),
-        |_, waiting| {
-            let words = if *waiting > 0 {
-                format!("{waiting} models to go")
-            } else {
-                String::new()
-            };
-            center()
-                .fill()
-                .draw(|_, _, painter| {
-                    let everything = painter.rect();
-                    painter.canvas.fill_rect(everything, DEEP.with_alpha(255));
-                })
-                .child(
-                    column()
-                        .gap(10.0)
-                        .child(
-                            label("Loading")
-                                .uppercase()
-                                .style("Heading")
-                                .align_x(Align::Center),
-                        )
-                        .child(label(&words).style("Faint").align_x(Align::Center)),
-                )
-        },
-    )
-    .fill()
-}
-
 /// Something that the player can do, with one of the digits or a click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Deed {
@@ -201,7 +169,7 @@ fn only_in_play(part: impl Fn() -> Element<Follow> + 'static) -> Element<Follow>
 struct News(Node);
 
 /// Tell the player something in passing.
-pub(super) fn tell(tree: &mut Tree, text: &str) {
+pub(crate) fn tell(tree: &mut Tree, text: &str) {
     if let Some(News(list)) = tree.resource::<News>().copied() {
         tree.notify(list, text);
     }

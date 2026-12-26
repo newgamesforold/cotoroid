@@ -5,8 +5,7 @@ use std::path::Path;
 
 use clap::Parser;
 use cotoroid_siloxide::options::Options;
-use cotoroid_siloxide::play::{Play, PlayConfig};
-use cotoroid_siloxide::{area::View, config, start};
+use cotoroid_siloxide::{area::View, config, launch, menu::title::Title};
 use siloxide::app::write_png;
 use siloxide::prelude::*;
 
@@ -15,43 +14,34 @@ const LONGEST_LOAD: u32 = 100_000;
 
 fn main() -> Result<(), BoxError> {
     let options = Options::parse();
-    let mut play = Play::new(
-        options.open()?,
-        PlayConfig {
-            seed: options.seed,
-            tick_limit: options.ticks,
-            hold_clock: !options.no_hold_clock,
-            record: false,
-        },
-    );
-    play.config_file.clone_from(&options.config);
-    match &options.picture {
-        Some(path) => draw(play, path, options.after),
+    match options.picture.clone() {
+        Some(path) => draw(options, &path),
         None if options.mute => Ok(siloxide::app::run(config(), |context| {
             Game::new(context, Audio::silent(), |tree, fonts| {
-                start(tree, fonts, play)
+                launch(tree, fonts, options)
             })
         })?),
         None => Ok(siloxide::run(config(), |tree, fonts| {
-            start(tree, fonts, play)
+            launch(tree, fonts, options)
         })?),
     }
 }
 
-/// Play for some seconds without a window, and write what is seen then into a file.
-fn draw(play: Play, path: &Path, seconds: f32) -> Result<(), BoxError> {
+/// Run for some seconds without a window, and write what is seen then into a file.
+fn draw(options: Options, path: &Path) -> Result<(), BoxError> {
+    let (seconds, is_game) = (options.after, options.begins_at_once());
     let mut game = Headless::new(config(), |context| {
         Game::new(context, Audio::silent(), |tree, fonts| {
-            start(tree, fonts, play)
+            launch(tree, fonts, options)
         })
     })?;
     let mut frames = 0;
-    while !game
-        .app()
-        .tree
-        .resource::<View>()
-        .is_some_and(|view| view.ready)
-    {
+    let is_ready = |tree: &Tree| tree.resource::<View>().is_some_and(|view| view.ready);
+    while is_game && !is_ready(&game.app().tree) {
+        // What cannot be read leads to the title, which says why.
+        if let Some(title) = game.app().tree.resource::<Title>() {
+            return Err(title.notice().to_owned().into());
+        }
         game.step()?;
         frames += 1;
         if frames > LONGEST_LOAD {

@@ -3,22 +3,40 @@
 //! can be read is `cotoroid_frontend::session_save`'s and the core's to say.
 
 use std::path::Path;
-use std::thread::JoinHandle;
+use std::sync::Arc;
 
-use cotoroid_core::world_save::{HostStamp, SaveInfo, save_world};
+use cotoroid_core::PlayerSpec;
+use cotoroid_core::world_save::{HostStamp, RestorePhases, SaveInfo, save_world};
+use cotoroid_frontend::load_progress::{LoadProgress, RestoreProgress};
 use cotoroid_frontend::play_clock::{stamp_save, unix_seconds_now};
 use cotoroid_frontend::session::{ModuleSession, SessionError};
-use cotoroid_frontend::session_save::{self as saves, SaveListing};
+use cotoroid_frontend::session_save::{
+    self as saves, AreaNames, CheckedForward, LoadMode, SaveCheck,
+};
 use cotoroid_resources::{ProfileId, ResolvedConfig};
-use cotoroid_save::native::runs;
+use cotoroid_save::native::container::read_thumbnail;
+use cotoroid_save::native::{NativeHeader, runs};
+use siloxide::prelude::*;
 
+use crate::menu::job::{Job, Stop};
+use crate::options::Options;
 use crate::play::Play;
+use crate::saved::Saved;
 
 /// The name that the key for quick saves writes to.
 pub const QUICK: &str = "quicksave";
 
 fn failed(error: impl std::fmt::Display) -> SessionError {
     SessionError(error.to_string())
+}
+
+/// Where the saves are: those of the game that is being played, or else those that the title is for.
+pub fn place(tree: &Tree) -> Result<ResolvedConfig, SessionError> {
+    if let Some(play) = tree.resource::<Play>() {
+        return configuration(play);
+    }
+    let options = crate::menu::options(tree);
+    saves::configuration(options.config.as_deref(), Path::new("."), &options.profile)
 }
 
 /// Where the saves of this game are.
@@ -82,39 +100,230 @@ pub fn exists(play: &Play, name: &str) -> Result<bool, SessionError> {
     saves::save_exists(&configuration(play)?, play.save_origin.run.as_deref(), name)
 }
 
+/// The names of areas and classes. A resource, because the content has to be opened for them.
+#[derive(Debug)]
+struct Names(Option<AreaNames>);
+
 /// All saves, the newest first.
-pub fn list(play: &Play) -> Result<Vec<SaveListing>, SessionError> {
-    let config = configuration(play)?;
+pub fn list(tree: &mut Tree) -> Result<Vec<Saved>, SessionError> {
+    let config = place(tree)?;
     let profile = config.active_profile().id.to_string();
-    Ok(saves::list_saves(&config.cotoroid_saves, &profile))
+    let known = tree.resource::<Names>().and_then(|names| names.0.as_ref());
+    if known.is_none_or(|names| names.profile() != profile) {
+        // Without them, the saves are still there.
+        let names = AreaNames::open(&config)
+            .inspect_err(|error| log::warn!("the areas of the saves have no names: {error}"));
+        tree.insert_resource(Names(names.ok()));
+    }
+    let listed = saves::list_saves(&config.cotoroid_saves, &profile);
+    let mut names = tree.resource_mut::<Names>().map(|names| &mut names.0);
+    let named = listed.into_iter().map(|save| {
+        let names = names.as_mut().and_then(|names| names.as_mut());
+        Saved::of(save, names)
+    });
+    Ok(named.collect())
 }
 
-/// A save that is being read on a thread of its own. A resource of the tree.
+/// The run that the present game saves into, if it has one.
+#[must_use]
+pub fn present_run(tree: &Tree) -> Option<String> {
+    tree.resource::<Play>()?.save_origin.run.clone()
+}
+
+/// The picture that belongs to a save, as the bytes of a PNG file.
+pub fn picture(tree: &Tree, file: &str) -> Option<Vec<u8>> {
+    let config = place(tree).ok()?;
+    let path = saves::destination(&config, &saves::saved_file(file).ok()?).ok()?;
+    read_thumbnail(&path).ok().flatten()
+}
+
+/// What to do with a save or a run in the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    Rename(String),
+    Delete,
+}
+
+/// Rename or delete a save by its name in the list.
+pub fn change_save(tree: &Tree, file: &str, change: &Change) -> Result<(), SessionError> {
+    let config = place(tree)?;
+    match change {
+        Change::Rename(name) => saves::rename_save(&config, file, name).map(drop),
+        Change::Delete => saves::delete_save(&config, file),
+    }
+}
+
+/// Rename or delete a run with all its saves. The present game goes on in a renamed one.
+pub fn change_run(tree: &mut Tree, run: &str, change: &Change) -> Result<(), SessionError> {
+    let config = place(tree)?;
+    let now = match change {
+        Change::Rename(name) => Some(saves::rename_run(&config, run, name)?),
+        Change::Delete => {
+            saves::delete_run(&config, run)?;
+            None
+        }
+    };
+    if let Some(play) = tree.resource_mut::<Play>()
+        && play.save_origin.run.as_deref() == Some(run)
+    {
+        play.save_origin.run = now;
+    }
+    Ok(())
+}
+
+/// What was asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Wanted {
+    NewGame,
+    /// A save by its name in the list, and how to read it.
+    Save(String, LoadMode),
+}
+
+/// A game that is being read on a thread of its own. A resource of the tree.
 #[derive(Debug)]
-pub struct Reading(JoinHandle<Result<ModuleSession, SessionError>>);
+pub struct Reading {
+    job: Job<ModuleSession>,
+    pub wanted: Wanted,
+    pub progress: Arc<LoadProgress>,
+}
 
 impl Reading {
-    /// Begin to read a save by its name in the list.
-    pub fn start(play: &Play, file: &str) -> Result<Self, SessionError> {
-        let file = saves::saved_file(file)?;
-        let config = configuration(play)?;
-        let read = move || saves::open_saved(&config, &file, false, 0);
-        std::thread::Builder::new()
-            .name("load".to_owned())
-            .spawn(read)
-            .map(Self)
-            .map_err(failed)
+    /// Begin to read a save by its name in the list. `checked` is what an earlier [`Checking`] has made of it.
+    pub fn save(
+        config: ResolvedConfig,
+        file: &str,
+        mode: LoadMode,
+        checked: Option<CheckedForward>,
+    ) -> Result<Self, SessionError> {
+        let path = saves::saved_file(file)?;
+        let progress = Arc::new(LoadProgress::default());
+        let shared = Arc::clone(&progress);
+        let job = Job::start("load", move |_| {
+            let mut observe = move |header: Option<&NativeHeader>, is_checked: bool| {
+                let (worlds, kept) = if is_checked {
+                    (1, 0)
+                } else {
+                    saves::worlds_to_build(header, mode)
+                };
+                let is_forward = mode == LoadMode::BringForward;
+                let shared = Arc::clone(&shared);
+                Box::new(RestoreProgress::new(shared, worlds, kept, is_forward))
+                    as Box<dyn RestorePhases>
+            };
+            saves::open_saved_observed(&config, &path, false, 0, mode, checked, &mut observe)
+        })?;
+        Ok(Self {
+            job,
+            wanted: Wanted::Save(file.to_owned(), mode),
+            progress,
+        })
+    }
+
+    /// Begin a new game as the options have it, or with this character.
+    pub fn new_game(options: Options, player: Option<PlayerSpec>) -> Result<Self, SessionError> {
+        Ok(Self {
+            job: Job::start("begin a game", move |_| {
+                let player = player.map_or_else(|| options.player(), Ok)?;
+                options.open_with(&player)
+            })?,
+            wanted: Wanted::NewGame,
+            progress: Arc::default(),
+        })
     }
 
     #[must_use]
     pub fn is_done(&self) -> bool {
-        self.0.is_finished()
+        self.job.is_done()
     }
 
     /// Waits until it is done.
     pub fn finish(self) -> Result<ModuleSession, SessionError> {
-        self.0
-            .join()
-            .unwrap_or_else(|_| Err(SessionError("reading the save failed".to_owned())))
+        self.job.finish()
+    }
+}
+
+/// How much of the time the first of the two trials of a [`Checking`] takes.
+const EXACT_SHARE: f64 = 0.15;
+
+/// Finding out on a thread of its own how a save fits the content that is there now. A resource of the tree.
+#[derive(Debug)]
+pub struct Checking {
+    job: Job<(SaveCheck, Option<CheckedForward>)>,
+    pub file: String,
+    /// What to say if there is nothing to choose: why it could not be read.
+    pub why: Option<SessionError>,
+    exact: Arc<LoadProgress>,
+    forward: Arc<LoadProgress>,
+}
+
+/// Tells how far a trial is, and stops it when nobody wants it any more.
+#[derive(Debug)]
+struct Stoppable(RestoreProgress, Stop);
+
+impl RestorePhases for Stoppable {
+    fn mark(&mut self, phase: &'static str) {
+        self.0.mark(phase);
+    }
+
+    fn world(&mut self, module: Option<&str>) {
+        self.0.world(module);
+    }
+
+    fn part(&mut self, done: usize, total: usize) {
+        self.0.part(done, total);
+    }
+
+    fn stop(&self) -> bool {
+        self.1.is_wanted()
+    }
+}
+
+impl Checking {
+    pub fn start(
+        config: ResolvedConfig,
+        file: &str,
+        why: Option<SessionError>,
+    ) -> Result<Self, SessionError> {
+        let path = saves::saved_file(file)?;
+        let (exact, forward) = (Arc::default(), Arc::default());
+        let shared = (Arc::clone(&exact), Arc::clone(&forward));
+        let job = Job::start("check a save", move |stop| {
+            saves::check_saved_observed(&config, &path, &mut |header| {
+                let kept = header.kept_modules.len();
+                let follow = |to: &Arc<LoadProgress>, is_forward| {
+                    let told = RestoreProgress::new(Arc::clone(to), kept + 1, kept, is_forward);
+                    Box::new(Stoppable(told, stop.clone()))
+                };
+                (follow(&shared.0, false), follow(&shared.1, true))
+            })
+        })?;
+        Ok(Self {
+            job,
+            file: file.to_owned(),
+            why,
+            exact,
+            forward,
+        })
+    }
+
+    /// How much of it is done, from 0 to 1. The second trial begins only when the first has ended.
+    #[must_use]
+    pub fn fraction(&self) -> f64 {
+        let forward = self.forward.fraction();
+        if forward > 0.0 {
+            EXACT_SHARE + (1.0 - EXACT_SHARE) * forward
+        } else {
+            EXACT_SHARE * self.exact.fraction()
+        }
+    }
+
+    #[must_use]
+    pub fn is_done(&self) -> bool {
+        self.job.is_done()
+    }
+
+    /// Waits until it is done.
+    pub fn finish(self) -> Result<(SaveCheck, Option<CheckedForward>), SessionError> {
+        self.job.finish()
     }
 }

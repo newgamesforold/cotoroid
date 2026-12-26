@@ -1,0 +1,582 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The page for loading, at the title and in a game: the runs, the saves of one, and what can be done with each.
+
+use siloxide::prelude::*;
+use siloxide::ui::{FocusEntered, MouseEntered};
+
+use super::super::{Page, Screens, icons, modal};
+use super::{choice, heading};
+use crate::menu::{self, loading, title};
+use crate::play::Play;
+use crate::saved::{self, Run, Saved, runs};
+use crate::saving::{self, Change};
+use crate::ui::theme::SIZE;
+
+/// How wide the page is, and how high its list.
+pub const WIDTH: f32 = 44.0 * SIZE;
+pub const LIST_HEIGHT: f32 = 24.0 * SIZE;
+/// How high a row of it is.
+const ROW: f32 = 3.4 * SIZE;
+/// How large the picture of a save is at most.
+const PICTURE: Vec2 = Vec2::new(320.0, 180.0);
+
+/// What the page shows. A resource, so that it is where it was when a save has been renamed.
+#[derive(Debug, Default)]
+struct Browser {
+    saves: Vec<Saved>,
+    /// The run whose saves are shown, or none while the runs are.
+    run: Option<String>,
+    /// Whether the runs come before it.
+    has_runs: bool,
+    search: String,
+    /// The save that the player has pointed at last.
+    looked_at: Option<String>,
+    /// What was done last.
+    news: String,
+}
+
+impl Browser {
+    /// The saves that are shown now.
+    fn shown(&self) -> Vec<&Saved> {
+        let is_shown = |save: &&Saved| {
+            self.run.as_ref().is_none_or(|run| *run == save.run) && save.matches(&self.search)
+        };
+        self.saves.iter().filter(is_shown).collect()
+    }
+
+    /// Look at the saves again. A run without any is left.
+    fn settle(&mut self, saves: Vec<Saved>) {
+        let runs = runs(&saves);
+        self.has_runs = runs.len() > 1;
+        if !self.has_runs {
+            self.run = Some(
+                runs.first()
+                    .map(|run| run.folder.clone())
+                    .unwrap_or_default(),
+            );
+        } else if !runs
+            .iter()
+            .any(|run| Some(&run.folder) == self.run.as_ref())
+        {
+            self.run = None;
+        }
+        self.saves = saves;
+    }
+}
+
+fn change(tree: &mut Tree, act: impl FnOnce(&mut Browser)) {
+    if let Some(browser) = tree.resource_mut::<Browser>() {
+        act(browser);
+    }
+}
+
+/// Open the page in a game: with the saves of its run, if it has any.
+pub fn open(tree: &mut Tree, page: Page) {
+    tree.remove_resource::<Browser>();
+    super::open(tree, Some(page));
+}
+
+/// Leave the saves of a run for the runs, or the page.
+pub fn step_back(tree: &mut Tree) {
+    let is_in_run = |browser: &Browser| browser.has_runs && browser.run.is_some();
+    if tree.resource::<Browser>().is_some_and(is_in_run) {
+        change(tree, |browser| {
+            browser.run = None;
+            browser.search.clear();
+            browser.news.clear();
+        });
+    } else {
+        tree.remove_resource::<Browser>();
+        menu::back(tree);
+    }
+}
+
+pub fn page(tree: &mut Tree) -> Element<Center> {
+    let saves = saving::list(tree).unwrap_or_else(|error| {
+        super::complain(tree, error);
+        Vec::new()
+    });
+    let mut browser = tree
+        .remove_resource::<Browser>()
+        .unwrap_or_else(|| Browser {
+            run: saving::present_run(tree),
+            ..Browser::default()
+        });
+    browser.settle(saves);
+    tree.insert_resource(browser);
+
+    let content = follow(
+        |tree| {
+            tree.resource::<Browser>()
+                .map(|browser| browser.run.clone())
+        },
+        |tree, run| match run {
+            Some(Some(run)) => saves_of(tree, run),
+            _ => all_runs(tree),
+        },
+    );
+    let news = follow(
+        |tree| {
+            tree.resource::<Browser>()
+                .map(|browser| browser.news.clone())
+        },
+        |_, news| -> Child {
+            match news.as_deref() {
+                None | Some("") => plain().into(),
+                Some(news) => label(news).style("Good").into(),
+            }
+        },
+    );
+    let content = column()
+        .gap(8.0)
+        .child(heading("Load"))
+        .child(content)
+        .child(news)
+        .child(super::message())
+        .behavior(Keys);
+    modal("Frame", WIDTH + PICTURE.x + 16.0, content).name("load page")
+}
+
+fn note(text: &str) -> Element<Label> {
+    label(text).wrap(Wrap::WordSmart).style("Faint").expand_x()
+}
+
+fn all_runs(tree: &mut Tree) -> Element<Column> {
+    let runs = tree
+        .resource::<Browser>()
+        .map(|browser| runs(&browser.saves))
+        .unwrap_or_default();
+    let rows = runs.into_iter().enumerate().map(|(place, run)| {
+        let words = two_lines(run.title(), None, &run.details(), "Faint");
+        let folder = run.folder.clone();
+        let row = button_box(words)
+            .style("Entry")
+            .name(&format!("run {}", run.folder))
+            .label(run.title())
+            .expand_x()
+            .min_height(ROW)
+            .on_press(move |tree, _| {
+                change(tree, |browser| {
+                    browser.run = Some(folder.clone());
+                    browser.news.clear();
+                });
+            })
+            .then(move |tree, node| {
+                if place == 0 {
+                    tree.defer(move |tree| tree.grab_focus(node));
+                }
+            });
+        let line = siloxide::prelude::row().gap(6.0).expand_x().child(row);
+        if run.folder.is_empty() {
+            line
+        } else {
+            deeds(line, Thing::Run(run))
+        }
+    });
+    column()
+        .gap(8.0)
+        .child(note(
+            "Your runs, newest first. Choose one to see its saves.",
+        ))
+        .child(
+            scroll_down()
+                .min_height(LIST_HEIGHT)
+                .child(column().gap(4.0).expand_x().children(rows)),
+        )
+        .child(choice("Back", step_back))
+}
+
+fn saves_of(tree: &mut Tree, run: &str) -> Element<Column> {
+    let has_runs = tree
+        .resource::<Browser>()
+        .is_some_and(|browser| browser.has_runs);
+    let mut words =
+        "Newest first. A save this build cannot load is dimmed, with the reason.".to_owned();
+    if has_runs {
+        let run = Run {
+            folder: run.to_owned(),
+            saves: Vec::new(),
+        };
+        words = format!("{}. {words}", run.heading());
+    }
+    let count = |tree: &Tree| {
+        tree.resource::<Browser>()
+            .map_or(0, |browser| browser.shown().len())
+    };
+    let list = long_list(
+        ROW,
+        count,
+        |tree, place| {
+            let shown = tree.resource::<Browser>()?.shown();
+            shown.get(place).map(|save| (*save).clone())
+        },
+        |_, _, save| match save {
+            Some(save) => {
+                let line = row().gap(6.0).expand_x().child(entry(save));
+                deeds(line, Thing::Save(save.clone()))
+            }
+            None => row(),
+        },
+    )
+    .gap(0.0, 4.0)
+    .expand_x();
+    let nothing = follow(
+        move |tree| {
+            let has_any = tree
+                .resource::<Browser>()
+                .is_some_and(|browser| !browser.saves.is_empty());
+            (count(tree) == 0).then_some(has_any)
+        },
+        |_, nothing| -> Child {
+            let words = match nothing {
+                None => return plain().into(),
+                Some(true) => "No saves match.",
+                Some(false) => "No saves in the folder.",
+            };
+            label(words).style("Faint").into()
+        },
+    );
+    let search = line_edit()
+        .name("search")
+        .label("Search the saves")
+        .placeholder("Type to search by name, area or date")
+        .expand_x()
+        .on(|tree, node, _: &TextChanged| {
+            let text = tree
+                .get::<LineEdit>(node)
+                .map(|edit| edit.text().to_owned())
+                .unwrap_or_default();
+            change(tree, |browser| browser.search = text);
+        })
+        .then(|tree, node| {
+            // A gamepad's player would get the keyboard on the screen at once.
+            let has_pad = tree
+                .resource::<Input>()
+                .is_some_and(|input| input.last_used().is_pad());
+            if !has_pad {
+                tree.defer(move |tree| tree.grab_focus(node));
+            }
+        });
+    let mut last = row().gap(8.0);
+    if needs_two_steps(tree) {
+        last = last.child(
+            follow(
+                |tree| tree.resource::<Browser>().and_then(chosen).is_none(),
+                |_, is_missing| {
+                    button("Load")
+                        .style("Primary")
+                        .name("load")
+                        .expand_x()
+                        .disabled(*is_missing)
+                        .on_press(|tree, _| {
+                            if let Some(file) = tree.resource::<Browser>().and_then(chosen) {
+                                loading::load(tree, &file);
+                            }
+                        })
+                },
+            )
+            .expand_x(),
+        );
+    }
+    if has_runs {
+        last = last.child(choice("All runs", step_back));
+    }
+    last = last.child(choice("Back", |tree| {
+        change(tree, |browser| browser.has_runs = false);
+        step_back(tree);
+    }));
+    let list = scroll_down()
+        .expand()
+        .child(column().expand_x().child(nothing).child(list));
+    column()
+        .gap(8.0)
+        .child(note(&words))
+        .child(search)
+        .child(
+            row()
+                .gap(16.0)
+                .min_height(LIST_HEIGHT)
+                .child(list)
+                .child(details()),
+        )
+        .child(last)
+}
+
+/// The save that the player has pointed at last, or else the first.
+fn looked_at(browser: &Browser) -> Option<&Saved> {
+    let shown = browser.shown();
+    let is_it = |save: &&&Saved| Some(&save.file) == browser.looked_at.as_ref();
+    shown.iter().find(is_it).or(shown.first()).copied()
+}
+
+/// The save that is chosen, if it can be loaded.
+fn chosen(browser: &Browser) -> Option<String> {
+    looked_at(browser)
+        .filter(|save| save.can_load())
+        .map(|save| save.file.clone())
+}
+
+/// Whether choosing a save does not load it yet, because a game is being played that would be lost.
+fn needs_two_steps(tree: &Tree) -> bool {
+    tree.resource::<Play>()
+        .is_some_and(|play| !play.stepper.player_dead() && !play.stepper.game_ended())
+}
+
+/// A save as a row to press.
+pub fn line(save: &Saved) -> Element<ButtonBox> {
+    let mark = save.is_autosave().then_some("Auto");
+    let (text, style) = if save.can_load() {
+        (save.details(), "Faint")
+    } else {
+        (save.refusal.clone(), "SmallError")
+    };
+    button_box(two_lines(&save.name, mark, &text, style))
+        .style("Entry")
+        .label(&save.name)
+        .expand_x()
+        .min_height(ROW)
+}
+
+fn entry(save: &Saved) -> Element<ButtonBox> {
+    let (first, second, file) = (save.file.clone(), save.file.clone(), save.file.clone());
+    let look_at = |tree: &mut Tree, file: &str| {
+        change(tree, |browser| browser.looked_at = Some(file.to_owned()));
+    };
+    line(save)
+        .name(&save.file)
+        .tooltip(&save.refusal)
+        .disabled(!save.can_load())
+        .on(move |tree, _, _: &FocusEntered| look_at(tree, &first))
+        .on(move |tree, _, _: &MouseEntered| {
+            // A save that waits for "Load" stays chosen while the mouse goes there.
+            if !needs_two_steps(tree) {
+                look_at(tree, &second);
+            }
+        })
+        .on_press(move |tree, _| {
+            if needs_two_steps(tree) {
+                look_at(tree, &file);
+            } else {
+                loading::load(tree, &file);
+            }
+        })
+}
+
+fn two_lines(name: &str, mark: Option<&str>, below: &str, style: &str) -> Element<Column> {
+    let mut first = row().gap(8.0).child(label(name).ellipsis().expand_x());
+    if let Some(mark) = mark {
+        first = first.child(label(mark).style("SmallGold"));
+    }
+    column()
+        .gap(0.0)
+        .expand_x()
+        .align_y(Align::Center)
+        .child(first)
+        .child(label(below).ellipsis().style(style).expand_x())
+}
+
+/// The picture of the save that the player points at, and what is known of it.
+fn details() -> Element<Follow> {
+    follow(
+        |tree| {
+            let browser = tree.resource::<Browser>()?;
+            looked_at(browser).cloned()
+        },
+        |tree, save| {
+            let column = column().gap(6.0).min_width(PICTURE.x);
+            let Some(save) = save else {
+                return column;
+            };
+            let shown =
+                saving::picture(tree, &save.file).and_then(|bytes| icons::show(tree, &bytes).ok());
+            let shown: Child = match shown {
+                Some((texture, size)) => picture(texture, size)
+                    .fit(PictureFit::Contain)
+                    .min_size(PICTURE.x, PICTURE.y)
+                    .name("picture")
+                    .into(),
+                None => center()
+                    .min_size(PICTURE.x, PICTURE.y)
+                    .child(label("No picture").style("Faint"))
+                    .into(),
+            };
+            let who = Run {
+                folder: save.run.clone(),
+                saves: vec![save.clone()],
+            };
+            column
+                .child(shown)
+                .child(label(&save.name).style("Name").ellipsis().expand_x())
+                .child(note(&who.details()))
+        },
+    )
+}
+
+/// What can be renamed or deleted.
+#[derive(Debug, Clone)]
+enum Thing {
+    Save(Saved),
+    Run(Run),
+}
+
+impl Thing {
+    fn name(&self) -> &str {
+        match self {
+            Self::Save(save) => &save.name,
+            Self::Run(run) => &run.folder,
+        }
+    }
+
+    fn kind(&self) -> &str {
+        match self {
+            Self::Save(_) => "save",
+            Self::Run(_) => "run",
+        }
+    }
+
+    /// Which of the pages for it is about it, before its name.
+    fn article(&self) -> &str {
+        match self {
+            Self::Save(_) => "",
+            Self::Run(_) => "run ",
+        }
+    }
+
+    fn change(&self, tree: &mut Tree, change: &Change) -> Result<(), String> {
+        let result = match self {
+            Self::Save(save) => saving::change_save(tree, &save.file, change),
+            Self::Run(run) => saving::change_run(tree, &run.folder, change),
+        };
+        result.map_err(|error| error.to_string())
+    }
+}
+
+/// Add the buttons to rename and delete to a line of the list.
+fn deeds(line: Element<Row>, thing: Thing) -> Element<Row> {
+    let other = thing.clone();
+    let deed = |text: &str| button(text).style("Entry").align_y(Align::Fill);
+    line.child(deed("Rename").on_press(move |tree, _| ask_for_name(tree, thing.clone(), None, "")))
+        .child(deed("Delete").on_press(move |tree, _| ask_to_delete(tree, other.clone())))
+}
+
+fn ask_to_delete(tree: &mut Tree, thing: Thing) {
+    let text = match &thing {
+        Thing::Save(save) => format!("Delete save '{}'? This cannot be undone.", save.name),
+        Thing::Run(run) => format!(
+            "Delete run '{}' and its {}? This cannot be undone.",
+            run.folder,
+            saved::count(run.saves.len())
+        ),
+    };
+    dialog(&format!("Delete {}?", thing.kind()))
+        .text(&text)
+        .confirm("Delete")
+        .cancel("Cancel")
+        .unfocused()
+        .on_confirm(move |tree, _| match thing.change(tree, &Change::Delete) {
+            Ok(()) => tell(
+                tree,
+                &format!("Deleted {}'{}'.", thing.article(), thing.name()),
+            ),
+            Err(error) => super::complain(tree, error),
+        })
+        .open(tree);
+}
+
+/// Ask for another name, again if the first was refused, and `why`.
+fn ask_for_name(tree: &mut Tree, thing: Thing, typed: Option<&str>, why: &str) {
+    let name = typed.unwrap_or(thing.name()).to_owned();
+    let field = line_edit()
+        .name("new name")
+        .label("New name")
+        .text(&name)
+        .max_length(64)
+        .expand_x()
+        .then(|tree, node| {
+            tree.defer(move |tree| {
+                tree.grab_focus(node);
+                if let Some(edit) = tree.get_mut::<LineEdit>(node) {
+                    edit.select_all();
+                }
+            });
+        });
+    let mut asked = dialog(&format!("Rename {}", thing.kind()))
+        .child(label("Letters, digits, spaces, - and _.").style("Faint"))
+        .child(field)
+        .confirm("Rename")
+        .cancel("Cancel");
+    if !why.is_empty() {
+        asked = asked.child(note(why).style("SmallError"));
+    }
+    let node = asked
+        .on_confirm(move |tree, node| {
+            let name = tree
+                .find_anywhere(node, "new name")
+                .and_then(|field| tree.get::<LineEdit>(field))
+                .map(|edit| edit.text().trim().to_owned())
+                .unwrap_or_default();
+            if name == thing.name() {
+                return;
+            }
+            match thing.change(tree, &Change::Rename(name.clone())) {
+                Ok(()) => {
+                    let (article, old) = (thing.article(), thing.name());
+                    tell(tree, &format!("Renamed {article}'{old}' to '{name}'."));
+                }
+                Err(error) => ask_for_name(tree, thing.clone(), Some(&name), &error),
+            }
+        })
+        .open(tree);
+    // Enter in the field is as good as the button.
+    let field = tree.find_anywhere(node, "new name");
+    if let Some(field) = field {
+        tree.on(field, move |tree, _, _: &TextSubmitted| {
+            tree.emit(node, &siloxide::ui::Confirmed);
+            tree.free_later(node);
+        });
+    }
+}
+
+/// Say what was done, and look which saves there are now.
+fn tell(tree: &mut Tree, news: &str) {
+    let saves = saving::list(tree).unwrap_or_default();
+    change(tree, |browser| {
+        browser.settle(saves);
+        news.clone_into(&mut browser.news);
+    });
+    if let Some(screens) = tree.resource_mut::<Screens>() {
+        screens.message.clear();
+    }
+    title::read_saves(tree);
+}
+
+/// F2 and Delete do the same to the row that has the focus.
+#[derive(Debug)]
+struct Keys;
+
+impl Behavior for Keys {
+    fn unhandled_input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
+        let (renames, deletes) = (event.is_press(Key::F2), event.is_press(Key::Delete));
+        if !renames && !deletes {
+            return false;
+        }
+        let Some(name) = tree.focused().map(|node| tree.name(node).to_owned()) else {
+            return false;
+        };
+        let Some(browser) = tree.resource::<Browser>() else {
+            return false;
+        };
+        let save = browser.saves.iter().find(|save| save.file == name);
+        let of_run = |run: &Run| !run.folder.is_empty() && format!("run {}", run.folder) == name;
+        let thing = save.cloned().map(Thing::Save).or_else(|| {
+            let found = runs(&browser.saves).into_iter().find(of_run);
+            found.map(Thing::Run)
+        });
+        match thing {
+            Some(thing) if renames => ask_for_name(tree, thing, None, ""),
+            Some(thing) => ask_to_delete(tree, thing),
+            None => return false,
+        }
+        true
+    }
+}

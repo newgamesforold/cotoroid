@@ -2,7 +2,7 @@
 //! How loud everything is.
 
 use siloxide::prelude::*;
-use siloxide::settings::{Setting, SettingValue, SettingsList};
+use siloxide::settings::{Setting, SettingValue, SettingsList, SettingsTree};
 
 /// The settings with the bus that each sets the volume of.
 const VOLUMES: [(&str, &str, f32, &str, &str); 5] = [
@@ -79,9 +79,16 @@ fn set(tree: &mut Tree, name: &str, volume: &SettingValue) {
     }
 }
 
+/// Connect the buses that have come since, such as those of a new game, and give them their volumes.
+pub fn connect(tree: &mut Tree) {
+    for (name, .., bus) in VOLUMES {
+        let volume = tree.setting(name);
+        set(tree, bus, &volume);
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use siloxide::settings::SettingsTree;
     use siloxide::testing::Robot;
 
     use super::*;

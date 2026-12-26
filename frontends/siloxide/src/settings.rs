@@ -10,6 +10,7 @@ mod combat;
 mod conversation;
 mod general;
 pub mod graphics;
+pub mod keys;
 mod rules;
 
 use std::path::PathBuf;
@@ -18,6 +19,7 @@ use siloxide::app::Folders;
 use siloxide::prelude::*;
 use siloxide::settings::{Setting, SettingValue, SettingsList, SettingsTree};
 
+pub use audio::connect as connect_sound;
 pub use rules::spawn;
 
 /// The file, beside whatever else the program keeps for this user.
@@ -31,6 +33,7 @@ pub fn install(tree: &mut Tree) -> Result<(), BoxError> {
     let file = file(tree).ok_or("there is no folder for the settings")?;
     let mut list = SettingsList::new(siloxide::app::Settings::load(file)?);
     list = general::add(list);
+    list = keys::add(list);
     list = combat::add(list);
     list = conversation::add(list);
     list = graphics::add(list);

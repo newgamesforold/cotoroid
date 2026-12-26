@@ -27,6 +27,7 @@ use cotoroid_protocol::{CommandId, EntityId};
 use siloxide::prelude::*;
 
 use crate::area::View;
+use crate::menu::settings_page;
 use crate::play::Play;
 use crate::saving::Reading;
 use theme::HEIGHT;
@@ -44,6 +45,7 @@ pub enum Page {
     Journal,
     Log,
     Map,
+    Settings,
 }
 
 /// The pages that have a key of their own.
@@ -141,6 +143,12 @@ pub fn shown(tree: &Tree) -> Shown {
     }
 }
 
+/// The page that the player has opened, even if something else is before it.
+#[must_use]
+pub fn page(tree: &Tree) -> Option<Page> {
+    tree.resource::<Screens>()?.page
+}
+
 /// Look at a page, or at none.
 pub fn open(tree: &mut Tree, page: Option<Page>) {
     if let Some(screens) = tree.resource_mut::<Screens>() {
@@ -202,10 +210,15 @@ pub fn member(tree: &Tree) -> Option<EntityId> {
     chosen.filter(is_here).or_else(|| play.stepper.leader_id())
 }
 
-/// Add the interface over the world.
-pub fn install(tree: &mut Tree, fonts: &mut Fonts, parent: NodeId) -> Result<(), BoxError> {
+/// Give everything the looks of the game. Once is enough.
+pub fn look(tree: &mut Tree, fonts: &mut Fonts) -> Result<(), BoxError> {
     tree.set_theme(theme::theme(fonts)?);
     tree.set_design_height(Some(HEIGHT));
+    Ok(())
+}
+
+/// Add the interface over the world.
+pub fn spawn(tree: &mut Tree, parent: NodeId) {
     tree.insert_resource(icons::Icons::default());
     tree.insert_resource(Screens::default());
     let root = tree.add(
@@ -220,13 +233,12 @@ pub fn install(tree: &mut Tree, fonts: &mut Fonts, parent: NodeId) -> Result<(),
             .fill()
             .mouse(MouseFilter::Ignore),
     );
-    Ok(())
 }
 
 fn screen(tree: &mut Tree, shown: Shown) -> Child {
     match shown {
-        Shown::Loading => hud::loading().into(),
-        Shown::World => plain().fill().untouchable().into(),
+        // `menu::loading` covers everything then.
+        Shown::Loading | Shown::World => plain().fill().untouchable().into(),
         Shown::Talk => talk::panel().into(),
         Shown::Store => store::screen().into(),
         Shown::Container => inventory::container().into(),
@@ -235,7 +247,7 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
         Shown::Pazaak => pazaak::screen().into(),
         Shown::Workbench => workbench::screen().into(),
         Shown::Swoop => swoop::screen().into(),
-        Shown::Over => saves::over().into(),
+        Shown::Over => saves::over(tree).into(),
         Shown::Page(page) => match page {
             Page::Pause => saves::pause().into(),
             Page::Save => saves::save(tree).into(),
@@ -247,6 +259,7 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
             Page::Journal => journal::screen().into(),
             Page::Log => journal::log().into(),
             Page::Map => map::screen(tree).into(),
+            Page::Settings => settings_page::screen(tree).into(),
         },
     }
 }
@@ -257,7 +270,6 @@ struct Interface;
 
 impl Behavior for Interface {
     fn process(&mut self, tree: &mut Tree, _: NodeId, _: f32) {
-        saves::finish(tree);
         level_up::finish(tree);
         workbench::finish(tree);
         pazaak::watch(tree);
@@ -286,10 +298,12 @@ impl Behavior for Interface {
             Shown::World if opened.is_some() => open(tree, opened),
             Shown::World if saves => saves::quick_save(tree),
             Shown::World | Shown::Over if loads => saves::quick_load(tree),
+            Shown::Page(Page::Load) if closes => saves::browse::step_back(tree),
             Shown::Page(page) if closes => open(tree, before(page)),
             Shown::Page(page) if opened == Some(page) => open(tree, None),
-            // A name may be being typed there.
-            Shown::Page(page) if opened.is_some() && page != Page::Save => open(tree, opened),
+            // Something may be being typed there.
+            Shown::Page(Page::Save | Page::Load | Page::Settings) => {}
+            Shown::Page(_) if opened.is_some() => open(tree, opened),
             Shown::Container if closes => {
                 with_play(tree, |play| _ = play.stepper.close_container())
             }
@@ -306,14 +320,18 @@ impl Behavior for Interface {
 /// Where one is after leaving a page.
 fn before(page: Page) -> Option<Page> {
     match page {
-        Page::Save | Page::Load => Some(Page::Pause),
+        Page::Save | Page::Load | Page::Settings => Some(Page::Pause),
         Page::LevelUp => Some(Page::Character),
         _ => None,
     }
 }
 
 /// A page that covers the world: a title, what belongs beside it, the content and a foot.
-fn workspace(title: &str, beside: impl Into<Child>, content: impl Into<Child>) -> Element<Panel> {
+pub(crate) fn workspace(
+    title: &str,
+    beside: impl Into<Child>,
+    content: impl Into<Child>,
+) -> Element<Panel> {
     let head = row()
         .gap(16.0)
         .child(label(title).uppercase().style("Heading"))
@@ -342,7 +360,7 @@ fn workspace(title: &str, beside: impl Into<Child>, content: impl Into<Child>) -
 }
 
 /// A framed box in the middle, in front of a darkened world.
-fn modal(style: &str, width: f32, content: Element<Column>) -> Element<Center> {
+pub(crate) fn modal(style: &str, width: f32, content: Element<Column>) -> Element<Center> {
     center()
         .fill()
         .mouse(MouseFilter::Stop)

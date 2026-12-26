@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 pub mod hall;
+pub mod install;
 
 use std::collections::BTreeMap;
 use std::fs;

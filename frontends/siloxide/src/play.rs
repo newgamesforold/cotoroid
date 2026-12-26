@@ -59,6 +59,8 @@ pub struct Play {
     kept: Option<KeptJob>,
     /// Why they could not be read. Nothing can be saved then.
     kept_failure: Option<String>,
+    /// The save that they are from.
+    kept_file: String,
 }
 
 impl std::fmt::Debug for Play {
@@ -92,6 +94,11 @@ impl Play {
                 ..StepperConfig::new(config.seed)
             },
         );
+        let kept_file = session
+            .kept
+            .as_ref()
+            .map(|kept| kept.file.clone())
+            .unwrap_or_default();
         let kept = session.kept.map(|kept| {
             let job = KeptLoader::start(kept.deferred, kept.manager, kept.profile, kept.talk);
             let content = Arc::clone(job.loader()) as Arc<dyn DeferredContent>;
@@ -126,6 +133,7 @@ impl Play {
             portraits: RefCell::default(),
             kept,
             kept_failure: None,
+            kept_file,
             stepper,
         };
         play.enter_module();
@@ -150,6 +158,12 @@ impl Play {
         }
         self.finish_kept();
         self.kept_failure.clone().map_or(Ok(()), Err)
+    }
+
+    /// The save whose earlier modules could not be read, and why. This game cannot go on for long.
+    #[must_use]
+    pub fn kept_failure(&self) -> Option<(&str, &str)> {
+        Some((&self.kept_file, self.kept_failure.as_deref()?))
     }
 
     /// Start the sound objects of the module that the world is in now.

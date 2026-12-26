@@ -12,6 +12,7 @@ pub mod minigame;
 pub mod options;
 pub mod people;
 pub mod play;
+pub mod saved;
 pub mod saving;
 pub mod settings;
 pub mod sound;
@@ -20,6 +21,8 @@ pub mod ui;
 
 use siloxide::prelude::*;
 
+use menu::Program;
+use options::Options;
 use play::Play;
 
 /// The window that the game has at first.
@@ -33,23 +36,77 @@ pub fn config() -> Config {
     }
 }
 
-/// Put a game that is being played on the screen.
-pub fn start(tree: &mut Tree, fonts: &mut Fonts, play: Play) -> Result<(), BoxError> {
+/// Prepare what every screen needs, once for as long as the program runs.
+fn prepare(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<(), BoxError> {
     if let Some(input) = tree.resource_mut::<Input>() {
-        keys::install(&mut input.actions);
+        keys::install(&mut input.actions, keys::Layout::Modern);
         input.actions.use_sets(&[keys::WORLD]);
     }
     settings::install(tree)?;
+    ui::look(tree, fonts)?;
+    tree.insert_resource(Program::new(options));
+    let root = tree.root();
+    menu::loading::spawn(tree, root);
+    Ok(())
+}
+
+/// Start the program: at its title, or in a game if the options name one.
+pub fn launch(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<(), BoxError> {
+    let begins_at_once = options.begins_at_once();
+    let save = options.load.clone();
+    prepare(tree, fonts, options)?;
+    match save {
+        Some(save) => menu::loading::load(tree, &save),
+        None if begins_at_once => menu::new_game(tree, None),
+        None => menu::title::show(tree, ""),
+    }
+    Ok(())
+}
+
+/// Start with a game that has been read already.
+pub fn start(tree: &mut Tree, fonts: &mut Fonts, play: Play) -> Result<(), BoxError> {
+    let options = Options {
+        config: play.config_file.clone(),
+        ..Options::default()
+    };
+    prepare(tree, fonts, options)?;
+    play_game(tree, play)
+}
+
+/// Put a game that is being played on the screen.
+pub(crate) fn play_game(tree: &mut Tree, play: Play) -> Result<(), BoxError> {
+    leave_game(tree);
     tree.insert_resource(play);
     let root = tree.root();
-    settings::spawn(tree, root);
+    let game = tree.spawn(root, "game");
+    if let Some(program) = tree.resource_mut::<Program>() {
+        program.game = Some(game);
+    }
+    settings::spawn(tree, game);
     // Each moves on after those before it, so everything else sees where the area put everyone in this frame.
-    area::spawn(tree, root)?;
-    people::spawn(tree, root)?;
-    fx::spawn(tree, root)?;
-    sound::spawn(tree, root)?;
-    ui::install(tree, fonts, root)?;
-    minigame::spawn(tree, root)?;
-    story::spawn(tree, root)?;
+    area::spawn(tree, game)?;
+    people::spawn(tree, game)?;
+    fx::spawn(tree, game)?;
+    sound::spawn(tree, game)?;
+    settings::connect_sound(tree);
+    ui::spawn(tree, game);
+    minigame::spawn(tree, game)?;
+    story::spawn(tree, game)?;
     Ok(())
+}
+
+/// Take the game that is being played off the screen, and forget it.
+pub(crate) fn leave_game(tree: &mut Tree) {
+    let game = tree
+        .resource_mut::<Program>()
+        .and_then(|program| program.game.take());
+    if let Some(game) = game {
+        tree.free(game);
+    }
+    tree.remove_resource::<Play>();
+    tree.remove_resource::<ui::Screens>();
+    tree.remove_resource::<area::View>();
+    if let Some(input) = tree.resource_mut::<Input>() {
+        input.actions.use_sets(&[keys::WORLD]);
+    }
 }

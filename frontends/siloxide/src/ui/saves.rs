@@ -1,102 +1,164 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The pause menu, saving and loading, and what is shown when the game is over.
+//! The pause menu, saving, and what is shown when the game is over. The page for loading is in [`browse`].
 
+use cotoroid_frontend::session_save::save_name;
 use siloxide::prelude::*;
+use siloxide::ui::DialogAction;
 
-use super::{Page, Screens, close_button, complain, hud, modal, open, with_play, workspace};
+use super::{Page, Screens, complain, hud, modal, open, with_play};
+use crate::menu::{loading, to_title};
 use crate::play::Play;
-use crate::saving::{self, QUICK, Reading};
+use crate::saved::{self, Saved};
+use crate::saving::{self, QUICK};
+use theme::SIZE;
 
-pub fn pause() -> Element<Center> {
-    let continue_ = button("Resume")
-        .style("Primary")
-        .on_press(|tree, _| open(tree, None));
-    let choices = column()
-        .gap(8.0)
-        .min_width(300.0)
-        .child(
-            label("Paused")
-                .uppercase()
-                .style("Heading")
-                .align_x(Align::Center),
-        )
-        .child(continue_)
-        .child(hud::page_button("Save", Page::Save))
-        .child(hud::page_button("Load", Page::Load))
-        .child(
-            button("Quit")
-                .style("Choice")
-                .on_press(|tree, _| ask_to_quit(tree)),
-        );
-    modal("Frame", 340.0, choices).name("pause")
+pub mod browse;
+
+pub use browse::page as load;
+
+use super::theme;
+
+/// How wide the small pages are.
+const NARROW: f32 = 28.0 * SIZE;
+
+/// What the player has typed on the page for saving, for the next time.
+#[derive(Debug, Default)]
+struct LastName(String);
+
+fn heading(text: &str) -> Element<Label> {
+    label(text)
+        .uppercase()
+        .style("Heading")
+        .align_x(Align::Center)
 }
 
-fn ask_to_quit(tree: &mut Tree) {
-    let sure = dialog("Quit?")
-        .text("What happened since the last save is lost.")
-        .confirm("Quit")
-        .cancel("Stay");
-    sure.on_confirm(|tree, _| tree.exit()).open(tree);
+/// A line of a small page.
+fn choice(text: &str, act: impl Fn(&mut Tree) + 'static) -> Element<Button> {
+    button(text)
+        .style("Choice")
+        .expand_x()
+        .on_press(move |tree, _| act(tree))
+}
+
+pub fn pause() -> Element<Center> {
+    let first = button("Resume")
+        .style("Primary")
+        .expand_x()
+        .on_press(|tree, _| open(tree, None))
+        .then(|tree, node| tree.defer(move |tree| tree.grab_focus(node)));
+    let choices = column()
+        .gap(8.0)
+        .child(heading("Paused"))
+        .child(first)
+        .child(choice("Save", |tree| open(tree, Some(Page::Save))))
+        .child(choice("Load", |tree| browse::open(tree, Page::Load)))
+        .child(choice("Settings", |tree| open(tree, Some(Page::Settings))))
+        .child(choice("Quit", ask_to_quit));
+    modal("Frame", NARROW, choices).name("pause")
+}
+
+/// Leave the game, for the title or altogether.
+pub fn ask_to_quit(tree: &mut Tree) {
+    dialog("Quit")
+        .text("Return to the main menu? Progress since the last save is lost.")
+        .confirm("Main menu")
+        .action("Quit to desktop", "desktop")
+        .cancel("Back")
+        .width(NARROW)
+        .on_confirm(|tree, _| to_title(tree, ""))
+        .on(|tree, _, _: &DialogAction| tree.exit())
+        .open(tree);
+}
+
+/// The newest save to go on with: one of the run that is over, or of any if that has none yet.
+fn last(tree: &mut Tree) -> Option<Saved> {
+    let saves = saving::list(tree).ok()?;
+    let run = saving::present_run(tree);
+    saved::newest(&saves, run.as_deref()).cloned()
 }
 
 /// The player has died, or a script has ended the game.
-pub fn over() -> Element<Center> {
-    let choices = follow(
-        |tree| {
-            tree.resource::<Play>()
-                .is_some_and(|play| play.stepper.player_dead())
-        },
-        |_, is_dead| {
-            let title = if *is_dead {
-                "You have fallen"
-            } else {
-                "The end"
-            };
-            column()
-                .gap(8.0)
-                .min_width(300.0)
-                .child(
-                    label(title)
-                        .uppercase()
-                        .style("Heading")
-                        .align_x(Align::Center),
-                )
-                .child(
-                    button("Load last save")
-                        .style("Primary")
-                        .on_press(|tree, _| load_last(tree, |_| true)),
-                )
-                .child(hud::page_button("Load", Page::Load))
-                .child(
-                    button("Quit")
-                        .style("Choice")
-                        .on_press(|tree, _| tree.exit()),
-                )
+pub fn over(tree: &mut Tree) -> Element<Center> {
+    let is_dead = with_play(tree, |play| play.stepper.player_dead());
+    let title = if is_dead {
+        "You have fallen."
+    } else {
+        "The game is over."
+    };
+    let last = last(tree);
+    let is_there = last.is_some();
+    let words = last.as_ref().map_or_else(
+        || "(no save to load)".to_owned(),
+        |save| {
+            let when = saved::when(save.modified);
+            format!("{}  |  {}  |  {when}", save.name, save.place())
         },
     );
-    modal("Alarm", 340.0, column().child(choices)).name("over")
+    let focused = |is_first: bool| {
+        move |tree: &mut Tree, node| {
+            if is_first {
+                tree.defer(move |tree| tree.grab_focus(node));
+            }
+        }
+    };
+    let choices = column()
+        .gap(8.0)
+        .child(
+            label(title)
+                .style("Heading")
+                .look(siloxide::ui::Style::new().text(theme::ERROR))
+                .align_x(Align::Center),
+        )
+        .child(
+            button("Load last save")
+                .style("Primary")
+                .expand_x()
+                .disabled(!is_there)
+                .then(focused(is_there))
+                .on_press(move |tree, _| {
+                    if let Some(save) = &last {
+                        loading::load(tree, &save.file);
+                    }
+                }),
+        )
+        .child(
+            label(&words)
+                .wrap(Wrap::WordSmart)
+                .style("Faint")
+                .expand_x(),
+        )
+        .child(choice("Load...", |tree| browse::open(tree, Page::Load)).then(focused(!is_there)))
+        .child(choice("Quit", ask_to_quit))
+        .child(message());
+    modal("Alarm", NARROW, choices).name("over")
 }
 
 pub fn save(tree: &mut Tree) -> Element<Center> {
     // A game that has no save yet is offered a name.
+    let place = with_play(tree, |play| play.module().map(|module| module.area.clone()));
     let name = tree
-        .resource::<Play>()
-        .and_then(Play::module)
-        .map(|module| module.area.clone())
+        .resource::<LastName>()
+        .map(|last| last.0.clone())
+        .or(place)
         .unwrap_or_default();
-    let choices = column().gap(8.0).min_width(420.0).then(move |tree, box_| {
-        tree.add(
-            box_,
-            label("Save")
-                .uppercase()
-                .style("Heading")
-                .align_x(Align::Center),
-        );
+    let run = saving::present_run(tree);
+    let mut saves = saving::list(tree).unwrap_or_default();
+    saves.retain(|save| Some(&save.run) == run.as_ref());
+    let words = match (&run, saves.is_empty()) {
+        (None, _) => "Your first save starts a new run.",
+        (_, true) => "No saves in this run yet.",
+        _ => "Saves in this run (choose one to use its name again)",
+    };
+    let choices = column().gap(8.0).then(move |tree, box_| {
+        tree.add(box_, heading("Save"));
+        let faint = "Letters, digits, spaces, - and _. The game chooses where saves go.";
+        tree.add(box_, label(faint).style("Faint"));
         let name = tree.add(
             box_,
             line_edit()
                 .name("name")
                 .label("Name of the save")
+                .placeholder("save name")
                 .text(&name)
                 .max_length(64)
                 .expand_x(),
@@ -109,34 +171,57 @@ pub fn save(tree: &mut Tree) -> Element<Center> {
             ask_to_save(tree, name);
         };
         tree.on(name, move |tree, _, _: &TextSubmitted| store(tree));
+        tree.add(box_, super::section_title(words));
+        let rows = saves.into_iter().map(|save| {
+            let again = save.name.clone();
+            browse::line(&save)
+                .name(&save.file)
+                .on_press(move |tree, _| {
+                    if let Some(edit) = tree.get_mut::<LineEdit>(name) {
+                        edit.set_text(&again);
+                    }
+                })
+        });
+        tree.add(
+            box_,
+            scroll_down()
+                .min_height(browse::LIST_HEIGHT)
+                .child(column().gap(4.0).expand_x().children(rows)),
+        );
+        tree.add(box_, message());
         let deeds = row()
             .gap(8.0)
-            .child(spacer())
-            .child(hud::page_button("Back", Page::Pause))
             .child(
                 button("Save")
                     .style("Primary")
                     .name("save")
+                    .expand_x()
                     .on_press(move |tree, _| store(tree)),
-            );
-        tree.add(box_, message());
+            )
+            .child(choice("Back", |tree| open(tree, Some(Page::Pause))));
         tree.add(box_, deeds);
+        tree.defer(move |tree| tree.grab_focus(name));
     });
-    modal("Frame", 460.0, choices).name("save page")
+    modal("Frame", browse::WIDTH, choices).name("save page")
 }
 
-fn message() -> Element<Follow> {
+/// What did not work.
+pub(super) fn message() -> Element<Follow> {
     follow(
         |tree| {
             tree.resource::<Screens>()
                 .map(|screens| screens.message.clone())
                 .unwrap_or_default()
         },
-        |_, text| {
+        |_, text| -> Child {
+            if text.is_empty() {
+                return plain().into();
+            }
             label(text)
                 .wrap(Wrap::WordSmart)
-                .min_width(400.0)
                 .style("Error")
+                .expand_x()
+                .into()
         },
     )
 }
@@ -144,11 +229,11 @@ fn message() -> Element<Follow> {
 fn ask_to_save(tree: &mut Tree, name: String) {
     match with_play(tree, |play| Some(saving::exists(play, &name))) {
         Some(Ok(true)) => {
-            let text = format!("There is a save called “{name}”.");
-            let sure = dialog("Replace it?")
+            let text = format!("A save named '{}' already exists.", name.trim());
+            let sure = dialog("Overwrite save?")
                 .text(&text)
-                .confirm("Replace")
-                .cancel("Keep");
+                .confirm("Overwrite")
+                .cancel("Cancel");
             sure.on_confirm(move |tree, _| write(tree, &name))
                 .open(tree);
         }
@@ -163,6 +248,7 @@ fn write(tree: &mut Tree, name: &str) {
         Some(Err(error)) => complain(tree, error),
         _ => {
             hud::tell(tree, "Game saved");
+            tree.insert_resource(LastName(save_name(name).unwrap_or_default()));
             open(tree, None);
         }
     }
@@ -177,109 +263,19 @@ pub fn quick_save(tree: &mut Tree) {
     hud::tell(tree, &text);
 }
 
+/// Load the quick save of this run.
 pub fn quick_load(tree: &mut Tree) {
-    load_last(tree, |name| name == QUICK);
-}
-
-/// Load the newest save that this program can read and whose name is wanted.
-fn load_last(tree: &mut Tree, is_wanted: impl Fn(&str) -> bool) {
-    let found = with_play(tree, |play| Some(saving::list(play)));
+    let run = tree
+        .resource::<Play>()
+        .and_then(|play| play.save_origin.run.clone())
+        .unwrap_or_default();
+    let found = saving::list(tree).map(|saves| {
+        let is_it = |save: &&Saved| save.name == QUICK && save.run == run && save.can_load();
+        saves.iter().find(is_it).map(|save| save.file.clone())
+    });
     match found {
-        Some(Ok(saves)) => {
-            match saves
-                .iter()
-                .find(|save| save.refusal.is_empty() && is_wanted(&save.name))
-            {
-                Some(save) => start(tree, &save.file),
-                None => hud::tell(tree, "There is no such save"),
-            }
-        }
-        Some(Err(error)) => hud::tell(tree, &error.to_string()),
-        None => {}
+        Ok(Some(file)) => loading::load(tree, &file),
+        Ok(None) => hud::tell(tree, "This run has no quick save"),
+        Err(error) => hud::tell(tree, &error.to_string()),
     }
-}
-
-/// Begin to read a save. The game goes on with it once that is done.
-fn start(tree: &mut Tree, file: &str) {
-    if tree.resource::<Reading>().is_some() {
-        return;
-    }
-    match with_play(tree, |play| Some(Reading::start(play, file))) {
-        Some(Ok(reading)) => _ = tree.insert_resource(reading),
-        Some(Err(error)) => complain(tree, error),
-        None => {}
-    }
-}
-
-/// Go on with a save that has been read.
-pub fn finish(tree: &mut Tree) {
-    if !tree.resource::<Reading>().is_some_and(Reading::is_done) {
-        return;
-    }
-    let Some(reading) = tree.remove_resource::<Reading>() else {
-        return;
-    };
-    match reading.finish() {
-        Ok(session) => {
-            with_play(tree, |play| play.replace(session));
-            open(tree, None);
-        }
-        // The game that is being played stays as it is.
-        Err(error) => complain(tree, error),
-    }
-}
-
-pub fn load(tree: &mut Tree) -> Element<Panel> {
-    let beside = row()
-        .expand_x()
-        .child(spacer())
-        .child(hud::page_button("Back", Page::Pause))
-        .child(close_button());
-    let saves = with_play(tree, |play| Some(saving::list(play)));
-    let list: Child = match saves {
-        Some(Ok(saves)) if saves.is_empty() => {
-            label("There are no saves yet.").style("Faint").into()
-        }
-        Some(Ok(saves)) => {
-            let rows = saves.into_iter().map(|save| {
-                let header = save.header.as_ref();
-                let when = header
-                    .and_then(|header| header.saved_at.clone())
-                    .unwrap_or_default();
-                let place = header.map(|header| header.area.clone()).unwrap_or_default();
-                let mut words = column().expand_x().child(
-                    row()
-                        .gap(12.0)
-                        .child(label(&save.name).expand_x())
-                        .child(label(&place).style("Faint"))
-                        .child(label(&when.replace(['T', 'Z'], " ")).style("Faint")),
-                );
-                if !save.refusal.is_empty() {
-                    words = words.child(
-                        label(&save.refusal)
-                            .wrap(Wrap::WordSmart)
-                            .style("Error")
-                            .expand_x(),
-                    );
-                }
-                button_box(words)
-                    .style("Row")
-                    .name(&save.file)
-                    .label(&save.name)
-                    .expand_x()
-                    .disabled(!save.refusal.is_empty())
-                    .on_press(move |tree, _| start(tree, &save.file))
-            });
-            scroll_down()
-                .expand()
-                .child(column().gap(4.0).expand_x().children(rows))
-                .into()
-        }
-        Some(Err(error)) => label(&error.to_string())
-            .wrap(Wrap::WordSmart)
-            .style("Error")
-            .into(),
-        None => plain().into(),
-    };
-    workspace("Load", beside, list).name("load page")
 }

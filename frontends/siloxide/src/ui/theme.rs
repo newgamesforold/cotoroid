@@ -6,6 +6,8 @@ use siloxide::canvas::{BoxStyle, Canvas, Corners, FontId, Fonts, Rect, Sides};
 use siloxide::prelude::*;
 use siloxide::ui::{Metric, Piece, State, Style, StyleBox};
 
+mod standard;
+
 pub const PANEL: Color = Color::rgba(8, 17, 28, 219);
 pub const DEEP: Color = Color::rgba(5, 10, 19, 235);
 pub const LINE: Color = Color::rgb(51, 107, 148);
@@ -111,10 +113,11 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
             .body(State::Normal, boxed(PRIMARY, CYAN, 7.0, pad))
             .body(State::Hover, boxed(PRIMARY.shaded(1.4), CYAN, 7.0, pad)),
     );
-    // An entry of a list: a line of its own is only drawn once it matters.
+    // An entry of a list: a line of its own is only drawn once it matters. It cannot have the name of a container, since
+    // that would look the same.
     let slim = Sides::symmetric(10.0, 4.0);
     theme.set(
-        "Row",
+        "Entry",
         Style::of("Choice")
             .font(font)
             .body(State::Normal, boxed(REST.with_alpha(110), none, 5.0, slim))
@@ -124,6 +127,8 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
             .body(State::Disabled, boxed(REST.with_alpha(60), none, 5.0, slim))
             .body(State::Focus, boxed(none, CYAN, 5.0, slim)),
     );
+    // Until everything uses the new name.
+    theme.set("Row", Style::of("Entry"));
     let tight = Sides::all(3.0);
     theme.set(
         "Slot",
@@ -169,9 +174,26 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
     theme.set("Warning", words(1.0, WARN));
     theme.set("Error", words(1.0, ERROR));
     theme.set("Gold", words(1.0, GOLD));
+    theme.set("SmallError", words(0.85, ERROR));
+    theme.set("SmallGold", words(0.85, GOLD));
+    theme.set("SettingHelp", words(0.85, DIM));
+    theme.set("SettingWarning", words(0.85, WARN));
+    theme.set(
+        "TitleLogo",
+        words(2.6, CYAN).font(bold).metric(Metric::GlyphGap, 4.0),
+    );
+    // The boxes and colours are those of the game whose title it is.
+    theme.set(
+        "TitleItem",
+        Style::of("Button")
+            .font(bold)
+            .size((SIZE * 1.4).round())
+            .metric(Metric::GlyphGap, 1.5),
+    );
     theme.set("Mono", words(1.0, CYAN).font(mono));
     theme.set("HealthBar", bar(HP));
     theme.set("ForceBar", bar(FP));
     theme.set("LoadBar", bar(CYAN));
+    standard::dress(&mut theme);
     Ok(theme)
 }

@@ -3,7 +3,7 @@
 
 mod common;
 
-use cotoroid_frontend::session_save::SaveListing;
+use cotoroid_frontend::session_save::{SaveListing, list_saves};
 use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::play::Play;
@@ -143,9 +143,9 @@ fn a_game_is_saved_listed_and_only_replaced_when_asked() -> Checked {
     let content = common::Content::new()?;
     let mut robot = content.robot()?;
     let saved = |robot: &mut Robot| -> Result<Vec<(String, Option<String>)>, BoxError> {
-        let play = robot.tree().resource::<Play>().ok_or("no game")?;
+        let config = cotoroid_siloxide::saving::place(robot.tree())?;
         let hash = |save: &SaveListing| Some(save.header.as_ref()?.payload_sha256.clone());
-        Ok(cotoroid_siloxide::saving::list(play)?
+        Ok(list_saves(&config.cotoroid_saves, "")
             .iter()
             .map(|save| (save.name.clone(), hash(save)))
             .collect())
@@ -173,9 +173,9 @@ fn a_game_is_saved_listed_and_only_replaced_when_asked() -> Checked {
         .fill("#name", "first")?
         .click("#save")?;
     robot
-        .expect("Replace it?")?
-        .click("Keep")?
-        .expect_gone("Replace it?")?;
+        .expect("Overwrite save?")?
+        .click("Cancel")?
+        .expect_gone("Overwrite save?")?;
     assert_eq!(
         saved(&mut robot)?,
         first,
@@ -183,7 +183,7 @@ fn a_game_is_saved_listed_and_only_replaced_when_asked() -> Checked {
     );
     robot
         .click("#save")?
-        .click("Replace")?
+        .click("Overwrite")?
         .expect_gone("#save page")?;
     let second = saved(&mut robot)?;
     assert_eq!(second.len(), 1);
