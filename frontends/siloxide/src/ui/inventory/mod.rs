@@ -504,7 +504,7 @@ fn middle() -> Element<Plain> {
                 )
         },
     );
-    let who = framed(|tree| {
+    let who = framed(kit::u(5.2), |tree| {
         let play = tree.resource::<Play>()?;
         let trial = tree.resource::<Shelf>().and_then(Shelf::trial);
         look_of(play, member(tree)?, trial)

@@ -33,7 +33,9 @@ fn sheet(tree: &Tree) -> Option<CharacterSheetView> {
 }
 
 pub fn screen() -> Element<Panel> {
-    let who = framed(|tree| look_of(tree.resource::<Play>()?, member(tree)?, None));
+    let who = framed(0.0, |tree| {
+        look_of(tree.resource::<Play>()?, member(tree)?, None)
+    });
     let part = |build: fn(&mut Tree, &CharacterSheetView) -> Child| {
         follow(sheet, move |tree, sheet| match sheet {
             Some(sheet) => build(tree, sheet),

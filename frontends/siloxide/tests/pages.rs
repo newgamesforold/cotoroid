@@ -27,7 +27,7 @@ use cotoroid_formats::gff::{Struct, Value};
 use cotoroid_formats::twoda::TwoDa;
 use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::play::Play;
-use cotoroid_siloxide::ui::{Shown, shown};
+use cotoroid_siloxide::ui::{Shown, member, shown};
 use k2_common::K2Module;
 use scripts_common::{E, St, TestModule, call, d, s, tag};
 use siloxide::prelude::*;
@@ -111,6 +111,25 @@ fn things_are_taken_out_of_a_box_and_worn() -> Checked {
         .click("#to the pack")?
         .expect("#pack > SYN_BLASTER")?;
     look(&mut robot, "inventory")?;
+    // The keys turn to the next kind of things and back, and words are looked for in the names.
+    let listed = |count: usize| {
+        move |robot: &mut Robot| {
+            let mut lists = robot.tree().iter::<LongList>();
+            lists.next().is_some_and(|(_, list)| list.len() == count)
+        }
+    };
+    robot
+        .wait_until("both are listed", listed(2))?
+        .press("BracketRight")?
+        .wait_until("only the weapon is listed", listed(1))?
+        .press("BracketLeft")?
+        .wait_until("both are listed again", listed(2))?
+        .fill("#search", "med")?
+        .wait_until("one was found", listed(1))?;
+    look(&mut robot, "inventory search")?;
+    robot
+        .fill("#search", "")?
+        .wait_until("everything is there", listed(2))?;
     robot
         .click("#pack > SYN_BLASTER")?
         .click("#Equip")?
@@ -204,6 +223,13 @@ fn a_level_is_chosen_and_taken() -> Checked {
         Ok(stepper.character_sheet(leader).ok_or("no sheet")?.level)
     };
     assert_eq!(level(&mut robot)?, 1);
+    // Every step can be looked at, forth and back.
+    robot.expect("Summary")?;
+    while robot.sees("Next") {
+        robot.click("Next")?;
+    }
+    robot.expect("Confirm")?;
+    look(&mut robot, "level up summary")?;
     robot.click("Auto-fill the rest")?.expect("#character")?;
     assert_eq!(level(&mut robot)?, 2);
     robot
@@ -235,6 +261,17 @@ fn a_party_is_chosen() -> Checked {
     robot.wait_until("someone came along", |robot| {
         play(robot).is_ok_and(|play| play.stepper.party_members().len() == 2)
     })?;
+    // The keys go from one to the next while things are looked at.
+    robot.press("KeyI")?.expect("#inventory")?;
+    let leader = member(robot.tree());
+    for (there, back) in [("Tab", "PageUp"), ("Shift+Tab", "Tab")] {
+        robot.press(there)?;
+        assert_ne!(member(robot.tree()), leader, "{there}");
+        robot.press(back)?;
+        assert_eq!(member(robot.tree()), leader, "{back}");
+    }
+    robot.press("KeyP")?.expect("#party")?;
+    look(&mut robot, "party of two")?;
     Ok(())
 }
 
@@ -282,6 +319,7 @@ fn a_planet_is_chosen_on_the_galaxy_map() -> Checked {
 #[test]
 fn a_match_of_pazaak_is_played_and_given_up() -> Checked {
     let (_content, mut robot) = robot(&pazaak_fixture::module(), None)?;
+    robot.patience = std::time::Duration::from_secs(5);
     robot
         .expect("#pazaak")?
         .expect("10 of 10")?

@@ -16,6 +16,7 @@ use siloxide::{ModelView, ModelViewElement, model_view};
 use crate::area::actors::bone;
 use crate::area::models::{AreaModel, Asked, AskedPicture, Models};
 use crate::play::Play;
+use crate::ui::kit::u;
 
 /// The clips in which someone only stands. The first that the model has is used.
 const IDLE: [&str; 4] = ["pause1", "cpause1", "stand", "pause"];
@@ -187,12 +188,25 @@ pub fn figure(watch: impl Fn(&Tree) -> Option<Look> + Clone + 'static) -> Elemen
     })
 }
 
-/// The same with a frame, and what one can do with it below.
+/// The same with a frame, and what one can do with it below. `above` is kept free for words over the head.
 #[must_use]
-pub fn framed(watch: impl Fn(&Tree) -> Option<Look> + Clone + 'static) -> Element<Plain> {
+pub fn framed(
+    above: f32,
+    watch: impl Fn(&Tree) -> Option<Look> + Clone + 'static,
+) -> Element<Plain> {
+    let free = Sides {
+        top: above,
+        bottom: u(1.6),
+        ..Sides::default()
+    };
     plain()
         .child(panel().style("Card").fill())
-        .child(figure(watch).name("figure").fill())
+        .child(
+            Element::new(Margin(free))
+                .mouse(MouseFilter::Ignore)
+                .child(figure(watch).name("figure").expand())
+                .fill(),
+        )
         .child(
             label("Drag to turn  -  wheel to zoom")
                 .style("Faint")
@@ -270,6 +284,7 @@ impl<W> Figure<W> {
             stand_node(tree, head.node);
             self.head = Some(own);
         }
+        let is_other = is_other || had != head.node;
         if had != head.node {
             // It went with the head that it was on.
             *mask = Part::default();

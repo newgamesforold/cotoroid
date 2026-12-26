@@ -88,6 +88,7 @@ fn the_menu_is_used_with_the_keys_alone() -> Checked {
     robot
         .press("ArrowUp")?
         .press("ArrowUp")?
+        .press("ArrowUp")?
         .press("Enter")?
         .expect("#settings")?
         .press("Escape")?
