@@ -212,6 +212,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_shader_can_be_read() -> Result<(), BoxError> {
+        let shader = SurfaceShader::with_options("flares.wgsl", SHADER, &[], &[])?;
+        Material::new(&shader)
+            .with("tint", Vec3::ONE)?
+            .with("size", 1.0)?
+            .with("along", 1.0)?;
+        Ok(())
+    }
+
+    #[test]
     fn a_flare_has_a_picture_for_each_size_and_place() {
         let mut lamp = Lamp {
             flare_textures: ["a", "b", "c"].map(str::to_owned).into(),

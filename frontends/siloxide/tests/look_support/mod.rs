@@ -29,8 +29,12 @@ pub fn add_picture(
 ) -> Result<(), BoxError> {
     let places = (0..size).flat_map(|y| (0..size).map(move |x| (x, y)));
     let pixels: Vec<u8> = places.flat_map(|(x, y)| color(x, y)).collect();
-    let file = cache(content).join("textures").join(format!("{name}.dds"));
-    Ok(fs::write(file, rgba8_dds(size, size, &pixels)?)?)
+    let file = format!("textures/{name}.dds");
+    fs::write(cache(content).join(&file), rgba8_dds(size, size, &pixels)?)?;
+    let list = cache(content).join("index.json");
+    let mut index: Value = serde_json::from_slice(&fs::read(&list)?)?;
+    index["textures"][name] = json!({ "files": [file] });
+    Ok(fs::write(list, serde_json::to_vec(&index)?)?)
 }
 
 /// Change the document of a model. Its meshes stay.

@@ -114,7 +114,10 @@ fn surfaces_shine_glow_and_change() -> Checked {
     let glowing = middle(&mut robot, "glowing")?;
     let up = Vec3::Y * 0.1;
     let [above, below] = colors(&mut robot, [mirror + up, mirror - up])?;
-    println!("{above} {below}");
+    assert!(
+        above.distance(below) > 0.05,
+        "the upper half of the mirror shows the sky, and the lower one the ground: {above} {below}"
+    );
     let [before, glowing] = colors(&mut robot, [changing, glowing])?;
     let plain = glowing.x + glowing.z;
     assert!(glowing.y > plain * 0.6, "it glows green: {glowing}");

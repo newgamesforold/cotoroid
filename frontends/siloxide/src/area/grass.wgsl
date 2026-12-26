@@ -23,7 +23,7 @@ const WIND: vec2f = vec2f(0.8, 0.6);
 fn vertex(v: ptr<function, Vertex>) {
     let quarter = floor(v.instance_custom.x + 0.5);
     let h = 1.0 - v.uv.y;
-    v.uv = v.uv * 0.5 + vec2f(0.5 * mod(quarter, 2.0), 0.5 * floor(quarter * 0.5));
+    v.uv = v.uv * 0.5 + vec2f(0.5 * (quarter % 2.0), 0.5 * floor(quarter * 0.5));
     v.height = h;
     v.light = v.color.rgb;
 

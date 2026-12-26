@@ -62,7 +62,8 @@ fn golden(robot: &mut Robot) -> Result<usize, BoxError> {
 
 #[test]
 fn what_is_under_the_mouse_gets_a_golden_line() -> Checked {
-    let mut robot = content()?.robot()?;
+    let content = content()?;
+    let mut robot = content.robot()?;
     robot.wait(0.2)?;
     let before = golden(&mut robot)?;
     let thing = point(&mut robot)?;
@@ -82,7 +83,8 @@ fn what_is_under_the_mouse_gets_a_golden_line() -> Checked {
 
 #[test]
 fn who_is_gone_breaks_up_and_then_there_is_nothing_left() -> Checked {
-    let mut robot = content()?.robot()?;
+    let content = content()?;
+    let mut robot = content.robot()?;
     let body = cast(&mut robot).members[0].body.clone();
     let body = body.ok_or("the player has no body")?.node;
     let tree = robot.tree();
