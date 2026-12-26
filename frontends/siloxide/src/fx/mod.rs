@@ -1,9 +1,173 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What is seen of blows, shots, powers and what they leave on someone.
+//!
+//! The core says what happens and when; nothing here decides anything. [`Effects`] takes in its events and shows them.
 
+pub mod beams;
+pub mod blades;
+pub mod bolts;
+pub mod bursts;
+pub mod classes;
+pub mod conditions;
+pub mod content;
+pub mod detonations;
+pub mod dice;
+pub mod explosions;
+pub mod fights;
+pub mod grenades;
+pub mod kit;
+pub mod marks;
+pub mod models;
+pub mod numbers;
+pub mod palette;
+pub mod powers;
+pub mod scene;
+pub mod shields;
+pub mod skins;
+pub mod strands;
+pub mod typed;
+pub mod visuals;
+
+use cotoroid_protocol::CoreEvent;
+use siloxide::asset::Transform;
+use siloxide::canvas::Fonts;
 use siloxide::prelude::*;
 
+use crate::area::View;
+use crate::area::cast::Cast;
+use crate::play::Play;
+use blades::Blades;
+use conditions::Conditions;
+use detonations::Detonations;
+use fights::Fights;
+use numbers::Letters;
+use powers::Powers;
+use scene::Shared;
+use shields::Shields;
+use visuals::Visuals;
+
+/// The letters of the numbers.
+const FONT: &[u8] = include_bytes!("../../../godot/fonts/Saira.ttf");
+
+/// Everything that is shown at the moment. A resource of the tree.
+#[derive(Default)]
+pub struct Effects {
+    shared: Shared,
+    pub blades: Blades,
+    pub fights: Fights,
+    pub conditions: Conditions,
+    pub shields: Shields,
+    pub detonations: Detonations,
+    pub visuals: Visuals,
+    pub powers: Powers,
+    /// Events that something else than the game wants to be shown.
+    extra: Vec<CoreEvent>,
+    root: Option<NodeId>,
+    serial: Option<(u64, u64)>,
+    now: f64,
+}
+
+impl std::fmt::Debug for Effects {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Effects")
+            .field("pieces", &self.shared.count())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Effects {
+    /// Show something as if the core had said it. It has no other consequence.
+    pub fn show(&mut self, event: CoreEvent) {
+        self.extra.push(event);
+    }
+
+    /// How many things are on their way, and how many marks are left.
+    #[must_use]
+    pub fn count(&self) -> [usize; 2] {
+        [self.shared.count(), self.shared.marks.count()]
+    }
+
+    fn forget(&mut self, tree: &mut Tree) {
+        self.shared.forget(tree);
+        self.blades.forget(tree);
+        self.fights.forget();
+        self.conditions.forget();
+        self.shields.forget(tree);
+        self.visuals.forget();
+        self.powers.forget();
+        self.detonations.forget();
+        self.root = None;
+        self.now = 0.0;
+    }
+
+    fn frame(&mut self, tree: &mut Tree, play: &Play, cast: &Cast, delta: f32) {
+        if self.serial != cast.serial {
+            self.forget(tree);
+            self.serial = cast.serial;
+        }
+        let root = *self
+            .root
+            .get_or_insert_with(|| tree.spawn_3d(cast.stage, "effects", Transform::IDENTITY));
+        let is_held = play.stepper.clock_is_held();
+        tree.set_node_speed(root, if is_held { 0.0 } else { 1.0 });
+        // Never back: a frame that comes early shows the last moment again.
+        let now = play.stepper.tick().0 as f64 - 1.0 + play.stepper.alpha();
+        self.now = self.now.max(now);
+        let seconds = if is_held { 0.0 } else { delta };
+        let mut events = std::mem::take(&mut self.extra);
+        events.extend(play.events.iter().cloned());
+        let (blades, fights, conditions) =
+            (&mut self.blades, &mut self.fights, &mut self.conditions);
+        let (shields, visuals, powers) = (&mut self.shields, &mut self.visuals, &mut self.powers);
+        let detonations = &mut self.detonations;
+        self.shared
+            .frame(tree, (play, cast), root, (self.now, seconds), |scene| {
+                blades.see(scene, &events);
+                blades.advance(scene);
+                fights.see(scene, &events);
+                fights.advance(scene);
+                shields.see(scene, &events);
+                *scene.blade_colors = blades.colors();
+                let taken = powers.see(scene, &events);
+                visuals.see(scene, shields, (&events, &taken));
+                shields.advance(scene);
+                detonations.advance(scene);
+                conditions.see(scene, &events);
+                conditions.advance(scene, |index, look| powers.replaces(index, look));
+            });
+    }
+}
+
+/// Lets [`Effects`] move on.
+#[derive(Debug)]
+struct Showing;
+
+impl Behavior for Showing {
+    fn process(&mut self, tree: &mut Tree, _: NodeId, delta: f32) {
+        tree.with_resource::<Effects, _>(|effects, tree| {
+            tree.with_resource::<Play, _>(|play, tree| {
+                let Some(cast) = tree.resource::<Cast>().cloned() else {
+                    return;
+                };
+                if tree.resource::<View>().is_some_and(|view| view.ready) {
+                    effects.frame(tree, play, &cast, delta);
+                }
+            });
+        });
+    }
+}
+
+/// Prepare the letters of the numbers, once for as long as the program runs.
+pub fn prepare(tree: &mut Tree, fonts: &mut Fonts) -> Result<(), BoxError> {
+    let font = fonts.add(FONT.to_vec())?;
+    tree.insert_resource(Letters(fonts.with_weight(font, 700.0)));
+    Ok(())
+}
+
 /// Show the effects of the game that is being played.
-pub fn spawn(_tree: &mut Tree, _parent: NodeId) -> Result<(), BoxError> {
+pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<(), BoxError> {
+    tree.insert_resource(Effects::default());
+    let node = tree.spawn(parent, "effects");
+    tree.attach(node, Showing);
     Ok(())
 }

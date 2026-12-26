@@ -81,6 +81,15 @@ pub fn pictures() -> Vec<(&'static str, Vec<u8>)> {
         ),
         ("metal", picture(&striped)),
         ("skin", picture(&|_, _| [205, 160, 130])),
+        // Of a lightsaber: white in the middle and blue at both sides.
+        (
+            "blade",
+            picture(&|x, _| match x.abs_diff(16) {
+                0..4 => [255, 255, 255],
+                4..13 => [30, 70, 255],
+                _ => [0, 0, 0],
+            }),
+        ),
     ]
 }
 

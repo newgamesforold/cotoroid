@@ -45,6 +45,7 @@ fn prepare(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<(), B
     }
     settings::install(tree)?;
     ui::look(tree, fonts)?;
+    fx::prepare(tree, fonts)?;
     let may_hold_mouse = options.mouse_look.unwrap_or(true);
     tree.insert_resource(Program::new(options));
     let root = tree.root();
