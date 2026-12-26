@@ -18,8 +18,8 @@ fn fs(in: CanvasIn) -> @location(0) vec4f {
     let at = in.position.xy * canvas.scale * 0.5 * size;
     var dark = 0.0;
     if edge.window.w > 0.5 {
-        let from = ((at - edge.pool.xy) / edge.pool.zw - vec2f(0.5, 0.4)) * vec2f(1.9, 1.35);
-        dark = 0.78 * (1.0 - smoothstep(0.45, 1.0, length(from)));
+        let off = ((at - edge.pool.xy) / edge.pool.zw - vec2f(0.5, 0.4)) * vec2f(1.9, 1.35);
+        dark = 0.78 * (1.0 - smoothstep(0.45, 1.0, length(off)));
     } else {
         let side = smoothstep(size.y * 0.4, size.y * 0.6, abs(at.x - size.x * 0.5));
         let top = 1.0 - smoothstep(0.0, size.y * 0.14, at.y);

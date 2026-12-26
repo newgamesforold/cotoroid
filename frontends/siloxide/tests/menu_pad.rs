@@ -128,10 +128,9 @@ fn the_mouse_turns_the_camera_while_it_is_not_shown() -> Checked {
     robot.click("New Game")?;
     let mode = |robot: &mut Robot| robot.game().window().mouse_mode();
     robot.wait_until("the game", |robot| mode(robot) == MouseMode::Captured)?;
-    robot.wait(0.6)?;
+    robot.hover_at(Vec2::new(500.0, 300.0))?.wait(0.6)?;
     let ahead = sight(&mut robot)?;
     picture(&mut robot, "aim.png")?;
-    robot.hover_at(Vec2::new(500.0, 300.0))?;
     robot.hover_at(Vec2::new(600.0, 300.0))?.wait(0.2)?;
     let turned = ahead.cross(sight(&mut robot)?).y;
     assert!(turned.abs() > 0.1, "{turned}");

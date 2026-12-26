@@ -154,7 +154,7 @@ impl Install {
             Game::new(context, audio, |tree, fonts| launch(tree, fonts, options))
         })?;
         let mut robot = Robot::with_sound(game, sound)?;
-        robot.patience = std::time::Duration::from_secs(20);
+        robot.patience = std::time::Duration::from_secs(8);
         Ok(robot)
     }
 

@@ -411,13 +411,6 @@ fn redraw(tree: &mut Tree) {
     }
 }
 
-/// The power to raise the finished picture to: below 1 is brighter. The original's middle leaves it as it is.
-#[must_use]
-pub fn brightness_exponent(tree: &Tree) -> f32 {
-    let gamma = |brightness: f32| (2.0 - brightness * 0.01 * 1.77).max(0.23);
-    gamma(number(tree, "graphics.brightness")) / gamma(BRIGHTNESS)
-}
-
 #[cfg(test)]
 mod tests {
     use siloxide::settings::SettingsTree;

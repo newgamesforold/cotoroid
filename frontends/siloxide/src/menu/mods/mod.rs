@@ -416,9 +416,11 @@ pub fn process(tree: &mut Tree, delta: f32) {
         applied_for_patch(tree);
     }
     if doing != Doing::Checking {
-        // A patch may have come into the list or left it.
-        if !is_open {
-            leave(tree);
+        // A patch may have come into the list or left it. Whatever is open meanwhile stays so.
+        if !is_open && super::options(tree).profile != profile(tree) {
+            title::reload(tree, "");
+        } else if !is_open {
+            cards::refresh(tree);
         }
     }
 }
