@@ -2,7 +2,7 @@
 
 [workspace]
 resolver = "3"
-exclude = ["fuzz"]
+exclude = ["fuzz", "frontends/siloxide"]
 members = [
     "crates/cotoroid-hack",
     "crates/cotoroid-protocol",

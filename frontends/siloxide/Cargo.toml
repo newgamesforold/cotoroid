@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "cotoroid-siloxide"
+description = "Cotoroid's frontend on the Siloxide engine"
+version = "0.9.0"
+edition = "2024"
+rust-version = "1.98"
+authors = ["newgamesforold"]
+license = "GPL-3.0-or-later"
+publish = false
+
+# Not part of the main workspace (ADR-0070, and `exclude` in the root Cargo.toml):
+# Siloxide is a private repository, which the workspace's CI cannot fetch.
+[workspace]
+
+[[bin]]
+name = "cotoroid"
+path = "src/main.rs"
+
+[dependencies]
+# Always one commit, so that a build means the same thing on every computer.
+siloxide = { git = "https://github.com/newgamesforold/Siloxide", rev = "c7f0b4b3a71516efb8eec548a41a2a5be7c29db4" }
+cotoroid-assets = { path = "../../crates/cotoroid-assets" }
+cotoroid-core = { path = "../../crates/cotoroid-core" }
+cotoroid-frontend = { path = "../../crates/cotoroid-frontend" }
+cotoroid-protocol = { path = "../../crates/cotoroid-protocol" }
+cotoroid-resources = { path = "../../crates/cotoroid-resources" }
+clap = { version = "4", features = ["derive"] }
+glam = "0.30"
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+cotoroid-formats = { path = "../../crates/cotoroid-formats" }
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+# The simulation keeps to what is the same on every computer (ADR-0006). What is only drawn need not.
+disallowed_methods = "allow"
+todo = "warn"
+unwrap_used = "warn"
+
+# As in Siloxide: what is compiled once is optimised, so that debug builds stay playable.
+[profile.dev.package."*"]
+opt-level = 2

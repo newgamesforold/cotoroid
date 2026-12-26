@@ -137,7 +137,9 @@ mod fx_names;
 
 pub use camera_track::ActiveShot;
 use conversation_pose::ConversationRole;
-pub use stride::{MAX_STRIDE_SCALE, MIN_STRIDE_SCALE, STALL_TICKS, StrideTrack, idle_phase_offset};
+pub use stride::{
+    MAX_STRIDE_SCALE, MIN_STRIDE_SCALE, STALL_TICKS, StrideCycle, StrideTrack, idle_phase_offset,
+};
 
 pub use galaxy_map::{GalaxyMapOutcome, planet_display_name};
 pub use minigame::{STEER_MAX, minigame_mode_for, quantise_mdeg};
