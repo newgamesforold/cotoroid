@@ -295,7 +295,12 @@ fn swing(clip: &str, length: f32, angle: f32, model: &str) -> SynAnimation {
         length,
         transition: 0.25,
         root: model.to_owned(),
-        events: Vec::new(),
+        // Each time that a leg is as far ahead as it gets.
+        events: [0.25, 0.75]
+            .map(|part| (part * length, "snd_footstep".to_owned()))
+            .into_iter()
+            .filter(|_| clip == "walk" || clip == "run")
+            .collect(),
         nodes,
     }
 }

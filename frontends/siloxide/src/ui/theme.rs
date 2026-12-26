@@ -4,7 +4,9 @@
 
 use siloxide::canvas::{BoxStyle, Canvas, Corners, FontId, Fonts, Rect, Sides};
 use siloxide::prelude::*;
-use siloxide::ui::{Metric, Piece, State, Style, StyleBox};
+use siloxide::ui::{Cue, Metric, Piece, State, Style, StyleBox};
+
+use crate::sound::interface;
 
 mod standard;
 
@@ -89,6 +91,18 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
         State::Disabled,
         DIM.with_alpha(150),
     );
+
+    // The game's own sounds, under the names that `sound::interface` gives them.
+    for (style, press) in [
+        ("Button", interface::CLICK),
+        ("CheckBox", interface::CHECK),
+        ("Switch", interface::CHECK),
+    ] {
+        let style = theme.style_mut(style);
+        *style = std::mem::take(style)
+            .sound(Cue::Hover, interface::HOVER)
+            .sound(Cue::Press, press);
+    }
 
     let pad = Sides::symmetric(14.0, 6.0);
     let button = Style::of("Button")

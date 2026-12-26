@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use cotoroid_assets::dds::{Dds, level_dims};
 use serde::Deserialize;
 use siloxide::asset::{
-    ImageData, ImageSource, Job, Loader, Model, ModelMaterial, Primitive, RayMesh, Swing, Transform,
+    ImageData, ImageSource, Job, Loader, Model, ModelMaterial, Moment, Primitive, RayMesh, Swing,
+    Transform,
 };
 use siloxide::prelude::*;
 use siloxide::render::RenderError;
@@ -80,6 +81,13 @@ pub fn is_set(value: &serde_json::Value) -> bool {
     value
         .as_bool()
         .unwrap_or_else(|| value.as_f64().is_some_and(|number| number != 0.0))
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+struct ClipNotes {
+    /// What happens in it, such as a foot that lands, and when.
+    events: Vec<(f32, String)>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -283,6 +291,15 @@ fn prepare(path: &Path) -> Result<Prepared, ModelError> {
     for index in light_maps {
         if let Some(slot) = file.images.get_mut(index) {
             *slot = slot.take().map(|image| image.with_srgb(true));
+        }
+    }
+    for clip in &mut file.model.clips {
+        let notes: ClipNotes = notes(clip.extras.as_deref());
+        if !notes.events.is_empty() {
+            let moments = notes.events.into_iter();
+            Arc::make_mut(clip).moments = moments
+                .map(|(time, name)| Moment::new(time, name))
+                .collect();
         }
     }
     let model = &file.model;
