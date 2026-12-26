@@ -20,6 +20,7 @@ use super::{Part, Telling, black};
 use crate::menu::{self, title::Title};
 use crate::play::Play;
 use crate::settings;
+use crate::sound::{Hush, Volumes};
 
 /// Films fill as much of this as they can.
 const SHAPE: f32 = 16.0 / 9.0;
@@ -203,9 +204,10 @@ impl Films {
             _ => MovieScaling::Sharp,
         };
         let mut sound = PlayOptions::default();
-        if let (Some(bus), Some(audio)) = (&self.bus, tree.resource::<Audio>()) {
+        if let Some(bus) = &self.bus {
             // The volume of voices is that of films as well, but they go on while the world waits.
-            bus.set_volume(audio.bus("voices").map_or(1.0, |voices| voices.volume()));
+            let volumes = tree.resource::<Volumes>().copied().unwrap_or_default();
+            bus.set_volume(volumes.voices);
             sound.bus = Some(bus.clone());
         }
         let mut film = movie(film).scaling(scaling).sound(sound).name("film");
@@ -289,19 +291,10 @@ fn remember(tree: &mut Tree, wanted: &Wanted) {
     }
 }
 
-/// Only the film is heard. Voices and sounds wait with the world anyway.
-fn hush(tree: &Tree, is_showing: bool) {
-    let Some(audio) = tree.resource::<Audio>() else {
-        return;
-    };
-    for bus in ["music", "ambient"] {
-        if let Some(bus) = audio.bus(bus) {
-            if is_showing {
-                bus.pause()
-            } else {
-                bus.resume()
-            }
-        }
+/// Only the film is heard.
+fn hush(tree: &mut Tree, is_showing: bool) {
+    if let Some(hush) = tree.resource_mut::<Hush>() {
+        hush.0 = is_showing;
     }
 }
 

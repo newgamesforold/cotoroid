@@ -5,6 +5,7 @@
 use cotoroid_protocol::{PowerView, QueueMode};
 use siloxide::canvas::InlineImage;
 use siloxide::input::PadButton;
+use siloxide::pictures::NamedPicture;
 use siloxide::prelude::*;
 use siloxide::ui::{Wheel, WheelChoice, wheel};
 
@@ -41,6 +42,8 @@ pub struct Open {
     /// Whose powers they are, as their choices are kept.
     who: String,
     lines: Vec<Line>,
+    /// Theirs, which are only there for as long as somebody has them.
+    pictures: Vec<NamedPicture>,
     /// Whether the clock was held before, if it is held for this.
     was_paused: Option<bool>,
 }
@@ -91,15 +94,20 @@ fn hint(line: &Line) -> String {
     }
 }
 
-fn choice(tree: &Tree, line: &Line) -> WheelChoice {
+fn choice(tree: &mut Tree, line: &Line, pictures: &mut Vec<NamedPicture>) -> WheelChoice {
     let Some((play, power)) = tree.resource::<Play>().zip(line.power()) else {
         return WheelChoice::default();
     };
     let name = play.stepper.power_name(power.spell);
     let choice = WheelChoice::new(name.as_deref().unwrap_or(&power.label)).hint(&hint(line));
     let icon = play.stepper.power_icon_resref(power.spell);
-    match icons::find(tree, icon.as_deref()) {
-        Some((texture, size)) => choice.icon(InlineImage::new(texture, size)),
+    // Those of the bar are there already. Another one shows from the next time on.
+    match icon.and_then(|icon| icons::texture(tree, &icon)) {
+        Some(picture) => {
+            let icon = InlineImage::new(picture.id(), picture.size());
+            pictures.push(picture);
+            choice.icon(icon)
+        }
         None => choice,
     }
 }
@@ -118,7 +126,11 @@ pub fn open(tree: &mut Tree) {
     if lines.is_empty() {
         return;
     }
-    let choices: Vec<_> = lines.iter().map(|line| choice(tree, line)).collect();
+    let mut pictures = Vec::new();
+    let choices: Vec<_> = lines
+        .iter()
+        .map(|line| choice(tree, line, &mut pictures))
+        .collect();
     let was_paused = settings::is_on(tree, PAUSES).then(|| {
         with_play(tree, |play| {
             let was = play.stepper.tactical_pause();
@@ -147,6 +159,7 @@ pub fn open(tree: &mut Tree) {
             node,
             who,
             lines,
+            pictures,
             was_paused,
         });
     }
@@ -182,7 +195,14 @@ fn step(tree: &mut Tree, by: isize) {
         Some(line.clone())
     });
     let Some(line) = line else { return };
-    let new = choice(tree, &line);
+    let mut pictures = Vec::new();
+    let new = choice(tree, &line, &mut pictures);
+    if let Some(open) = tree
+        .resource_mut::<Pad>()
+        .and_then(|pad| pad.wheel.as_mut())
+    {
+        open.pictures.append(&mut pictures);
+    }
     if let Some(wheel) = tree.get_mut::<Wheel>(node) {
         wheel.choices[at] = new;
     }

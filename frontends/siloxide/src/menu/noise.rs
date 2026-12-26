@@ -11,6 +11,10 @@ use siloxide::InterfaceSounds;
 use siloxide::audio::{Looping, Voice};
 use siloxide::prelude::*;
 
+/// The buses of the title. Those of a game come and go with it.
+pub const MUSIC: &str = "title music";
+pub const EFFECTS: &str = "title effects";
+
 /// The sounds of the menus. The theme calls them by their labels in `guisounds.2da`.
 pub const HOVER: &str = "Entered_Default";
 pub const PRESS: &str = "Clicked_Default";
@@ -38,7 +42,7 @@ pub fn install(tree: &mut Tree, resources: &mut AudioResources, cache: &AudioCac
         return;
     };
     let options = PlayOptions {
-        bus: Some(audio.add_bus("effects")),
+        bus: Some(audio.add_bus(EFFECTS)),
         ..PlayOptions::default()
     };
     let table = resources
@@ -79,7 +83,7 @@ pub fn music(
         .inspect_err(|error| log::warn!("the title has no music: {error}"))
         .ok()?;
     let options = PlayOptions {
-        bus: Some(audio.add_bus("music")),
+        bus: Some(audio.add_bus(MUSIC)),
         looping: Looping::All,
         fade_in: FADE_IN,
         ..PlayOptions::default()

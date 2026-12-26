@@ -3,8 +3,11 @@
 
 use siloxide::prelude::*;
 
+use super::kit::u;
+use super::theme::{CYAN, GOOD};
 use super::{close_button, section_title, workspace};
 use crate::play::Play;
+use crate::ui::kit::Ink;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Quest {
@@ -33,36 +36,73 @@ fn quests(play: &Play) -> Vec<Quest> {
     quests.collect()
 }
 
+/// The quest that is read. A resource of the tree once one was chosen.
+#[derive(Debug, Default)]
+struct Chosen(String);
+
+fn shown(tree: &Tree) -> (Vec<Quest>, usize) {
+    let quests = tree.resource::<Play>().map(quests).unwrap_or_default();
+    let chosen = tree.resource::<Chosen>();
+    let place = quests
+        .iter()
+        .position(|quest| chosen.is_some_and(|chosen| chosen.0 == quest.tag));
+    (quests, place.unwrap_or(0))
+}
+
+/// The quests at the left, and what is written about the chosen one (`journal_panel.gd`).
 pub fn screen() -> Element<Panel> {
-    let content = follow(
-        |tree| tree.resource::<Play>().map(quests).unwrap_or_default(),
-        |_, quests| {
-            if quests.is_empty() {
-                return Child::from(label("Nothing is written here yet.").style("Faint"));
-            }
-            let mut list = column().gap(4.0).expand_x();
-            for (is_done, title) in [(false, "Current"), (true, "Completed")] {
-                let mut some = quests
-                    .iter()
-                    .filter(|quest| quest.is_done == is_done)
-                    .peekable();
-                if some.peek().is_none() {
-                    continue;
-                }
-                list = list.child(section_title(title));
-                list = list.children(some.map(|quest| {
-                    let text = label(&quest.text).wrap(Wrap::WordSmart).expand_x();
-                    section(&quest.name, margin(8.0).child(text))
+    let content = follow(shown, |_, (quests, place)| {
+        let Some(chosen) = quests.get(*place) else {
+            return Child::from(label("No quests yet").style("Faint"));
+        };
+        let mut list = column().gap(u(0.25)).expand_x();
+        for (is_done, title) in [(false, "Active"), (true, "Finished")] {
+            let some = quests.iter().filter(|quest| quest.is_done == is_done);
+            let some: Vec<_> = some
+                .map(|quest| {
+                    let tag = quest.tag.clone();
+                    button(&quest.name)
+                        .style("Line")
+                        .text_align(Align::Start)
+                        .ellipsis()
+                        .toggle()
+                        .on_if(quest.tag == chosen.tag)
                         .name(&quest.tag)
-                        .folded(is_done)
-                }));
+                        .expand_x()
+                        .on_press(move |tree, _| _ = tree.insert_resource(Chosen(tag.clone())))
+                })
+                .collect();
+            if !some.is_empty() {
+                list = list.child(section_title(title)).children(some);
             }
-            scroll_down().expand().child(list).into()
-        },
-    );
+        }
+        let (state, color) = if chosen.is_done {
+            ("Finished", GOOD)
+        } else {
+            ("Active", CYAN)
+        };
+        let text = match chosen.text.as_str() {
+            "" => "(no text for this entry)",
+            text => text,
+        };
+        let text = label(text).wrap(Wrap::WordSmart).expand_x();
+        let name = label(&chosen.name).wrap(Wrap::WordSmart);
+        let card = column()
+            .gap(u(0.5))
+            .expand()
+            .child(name.style("Name").expand_x())
+            .child(section_title(state).ink(color))
+            .child(scroll_down().expand().child(text));
+        row()
+            .gap(u(1.0))
+            .expand()
+            .child(scroll_down().expand().stretch(0.8).child(list))
+            .child(panel().style("Card").name("quest").expand().child(card))
+            .into()
+    });
     workspace(
         "Journal",
-        row().child(spacer()).child(close_button()),
+        row().expand_x().child(spacer()).child(close_button()),
         content.expand(),
     )
     .name("journal")
@@ -88,7 +128,7 @@ pub fn log() -> Element<Panel> {
     );
     workspace(
         "Messages",
-        row().child(spacer()).child(close_button()),
+        row().expand_x().child(spacer()).child(close_button()),
         content.expand(),
     )
     .name("log")

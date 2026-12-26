@@ -6,11 +6,20 @@
 //! again whenever what they show has changed (`follow`), so none of them has to be told.
 
 pub mod character;
+pub mod chart;
+pub mod choices;
+pub mod container;
+pub mod figure;
+pub mod figures;
 pub mod galaxy;
+pub mod glyphs;
+pub mod goods;
 pub mod hud;
 pub mod icons;
 pub mod inventory;
+pub mod item_tip;
 pub mod journal;
+pub mod kit;
 pub mod level_up;
 pub mod map;
 pub mod party;
@@ -20,6 +29,7 @@ pub mod store;
 pub mod swoop;
 pub mod talk;
 pub mod theme;
+pub mod tips;
 pub mod workbench;
 
 use cotoroid_frontend::stepper::Stepper;
@@ -47,16 +57,23 @@ pub enum Page {
     Map,
     Settings,
     Report,
+    /// Who is in the party, and how they fight.
+    Party,
+    /// What stands on the action bar.
+    Bar,
+    /// The Force forms of the leader.
+    Forms,
 }
 
 /// The pages that have a key of their own.
-const KEYS: [(&str, Page); 6] = [
+const KEYS: [(&str, Page); 7] = [
     ("open_inventory", Page::Inventory),
     ("open_character", Page::Character),
     ("open_journal", Page::Journal),
     ("open_abilities", Page::Abilities),
     ("open_log", Page::Log),
     ("open_map", Page::Map),
+    ("open_party", Page::Party),
 ];
 
 /// Why the core refused something, in words. Nothing if it did not.
@@ -70,6 +87,8 @@ pub struct Screens {
     pub member: Option<EntityId>,
     /// The last thing that did not work, for the foot of the page.
     pub message: String,
+    /// It is something that worked instead.
+    is_praise: bool,
     pub level_up: level_up::Choices,
     /// The level that the core was asked for, until it has answered.
     pub level_up_sent: Option<CommandId>,
@@ -160,6 +179,9 @@ pub fn open(tree: &mut Tree, page: Option<Page>) {
         screens.page = page;
         screens.message.clear();
     }
+    if page == Some(Page::Inventory) {
+        inventory::begin(tree);
+    }
     if let Some(play) = tree.resource_mut::<Play>() {
         // The world stands still meanwhile.
         play.stepper.set_inventory_open(page.is_some());
@@ -199,9 +221,18 @@ fn listen(tree: &mut Tree) {
 /// Say why something did not work.
 pub fn complain(tree: &mut Tree, why: impl std::fmt::Display) {
     let why = why.to_string();
-    log::warn!("{why}");
+    if !why.is_empty() {
+        log::warn!("{why}");
+    }
     if let Some(screens) = tree.resource_mut::<Screens>() {
-        screens.message = why;
+        (screens.message, screens.is_praise) = (why, false);
+    }
+}
+
+/// Say that something worked.
+fn praise(tree: &mut Tree, what: String) {
+    if let Some(screens) = tree.resource_mut::<Screens>() {
+        (screens.message, screens.is_praise) = (what, true);
     }
 }
 
@@ -222,6 +253,21 @@ pub fn member(tree: &Tree) -> Option<EntityId> {
     chosen.filter(is_here).or_else(|| play.stepper.leader_id())
 }
 
+/// Show the things of the next one in the party, or of the one before.
+fn next_member(tree: &mut Tree, by: isize) {
+    let now = member(tree);
+    let party = tree.resource::<Play>();
+    let party = party.map(|play| play.stepper.party_members());
+    let party = party.unwrap_or_default();
+    let Some(at) = party.iter().position(|one| Some(one.actor) == now) else {
+        return;
+    };
+    let next = (at as isize + by).rem_euclid(party.len() as isize) as usize;
+    if let Some(screens) = tree.resource_mut::<Screens>() {
+        screens.member = Some(party[next].actor);
+    }
+}
+
 /// Give everything the looks of the game. Once is enough.
 pub fn look(tree: &mut Tree, fonts: &mut Fonts) -> Result<(), BoxError> {
     tree.set_theme(theme::theme(fonts)?);
@@ -231,13 +277,14 @@ pub fn look(tree: &mut Tree, fonts: &mut Fonts) -> Result<(), BoxError> {
 
 /// Add the interface over the world.
 pub fn spawn(tree: &mut Tree, parent: NodeId) {
-    tree.insert_resource(icons::Icons::default());
+    icons::install(tree);
+    tree.insert_resource(choices::Choices::default());
     tree.insert_resource(Screens::default());
     let root = tree.add(
         parent,
         plain().name("interface").fill().mouse(MouseFilter::Ignore),
     );
-    tree.attach(root, Interface);
+    tree.attach(root, Interface::default());
     hud::spawn(tree, root);
     tree.add(
         root,
@@ -252,10 +299,10 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
         // `menu::loading` covers everything then.
         Shown::Loading | Shown::World => plain().fill().untouchable().into(),
         Shown::Talk => talk::panel().into(),
-        Shown::Store => store::screen().into(),
-        Shown::Container => inventory::container().into(),
+        Shown::Store => store::screen(tree).into(),
+        Shown::Container => container::screen(tree).into(),
         Shown::PartySelection => party::screen(tree).into(),
-        Shown::GalaxyMap => galaxy::screen().into(),
+        Shown::GalaxyMap => galaxy::screen(tree).into(),
         Shown::Pazaak => pazaak::screen().into(),
         Shown::Workbench => workbench::screen().into(),
         Shown::Swoop => swoop::screen().into(),
@@ -265,7 +312,7 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
             Page::Pause => saves::pause().into(),
             Page::Save => saves::save(tree).into(),
             Page::Load => saves::load(tree).into(),
-            Page::Inventory => inventory::screen().into(),
+            Page::Inventory => inventory::screen(tree).into(),
             Page::Character => character::screen().into(),
             Page::LevelUp => level_up::screen(tree).into(),
             Page::Abilities => character::abilities().into(),
@@ -274,20 +321,43 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
             Page::Map => map::screen(tree).into(),
             Page::Settings => settings_page::screen(tree).into(),
             Page::Report => report::screen().into(),
+            Page::Party => party::manage().into(),
+            Page::Bar => hud::picker::screen().into(),
+            Page::Forms => hud::forms::screen().into(),
         },
     }
 }
 
 /// Opens and closes the pages with their keys.
-#[derive(Debug)]
-struct Interface;
+#[derive(Debug, Default)]
+struct Interface {
+    /// What the settings said when they were last looked at.
+    chosen: Option<choices::Choices>,
+}
+
+impl Interface {
+    /// What the player sets while a game goes on holds from then on.
+    fn follow_settings(&mut self, tree: &mut Tree) {
+        let chosen = choices::Choices::read(tree);
+        if self.chosen.as_ref() != Some(&chosen) {
+            tree.insert_resource(chosen.clone());
+            self.chosen = Some(chosen);
+        }
+    }
+}
 
 impl Behavior for Interface {
-    fn process(&mut self, tree: &mut Tree, _: NodeId, _: f32) {
+    fn process(&mut self, tree: &mut Tree, _: NodeId, delta: f32) {
+        self.follow_settings(tree);
         level_up::finish(tree);
         workbench::finish(tree);
         pazaak::watch(tree);
         listen(tree);
+        icons::update(tree);
+        figure::update(tree, delta);
+        map::finish(tree);
+        inventory::update(tree);
+        store::finish(tree);
         if crate::story::holds_keys(tree) {
             return;
         }
@@ -310,22 +380,56 @@ impl Behavior for Interface {
             input.actions.pressed("quick_load"),
         );
         let takes_all = input.actions.pressed("loot_take_all");
+        let (edits, forms) = (
+            input.actions.pressed("open_bar_picker"),
+            input.actions.pressed("open_forms"),
+        );
+        let digit =
+            (0..hud::bar::SLOTS).find(|place| input.actions.pressed(&crate::keys::slot(*place)));
+        let pressed = |name| input.actions.pressed(name);
+        let turns = isize::from(pressed("next_party_member"))
+            - isize::from(pressed("inventory_prev_member"));
+        let tabs =
+            isize::from(pressed("inventory_next_tab")) - isize::from(pressed("inventory_prev_tab"));
         match shown {
+            Shown::Page(Page::Inventory | Page::Character) if turns != 0 => {
+                next_member(tree, turns);
+            }
+            Shown::Page(Page::Inventory) if tabs != 0 => inventory::step_tab(tree, tabs),
+            // What was to be used on someone is put down first.
+            Shown::World if closes && hud::fight::disarm(tree) => {}
             Shown::World | Shown::Minigame if closes => open(tree, Some(Page::Pause)),
+            Shown::World if opened == Some(Page::Map) => {
+                map::visit(tree);
+            }
             Shown::World if opened.is_some() => open(tree, opened),
+            Shown::World if edits => hud::picker::open(tree),
+            Shown::World if forms => hud::forms::open(tree),
             Shown::World if saves => saves::quick_save(tree),
             Shown::World | Shown::Over if loads => saves::quick_load(tree),
             Shown::Page(Page::Load) if closes => saves::browse::step_back(tree),
             Shown::Page(Page::Report) if closes => report::step_back(tree),
+            Shown::Page(Page::Bar) if closes && hud::picker::put_down(tree) => {}
+            Shown::Page(Page::Bar) if digit.is_some() => {
+                hud::picker::press_digit(tree, digit.unwrap_or_default());
+            }
+            Shown::Page(Page::Bar) if edits => open(tree, None),
+            Shown::Page(Page::Forms) if forms => open(tree, None),
+            // From the pack one comes back to what is worn.
+            Shown::Page(Page::Inventory) if closes && inventory::back(tree) => {}
             Shown::Page(page) if closes => open(tree, before(page)),
             Shown::Page(page) if opened == Some(page) => open(tree, None),
             // Something may be being typed there.
             Shown::Page(Page::Save | Page::Load | Page::Settings | Page::Report) => {}
+            Shown::Page(_) if opened == Some(Page::Map) => {
+                map::visit(tree);
+            }
             Shown::Page(_) if opened.is_some() => open(tree, opened),
             Shown::Container if closes => {
                 with_play(tree, |play| _ = play.stepper.close_container())
             }
             Shown::Container if takes_all => with_play(tree, |play| _ = play.stepper.take_all()),
+            Shown::Pazaak if closes => pazaak::think_again(tree),
             Shown::GalaxyMap if closes => galaxy::cancel(tree),
             Shown::Workbench if closes => workbench::close(tree),
             Shown::Swoop if closes => swoop::close(tree),
@@ -373,11 +477,13 @@ pub(crate) fn workspace(
 pub(crate) fn message_line() -> Element<Follow> {
     follow(
         |tree| {
-            tree.resource::<Screens>()
-                .map(|screens| screens.message.clone())
-                .unwrap_or_default()
+            let screens = tree.resource::<Screens>();
+            screens.map(|screens| (screens.message.clone(), screens.is_praise))
         },
-        |_, message| label(message).style("Error").wrap(Wrap::WordSmart),
+        |_, message| {
+            let (message, is_praise) = message.clone().unwrap_or_default();
+            label(&message).style(if is_praise { "Good" } else { "Error" })
+        },
     )
 }
 
@@ -424,7 +530,7 @@ fn members() -> Element<Follow> {
                 .children(party.iter().flatten().map(|(id, name, is_chosen)| {
                     let id = *id;
                     button(name)
-                        .style("Row")
+                        .style("Line")
                         .toggle()
                         .on_if(*is_chosen)
                         .name(name)
@@ -436,13 +542,6 @@ fn members() -> Element<Follow> {
                 }))
         },
     )
-}
-
-/// A name and what belongs to it, at the two ends of a line.
-fn fact(name: &str, value: &str) -> Element<Row> {
-    row()
-        .child(label(name).style("Faint").expand_x())
-        .child(label(value))
 }
 
 /// A small heading over a part of a page.

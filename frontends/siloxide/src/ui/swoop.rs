@@ -4,7 +4,6 @@
 use cotoroid_protocol::{SwoopPartView, SwoopUpgradeScreenView};
 use siloxide::prelude::*;
 
-use super::store::sentence;
 use super::{ask, section_title, with_play, workspace};
 use crate::play::Play;
 
@@ -27,7 +26,7 @@ pub fn screen() -> Element<Panel> {
         .style("Choice")
         .on_press(|tree, _| close(tree));
     let head = row().expand_x().child(spacer()).child(close);
-    workspace("Swoop upgrades", head, content.expand()).name("swoop upgrades")
+    workspace("Upgrade swoop", head, content.expand()).name("swoop upgrades")
 }
 
 pub fn close(tree: &mut Tree) {
@@ -38,6 +37,12 @@ pub fn close(tree: &mut Tree) {
 
 fn parts(view: &SwoopUpgradeScreenView, name: &str, slot: i32) -> Element<Column> {
     let equipped = view.slots.iter().find(|one| one.slot == slot);
+    let has = equipped.map(|one| {
+        let part = view.parts.iter().find(|part| part.row == one.equipped);
+        let name = part.map(|part| part.name.as_str());
+        let name = name.filter(|name| !name.is_empty()).unwrap_or("Stock part");
+        format!("{name} (level {})", one.level)
+    });
     let equipped = equipped.map(|one| one.equipped);
     // The first part is the one that every swoop comes with. It fits everywhere.
     let fits = |part: &&SwoopPartView| part.row == 0 || part.group == slot;
@@ -46,13 +51,24 @@ fn parts(view: &SwoopUpgradeScreenView, name: &str, slot: i32) -> Element<Column
         .iter()
         .filter(fits)
         .map(|part| part_of(part, slot, equipped == Some(part.row)));
-    let rows = column().gap(3.0).expand_x().children(rows);
+    let rows: Vec<_> = rows.collect();
+    let is_empty = rows.is_empty();
+    let mut rows = column().gap(3.0).expand_x().children(rows);
+    if is_empty {
+        rows = rows.child(label("No parts fit this slot").style("Faint"));
+    }
     column()
         .gap(6.0)
         .name(name)
         .expand()
         .child(section_title(name))
-        .child(scroll_down().expand().child(rows))
+        .children(has.map(|has| label(&has).style("Name").wrap(Wrap::WordSmart).expand_x()))
+        .child(
+            panel()
+                .style("Card")
+                .expand()
+                .child(scroll_down().expand().child(rows)),
+        )
 }
 
 fn part_of(part: &SwoopPartView, slot: i32, is_on: bool) -> Element<ButtonBox> {
@@ -63,7 +79,7 @@ fn part_of(part: &SwoopPartView, slot: i32, is_on: bool) -> Element<ButtonBox> {
     };
     let has = is_on || part.held;
     let state = if is_on {
-        "Fitted".to_owned()
+        "Equipped".to_owned()
     } else if has {
         format!("Level {}", part.level)
     } else {
@@ -80,7 +96,7 @@ fn part_of(part: &SwoopPartView, slot: i32, is_on: bool) -> Element<ButtonBox> {
     }
     let row = part.row;
     button_box(words)
-        .style("Row")
+        .style("Line")
         .name(&name)
         .label(&name)
         .expand_x()
@@ -91,10 +107,34 @@ fn part_of(part: &SwoopPartView, slot: i32, is_on: bool) -> Element<ButtonBox> {
             let id = with_play(tree, |play| Some(play.stepper.equip_swoop_part(slot, row)));
             // The stepper has read the answer before anyone asks here.
             ask(tree, id, |stepper, _| {
-                match stepper.swoop_message().rsplit_once(':') {
-                    Some((_, why)) => sentence(why.trim()),
-                    None => String::new(),
-                }
+                refusal(stepper.swoop_message()).to_owned()
             });
         })
+}
+
+/// Why a part was not fitted. Nothing if it was.
+fn refusal(message: &str) -> &'static str {
+    let reasons = [
+        ("wrong_slot", "That part does not fit this slot."),
+        ("not_held", "You do not have that part."),
+        ("not_listed", "That part is not available."),
+        ("no_swoop_upgrade_screen", "The upgrade screen is not open."),
+    ];
+    if message.is_empty() {
+        return "";
+    }
+    let known = reasons.iter().find(|(name, _)| message.contains(name));
+    known.map_or("That part could not be fitted.", |(_, words)| words)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refusal;
+
+    #[test]
+    fn a_part_that_does_not_fit_says_so() {
+        assert_eq!(refusal(""), "");
+        assert_eq!(refusal("rejected: not_held"), "You do not have that part.");
+        assert_eq!(refusal("rejected: other"), "That part could not be fitted.");
+    }
 }

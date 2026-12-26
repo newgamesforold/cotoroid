@@ -110,7 +110,7 @@ fn folder(tree: &Tree) -> Element<Row> {
 fn notes(is_open: bool) -> Element<Panel> {
     let sign = if is_open { "v" } else { ">" };
     let head = button(&format!("{sign}  How mods work"))
-        .style("Entry")
+        .style("Line")
         .name("how mods work")
         .text_align(Align::Start)
         .tooltip("Show or hide these notes")

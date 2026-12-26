@@ -106,18 +106,25 @@ fn things_are_taken_out_of_a_box_and_worn() -> Checked {
         .click("Close")?
         .expect_gone("#container")?;
 
-    robot.press("KeyI")?.expect("#pack > SYN_BLASTER")?;
+    robot
+        .press("KeyI")?
+        .click("#to the pack")?
+        .expect("#pack > SYN_BLASTER")?;
     look(&mut robot, "inventory")?;
     robot
-        .click("#pack > SYN_BLASTER > Right hand")?
-        .expect("Take off")?;
+        .click("#pack > SYN_BLASTER")?
+        .click("#Equip")?
+        .expect("Equipped SYN_BLASTER.")?;
     assert_eq!(
         worn(&mut robot)?,
         [(slots::RIGHT_WEAPON, "SYN_BLASTER".to_owned())]
     );
+    // The slot leads to the pack, where what is worn is selected.
     robot
-        .click("#inventory > SYN_BLASTER")?
-        .expect_gone("Take off")?;
+        .press("Escape")?
+        .click("#Right hand")?
+        .click("Unequip")?
+        .expect("SYN_BLASTER is back in the pack.")?;
     assert_eq!(worn(&mut robot)?, []);
     Ok(())
 }
@@ -158,20 +165,27 @@ fn a_store_sells_and_buys() -> Checked {
     let (_content, mut robot) = robot(&module, None)?;
     robot
         .expect("#store")?
-        .expect("200 credits")?
+        .expect("#credits > 200")?
         .expect("SYN_GREAT")?;
     look(&mut robot, "store")?;
     robot
-        .click("SYN_BLASTER > Buy")?
-        .expect("80 credits")?
+        .click("#For sale > SYN_BLASTER")?
+        .click("Buy")?
+        .expect("#credits > 80")?
         .expect("#Your pack > SYN_BLASTER")?;
-    robot.click("SYN_GREAT > Buy")?.expect("#store")?;
+    robot
+        .click("#For sale > SYN_GREAT")?
+        .click("Buy")?
+        .expect("Not enough credits.")?;
     assert_eq!(
         play(&mut robot)?.stepper.credits(),
         80,
         "it was bought without the credits for it"
     );
-    robot.click("SYN_BLASTER > Sell")?.expect("140 credits")?;
+    robot
+        .click("#Your pack > SYN_BLASTER")?
+        .click("Sell")?
+        .expect("#credits > 140")?;
     robot.click("Close")?.expect_gone("#store")?;
     assert_eq!(shown(robot.tree()), Shown::World);
     Ok(())
@@ -190,16 +204,14 @@ fn a_level_is_chosen_and_taken() -> Checked {
         Ok(stepper.character_sheet(leader).ok_or("no sheet")?.level)
     };
     assert_eq!(level(&mut robot)?, 1);
-    robot
-        .click("Choose the rest for me")?
-        .expect("#character")?;
+    robot.click("Auto-fill the rest")?.expect("#character")?;
     assert_eq!(level(&mut robot)?, 2);
     robot
         .press("KeyC")?
         .expect_gone("#character")?
         .press("KeyJ")?
         .expect("Quest A")?
-        .expect("Completed")?;
+        .expect("Finished")?;
     look(&mut robot, "journal")?;
     Ok(())
 }
@@ -216,9 +228,9 @@ fn a_party_is_chosen() -> Checked {
         ],
     );
     let (_content, mut robot) = robot(&module, None)?;
-    robot.expect("#party selection")?.expect("0 of 2 chosen")?;
+    robot.expect("#party selection")?.expect("0 / 2")?;
     look(&mut robot, "party")?;
-    robot.click("Companion 4")?.expect("1 of 2 chosen")?;
+    robot.click("Companion 4")?.expect("1 / 2")?;
     robot.click("Confirm")?.expect_gone("#party selection")?;
     robot.wait_until("someone came along", |robot| {
         play(robot).is_ok_and(|play| play.stepper.party_members().len() == 2)
@@ -257,11 +269,12 @@ fn a_planet_is_chosen_on_the_galaxy_map() -> Checked {
     let (_content, mut robot) = robot(&galaxy_fixture::module(), None)?;
     robot
         .expect("#galaxy map")?
-        .expect("Home > You are here")?
-        .expect("Beta > Out of reach")?
+        .expect("#Home > Current")?
+        .expect("#Beta > Locked")?
+        .expect("#destination > Alpha")?
         .expect_gone("Hidden")?;
     look(&mut robot, "galaxy map")?;
-    robot.click("Alpha")?.expect_gone("#galaxy map")?;
+    robot.click("#travel")?.expect_gone("#galaxy map")?;
     assert_eq!(shown(robot.tree()), Shown::World);
     Ok(())
 }
@@ -271,23 +284,30 @@ fn a_match_of_pazaak_is_played_and_given_up() -> Checked {
     let (_content, mut robot) = robot(&pazaak_fixture::module(), None)?;
     robot
         .expect("#pazaak")?
-        .expect("Side deck: 10 of 10")?
-        .expect("1 of at most 50")?;
+        .expect("10 of 10")?
+        .expect("From 1 to 50")?;
     look(&mut robot, "pazaak stake")?;
     robot
-        .click("+10")?
-        .expect("11 of at most 50")?
-        .click("Start the match")?
+        .click("#stake 50")?
+        .click("#stake 25")?
+        .click("#stake more")?
+        .click("Start")?
         .expect("Your turn")?;
     look(&mut robot, "pazaak")?;
     robot
         .click("Stand")?
         .expect_gone("Your turn")?
-        .click("Forfeit")?
-        .expect("Give up")?;
-    robot.click("Give up")?.expect_gone("#pazaak")?;
-    robot.expect("You forfeited the match. Stake 11, credits now 189.")?;
-    assert_eq!(play(&mut robot)?.stepper.credits(), 189);
+        .click("Forfeit...")?
+        .expect("Forfeit the match?")?;
+    look(&mut robot, "pazaak forfeit")?;
+    robot
+        .press("Escape")?
+        .expect_gone("Forfeit the match?")?
+        .click("Forfeit...")?
+        .click("#yes")?
+        .expect_gone("#pazaak")?;
+    robot.expect("You forfeited the match. Stake 26, credits now 174.")?;
+    assert_eq!(play(&mut robot)?.stepper.credits(), 174);
     Ok(())
 }
 
@@ -329,12 +349,14 @@ fn a_part_is_put_into_a_weapon_and_taken_out() -> Checked {
     robot
         .expect("#workbench")?
         .expect("SYN_BLASTER > 0 / 1")?
-        .expect("#Slot 1 > SYN_MEDPAC")?;
+        .expect("#Upgrade > SYN_MEDPAC")?
+        .expect("#preview")?;
     look(&mut robot, "workbench")?;
     robot
-        .click("#Slot 1 > Put in")?
+        .click("Install")?
         .expect("SYN_BLASTER > 1 / 1")?
-        .click("Take out")?
+        .expect("Without it")?
+        .click("Remove")?
         .expect("SYN_BLASTER > 0 / 1")?
         .press("Escape")?
         .expect_gone("#workbench")?;
@@ -375,12 +397,12 @@ fn a_swoop_gets_another_engine() -> Checked {
     let (_content, mut robot) = robot(&module, None)?;
     robot
         .expect("#swoop upgrades")?
-        .expect("#Engine > Stock > Fitted")?
+        .expect("#Engine > Stock > Equipped")?
         .expect("#Frame > Light > Level 1, not owned")?;
     look(&mut robot, "swoop")?;
     robot
         .click("#Engine > Fast")?
-        .expect("#Engine > Fast > Fitted")?
+        .expect("#Engine > Fast > Equipped")?
         .click("Close")?
         .expect_gone("#swoop upgrades")?;
     assert_eq!(shown(robot.tree()), Shown::World);

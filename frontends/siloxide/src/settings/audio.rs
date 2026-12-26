@@ -2,57 +2,49 @@
 //! How loud everything is.
 
 use siloxide::prelude::*;
-use siloxide::settings::{Setting, SettingValue, SettingsList, SettingsTree};
+use siloxide::settings::{Setting, SettingsList};
 
-/// The settings with the bus that each sets the volume of.
-const VOLUMES: [(&str, &str, f32, &str, &str); 5] = [
-    ("audio.master", "Master volume", 100.0, "", MASTER),
+use super::number;
+use crate::menu::noise;
+use crate::sound::Volumes;
+
+/// The settings, and what each is until the player changes it.
+const VOLUMES: [(&str, &str, f32, &str); 5] = [
+    ("audio.master", "Master volume", 100.0, ""),
     (
         "audio.music",
         "Music",
         50.0,
         "The background and battle music.",
-        "music of the player",
     ),
     (
         "audio.voice",
         "Voice / dialogue",
         100.0,
         "Spoken lines in conversations.",
-        "voices",
     ),
     (
         "audio.sfx",
         "Sound effects",
         100.0,
         "Combat, doors, footsteps and other scripted sounds.",
-        "effects",
     ),
     (
         "audio.ambient",
         "Ambient",
         100.0,
         "The background sound of the area.",
-        "ambient of the player",
     ),
-];
-const MASTER: &str = "";
-
-/// The buses whose volume the game's scripts set, and those behind them that have the player's. So neither undoes the
-/// other.
-const BEHIND: [(&str, &str); 2] = [
-    ("music", "music of the player"),
-    ("ambient", "ambient of the player"),
 ];
 
 /// Add these settings to the list.
 pub fn add(list: SettingsList) -> SettingsList {
     let volumes = VOLUMES
         .iter()
-        .map(|(name, title, default, help, bus)| -> Setting {
+        .map(|(name, title, default, help)| -> Setting {
             let slider = Setting::slider(name, title, 0.0..=100.0, 5.0, *default)
                 .shown(|percent| format!("{percent:.0} %"))
-                .on_change(|tree, value| set(tree, bus, value));
+                .on_change(|tree, _| connect(tree));
             if help.is_empty() {
                 slider
             } else {
@@ -62,48 +54,46 @@ pub fn add(list: SettingsList) -> SettingsList {
     volumes.fold(list.section("audio", "Audio"), SettingsList::add)
 }
 
-fn set(tree: &mut Tree, name: &str, volume: &SettingValue) {
-    let Some(audio) = tree.resource::<Audio>() else {
-        return;
-    };
-    let bus = if name == MASTER {
-        audio.master()
-    } else {
-        audio.add_bus(name)
-    };
-    bus.set_volume(volume.number() / 100.0);
-    for (front, behind) in BEHIND {
-        if name == behind {
-            audio.add_bus(front).set_parent(&bus);
-        }
-    }
-}
-
-/// Connect the buses that have come since, such as those of a new game, and give them their volumes.
+/// Tell the sounds how loud each kind is, those of the title as well as those of a game.
 pub fn connect(tree: &mut Tree) {
-    for (name, .., bus) in VOLUMES {
-        let volume = tree.setting(name);
-        set(tree, bus, &volume);
+    let share = |name| number(tree, name) / 100.0;
+    let volumes = Volumes {
+        master: share("audio.master"),
+        music: share("audio.music"),
+        voices: share("audio.voice"),
+        effects: share("audio.sfx"),
+        ambient: share("audio.ambient"),
+    };
+    if let Some(audio) = tree.resource::<Audio>() {
+        audio.master().set_volume(volumes.master);
+        audio.add_bus(noise::MUSIC).set_volume(volumes.music);
+        audio.add_bus(noise::EFFECTS).set_volume(volumes.effects);
     }
+    tree.insert_resource(volumes);
 }
 
 #[cfg(test)]
 mod tests {
+    use siloxide::settings::SettingsTree;
     use siloxide::testing::Robot;
 
     use super::*;
 
     #[test]
-    fn what_scripts_set_does_not_undo_what_the_player_set() -> Result<(), BoxError> {
-        let mut robot = Robot::new(crate::config(), |tree, _| crate::settings::install(tree))?;
+    fn a_volume_that_is_set_is_heard_at_once() -> Result<(), BoxError> {
+        let mut robot = Robot::new(crate::config(), |tree, _| {
+            crate::settings::install(tree)?;
+            connect(tree);
+            Ok(())
+        })?;
         let tree = robot.tree();
-        let audio = tree.resource::<Audio>().ok_or("no sound")?.clone();
-        let (theirs, ours) = (audio.add_bus("music"), audio.add_bus("music of the player"));
-        assert_eq!(ours.volume(), 0.5);
-        theirs.set_volume(0.25);
+        let music = |tree: &Tree| tree.resource::<Volumes>().map(|volumes| volumes.music);
+        assert_eq!(music(tree), Some(0.5));
         tree.set_setting("audio.music", 80.0);
-        assert_eq!((theirs.volume(), ours.volume()), (0.25, 0.8));
-        assert_eq!(theirs.parent().map(|bus| bus.volume()), Some(0.8));
+        tree.set_setting("audio.master", 40.0);
+        assert_eq!(music(tree), Some(0.8));
+        let audio = tree.resource::<Audio>().ok_or("no sound")?;
+        assert_eq!(audio.master().volume(), 0.4);
         Ok(())
     }
 }

@@ -250,12 +250,12 @@ fn window(tree: &Tree, windows: NodeId, message: &Message) -> Element<Panel> {
     let pages = column().gap(6.0).expand_x().children(pages);
     let most = HEIGHT * 0.92 - AROUND;
     let pages = scroll_down().fit().max_height(most).expand_x().child(pages);
-    let picture = icons::find(tree, message.icon.as_deref());
+    let picture = icons::icon(tree, message.icon.as_deref(), PICTURE);
     content = match picture {
-        Some((picture, _)) => content.child(
+        Some(picture) => content.child(
             row()
                 .gap(SIZE)
-                .child(siloxide::ui::picture(picture, Vec2::splat(PICTURE)).align_y(Align::Center))
+                .child(picture.align_y(Align::Center))
                 .child(pages),
         ),
         None => content.child(pages),

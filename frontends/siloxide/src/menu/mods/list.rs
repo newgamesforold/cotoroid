@@ -167,7 +167,7 @@ fn line(own: &Mod, at: usize, count: usize, mods: &Mods, place: &Place) -> Eleme
         .child(step("Down", true, at + 1 == count));
 
     let style = if *name == mods.selected {
-        "Chosen"
+        "ChosenCard"
     } else {
         "Card"
     };

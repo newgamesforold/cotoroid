@@ -43,6 +43,8 @@ pub struct Content {
     class: Option<String>,
     /// The texts that tables and models name by their numbers.
     texts: Vec<String>,
+    /// The rows of the Force powers that the player has.
+    pub powers: Vec<String>,
     /// How large the picture is. Drawn by the processor, a small one saves most of the time.
     pub size: Vec2,
 }
@@ -55,7 +57,7 @@ impl Content {
 
     /// The module with someone who talks, beside the player, and with something that hums.
     pub fn talk() -> Result<Self, BoxError> {
-        Self::with_conversation(conversation())
+        Self::talk_of(&conversation())
     }
 
     /// The same, where two lines that take their time come before the first question.
@@ -88,10 +90,11 @@ impl Content {
             });
         }
         talk.starting[0].index = Some(2);
-        Self::with_conversation(talk)
+        Self::talk_of(&talk)
     }
 
-    fn with_conversation(talk: Dlg) -> Result<Self, BoxError> {
+    /// The same with another conversation.
+    pub fn talk_of(talk: &Dlg) -> Result<Self, BoxError> {
         let mut files: BTreeMap<String, Vec<u8>> = module_files().into_iter().collect();
         let mut place = Gff::parse(files.get("syn_area.git").ok_or("there is no .git")?)?;
         let creatures = field(&mut place.root, "Creature List");
@@ -261,6 +264,27 @@ impl Content {
         Self::with(files.into_iter().collect(), pictures, "")
     }
 
+    /// A module of the core's own tests with models that can be seen, and with pictures of its own.
+    pub fn furnished(
+        files: Vec<(String, Vec<u8>)>,
+        class: Option<&str>,
+        own: &[(&str, Vec<u8>)],
+    ) -> Result<Self, BoxError> {
+        let mut files: BTreeMap<String, Vec<u8>> = files.into_iter().collect();
+        for model in hall::models() {
+            let (mdl, mdx) = model.build();
+            files.insert(format!("{}.mdl", model.name), mdl);
+            files.insert(format!("{}.mdx", model.name), mdx);
+        }
+        let mut pictures = hall::pictures();
+        pictures.extend(own.iter().cloned());
+        let content = Self::with(files, &pictures, "0")?;
+        Ok(Self {
+            class: class.map(str::to_owned),
+            ..content
+        })
+    }
+
     fn with(
         files: BTreeMap<String, Vec<u8>>,
         pictures: &[(&str, Vec<u8>)],
@@ -317,6 +341,7 @@ impl Content {
             looks,
             class: None,
             texts: vec!["one".to_owned()],
+            powers: Vec::new(),
             size: Vec2::new(480.0, 270.0),
         })
     }
@@ -327,6 +352,8 @@ impl Content {
             module: SYNTHETIC_MODULE.to_owned(),
             pc_appearance: self.looks.to_owned(),
             pc_class: self.class.iter().cloned().collect(),
+            pc_power: self.powers.clone(),
+            pc_force_points: if self.powers.is_empty() { "" } else { "40" }.to_owned(),
             content: folder("content"),
             cache: folder("cache"),
             ..Options::default()
@@ -407,7 +434,7 @@ fn field<'a>(of: &'a mut Struct, name: &str) -> Option<&'a mut Value> {
 }
 
 /// Someone asks something, and one can answer in two ways.
-fn conversation() -> Dlg {
+pub fn conversation() -> Dlg {
     let text = |text: &str| {
         let substrings = vec![LocSubstring {
             id: 0,

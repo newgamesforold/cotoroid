@@ -150,7 +150,7 @@ fn all_runs(tree: &mut Tree) -> Element<Column> {
         let words = two_lines(run.title(), None, &run.details(), "Faint");
         let folder = run.folder.clone();
         let row = button_box(words)
-            .style("Entry")
+            .style("Line")
             .name(&format!("run {}", run.folder))
             .label(run.title())
             .expand_x()
@@ -331,7 +331,7 @@ pub fn line(save: &Saved) -> Element<ButtonBox> {
         (save.refusal.clone(), "SmallError")
     };
     button_box(two_lines(&save.name, mark, &text, style))
-        .style("Entry")
+        .style("Line")
         .label(&save.name)
         .expand_x()
         .min_height(ROW)
@@ -454,7 +454,7 @@ impl Thing {
 /// Add the buttons to rename and delete to a line of the list.
 fn deeds(line: Element<Row>, thing: Thing) -> Element<Row> {
     let other = thing.clone();
-    let deed = |text: &str| button(text).style("Entry").align_y(Align::Fill);
+    let deed = |text: &str| button(text).style("Line").align_y(Align::Fill);
     line.child(deed("Rename").on_press(move |tree, _| ask_for_name(tree, thing.clone(), None, "")))
         .child(deed("Delete").on_press(move |tree, _| ask_to_delete(tree, other.clone())))
 }

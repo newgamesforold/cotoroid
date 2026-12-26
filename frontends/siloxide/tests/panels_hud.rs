@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What is over the world while one plays: the bar, the orders, the things at hand, targets, the small map and notices.
+
+#[path = "../../../crates/cotoroid-core/tests/combat_common/mod.rs"]
+mod combat_common;
+mod common;
+#[path = "../../../crates/cotoroid-core/tests/dialogue_common/mod.rs"]
+mod dialogue_common;
+#[path = "../../../crates/cotoroid-core/tests/interact_common/mod.rs"]
+mod interact_common;
+#[path = "../../../crates/cotoroid-core/tests/scripts_common/mod.rs"]
+mod scripts_common;
+#[path = "../../../crates/cotoroid-core/tests/use_common/mod.rs"]
+mod use_common;
+
+use cotoroid_formats::gff::{FileType, Gff, LocString, LocSubstring, ResRef, Struct, Value};
+use cotoroid_protocol::EntityKind;
+use cotoroid_siloxide::area::View;
+use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::ui::hud::fight::visible_enemies;
+use scripts_common::{E, TestModule, call, d, s};
+use siloxide::input::{Key, MouseButton};
+use siloxide::prelude::*;
+use siloxide::testing::Robot;
+
+type Checked = Result<(), BoxError>;
+
+/// Something that casts a power when it is used.
+fn usable(name: &str, title: &str, power: i32) -> Result<Vec<u8>, BoxError> {
+    let mut file = Gff::new(FileType(*b"UTI "));
+    let root = &mut file.root;
+    root.push("TemplateResRef", Value::ResRef(ResRef::new(name)));
+    root.push("Tag", Value::ExoString(name.to_ascii_uppercase()));
+    let title = LocSubstring {
+        id: 0,
+        text: title.to_owned(),
+    };
+    let title = LocString {
+        strref: None,
+        substrings: vec![title],
+    };
+    root.push("LocalizedName", Value::LocString(title));
+    root.push("BaseItem", Value::Int(0));
+    root.push("Identified", Value::Byte(1));
+    let mut casts = Struct::new(0);
+    casts.push("PropertyName", Value::Word(use_common::ACTIVATE as u16));
+    casts.push("Subtype", Value::Word(power as u16));
+    root.push("PropertiesList", Value::List(vec![casts]));
+    Ok(file.to_bytes()?)
+}
+
+/// A picture in one colour, with a frame in another.
+fn picture(inside: [u8; 3]) -> Vec<u8> {
+    let places = (0..32).flat_map(|y| (0..32).map(move |x| (x, y)));
+    let pixels = places.flat_map(|(x, y): (u32, u32)| {
+        let is_edge = [x, y].iter().any(|at| *at < 3 || *at > 28);
+        let [r, g, b] = if is_edge { [235; 3] } else { inside };
+        [r, g, b, 255]
+    });
+    pixels.collect()
+}
+
+/// An enemy beside the player, who has a power, a grenade and something that heals.
+fn fighting(change: impl Fn(&mut TestModule)) -> Result<(common::Content, Robot), BoxError> {
+    let mut module = use_common::module();
+    module.file(
+        "syn_nade.uti",
+        usable("syn_nade", "Small Grenade", use_common::GRENADE)?,
+    );
+    module.file(
+        "syn_med.uti",
+        usable("syn_med", "First Aid", use_common::MEDPAC)?,
+    );
+    module.set("syn_c.utc", "MaxHitPoints", Value::Short(400));
+    module.set("syn_c.utc", "CurrentHitPoints", Value::Short(400));
+    module.set("syn_c.utc", "HitPoints", Value::Short(400));
+    let give = |name: &str, count| {
+        let player = call("GetFirstPC", vec![]);
+        d("CreateItemOnObject", vec![s(name), player, E::I(count)])
+    };
+    module.script("syn_begin", vec![give("syn_nade", 3), give("syn_med", 2)]);
+    module.on_module_load("syn_begin");
+    change(&mut module);
+    let pictures = [
+        ("ip0", picture([120, 60, 200])),
+        ("ip1", picture([60, 180, 90])),
+        ("ip2", picture([200, 90, 40])),
+    ];
+    let mut content = common::Content::furnished(module.files(), Some("beta:2"), &pictures)?;
+    content.powers = vec![use_common::ZAP.to_string()];
+    if std::env::var_os("COTOROID_PICTURES").is_some() {
+        content.size = Vec2::new(1280.0, 720.0);
+    }
+    let mut robot = content.robot()?;
+    // A frame takes the processor long, so there are fewer of them.
+    robot.game().delta = 0.05;
+    robot.patience = std::time::Duration::from_secs(5);
+    Ok((content, robot))
+}
+
+/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test panels_hud`.
+fn look(robot: &mut Robot, name: &str) -> Checked {
+    if let Some(folder) = std::env::var_os("COTOROID_PICTURES") {
+        let file = std::path::Path::new(&folder).join(format!("{name}.png"));
+        robot.wait(0.1)?.save_picture(file)?;
+    }
+    Ok(())
+}
+
+fn play(robot: &mut Robot) -> Result<&mut Play, BoxError> {
+    robot
+        .tree()
+        .resource_mut::<Play>()
+        .ok_or_else(|| "there is no game".into())
+}
+
+/// The kinds of what the leader does and will do.
+fn doing(robot: &mut Robot) -> Result<Vec<String>, BoxError> {
+    let rows = play(robot)?.stepper.combat_status();
+    let leader = rows.into_iter().find(|row| row.leader);
+    let leader = leader.ok_or("nobody leads")?;
+    let all = leader.current.iter().chain(&leader.orders);
+    Ok(all.map(|action| action.kind.to_owned()).collect())
+}
+
+#[test]
+fn a_fight_is_fought_from_the_bar() -> Checked {
+    let (_content, mut robot) = fighting(|_| ())?;
+    robot.wait(0.5)?;
+    look(&mut robot, "hud calm")?;
+    // The enemy stands beside the picture at first.
+    robot
+        .hold(Key::KeyE, true)?
+        .wait_until("one is seen", |robot| {
+            let tree = &*robot.tree();
+            let play = tree.resource::<Play>();
+            play.is_some_and(|play| !visible_enemies(tree, play).is_empty())
+        })?;
+    robot.hold(Key::KeyE, false)?;
+    robot.press("KeyF")?.expect("#target")?;
+    // An attack at once, and a power after it.
+    robot.press("Digit1")?.wait(0.5)?;
+    assert_eq!(doing(&mut robot)?, ["attack"]);
+    robot.press("Shift+Digit2")?.wait(0.2)?;
+    assert_eq!(doing(&mut robot)?, ["attack", "cast"]);
+    robot.expect("#step 2")?;
+    look(&mut robot, "hud fight")?;
+    robot.press("Backspace")?.wait(0.2)?;
+    assert_eq!(doing(&mut robot)?, ["attack"]);
+    // What needs a place to go is aimed first.
+    robot
+        .press("KeyG")?
+        .expect("Click an enemy or the floor for Small Grenade (Esc cancels)")?;
+    look(&mut robot, "hud aim")?;
+    robot.press("Escape")?.expect_gone("#saying")?;
+    assert!(!robot.sees("#pause"));
+    robot.press("KeyG")?.expect("#saying")?.press("KeyG")?;
+    robot.wait_until("the grenade is thrown", |robot| {
+        doing(robot).is_ok_and(|doing| doing.contains(&"item".to_owned()))
+    })?;
+    Ok(())
+}
+
+#[test]
+fn the_bar_is_arranged() -> Checked {
+    let (_content, mut robot) = fighting(|_| ())?;
+    robot.press("KeyY")?.expect("#bar picker")?;
+    look(&mut robot, "bar picker")?;
+    robot.press("KeyY")?.expect_gone("#bar picker")?;
+    robot.press("Space")?.expect("#paused")?;
+    Ok(())
+}
+
+#[test]
+fn a_locked_box_can_be_opened_in_several_ways() -> Checked {
+    let (content, mut robot) = fighting(|module| {
+        use_common::locked_container(module);
+        // One blow is enough.
+        module.set("syn_p.utp", "HP", Value::Short(1));
+        module.set("syn_p.utp", "CurrentHP", Value::Short(1));
+        module.set("syn_p.utp", "Hardness", Value::Byte(0));
+    })?;
+    let view = robot.tree().resource::<View>().ok_or("no view")?.clone();
+    let window = content.size;
+    let place = {
+        let stepper = &play(&mut robot)?.stepper;
+        let all = 0..stepper.entity_count();
+        let of_box = |index: &usize| stepper.entity_kind(*index) == Some(EntityKind::Placeable);
+        all.into_iter().find(of_box).ok_or("no box")?
+    };
+    let at = play(&mut robot)?.position(place) + Vec3::Y * 0.3;
+    let at = view.camera.project(at, window).ok_or("it cannot be seen")?;
+    robot
+        .hover_at(at)?
+        .wait(0.2)?
+        .click_at(MouseButton::Left, at)?;
+    robot.expect("Bash")?;
+    look(&mut robot, "locked")?;
+    robot.click("Bash")?;
+    robot.patience = std::time::Duration::from_secs(20);
+    robot.wait_until("it is bashed", |robot| {
+        play(robot).is_ok_and(|play| play.stepper.object_actions(place).is_empty())
+    })?;
+    Ok(())
+}

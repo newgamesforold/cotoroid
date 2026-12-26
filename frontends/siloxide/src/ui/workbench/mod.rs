@@ -4,11 +4,14 @@
 use cotoroid_frontend::stepper::{UpgradeUiError, reject_name};
 use cotoroid_protocol::{
     CommandId, CommandOutcome, CraftPiece, CraftScreenView, ItemId, RejectReason, UpgradeItemView,
-    UpgradeRefusal, UpgradeScreenView, UpgradeSlotKind, UpgradeSlotView,
+    UpgradeRefusal, UpgradeScreenView,
 };
 use siloxide::prelude::*;
 
-use super::inventory::{line_of, thing};
+mod parts;
+
+use super::container::line_with;
+use super::inventory::thing;
 use super::store::sentence;
 use super::{Screens, complain, section_title, with_play, workspace};
 use crate::play::Play;
@@ -40,6 +43,9 @@ pub struct Bench {
     serial: u64,
     tab: Tab,
     item: Option<ItemId>,
+    slot: Option<u8>,
+    /// What would go into the slot.
+    fit: Option<ItemId>,
     /// This is only done if the player says so again, and why.
     sure: Option<(Deed, String)>,
     sent: Option<(CommandId, Option<Deed>)>,
@@ -80,13 +86,39 @@ pub fn finish(tree: &mut Tree) {
     if reason == RejectReason::CannotUpgrade(UpgradeRefusal::WouldUnequip)
         && let Some(deed) = deed
     {
-        let why = "With this in it, who wears it can no longer do so. It goes back to the pack.";
+        let why =
+            "This item needs something its wearer lacks, so it will be taken off. Install anyway?";
         bench.sure = Some((deed, why.to_owned()));
         return;
     }
     let name = reject_name(reason);
     let name = name.split_once(':').map_or(name.as_str(), |(_, why)| why);
-    complain(tree, sentence(name));
+    let kind = tree
+        .resource::<Play>()
+        .and_then(|play| play.stepper.craft_screen_view())
+        .map_or("components", |craft| pieces(&craft));
+    complain(tree, refusal(name, kind));
+}
+
+/// What the core's reason means to the player. `kind` is what things are made of.
+fn refusal(name: &str, kind: &str) -> String {
+    let words = match name {
+        "level_too_high" => "That upgrade is too advanced for this item.",
+        "skill_too_low" => "Your skill is too low to make that.",
+        "not_enough_pieces" => return format!("There are not enough {kind}."),
+        "creation_disabled" => "Nothing can be made or broken down here.",
+        "no_crafting" => "Nothing can be made here.",
+        "wrong_station" => "That cannot be made here.",
+        "template_unavailable" | "no_such_recipe" => "That cannot be made.",
+        "no_such_item" | "not_possessed" => "That item is not in the packs.",
+        "wrong_item_station" => "That is broken down at the other station.",
+        "plot_item" => "That item cannot be broken down.",
+        "is_piece" => "These are the parts themselves.",
+        "has_upgrades" => "Take its upgrades out first.",
+        "nothing_to_gain" => "That would give nothing.",
+        other => return sentence(other),
+    };
+    words.to_owned()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -150,7 +182,7 @@ pub fn screen() -> Element<Panel> {
             let tabs = if tabs.len() > 1 { tabs } else { Vec::new() };
             row().gap(6.0).children(tabs.into_iter().map(|(tab, name)| {
                 button(name)
-                    .style("Row")
+                    .style("Line")
                     .toggle()
                     .on_if(chosen == Some(tab))
                     .on_press(move |tree, _| {
@@ -169,7 +201,7 @@ pub fn screen() -> Element<Panel> {
             return doubt(*deed, why).into();
         }
         match (shop.tab(), &shop.craft) {
-            (Some(Tab::Upgrade), _) => upgrades(tree, shop).into(),
+            (Some(Tab::Upgrade), _) => parts::panes(tree, shop).into(),
             (Some(Tab::Create), Some(craft)) => recipes(tree, craft).into(),
             (Some(Tab::BreakDown), Some(craft)) => breakdown(tree, craft).into(),
             _ => label("Nothing can be done here.").style("Faint").into(),
@@ -258,100 +290,6 @@ fn doubt(deed: Deed, why: &str) -> Element<Column> {
     column().gap(12.0).child(label(why)).child(deeds)
 }
 
-fn upgrades(tree: &Tree, shop: &Shop) -> Element<Row> {
-    let Some(play) = tree.resource::<Play>() else {
-        return row();
-    };
-    let chosen = shop.item.as_ref().map(|item| item.item.item);
-    let hosts: Vec<_> = shop
-        .screen
-        .hosts
-        .iter()
-        .map(|host| {
-            let item = host.item.item;
-            let wearer = host
-                .equipped_by
-                .and_then(|id| play.stepper.creature_display_name(id))
-                .or_else(|| play.stepper.benched_wearer_name(item));
-            let mut beside = row().gap(10.0);
-            if let Some(wearer) = wearer {
-                beside = beside.child(label(&wearer).style("Faint").align_y(Align::Center));
-            }
-            let filled = label(&format!("{} / {}", host.filled, host.slot_count));
-            line_of(
-                tree,
-                &thing(play, &host.item),
-                beside.child(filled.align_y(Align::Center)),
-            )
-            .toggle()
-            .on_if(chosen == Some(item))
-            .on_press(move |tree, _| {
-                if let Some(bench) = bench(tree) {
-                    bench.item = Some(item);
-                }
-            })
-        })
-        .collect();
-    let hosts = list("Items", "Nothing here can be upgraded.", hosts);
-    let slots = shop.item.iter().flat_map(|item| {
-        item.slots
-            .iter()
-            .map(|slot| slot_of(tree, play, item.item.item, slot))
-    });
-    let slots = column().gap(14.0).expand_x().children(slots);
-    row()
-        .gap(16.0)
-        .expand()
-        .child(hosts)
-        .child(scroll_down().name("slots").expand().child(slots))
-}
-
-fn slot_of(tree: &Tree, play: &Play, host: ItemId, slot: &UpgradeSlotView) -> Element<Column> {
-    let is_colour = slot.kind == UpgradeSlotKind::Colour;
-    let title = if is_colour {
-        "Colour".to_owned()
-    } else {
-        format!("Slot {}", slot.slot + 1)
-    };
-    let number = slot.slot;
-    let mut part = column()
-        .gap(4.0)
-        .expand_x()
-        .name(&title)
-        .child(section_title(&title));
-    if let Some(installed) = &slot.installed {
-        let name = installed.text.name.clone().filter(|name| !name.is_empty());
-        let mut line = row()
-            .gap(10.0)
-            .child(label(&name.unwrap_or_else(|| installed.tag.clone())).expand_x());
-        // A blade always has a colour: another one is put in its place.
-        if !is_colour {
-            line = line.child(button("Take out").style("Slot").on_press(move |tree, _| {
-                send(tree, None, |play| play.stepper.remove_upgrade(host, number));
-            }));
-        }
-        part = part.child(line);
-        if !is_colour {
-            return part;
-        }
-    }
-    if slot.fits.is_empty() {
-        return part.child(label("Nothing in the pack fits.").style("Faint"));
-    }
-    let fits = slot.fits.iter().map(|fit| {
-        let deed = Deed::Install {
-            host,
-            slot: number,
-            upgrade: fit.item.item,
-        };
-        let install = button("Put in")
-            .style("Slot")
-            .on_press(move |tree, _| wish(tree, deed, None));
-        line_of(tree, &thing(play, &fit.item), install)
-    });
-    part.children(fits)
-}
-
 fn pieces(craft: &CraftScreenView) -> &'static str {
     match craft.piece {
         CraftPiece::Components => "components",
@@ -374,7 +312,7 @@ fn recipes(tree: &Tree, craft: &CraftScreenView) -> Element<Column> {
             let deed = Deed::Create(recipe.recipe);
             let doubt = recipe
                 .needs_confirm
-                .then(|| format!("This takes {} {kind}. Make it?", recipe.cost));
+                .then(|| format!("This costs {} {kind}. Make it?", recipe.cost));
             let create = button("Create")
                 .style("Slot")
                 .disabled(!recipe.skill_met || !recipe.affordable)
@@ -395,7 +333,7 @@ fn recipes(tree: &Tree, craft: &CraftScreenView) -> Element<Column> {
                 )
                 .child(create);
             button_box(line)
-                .style("Row")
+                .style("Line")
                 .name(&name)
                 .label(&name)
                 .expand_x()
@@ -413,9 +351,12 @@ fn breakdown(tree: &Tree, craft: &CraftScreenView) -> Element<Column> {
     let kind = pieces(craft);
     let rows = craft.breakdown.iter().map(|one| {
         let deed = Deed::BreakDown(one.item.item);
-        let doubt = one
-            .needs_confirm
-            .then(|| format!("It is gone for good and gives {} {kind}. Do it?", one.gives));
+        let doubt = one.needs_confirm.then(|| {
+            format!(
+                "This destroys the item and gives {} {kind}. Break it down?",
+                one.gives
+            )
+        });
         let beside = row()
             .gap(10.0)
             .child(
@@ -428,7 +369,7 @@ fn breakdown(tree: &Tree, craft: &CraftScreenView) -> Element<Column> {
                     .style("Slot")
                     .on_press(move |tree, _| wish(tree, deed, doubt.clone())),
             );
-        line_of(tree, &thing(play, &one.item), beside)
+        line_with(tree, &thing(play, &one.item), beside)
     });
     let title = format!("You have {} {kind}", craft.pieces);
     list(
@@ -449,4 +390,18 @@ fn list(title: &str, none: &str, rows: Vec<Element<ButtonBox>>) -> Element<Colum
         .expand()
         .child(section_title(title))
         .child(scroll_down().name(title).expand().child(rows))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refusal;
+
+    #[test]
+    fn a_refusal_is_told_in_words() {
+        let told = |name| refusal(name, "chemicals");
+        assert_eq!(told("not_enough_pieces"), "There are not enough chemicals.");
+        assert_eq!(told("has_upgrades"), "Take its upgrades out first.");
+        // One that has no words of its own is still told.
+        assert_eq!(told("slot_filled"), "Slot filled.");
+    }
 }

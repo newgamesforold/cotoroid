@@ -51,7 +51,7 @@ pub fn screen(tree: &mut Tree) -> Element<Center> {
     let is_empty = names.is_empty();
     let entries = names.into_iter().enumerate().map(|(place, name)| {
         button(&name)
-            .style("Entry")
+            .style("Line")
             .name(&format!("film {name}"))
             .text_align(Align::Start)
             .expand_x()

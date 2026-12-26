@@ -75,7 +75,7 @@ fn go_on(text: &str, act: impl Fn(&mut Tree) + 'static) -> Element<Button> {
 /// Something in a list, with a frame around it.
 pub fn item(content: impl Into<Child>, is_chosen: bool) -> Element<Panel> {
     panel()
-        .style(if is_chosen { "Chosen" } else { "Card" })
+        .style(if is_chosen { "ChosenCard" } else { "Card" })
         .expand_x()
         .child(content)
 }

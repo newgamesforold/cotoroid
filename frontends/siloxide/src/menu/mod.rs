@@ -13,7 +13,7 @@ mod games;
 pub mod job;
 pub mod loading;
 mod mods;
-mod noise;
+pub(crate) mod noise;
 pub mod pad;
 mod patch_page;
 pub mod report;

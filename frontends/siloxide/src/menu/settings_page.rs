@@ -101,7 +101,7 @@ pub fn screen(tree: &mut Tree) -> Element<Panel> {
         let is_open = open == *name || entry == KEYS && of_keys(&open);
         let name = name.clone();
         button(title)
-            .style("Entry")
+            .style("Line")
             .toggle()
             .group(&group)
             .on_if(is_open)
@@ -165,7 +165,7 @@ fn key_groups(sections: &[(String, String)], open: &str) -> Element<Flow> {
         let is_open = name == open;
         let name = name.clone();
         button(title)
-            .style("Entry")
+            .style("Line")
             .toggle()
             .group(&group)
             .on_if(is_open)
