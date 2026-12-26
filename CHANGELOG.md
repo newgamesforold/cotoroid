@@ -6,7 +6,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
-- For contributors: a second frontend on the Siloxide engine is being built in `frontends/siloxide`. It plays an area with its conversations, fights, screens, saves and sound, so far only tried with synthetic modules. The game that is released still uses the Godot frontend ([ADR-0070](docs/adr/0070-frontend-crate-and-siloxide.md), [state of the port](docs/SILOXIDE_PORT.md)).
+- For contributors: a second frontend on the Siloxide engine is being built in `frontends/siloxide`. It plays the game from the title to the credits, with effects, films, races, settings and gamepad, so far only tried with synthetic modules. The game that is released still uses the Godot frontend ([ADR-0070](docs/adr/0070-frontend-crate-and-siloxide.md), [state of the port](docs/SILOXIDE_PORT.md)).
 
 ## 0.9.0
 

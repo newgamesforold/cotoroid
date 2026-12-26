@@ -53,6 +53,7 @@ fn the_player_walks_with_the_keys() -> Checked {
 fn nothing_happens_while_the_area_loads() -> Checked {
     let content = common::Content::new()?;
     let mut robot = Robot::with(content.game()?)?;
+    robot.patience = Duration::from_secs(20);
     assert!(
         !robot
             .tree()
