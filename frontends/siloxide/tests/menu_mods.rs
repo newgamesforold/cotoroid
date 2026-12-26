@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The page of the mods and the page about the installed game, with a mod and a game that these tests write.
+
+mod common;
+
+use std::fs;
+
+use common::install::Install;
+use cotoroid_siloxide::menu::title::Title;
+use cotoroid_siloxide::settings;
+use siloxide::prelude::*;
+use siloxide::testing::Robot;
+
+type Checked = Result<(), BoxError>;
+
+/// The switch that has the applied mods used.
+const USE: &str = "content.use_mods";
+
+fn picture(robot: &mut Robot, name: &str) -> Checked {
+    let Ok(folder) = std::env::var("COTOROID_PICTURES") else {
+        return Ok(());
+    };
+    let file = std::path::Path::new(&folder).join(name);
+    robot.wait(0.5)?.save_picture(file)?;
+    Ok(())
+}
+
+/// The place of a word in the window, from the top.
+fn height_of(robot: &mut Robot, name: &str) -> Result<f32, BoxError> {
+    let node = robot.node(name)?;
+    let rect = robot.tree().rect(node).ok_or("it is not shown")?;
+    Ok(rect.min.y)
+}
+
+#[test]
+fn mods_are_ordered_and_applied() -> Checked {
+    let install = Install::new()?;
+    let mods = install.folder().join("mods");
+    for (name, file) in [("001 First", "one.2da"), ("002 Second", "two.2da")] {
+        let files = mods.join(name).join("Override");
+        fs::create_dir_all(&files)?;
+        fs::write(files.join(file), "2DA V2.0\n\n    label\n0   made\n")?;
+        fs::write(mods.join(name).join("readme.txt"), "What it does.")?;
+    }
+    let mut robot = install.robot()?;
+    robot.click("Mods")?.expect("CHOOSE YOUR MODS FOLDER")?;
+    picture(&mut robot, "mods_folder.png")?;
+    let system = robot.game().system();
+    system.answer_path(&mods);
+    robot.click("Choose another folder...")?;
+    robot.expect("001 First")?.expect("002 Second")?;
+    robot.wait(1.5)?;
+    picture(&mut robot, "mods_list.png")?;
+    // The other way round.
+    let before = height_of(&mut robot, "001 First")? < height_of(&mut robot, "002 Second")?;
+    assert!(before);
+    robot.click("Down: 001 First")?.wait(0.5)?;
+    let after = height_of(&mut robot, "001 First")? > height_of(&mut robot, "002 Second")?;
+    assert!(after, "it did not move");
+    robot.click("#apply")?;
+    robot.wait_until("everything is applied", |robot| robot.sees("Applied"))?;
+    robot.click("Play with mods")?;
+    assert!(settings::is_on(robot.tree(), USE));
+    picture(&mut robot, "mods_applied.png")?;
+    robot.press("Escape")?.expect("New Game")?;
+    let title = robot.tree().resource::<Title>().ok_or("no title")?;
+    assert_eq!(title.problem(), "");
+    Ok(())
+}

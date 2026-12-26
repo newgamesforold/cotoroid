@@ -20,6 +20,8 @@ pub struct Saved {
     pub run: String,
     /// The area it was made in, if its name is known.
     pub place: Option<String>,
+    /// The module it was made in.
+    pub module: String,
     /// Seconds since 1970, or 0 if that is not known.
     pub modified: u64,
     pub played: Option<u64>,
@@ -66,6 +68,9 @@ impl Saved {
                     .map(|class| i32::from(class.level))
                     .sum()
             }),
+            module: header
+                .map(|header| header.module.clone())
+                .unwrap_or_default(),
             name: listing.name,
             file: listing.file,
             run: listing.run,

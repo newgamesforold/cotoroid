@@ -8,6 +8,8 @@ use cotoroid_protocol::{
 use siloxide::prelude::*;
 use siloxide::tree::NodeId as Node;
 
+pub mod soft;
+
 use super::theme::{CYAN, DEEP, ERROR, HP, LINE, SIZE, draw_box};
 use super::{Page, Shown, icons, open, shown, with_play};
 use crate::area::View;
@@ -478,6 +480,13 @@ fn messages() -> Element<Follow> {
             column().gap(1.0).untouchable().children(lines)
         },
     )
+}
+
+/// Which of the slots of the bar are powers.
+pub(crate) fn powers_on_bar(tree: &Tree) -> Vec<bool> {
+    let slots = tree.resource::<Play>().map(slots).unwrap_or_default();
+    let is_power = |slot: &Slot| matches!(slot.deed, Deed::Power { .. });
+    slots.iter().map(is_power).collect()
 }
 
 /// What stands on the bar: to attack, the ways to attack, and the powers.

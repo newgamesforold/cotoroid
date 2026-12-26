@@ -2,10 +2,14 @@
 //! Saves: writing the game that is being played, and reading another one. What a save is, where it goes and whether it
 //! can be read is `cotoroid_frontend::session_save`'s and the core's to say.
 
+mod auto;
+mod picture;
+
 use std::path::Path;
 use std::sync::Arc;
 
 use cotoroid_core::PlayerSpec;
+use cotoroid_core::debug::{DebugCapture, DebugOptions};
 use cotoroid_core::world_save::{HostStamp, RestorePhases, SaveInfo, save_world};
 use cotoroid_frontend::load_progress::{LoadProgress, RestoreProgress};
 use cotoroid_frontend::play_clock::{stamp_save, unix_seconds_now};
@@ -18,10 +22,15 @@ use cotoroid_save::native::container::read_thumbnail;
 use cotoroid_save::native::{NativeHeader, runs};
 use siloxide::prelude::*;
 
+use picture::Picture;
+
 use crate::menu::job::{Job, Stop};
 use crate::options::Options;
 use crate::play::Play;
 use crate::saved::Saved;
+
+pub use auto::spawn;
+pub use picture::shot;
 
 /// The name that the key for quick saves writes to.
 pub const QUICK: &str = "quicksave";
@@ -49,8 +58,42 @@ pub fn configuration(play: &Play) -> Result<ResolvedConfig, SessionError> {
 
 /// Write the game that is being played, under a name that the player gave. The first save of a game makes the folder
 /// that all its saves go to.
-pub fn save(play: &mut Play, name: &str) -> Result<(), SessionError> {
+pub fn save(tree: &mut Tree, name: &str) -> Result<(), SessionError> {
+    // Whatever is wrong with the name is said before there is work for the picture.
     let name = saves::save_name(name)?;
+    let picture = picture::take(tree);
+    let play = tree.resource_mut::<Play>();
+    write(play.ok_or_else(nobody_plays)?, &name, picture)
+}
+
+fn nobody_plays() -> SessionError {
+    failed("no game is being played")
+}
+
+/// Write the next of the saves that the game makes by itself, and return its name.
+fn autosave(tree: &mut Tree) -> Result<String, SessionError> {
+    let play = tree.resource::<Play>().ok_or_else(nobody_plays)?;
+    let name = match &play.save_origin.run {
+        Some(run) => saves::autosave_name(&saves::run_folder(&configuration(play)?, run)?),
+        None => "autosave 1".to_owned(),
+    };
+    save(tree, &name).map(|()| name)
+}
+
+/// Write a save that was brought forward at once as a save of the present content, so that it need not be brought forward
+/// again. Returns what the player should know of it.
+pub fn save_forward_copy(tree: &mut Tree, file: &str) -> String {
+    let Some(play) = tree.resource::<Play>() else {
+        return String::new();
+    };
+    let name = saves::forward_copy_name(file, &play.save_info.profile);
+    match save(tree, &name) {
+        Ok(()) => format!("Saved as \"{name}\", which loads without bringing it forward."),
+        Err(error) => format!("Could not save a copy as \"{name}\": {error}"),
+    }
+}
+
+fn write(play: &mut Play, name: &str, picture: Option<Picture>) -> Result<(), SessionError> {
     play.wait_for_kept().map_err(SessionError)?;
     let config = configuration(play)?;
     let info = SaveInfo {
@@ -62,7 +105,7 @@ pub fn save(play: &mut Play, name: &str) -> Result<(), SessionError> {
     let stamp = HostStamp {
         unix_seconds: unix_seconds_now(),
         play_seconds: Some(play.play_clock.seconds()),
-        thumbnail: None,
+        thumbnail: picture,
     };
     if let Some(why) = stamp_save(&mut save, stamp) {
         log::warn!("the save lacks something: {why}");
@@ -74,7 +117,7 @@ pub fn save(play: &mut Play, name: &str) -> Result<(), SessionError> {
         }
         None => (saves::new_run(&config, &save.header)?, true),
     };
-    let written = saves::destination(&config, &runs::join(&run, &name)).and_then(|path| {
+    let written = saves::destination(&config, &runs::join(&run, name)).and_then(|path| {
         save.write(&path)
             .map_err(|error| failed(format!("{}: {error}", error.code())))
     });
@@ -93,6 +136,42 @@ pub fn save(play: &mut Play, name: &str) -> Result<(), SessionError> {
         log::error!("the title's record was not written: {error}");
     }
     Ok(())
+}
+
+/// The present game as the save of a report: with everything that helps to find out what is wrong. It is written nowhere
+/// here, and changes nothing of the game.
+pub fn for_report(play: &mut Play) -> Result<Vec<u8>, SessionError> {
+    let info = SaveInfo {
+        driver: None,
+        ..play.save_info.clone()
+    };
+    let before = play.stepper.world.debug_options().clone();
+    play.stepper.world.set_debug_options(DebugOptions {
+        capture: DebugCapture::Full,
+        ..before.clone()
+    });
+    let made = save_world(&play.stepper.world, &info);
+    play.stepper.world.set_debug_options(before);
+    let mut save = made.map_err(failed)?;
+    let stamp = HostStamp {
+        unix_seconds: unix_seconds_now(),
+        play_seconds: Some(play.play_clock.seconds()),
+        thumbnail: None,
+    };
+    if let Some(why) = stamp_save(&mut save, stamp) {
+        log::warn!("the save lacks something: {why}");
+    }
+    save.to_bytes()
+        .map_err(|error| failed(format!("{}: {error}", error.code())))
+}
+
+/// Keep the last commands from now on, so that the save of a report can play what came before it.
+pub fn keep_commands(play: &mut Play) {
+    let options = play.stepper.world.debug_options().clone();
+    play.stepper.world.set_debug_options(DebugOptions {
+        recent_commands: true,
+        ..options
+    });
 }
 
 /// Whether this game has a save of that name already.

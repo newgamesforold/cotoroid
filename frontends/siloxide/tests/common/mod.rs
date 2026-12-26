@@ -7,6 +7,7 @@
 pub mod film;
 pub mod hall;
 pub mod install;
+pub mod people;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -40,6 +41,8 @@ pub struct Content {
     /// The player's row of `appearance.2da`.
     looks: &'static str,
     class: Option<String>,
+    /// The texts that tables and models name by their numbers.
+    texts: Vec<String>,
     /// How large the picture is. Drawn by the processor, a small one saves most of the time.
     pub size: Vec2,
 }
@@ -189,6 +192,21 @@ impl Content {
         Ok(fs::write(file, content.to_bytes()?)?)
     }
 
+    /// The module with things to look at, and all that making a character needs.
+    pub fn people() -> Result<Self, BoxError> {
+        let mut files: BTreeMap<String, Vec<u8>> = module_files().into_iter().collect();
+        for model in hall::models().into_iter().chain(people::models()) {
+            let (mdl, mdx) = model.build();
+            files.insert(format!("{}.mdl", model.name), mdl);
+            files.insert(format!("{}.mdx", model.name), mdx);
+        }
+        files.extend(people::files()?);
+        Ok(Self {
+            texts: people::texts(),
+            ..Self::with(files, &hall::pictures(), "")?
+        })
+    }
+
     /// Where the saves go.
     pub fn saves(&self) -> PathBuf {
         self.dir.path().join("saves")
@@ -266,6 +284,7 @@ impl Content {
             dir,
             looks,
             class: None,
+            texts: vec!["one".to_owned()],
             size: Vec2::new(480.0, 270.0),
         })
     }

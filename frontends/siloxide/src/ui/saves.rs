@@ -6,7 +6,7 @@ use siloxide::prelude::*;
 use siloxide::ui::DialogAction;
 
 use super::{Page, Screens, complain, hud, modal, open, with_play};
-use crate::menu::{loading, to_title};
+use crate::menu::{loading, report, to_title};
 use crate::play::Play;
 use crate::saved::{self, Saved};
 use crate::saving::{self, QUICK};
@@ -53,6 +53,7 @@ pub fn pause() -> Element<Center> {
         .child(choice("Save", |tree| open(tree, Some(Page::Save))))
         .child(choice("Load", |tree| browse::open(tree, Page::Load)))
         .child(choice("Settings", |tree| open(tree, Some(Page::Settings))))
+        .child(choice("Report a problem", report::open))
         .child(choice("Quit", ask_to_quit));
     modal("Frame", NARROW, choices).name("pause")
 }
@@ -244,9 +245,9 @@ fn ask_to_save(tree: &mut Tree, name: String) {
 }
 
 fn write(tree: &mut Tree, name: &str) {
-    match with_play(tree, |play| Some(saving::save(play, name))) {
-        Some(Err(error)) => complain(tree, error),
-        _ => {
+    match saving::save(tree, name) {
+        Err(error) => complain(tree, error),
+        Ok(()) => {
             hud::tell(tree, "Game saved");
             tree.insert_resource(LastName(save_name(name).unwrap_or_default()));
             open(tree, None);
@@ -256,9 +257,9 @@ fn write(tree: &mut Tree, name: &str) {
 
 /// Save without asking for anything.
 pub fn quick_save(tree: &mut Tree) {
-    let text = match with_play(tree, |play| Some(saving::save(play, QUICK))) {
-        Some(Err(error)) => format!("Not saved: {error}"),
-        _ => "Game saved".to_owned(),
+    let text = match saving::save(tree, QUICK) {
+        Err(error) => format!("Not saved: {error}"),
+        Ok(()) => "Game saved".to_owned(),
     };
     hud::tell(tree, &text);
 }

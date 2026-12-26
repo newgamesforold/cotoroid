@@ -6,10 +6,9 @@ use siloxide::canvas::Sides;
 use siloxide::prelude::*;
 use siloxide::ui::{Cue, FocusEntered, FocusExited, MouseEntered, Piece, State, Style, StyleBox};
 
-use super::{Item, Page, Title, What, choose, items};
+use super::{Item, Page, Title, What, cards, choose, items};
 use crate::menu::games::Game;
-use crate::menu::noise;
-use crate::menu::settings_page;
+use crate::menu::{creation, first_run, mods, noise, patch_page, settings_page};
 use crate::ui::saves;
 use crate::ui::theme::{SIZE, box_style};
 
@@ -32,11 +31,12 @@ pub fn screen() -> Element<Plain> {
         .name("title")
         .fill()
         .mouse(MouseFilter::Stop)
-        .draw(|_, _, painter| {
-            let everything = painter.rect();
-            painter.canvas.fill_rect(everything, Color::BLACK);
-        })
         .child(follow(seen, |tree, _| menu(tree)).fill())
+        .child(
+            follow(cards::seen, |tree, _| cards::screen(tree))
+                .fill()
+                .mouse(MouseFilter::Ignore),
+        )
         .child(
             follow(
                 |tree| tree.resource::<Title>().map(|title| title.page),
@@ -67,10 +67,12 @@ fn seen(tree: &Tree) -> Option<Seen> {
         )
     });
     let notice = (!title.notice.is_empty()).then(|| title.notice.clone());
-    let lines: Vec<String> = notice.into_iter().chain(problem).collect();
+    let profile = title.profile.as_ref();
+    let warning = profile.and_then(|profile| mods::warning(tree, &profile.profile));
+    let lines: Vec<String> = notice.into_iter().chain(problem).chain(warning).collect();
     Some(Seen {
         size: tree.ui_size(),
-        items: items(title),
+        items: items(tree),
         is_behind: title.page != Page::Menu,
         message: lines.join("\n"),
         profile: title.profile.as_ref().map_or_else(
@@ -86,6 +88,11 @@ fn over(tree: &mut Tree, page: Page) -> Child {
         Page::Load => saves::load(tree).into(),
         Page::Settings => settings_page::screen(tree).into(),
         Page::Movies => crate::story::shelf::screen(tree).into(),
+        // It has a room of its own that covers all.
+        Page::Creation => return creation::screen(tree).into(),
+        Page::FirstRun => return first_run::screen(tree).into(),
+        Page::Patches => patch_page::screen(tree).into(),
+        Page::Mods => mods::screen().into(),
     };
     plain()
         .fill()
@@ -113,6 +120,12 @@ struct Layout {
     /// The side of the square that the logo is in, and from where down.
     logo: f32,
     logo_top: f32,
+}
+
+/// Where the menu begins from the left, and how wide it is.
+pub fn column(size: Vec2) -> [f32; 2] {
+    let layout = lay_out(size, 1, 0, FOOT);
+    [layout.left, layout.width]
 }
 
 /// Lay out so many bars, some of them with a line under them, in a window of this size under a logo that ends after a
@@ -233,7 +246,7 @@ fn hints() -> Element<Follow> {
             let title = tree.resource::<Title>();
             let name = title.and_then(|title| {
                 let is_chosen = |item: &Item| item.what == title.chosen && item.is_enabled;
-                items(title)
+                items(tree)
                     .into_iter()
                     .find(is_chosen)
                     .map(|item| item.text)
@@ -344,12 +357,9 @@ fn join(tree: &mut Tree, rows: NodeId, chosen: What) {
     let lines: Vec<NodeId> = tree.children(rows).to_vec();
     let bars = lines.iter().filter_map(|line| tree.children(*line).first());
     let bars: Vec<NodeId> = bars.copied().collect();
-    let names: Vec<What> = tree
-        .resource::<Title>()
-        .map(|title| items(title).iter().map(|item| item.what).collect())
-        .unwrap_or_default();
-    let can_be: Vec<(What, NodeId)> = names
+    let can_be: Vec<(What, NodeId)> = items(tree)
         .into_iter()
+        .map(|item| item.what)
         .zip(bars)
         .filter(|(_, bar)| {
             tree.get::<Control>(*bar)

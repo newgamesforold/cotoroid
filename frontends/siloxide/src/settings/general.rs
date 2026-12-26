@@ -23,6 +23,7 @@ pub fn add(list: SettingsList) -> SettingsList {
             "On: the game saves by itself when you enter an area, when the story asks for it and when the galaxy map opens, \
              once nothing is happening. It keeps three autosaves and replaces the oldest; your own saves are never touched.",
         ));
+    let list = content(list);
     let list = minigames(list);
     let list = shown(list);
     let list = comfort(list);
@@ -76,6 +77,24 @@ fn rules(list: SettingsList) -> SettingsList {
     )
 }
 
+/// What is played with. The page of the mods sets these too.
+fn content(list: SettingsList) -> SettingsList {
+    list.section("content", "Content")
+        .add(
+            Setting::switch("content.use_mods", "Play with mods", false).help(
+                "On: a new game or a load uses the mod set you applied on the Mods page (when its assets are built). Off: the \
+                 configured content. Mods change only at the main menu.",
+            ),
+        )
+        // Not something to look for among the settings, but to be remembered.
+        .section(super::HIDDEN, "")
+        .add(Setting::switch(
+            "hidden.mods_howto_open",
+            "Mods page: how mods work panel",
+            true,
+        ))
+}
+
 fn minigames(list: SettingsList) -> SettingsList {
     list.section("minigames", "Minigames")
         .add(
@@ -102,6 +121,11 @@ fn minigames(list: SettingsList) -> SettingsList {
 
 fn shown(list: SettingsList) -> SettingsList {
     list.section("display", "On the screen")
+        .add(
+            Setting::switch("display.evolving_menu", "Evolving menu backdrop", true).help(
+                "On: the main menu shows the area of your latest save behind it. Off: the original's menu scene.",
+            ),
+        )
         .add(
             Setting::switch("display.enemy_hp_bars", "Show enemy health bars", true).help(
                 "A small bar over a hostile creature that is hurt, in combat or under the cursor.",

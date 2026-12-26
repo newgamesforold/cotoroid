@@ -45,10 +45,13 @@ fn prepare(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<(), B
     }
     settings::install(tree)?;
     ui::look(tree, fonts)?;
+    let may_hold_mouse = options.mouse_look.unwrap_or(true);
     tree.insert_resource(Program::new(options));
     let root = tree.root();
     menu::loading::spawn(tree, root);
     story::prepare(tree, root);
+    menu::aim::spawn(tree, root, may_hold_mouse);
+    menu::pad::spawn(tree, root);
     Ok(())
 }
 
@@ -60,7 +63,13 @@ pub fn launch(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<()
     match save {
         Some(save) => menu::loading::load(tree, &save),
         None if begins_at_once => menu::new_game(tree, None),
-        None => menu::title::show(tree, ""),
+        None => {
+            let is_needed = menu::first_run::is_needed(tree);
+            menu::title::show(tree, "");
+            if is_needed {
+                menu::first_run::begin(tree);
+            }
+        }
     }
     Ok(())
 }
@@ -69,6 +78,8 @@ pub fn launch(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<()
 pub fn start(tree: &mut Tree, fonts: &mut Fonts, play: Play) -> Result<(), BoxError> {
     let options = Options {
         config: play.config_file.clone(),
+        autosave: Some(false),
+        mouse_look: Some(false),
         ..Options::default()
     };
     prepare(tree, fonts, options)?;
@@ -76,8 +87,9 @@ pub fn start(tree: &mut Tree, fonts: &mut Fonts, play: Play) -> Result<(), BoxEr
 }
 
 /// Put a game that is being played on the screen.
-pub(crate) fn play_game(tree: &mut Tree, play: Play) -> Result<(), BoxError> {
+pub(crate) fn play_game(tree: &mut Tree, mut play: Play) -> Result<(), BoxError> {
     leave_game(tree);
+    saving::keep_commands(&mut play);
     tree.insert_resource(play);
     let root = tree.root();
     let game = tree.spawn(root, "game");
@@ -96,6 +108,7 @@ pub(crate) fn play_game(tree: &mut Tree, play: Play) -> Result<(), BoxError> {
     ui::spawn(tree, game);
     minigame::spawn(tree, game)?;
     story::spawn(tree, game);
+    saving::spawn(tree, game);
     Ok(())
 }
 

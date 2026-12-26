@@ -5,10 +5,18 @@
 //! ([`Reading`](crate::saving::Reading)), or playing one ([`Play`]). A game can also be read while another one goes on,
 //! which it then takes the place of.
 
+pub mod aim;
+mod creation;
+pub mod first_run;
+mod game_files;
 mod games;
 pub mod job;
 pub mod loading;
+mod mods;
 mod noise;
+pub mod pad;
+mod patch_page;
+pub mod report;
 pub mod settings_page;
 pub mod setup;
 pub mod title;
@@ -26,6 +34,8 @@ use crate::{leave_game, play_game, ui};
 #[derive(Debug)]
 pub struct Program {
     pub options: Options,
+    /// The profile that was asked for. The options hold the one that is played, which may be that of the mods.
+    asked_profile: String,
     /// The node that everything of the present game is under.
     pub(crate) game: Option<NodeId>,
 }
@@ -34,6 +44,7 @@ impl Program {
     #[must_use]
     pub fn new(options: Options) -> Self {
         Self {
+            asked_profile: options.profile.clone(),
             options,
             game: None,
         }

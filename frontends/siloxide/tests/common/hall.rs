@@ -26,6 +26,7 @@ pub fn models() -> Vec<SyntheticModel> {
         room("syn_r2", 4.0, 4.0, 0.0),
         body(BODY, "cloth"),
         body("syn_mc", "metal"),
+        title_scene(),
         part(HEAD, [0.0, 0.0, 0.12], [0.2, 0.22, 0.26], "skin"),
         part(BLADE, [0.0, 0.0, 0.45], [0.04, 0.04, 0.9], "metal"),
         part("syn_md", [0.0, 0.0, 1.2], [0.2, 1.6, 2.4], "metal"),
@@ -209,7 +210,7 @@ fn room(name: &str, length: f32, width: f32, rise: f32) -> SyntheticModel {
 }
 
 /// Someone of boxes who looks along +Y, with the hooks that heads and weapons hang on.
-fn body(name: &str, bitmap: &str) -> SyntheticModel {
+pub fn body(name: &str, bitmap: &str) -> SyntheticModel {
     let mut model = SyntheticModel::new(name);
     let hips = model.add(SynNode {
         position: [0.0, 0.0, 0.9],
@@ -247,6 +248,25 @@ fn body(name: &str, bitmap: &str) -> SyntheticModel {
         swing("run", 0.7, 0.9, name),
         swing("tlknorm", 1.5, 0.2, name),
     ];
+    model
+}
+
+/// What is behind the menu: someone who waves, left of where the camera is meant to look.
+fn title_scene() -> SyntheticModel {
+    let name = "mainmenu";
+    let mut model = SyntheticModel::new(name);
+    model.add(SynNode {
+        position: [0.0, 0.0, 1.5],
+        ..SynNode::dummy("camerahook", Some(0))
+    });
+    let torso = cuboid([0.0, 0.0, 0.0], [0.8, 0.4, 1.4], "cloth");
+    let torso = model.add(mesh("torso", 0, [-0.9, 7.0, 1.4], torso));
+    let arm = cuboid([0.0, 0.0, -0.5], [0.2, 0.2, 1.0], "metal");
+    for (arm_name, side) in [("larm", -0.6), ("rarm", 0.6), ("lleg", -0.2), ("rleg", 0.2)] {
+        let down = if arm_name.ends_with("leg") { -0.7 } else { 0.5 };
+        model.add(mesh(arm_name, torso, [side, 0.0, down], arm.clone()));
+    }
+    model.animations = vec![swing("default", 2.0, 0.8, name)];
     model
 }
 

@@ -129,6 +129,20 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
     );
     // Until everything uses the new name.
     theme.set("Row", Style::of("Entry"));
+    // What draws itself and only wants the sounds and the keys of a button.
+    let nothing = || boxed(none, none, 0.0, Sides::all(0.0));
+    let bare = [
+        State::Normal,
+        State::Hover,
+        State::Pressed,
+        State::HoverPressed,
+        State::Disabled,
+        State::Focus,
+    ];
+    let bare = bare.into_iter().fold(Style::of("Choice"), |style, state| {
+        style.body(state, nothing())
+    });
+    theme.set("Bare", bare);
     let tight = Sides::all(3.0);
     theme.set(
         "Slot",
@@ -148,6 +162,8 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
     };
     theme.set("Frame", framed(PANEL, LINE, 16.0));
     theme.set("Card", framed(DEEP, LINE.with_alpha(120), 12.0));
+    // What is suggested, or chosen, among cards.
+    theme.set("Chosen", framed(DEEP, GOLD, 12.0));
     theme.set("Small", framed(PANEL, LINE.with_alpha(150), 8.0));
     theme.set("Alarm", framed(DEEP, ERROR, 24.0));
     theme.set("Terminal", framed(Color::rgba(2, 14, 14, 242), CYAN, 24.0));

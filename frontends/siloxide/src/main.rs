@@ -5,15 +5,34 @@ use std::path::Path;
 
 use clap::Parser;
 use cotoroid_siloxide::options::Options;
-use cotoroid_siloxide::{area::View, config, launch, menu::title::Title};
-use siloxide::app::write_png;
+use cotoroid_siloxide::{area::View, config, launch, menu::report::LogFile, menu::title::Title};
+use siloxide::app::{Folders, start_logging, write_png};
 use siloxide::prelude::*;
 
 /// Longer than this no area takes to load, in frames.
 const LONGEST_LOAD: u32 = 100_000;
 
+/// Write a log next to the other files of the player, and return where it is.
+fn start_log() -> Option<LogFile> {
+    let folder = Folders::of_user(&config().title)?.data.join("logs");
+    match start_logging(folder, "cotoroid", log::LevelFilter::Info) {
+        Ok(path) => Some(LogFile(path)),
+        Err(error) => {
+            eprintln!("there is no log: {error}");
+            None
+        }
+    }
+}
+
 fn main() -> Result<(), BoxError> {
     let options = Options::parse();
+    let log = start_log();
+    let launch = move |tree: &mut Tree, fonts: &mut Fonts, options| {
+        if let Some(log) = log {
+            tree.insert_resource(log);
+        }
+        launch(tree, fonts, options)
+    };
     match options.picture.clone() {
         Some(path) => draw(options, &path),
         None if options.mute => Ok(siloxide::app::run(config(), |context| {
