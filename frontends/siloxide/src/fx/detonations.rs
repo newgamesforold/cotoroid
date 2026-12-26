@@ -279,6 +279,11 @@ impl Detonations {
                 return;
             };
             let place = scene.tree.global_transform(body.node) * rig.pose.global(bone);
+            // The sprites of the content are not shown as well.
+            let name = body.model.model.model.nodes[bone].name.clone();
+            if let Some(own) = scene.tree.bone_node(body.node, &name) {
+                scene.tree.remove::<Particles3d>(own);
+            }
             let at = Vec3::from(place.translation);
             let mut blasts = own.blasts.borrow_mut();
             let seconds = |then: f64| ((scene.now - then) / super::scene::TICKS) as f32;
