@@ -49,4 +49,5 @@ pub mod session;
 pub mod session_save;
 pub mod setup_ctl;
 pub mod stepper;
+pub mod stunt_pairs;
 pub mod voice_sets;

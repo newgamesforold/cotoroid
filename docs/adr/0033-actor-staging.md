@@ -153,7 +153,7 @@ Before, the conversation was unstaged, so the lines' `prone` reached the actor a
 
 ### Tests
 
-`cotoroid-formats` `mdl::tests::stunt_clips_are_in_area_space_when_every_clip_keys_its_cutscenedummy`, `dlg::tests::stunt_actors_without_either_flag_are_staged_when_every_stunt_model_is_in_area_space`; `cotoroid-core` `tests/dialogue_staging.rs::an_area_space_stunt_model_stages_a_conversation_with_neither_flag`; `cotoroid-godot` `stunt_prefetch_api::tests::pairs_are_sorted_deduplicated_and_skip_what_is_unknown`.
+`cotoroid-formats` `mdl::tests::stunt_clips_are_in_area_space_when_every_clip_keys_its_cutscenedummy`, `dlg::tests::stunt_actors_without_either_flag_are_staged_when_every_stunt_model_is_in_area_space`; `cotoroid-core` `tests/dialogue_staging.rs::an_area_space_stunt_model_stages_a_conversation_with_neither_flag`; `cotoroid-frontend` `stunt_pairs::tests::pairs_are_sorted_deduplicated_and_skip_what_is_unknown`.
 
 ## Amendment 3 (2026-12-14): a stunt entry with no model stages the participant's own model
 
@@ -161,12 +161,12 @@ Before, the conversation was unstaged, so the lines' `prone` reached the actor a
 - **Evidence (structure only):** the conversation is an animated cutscene with a camera model. Its `StuntList` gives some participants stunt models and one hologram participant **no stunt model** (an empty `StuntModel`); that participant's own model keys its `cutscenedummy` in area space in every `cut0NNw` clip, as the stunt models do. The camera model's shots frame that place.
 - **Before.** An entry with an empty model counted as a missing source (`stunt_sources_missing`) and was left unstaged. That participant's clips then played as ordinary entity clips, whose area-space dummy key carried the body some 50 m from its place, out of every shot; the hologram's fade is also keyed by the clip, so a figure that plays none draws nothing.
 - **Decision.** The entry is staged with the participant's own body model (`World::own_stunt_model`: the worn body, else the module descriptor's model) as its stunt model, and the conversation times and plays its clips from the animations the world already holds for that entity. Nothing about a named stunt model changes. No protocol or save change: the staged actor's stunt model is the own model's resref, and the conversation's stunt source references still list only the models the file names. A participant with no body model is still counted as a missing source.
-- **Frontend.** The prefetch (`stunt_prefetch_api::stunt_pairs`) lists the pairs of the participant's models with the own body model. The variant `(body, body)` is converted on first use where the build does not hold it yet.
+- **Frontend.** The prefetch (`cotoroid_frontend::stunt_pairs`) lists the pairs of the participant's models with the own body model. The variant `(body, body)` is converted on first use where the build does not hold it yet.
 - **Open.** Whether the original stages every empty-model entry this way is not known; the rule follows the content (the camera frames the area-space place). This is provisional.
 
 ### Tests
 
-`cotoroid-core` `tests/dialogue_staging.rs::a_stunt_entry_without_a_model_stages_the_participants_own_model`; `cotoroid-godot` `stunt_prefetch_api::tests::an_entry_without_a_stunt_model_pairs_with_the_own_body`.
+`cotoroid-core` `tests/dialogue_staging.rs::a_stunt_entry_without_a_model_stages_the_participants_own_model`; `cotoroid-frontend` `stunt_pairs::tests::an_entry_without_a_stunt_model_pairs_with_the_own_body`.
 
 ## Amendment 4 (2026-12-15): holograms of the movie-style hologram mod are staged
 
