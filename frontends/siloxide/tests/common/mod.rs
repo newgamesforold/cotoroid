@@ -338,6 +338,12 @@ impl Content {
                 .resource::<View>()
                 .is_some_and(|view| view.ready)
         })?;
+        // It is covered for a moment longer.
+        robot.wait_until("the first picture", |robot| {
+            let tree = robot.tree();
+            let cover = tree.find(tree.root(), "loading");
+            cover.is_none_or(|cover| !tree.is_shown(cover))
+        })?;
         Ok(robot)
     }
 }

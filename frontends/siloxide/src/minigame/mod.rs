@@ -12,7 +12,6 @@ mod stage;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use cotoroid_frontend::stepper::minigame_mode_for;
 use cotoroid_protocol::{CoreEvent, MinigameKind, MinigameSceneView, MinigameView};
 use glam::{Affine3A, Quat};
 use siloxide::app::MouseMode;
@@ -57,8 +56,6 @@ struct Session {
 
 #[derive(Debug, Default)]
 struct Minigames {
-    /// What the core was told of the player's choice, and in which game.
-    said: Option<(u64, bool)>,
     session: Option<Session>,
     bursts: Bursts,
     noises: Noises,
@@ -80,15 +77,7 @@ pub fn is_loading(tree: &Tree) -> bool {
 
 impl Behavior for Minigames {
     fn process(&mut self, tree: &mut Tree, _: NodeId, delta: f32) {
-        // Those who cannot or do not want to play win at once. It counts from the next one on.
-        let stand_in = settings::is_on(tree, "minigames.stand_in");
         tree.with_resource(|play: &mut Play, tree| {
-            let said = Some((play.game, stand_in));
-            if self.said != said {
-                self.said = said;
-                play.stepper
-                    .set_minigame_stand_in(minigame_mode_for(stand_in));
-            }
             let serial = (play.game, play.stepper.minigame_serial());
             let is_open = play.stepper.minigame_open();
             if self

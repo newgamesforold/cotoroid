@@ -54,7 +54,9 @@ fn point(robot: &mut Robot) -> Result<NodeId, BoxError> {
 fn golden(robot: &mut Robot) -> Result<usize, BoxError> {
     let picture = robot.picture()?;
     let all = (0..picture.height).flat_map(|y| (0..picture.width).map(move |x| (x, y)));
-    let is_golden = |[r, g, b, _]: [u8; 4]| r > 150 && g > 110 && b < g / 2;
+    // The line is thin, and smooth edges mix it with what is behind it.
+    let is_golden =
+        |[r, g, b, _]: [u8; 4]| r > 150 && g > 110 && u32::from(b) * 5 < u32::from(g) * 3;
     Ok(all
         .filter(|(x, y)| is_golden(picture.pixel(*x, *y)))
         .count())

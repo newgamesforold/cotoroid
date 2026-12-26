@@ -10,8 +10,6 @@ use siloxide::prelude::*;
 use super::{choice, is_on};
 use crate::play::Play;
 
-/// Whether the races and the turrets can be played. As long as they cannot, someone stands in for the player.
-const HAS_MINIGAMES: bool = false;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Rules {
@@ -37,7 +35,7 @@ impl Rules {
                 buffs: is_on(tree, "gameplay.companion_buff_items"),
             },
             skips_all: is_on(tree, "cutscenes.skip_all"),
-            stands_in: !HAS_MINIGAMES || is_on(tree, "minigames.stand_in"),
+            stands_in: is_on(tree, "minigames.stand_in"),
         }
     }
 
