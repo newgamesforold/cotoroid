@@ -80,14 +80,6 @@ pub fn speed(tree: &Tree, name: &str) -> f32 {
     ((number(tree, name) - 50.0) / 25.0).exp2()
 }
 
-/// How far the camera turns for how far the mouse wants it to, as the player likes it.
-#[must_use]
-pub fn turn(tree: &Tree, wanted: Vec2) -> Vec2 {
-    let faster = speed(tree, "controls.mouse_sensitivity");
-    let is_inverted = is_on(tree, "controls.invert_look");
-    wanted * Vec2::new(faster, if is_inverted { -faster } else { faster })
-}
-
 /// A slider from 0 to 100, in whole numbers.
 fn hundred(name: &str, title: &str, default: f32) -> Setting {
     Setting::slider(name, title, 0.0..=100.0, 1.0, default)

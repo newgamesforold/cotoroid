@@ -69,7 +69,11 @@ fn a_report_leads_to_the_page_for_issues() -> Checked {
     robot.fill("#what", "It does not open")?;
     picture(&mut robot, "report_form.png")?;
     // Nothing is attached, so there is nothing to write.
-    assert!(robot.click("#export").is_err());
+    let tree = robot.tree();
+    let export = tree
+        .find_anywhere(tree.root(), "export")
+        .ok_or("no button")?;
+    assert!(tree.control(export).is_some_and(|button| button.disabled));
     robot.click("Open the issue page")?;
     robot.expect("Open the issue page again")?;
     picture(&mut robot, "report_done.png")?;
@@ -102,10 +106,11 @@ fn a_marked_picture_and_a_save_are_written() -> Checked {
     robot
         .click("Pen")?
         .drag_by("#marking", Vec2::new(-80.0, 50.0))?;
+    // A click with the pen leaves a dot.
     robot.click("#marking")?;
     picture(&mut robot, "report_marks.png")?;
     robot.click("Undo")?;
-    robot.click("Done")?.expect("Mark up screenshot (1)")?;
+    robot.click("Done")?.expect("Mark up screenshot (2)")?;
     robot.click("Attach a save of this moment")?;
     robot.click("#export")?.expect("Copy the details")?;
     let opened = requests(&mut robot)?;

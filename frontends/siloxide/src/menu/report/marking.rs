@@ -142,7 +142,7 @@ pub fn picture(texture: TextureId, size: Vec2) -> Element<Plain> {
 }
 
 fn react(tree: &mut Tree, node: NodeId, input: &GuiInput) {
-    let Some(drawing) = tree.get::<Drawing>(node) else {
+    let Some(drawing) = tree.behavior::<Drawing>(node) else {
         return;
     };
     let height = drawing.size.y;
@@ -155,7 +155,7 @@ fn react(tree: &mut Tree, node: NodeId, input: &GuiInput) {
             ..
         } => {
             input.accept();
-            let Some(drawing) = tree.get_mut::<Drawing>(node) else {
+            let Some(drawing) = tree.behavior_mut::<Drawing>(node) else {
                 return;
             };
             let was_drawing = std::mem::replace(&mut drawing.is_drawing, *pressed);
@@ -170,7 +170,7 @@ fn react(tree: &mut Tree, node: NodeId, input: &GuiInput) {
             }
         }
         InputEvent::MouseMotion { .. } => {
-            if let Some(drawing) = tree.get_mut::<Drawing>(node)
+            if let Some(drawing) = tree.behavior_mut::<Drawing>(node)
                 && drawing.is_drawing
             {
                 drawing.way.push(at);
@@ -225,7 +225,7 @@ fn draw(tree: &Tree, node: NodeId, painter: &mut Painter<'_>, texture: TextureId
     let place = place(size, painter.size());
     let width = (place.size().y * LINE).max(2.0);
     painter.canvas.image(texture, place);
-    let (Some(report), Some(drawing)) = (tree.resource::<Report>(), tree.get::<Drawing>(node))
+    let (Some(report), Some(drawing)) = (tree.resource::<Report>(), tree.behavior::<Drawing>(node))
     else {
         return;
     };

@@ -247,7 +247,7 @@ impl Behavior for Area {
                     .resource::<Input>()
                     .is_some_and(|input| input.button_down(MouseButton::Right));
                 if turns {
-                    self.orbit.turn(settings::turn(tree, *delta * MOUSE_TURN));
+                    self.orbit.turn(*delta * MOUSE_TURN);
                 }
                 turns
             }
