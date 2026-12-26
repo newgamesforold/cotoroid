@@ -17,6 +17,7 @@ pub mod saving;
 pub mod settings;
 pub mod sound;
 pub mod story;
+pub mod traps;
 pub mod ui;
 
 use siloxide::prelude::*;
@@ -91,6 +92,7 @@ pub(crate) fn play_game(tree: &mut Tree, play: Play) -> Result<(), BoxError> {
     sound::spawn(tree, game)?;
     settings::connect_sound(tree);
     story::video::spawn(tree, game)?;
+    traps::spawn(tree, game);
     ui::spawn(tree, game);
     minigame::spawn(tree, game)?;
     story::spawn(tree, game);
