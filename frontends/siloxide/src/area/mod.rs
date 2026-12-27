@@ -63,8 +63,8 @@ use sky::Surroundings;
 use suns::Suns;
 use tiers::{Level, Tiers};
 
-/// The angle of view while the player has the camera.
-const FOV: f32 = 60.0;
+/// The angle of view while the player has the camera, which is that of the Godot frontend.
+const FOV: f32 = 75.0;
 const NEAR: f32 = 0.1;
 /// The skies of some areas are this far away.
 const FAR: f32 = 6000.0;
@@ -102,6 +102,9 @@ struct Room {
     model: Option<Part>,
     is_asked: bool,
 }
+
+/// What a layout calls a room that is not to be seen.
+const NO_ROOM: &str = "****";
 
 /// The name of the node with the picture of the world.
 pub const SCREEN: &str = "world picture";
@@ -489,6 +492,10 @@ impl Area {
             let model = match models.ask(tree, &room.name) {
                 Asked::Wait => continue,
                 Asked::Never => {
+                    // A hole in the area. Whoever reports it should find this in the log.
+                    if room.name != NO_ROOM {
+                        log::warn!("the room {} has no model", room.name);
+                    }
                     room.is_asked = true;
                     continue;
                 }

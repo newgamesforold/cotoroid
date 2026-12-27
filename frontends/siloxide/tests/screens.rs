@@ -10,6 +10,7 @@ use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::{Page, Shown, shown};
 use siloxide::app::LogLevel;
 use siloxide::prelude::*;
+use siloxide::render::Projection;
 use siloxide::testing::Robot;
 
 type Checked = Result<(), BoxError>;
@@ -110,6 +111,38 @@ fn a_conversation_is_read_and_answered() -> Checked {
         .expect_gone("#talk > Farewell.")?;
     robot.wait_until("the world is back", |robot| {
         shown(robot.tree()) == Shown::World
+    })?;
+    Ok(())
+}
+
+/// The angle of view in degrees, and how near the camera shows things.
+fn lens(robot: &mut Robot) -> Result<(f32, f32), BoxError> {
+    let view = robot.tree().resource::<View>().ok_or("there is no view")?;
+    match view.camera.projection {
+        Projection::Perspective { fov_y } => Ok((fov_y.to_degrees().round(), view.camera.near)),
+        Projection::Orthographic { .. } => Err("the picture has no depth".into()),
+    }
+}
+
+#[test]
+fn the_story_sees_past_what_its_camera_stands_in() -> Checked {
+    let content = common::Content::talk()?;
+    let mut robot = content.robot()?;
+    let own = lens(&mut robot)?;
+    assert_eq!(own, (75.0, 0.1));
+    talk_to_someone(&mut robot)?;
+    robot.expect("Is anyone there?")?.wait(0.2)?;
+    // A placed camera can stand inside a console, whose rim must not be in the picture.
+    assert_eq!(lens(&mut robot)?.1, 0.25);
+    robot.wait_until("an answer is awaited", |robot| {
+        robot
+            .tree()
+            .resource::<Play>()
+            .is_some_and(|play| play.stepper.dialogue_awaiting_reply())
+    })?;
+    robot.wait(0.5)?.press("Digit2")?;
+    robot.wait_until("the player has the camera again", |robot| {
+        lens(robot).is_ok_and(|lens| lens == own)
     })?;
     Ok(())
 }

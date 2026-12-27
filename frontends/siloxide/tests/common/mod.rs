@@ -357,6 +357,15 @@ impl Content {
         })
     }
 
+    /// Take a model out of the cache.
+    pub fn lose(&self, model: &str) -> Result<(), BoxError> {
+        let file = self.dir.path().join("cache/index.json");
+        let mut index: serde_json::Value = serde_json::from_slice(&fs::read(&file)?)?;
+        let models = index["models"].as_object_mut().ok_or("no models")?;
+        models.remove(model).ok_or("there is no such model")?;
+        Ok(fs::write(file, serde_json::to_vec(&index)?)?)
+    }
+
     pub fn options(&self) -> Options {
         let folder = |name: &str| -> Option<PathBuf> { Some(self.dir.path().join(name)) };
         Options {
@@ -454,6 +463,15 @@ fn field<'a>(of: &'a mut Struct, name: &str) -> Option<&'a mut Value> {
         .iter_mut()
         .find(|field| field.label == name)
         .map(|field| &mut field.value)
+}
+
+/// A picture in which every point has one colour, as the game's own files have it.
+pub fn plain_tga(side: u8, [red, green, blue]: [u8; 3]) -> Vec<u8> {
+    let mut file = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, side, 0, side, 0, 32, 8];
+    for _ in 0..usize::from(side) * usize::from(side) {
+        file.extend([blue, green, red, 255]);
+    }
+    file
 }
 
 /// Someone asks something, and one can answer in two ways.
