@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use cotoroid_frontend::footsteps::{FootstepSounds, Footsteps};
-use siloxide::audio::{Spatial, Variations, Voice, linear_to_db};
+use siloxide::audio::{Variations, Voice, linear_to_db};
 use siloxide::prelude::*;
 use siloxide::world::AnimationMoment;
 
-use super::desk::{Desk, Kind, Way};
+use super::desk::{self, Desk, Kind, Way};
 use crate::area::cast::Cast;
 use crate::play::Play;
 
@@ -138,12 +138,7 @@ impl Steps {
             let sounds = tables.resolve(looks, ground);
             variations(desk, play, index as u64, &sounds)
         });
-        steps.options.spatial = Some(Spatial {
-            position: place,
-            unit_size: NEAR,
-            max_distance: FAR,
-            ..Spatial::default()
-        });
+        steps.options.spatial = Some(desk::at(place, NEAR, FAR));
         let Some((sound, mut options)) = steps.pick() else {
             return;
         };

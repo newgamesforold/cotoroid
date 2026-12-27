@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use siloxide::audio::{Attenuation, Bus, Looping, Spatial, Voice, VoiceGroup};
+use siloxide::audio::{Bus, HeardFrom, Looping, Spatial, Voice, VoiceGroup};
 use siloxide::prelude::*;
 
 use crate::play::Play;
@@ -55,9 +55,8 @@ pub enum Kind {
 /// How a sound is played.
 #[derive(Debug, Clone)]
 pub struct Way {
-    /// Where it is, how near it has its own volume, and from how far it is heard, in metres. If the first is infinite, the distance
-    /// makes no difference, and whoever plays it sets the volume.
-    pub place: Option<(Vec3, f32, f32)>,
+    /// Where it is, and how the distance makes it quieter. `None` if it is heard everywhere.
+    pub place: Option<Spatial>,
     pub volume: f32,
     pub pitch: f32,
     pub repeats: bool,
@@ -72,10 +71,23 @@ pub const HERE: Way = Way {
     group: None,
 };
 
+/// A place for a sound that is as loud as it is for the camera, as all are but cries. It has its own volume as near as this, and is
+/// heard from as far as that, in metres, or from anywhere if that is zero.
+pub fn at(position: Vec3, near: f32, far: f32) -> Spatial {
+    Spatial {
+        position,
+        unit_size: near.clamp(0.1, 1e6),
+        max_distance: far.max(0.0),
+        heard_from: HeardFrom::Listener,
+        ..Spatial::default()
+    }
+}
+
 impl Way {
+    /// The same as [`at`].
     pub fn at(place: Vec3, near: f32, far: f32) -> Self {
         Self {
-            place: Some((place, near, far)),
+            place: Some(at(place, near, far)),
             ..HERE
         }
     }
@@ -90,17 +102,6 @@ impl Way {
 
 /// What the options for a sound of some kind on `bus` are.
 fn options(bus: &Bus, way: &Way) -> PlayOptions {
-    let spatial = way.place.map(|(position, near, far)| Spatial {
-        position,
-        attenuation: if near.is_finite() {
-            Attenuation::InverseDistance
-        } else {
-            Attenuation::Disabled
-        },
-        unit_size: near.clamp(0.1, 1e6),
-        max_distance: far.max(0.0),
-        ..Spatial::default()
-    });
     PlayOptions {
         bus: Some(bus.clone()),
         volume: way.volume,
@@ -110,7 +111,7 @@ fn options(bus: &Bus, way: &Way) -> PlayOptions {
         } else {
             Looping::Off
         },
-        spatial,
+        spatial: way.place,
         group: way.group.clone(),
         ..PlayOptions::default()
     }
