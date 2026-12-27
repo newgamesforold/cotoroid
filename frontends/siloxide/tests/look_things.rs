@@ -25,6 +25,19 @@ fn content() -> Result<common::Content, BoxError> {
     Ok(content)
 }
 
+/// The hall without its lamps: their warm light is golden too, and people move in it.
+fn without_lamps() -> Result<common::Content, BoxError> {
+    let content = content()?;
+    for room in ["syn_r0", "syn_r1", "syn_r2"] {
+        edit(&content, room, |document| {
+            let nodes = document["nodes"].as_array_mut().expect("it has nodes");
+            let lamp = nodes.iter_mut().find(|node| node["name"] == "lamp");
+            lamp.expect("it has a lamp")["extras"] = json!({});
+        })?;
+    }
+    Ok(content)
+}
+
 /// Point at the box in the hall.
 fn point(robot: &mut Robot) -> Result<NodeId, BoxError> {
     let thing = cast(robot)
@@ -65,15 +78,7 @@ fn golden(robot: &mut Robot) -> Result<usize, BoxError> {
 
 #[test]
 fn what_is_under_the_mouse_gets_a_golden_line() -> Checked {
-    let content = content()?;
-    // Their warm light is golden too, and people move in it.
-    for room in ["syn_r0", "syn_r1", "syn_r2"] {
-        edit(&content, room, |document| {
-            let nodes = document["nodes"].as_array_mut().expect("it has nodes");
-            let lamp = nodes.iter_mut().find(|node| node["name"] == "lamp");
-            lamp.expect("it has a lamp")["extras"] = json!({});
-        })?;
-    }
+    let content = without_lamps()?;
     let mut robot = content.robot()?;
     robot.wait(0.2)?;
     let before = golden(&mut robot)?;
@@ -94,7 +99,7 @@ fn what_is_under_the_mouse_gets_a_golden_line() -> Checked {
 
 #[test]
 fn what_has_nothing_to_see_gets_a_ring() -> Checked {
-    let content = content()?;
+    let content = without_lamps()?;
     edit(&content, "syn_mp", |document| {
         for node in document["nodes"].as_array_mut().expect("it has nodes") {
             node.as_object_mut().expect("it is one").remove("mesh");
