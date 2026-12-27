@@ -71,6 +71,8 @@ const BACKDROP := """
 shader_type canvas_item;
 uniform vec4 top : source_color = vec4(0.02, 0.05, 0.1, 0.97);
 uniform vec4 bottom : source_color = vec4(0.004, 0.01, 0.026, 0.985);
+// How much of it shows. The shader sets COLOR itself, so `modulate` does nothing here.
+uniform float strength : hint_range(0.0, 1.0) = 1.0;
 void fragment() {
 	vec2 uv = UV;
 	vec3 c = mix(top.rgb, bottom.rgb, uv.y);
@@ -88,7 +90,7 @@ void fragment() {
 	c += vec3(0.6, 0.82, 1.0) * step(0.94, h) * smoothstep(1.7, 0.0, d) * tw * 0.7;
 	float v = smoothstep(1.25, 0.25, length(uv - 0.5) * 1.5);
 	c *= 0.5 + 0.5 * v;
-	COLOR = vec4(c, mix(top.a, bottom.a, uv.y));
+	COLOR = vec4(c, mix(top.a, bottom.a, uv.y) * strength);
 }
 """
 
