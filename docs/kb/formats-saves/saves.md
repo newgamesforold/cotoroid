@@ -4,7 +4,7 @@
 
 Area: formats and saves
 Games: KotOR I partial (layout Confirmed, module-transition persistence Provisional), KotOR II partial (party-table layout and list sizes Confirmed; additions, folders and identity Provisional)
-Last reviewed: 2026-12-24
+Last reviewed: 2026-12-27
 
 A save game of the original games is a folder with a few files. This page describes the layout only: which files exist, what container each is, which records they hold and how the games differ. It never describes what a save contains. It also covers what the engine keeps when the player leaves a module, and how the player's identity is stored. Downloaded saves are untrusted input; every size and count below is something a reader must check against the real file length before allocating.
 
@@ -215,13 +215,14 @@ Not every kind of action has been identified.
 
 ### Player identity
 
-Provisional (behaviour description; not observed in play or saves).
+Provisional (behaviour description; not observed in play or saves) unless a bullet says otherwise.
 
 - "Main character" means the protagonist made at the start of the playthrough; "controlled creature" means the party member the player drives.
 - When leadership passes from the main character to a companion in the usual way, only that companion answers true to the script query for player control.
 - The query for the first player keeps answering with the main character after that change. With no resolvable first player it answers with the invalid object.
 - An enabled ordinary area trigger (not a trap or a transition) runs its enter script once for each creature that crosses, without filtering to the leader. Inside the script the player-control query is true only for the controlled leader.
 - Where the player is stored: the `Mod_PlayerList` of the info of the module the game was last in, in the module archive named by `LASTMODULE`. It has one creature, with its class list. An optional `PC` creature file holds the main character too, and an autosave's `pifo.ifo` holds the template. Which of these the engine trusts when they disagree is Unknown.
+- The main character's name is plain text in `FirstName` of the creature in the player list, in the module's info and in `pifo.ifo` alike, with no string reference. A companion's is a string reference. Confirmed (original saves).
 - `PT_CONTROLLED_NP` records the controlled companion's slot.
 
 ## KotOR II
@@ -314,6 +315,7 @@ Provisional (behaviour description; not observed in play or saves).
 | Lasting looks: types 30 and 32, beams stored twice, `SkipOnLoad` | Confirmed | Confirmed | original saves |
 | A beam's second integer is the body part, its first `ObjectList` entry the object it starts from | Confirmed | Unknown | original saves |
 | Packed global-variable scheme | Confirmed | Not checked | original saves |
+| The main character's name is text in `FirstName` of the player list's creature | Confirmed | Not checked | original saves |
 | Labels cut to 16 bytes | Confirmed | Confirmed | original saves; synthetic tests of the label cut in `cotoroid-save` |
 | Nested module archives with three entries | Confirmed | Not checked | original saves |
 | Hit points as `max + current - base` | Provisional | Not checked | reference engine (KotOR.js `002dfe03`); original saves agree for the player |
@@ -347,6 +349,7 @@ An action of an original save starts anew when the save is loaded, a wait includ
 - (KotOR I) Is a queued bark string saved as `ActionId` 62?
 - (Both games) What is the third integer of a saved beam (zero in every save checked): the miss flag of the script call?
 - (KotOR II) What does the first `ObjectList` entry of a saved beam name when no object of the module has that id, and is the second integer the body part?
+- (KotOR II) Is the main character's name text in the player list's creature, as in KotOR I, and does it always agree with `PT_PCNAME`?
 - (KotOR II) Does a live save and load round trip match this layout, and when does cloud sync run?
 - (KotOR II) What does `PT_PUP_SELECT` mean, and does anything ever clear it?
 - (KotOR II) How is the companion rebuilt when `-1` is used, and what does the pack hold afterwards?

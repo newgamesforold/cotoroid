@@ -90,7 +90,7 @@ This found eleven errors in this frontend and one in the shared character creati
 
 Open, and not matters of this frontend:
 
-- **Atton's first conversation (KotOR II) in both frontends.** A droid attacks the player some way off, Atton hears it and walks to the bars of the cage. The still cameras after that miss Atton's face. It is about how far a shout carries, or about whether someone who is shut in sets off at all.
+- **Atton's first conversation (KotOR II) in both frontends.** A droid attacks the player some way off, Atton hears it and walks to the bars of the cage. The still cameras after that miss Atton's face. The content asks for the walk: the droid stands within hearing, and Atton's own script sends a companion who is not in the party yet to the attacker ([engine actions](kb/scripts-dialogue/engine-actions.md)). So neither the reach of a shout nor hearing is shown to be wrong. What is open is what a creature does that is shut in on all sides. Ours sets off, and after half a second against the bars is stopped by them with its middle only ([ADR-0015](adr/0015-locomotion-and-steering.md) amendment 26, "Where the body does not fit"), which takes Atton 1.1 m off. By the only description there is, a body never comes nearer than its own room, which would leave at most 0.7 m, or it does not set off at all ([walkmesh and pathing](kb/world-ai/walkmesh-and-pathing.md)). A look at the original game would settle it.
 - **Music that is only there as `.mp3`** is not found, in either frontend: `mus_a_arriv` and `mus_a_visas` of KotOR II.
 - **The Godot frontend's screen of a computer** covers the picture behind it almost wholly, though its script asks for a tenth.
 
