@@ -637,7 +637,7 @@ impl Area {
         };
         let set = if play.stepper.minigame_open() {
             keys::MINIGAME
-        } else if play.stepper.dialogue().is_some() {
+        } else if play.stepper.dialogue_active() {
             keys::TALK
         } else {
             keys::WORLD

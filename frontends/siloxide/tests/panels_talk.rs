@@ -5,7 +5,7 @@
 mod common;
 
 use cotoroid_formats::dlg::Dlg;
-use cotoroid_protocol::EntityKind;
+use cotoroid_protocol::{DialogueKind, EntityKind};
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::{Shown, shown};
 use siloxide::prelude::*;
@@ -86,6 +86,66 @@ fn a_check_is_a_tag_and_what_was_said_is_kept() -> Checked {
     // Escape closes only what was said before.
     robot.press("Escape")?.expect_gone("#history")?;
     assert_eq!(shown(robot.tree()), Shown::Talk);
+    Ok(())
+}
+
+#[test]
+fn a_shot_without_words_has_no_panel() -> Checked {
+    // A blank text is no text either.
+    for words in ["", "  "] {
+        let mut conversation = common::conversation();
+        say(&mut conversation.entries[0].text, words);
+        // The shot lasts as long as the content says.
+        conversation.entries[0].delay = Some(2);
+        conversation.entries[0]
+            .reply_links
+            .as_mut()
+            .ok_or("no answers")?
+            .truncate(1);
+        say(&mut conversation.replies[0].text, "");
+        let (_content, mut robot) = talk(&conversation)?;
+        robot.wait_until("the silent shot", |robot| {
+            shown(robot.tree()) == Shown::Talk
+        })?;
+        robot.wait(0.2)?;
+        let play = play(&mut robot)?;
+        let node = play.stepper.dialogue().ok_or("it is over")?.entry;
+        assert_eq!(node, 0, "the silent shot is over already");
+        assert!(!robot.sees("#hint"), "there is an empty panel");
+        robot.expect("#line > Then come closer.")?.expect("#hint")?;
+    }
+    Ok(())
+}
+
+/// What someone says in passing takes neither the screen nor the keys.
+#[test]
+fn one_walks_on_while_someone_says_a_line_in_passing() -> Checked {
+    let mut conversation = common::conversation();
+    // Nothing to answer, and nothing after it.
+    conversation.starting[0].index = Some(1);
+    conversation.entries[1].delay = Some(20);
+    say(&mut conversation.replies[1].text, "");
+    let (_content, mut robot) = talk(&conversation)?;
+    robot.wait_until("the line", |robot| {
+        play(robot).is_ok_and(|play| play.stepper.dialogue().is_some())
+    })?;
+    robot.wait(0.2)?;
+    let place = |robot: &mut Robot| -> Result<Vec3, BoxError> {
+        let play = play(robot)?;
+        let leader = play.stepper.leader_index().ok_or("nobody leads")?;
+        Ok(play.position(leader))
+    };
+    let before = place(&mut robot)?;
+    robot
+        .hold(Key::KeyW, true)?
+        .wait(1.0)?
+        .hold(Key::KeyW, false)?;
+    let after = place(&mut robot)?;
+    let talk = play(&mut robot)?.stepper.dialogue();
+    let kind = talk.map(|talk| talk.kind);
+    assert_eq!(kind, Some(DialogueKind::Bark), "nobody speaks any more");
+    assert_eq!(shown(robot.tree()), Shown::World);
+    assert!(before.distance(after) > 0.5, "from {before} to {after}");
     Ok(())
 }
 

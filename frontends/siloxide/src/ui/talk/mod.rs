@@ -270,7 +270,8 @@ fn shown(talk: NodeId, line: &Line, reading: Reading) -> Element<Plain> {
         .gap(u(0.4))
         .place(Place::Bottom, spoken::below(line, reading))
         .child(before.mouse(MouseFilter::Ignore));
-    if !(line.text.is_empty() && line.replies.is_empty()) {
+    // A line without words can still show the rest of the voice before it.
+    if line.has_words || !line.text.is_empty() {
         all = all.child(spoken::spoken(talk, line, reading));
     }
     // What stands in a container cannot choose its place.
