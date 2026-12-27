@@ -81,6 +81,8 @@ pub fn pictures() -> Vec<(&'static str, Vec<u8>)> {
             picture(&|x, _| if x < 16 { [40, 60, 150] } else { [60, 90, 190] }),
         ),
         ("metal", picture(&striped)),
+        // Some lamps ask for it. It is too dark to be seen.
+        ("flare01", picture(&|_, _| [0; 3])),
         ("skin", picture(&|_, _| [205, 160, 130])),
         // Of a lightsaber: white in the middle and blue at both sides.
         (

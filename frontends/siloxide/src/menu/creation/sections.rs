@@ -136,7 +136,7 @@ fn step(name: &str, by: i32, row: i32, is_possible: bool) -> Element<Button> {
 fn points(text: &str, left: i32) -> Element<Label> {
     let style = match left {
         ..0 => "Error",
-        0 => "Label",
+        0 => "Ordinary",
         _ => "Gold",
     };
     label(text).style(style).name("points")
@@ -474,7 +474,7 @@ fn summary(build: &Build) -> Element<Column> {
     };
     let line = |title: &str, value: &str, section: Option<Section>, is_final: bool| {
         let value = label(value)
-            .style(if is_final { "Gold" } else { "Label" })
+            .style(if is_final { "Gold" } else { "Ordinary" })
             .wrap(Wrap::WordSmart)
             .expand_x();
         let all = row()

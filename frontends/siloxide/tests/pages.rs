@@ -30,6 +30,7 @@ use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::{Page, Shown, member, shown};
 use k2_common::K2Module;
 use scripts_common::{E, St, TestModule, call, d, s, tag};
+use siloxide::app::LogLevel;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -195,7 +196,9 @@ fn a_store_sells_and_buys() -> Checked {
         .click("Buy")?
         .expect("#credits > 80")?
         .expect("#Your pack > SYN_BLASTER")?;
+    // What the player is told is a warning in the log too.
     robot
+        .stop_keeping_quiet()
         .click("#For sale > SYN_GREAT")?
         .click("Buy")?
         .expect("Not enough credits.")?;
@@ -216,6 +219,8 @@ fn a_store_sells_and_buys() -> Checked {
 #[test]
 fn a_level_is_chosen_and_taken() -> Checked {
     let (_content, mut robot) = robot(&screens_fixture::module(1000), Some("beta:1"))?;
+    // When a page with a figure is built again, the engine shows the figure's last picture once more, although it is gone, and says so.
+    robot.keep_quiet(LogLevel::Error)?;
     robot.press("KeyC")?.expect("#character")?;
     look(&mut robot, "character")?;
     robot.click("Level up")?.expect("#level up")?;

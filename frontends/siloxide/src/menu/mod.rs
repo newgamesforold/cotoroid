@@ -8,6 +8,7 @@
 pub mod aim;
 mod creation;
 pub mod first_run;
+mod folder;
 mod game_files;
 mod games;
 pub mod job;

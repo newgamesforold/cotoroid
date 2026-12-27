@@ -15,10 +15,10 @@ use cotoroid_frontend::stunt_pairs::world_stunt_pairs;
 use cotoroid_protocol::{EntityId, StagedActorView};
 use serde_json::Value;
 use siloxide::asset::{
-    AnimationPlayer, Clip, Job, Loader, LoopMode, Model, Moment, Pose, Reach, Skeleton, Transform,
+    Clip, Job, Loader, LoopMode, Model, Moment, Reach, Skeleton, StandIn, Transform,
 };
 use siloxide::prelude::*;
-use siloxide::world::{Aimed, Rig, Target};
+use siloxide::world::Rig;
 
 use crate::area::cast::{Cast, Part};
 use crate::play::Play;
@@ -31,11 +31,12 @@ const DRIFT: f32 = 0.034;
 const DEFAULT_BLEND: f32 = 0.15;
 const MAX_BLEND: f32 = 2.0;
 
-/// Hands meet from this close on, and part when they are further away than that, in metres.
+/// Hands that are this close to each other in the scene meet, and those further apart than that have nothing to do with each other, in
+/// metres. In between they do so in part.
 const MEET: f32 = 0.10;
 const PART: f32 = 0.13;
-/// A hand that is further than this from where it should be belongs to a body that is too different to help.
-const TOO_FAR: f32 = 0.20;
+/// A hand is led no further than this from where its own clip has it.
+const FARTHEST: f32 = 0.20;
 /// How long a hand takes to where it should be, in seconds.
 const REACH: f32 = 0.1;
 /// The hand that meets another, and the bones that bring it there.
@@ -102,35 +103,21 @@ enum Reading {
     Done(Option<Arc<Script>>),
 }
 
-/// A body that nobody sees. It tells where the clip has the hands.
-#[derive(Debug)]
-struct Ghost {
-    clip: Arc<Clip>,
-    player: AnimationPlayer,
-    pose: Pose,
+/// How much hands meet that are so far apart in the scene.
+fn meeting(distance: f32) -> f32 {
+    ((PART - distance) / (PART - MEET)).clamp(0.0, 1.0)
 }
 
-impl Ghost {
-    fn new(skeleton: &Arc<Skeleton>, clip: &Arc<Clip>) -> Self {
-        Self {
-            clip: Arc::clone(clip),
-            player: AnimationPlayer::new(Arc::clone(skeleton), [Arc::clone(clip)]),
-            pose: Pose::new(Arc::clone(skeleton)),
-        }
-    }
-
-    /// Where the hands are when some seconds of the clip have passed, in the model's space.
-    fn hands(&mut self, elapsed: f32, repeats: bool) -> [Option<Vec3>; 2] {
-        if self.player.play(&self.clip.name).is_err() {
-            return [None; 2];
-        }
-        self.player.seek(at(elapsed, self.clip.duration, repeats));
-        self.player.apply(&mut self.pose);
-        ARMS.map(|(hand, _)| {
-            let bone = self.pose.skeleton().bone(hand)?;
-            Some(self.pose.global(bone).translation.into())
-        })
-    }
+/// Someone who plays the part of the body that the scene was made for. No hand goes anywhere until it meets another.
+fn stand_in(made_for: &Arc<Skeleton>) -> StandIn {
+    let hands = ARMS.map(|(hand, [upper, lower])| {
+        let mut reach = Reach::new(upper, lower, hand);
+        reach.seconds = REACH;
+        reach.farthest = FARTHEST;
+        reach.weight = 0.0;
+        reach
+    });
+    StandIn::new(Arc::clone(made_for), hands)
 }
 
 /// Someone who plays the clip of a scene.
@@ -140,9 +127,8 @@ struct Actor {
     /// What was put on them: the head and the body.
     nodes: [Option<NodeId>; 2],
     clip: String,
-    /// The body that the scene was made for, and their own, with nothing but the clip.
-    ghosts: Option<[Ghost; 2]>,
-    meets: [bool; 2],
+    /// The body that the scene was made for, once it is known.
+    made_for: Option<Arc<Skeleton>>,
 }
 
 /// All that a scene needs.
@@ -268,7 +254,7 @@ impl Scenes {
             }
             stays
         });
-        self.join_hands(tree, &staged);
+        self.join_hands(tree);
         if tree.resource::<OnStage>().map(|own| &own.0) != Some(&on_stage) {
             tree.insert_resource(OnStage(on_stage));
         }
@@ -302,28 +288,30 @@ impl Scenes {
         let name = format!("{scene}/{}/{clip}", shown.to_ascii_lowercase());
 
         let is_new = !self.actors.contains_key(&view.entity);
+        let original = self.original(play, scene);
+        let actor = self.actors.entry(view.entity).or_insert(Actor {
+            index,
+            nodes: [None, None],
+            clip: String::new(),
+            made_for: None,
+        });
+        let is_other = actor.clip != name || actor.nodes[1] != Some(body.node);
         // The model that the scene was made for can come later than the clip.
-        let old = self.actors.get(&view.entity);
-        let old = old.filter(|actor| actor.clip == name && actor.ghosts.is_some());
-        if old.is_none() {
-            let ghosts = self.original(play, scene).and_then(|original| {
-                let skeleton = tree.get::<Rig>(body.node)?.pose.skeleton();
-                Some([
-                    Ghost::new(&original.skeleton, original.clip(clip)?),
-                    Ghost::new(skeleton, &own),
-                ])
-            });
-            let actor = self.actors.entry(view.entity).or_insert(Actor {
-                index,
-                nodes: [None, None],
-                clip: String::new(),
-                ghosts: None,
-                meets: [false; 2],
-            });
-            actor.clip.clone_from(&name);
-            actor.ghosts = ghosts;
+        if (is_other || actor.made_for.is_none())
+            && let Some(rig) = tree.get_mut::<Rig>(body.node)
+        {
+            let there = original.and_then(|own| Some((own.clip(clip)?.clone(), own)));
+            let made_for = there.as_ref().map(|(_, own)| Arc::clone(&own.skeleton));
+            let is_same = made_for.as_ref().zip(actor.made_for.as_ref());
+            if !is_same.is_some_and(|(new, old)| Arc::ptr_eq(new, old)) {
+                rig.stand_in = made_for.as_ref().map(stand_in);
+            }
+            if let (Some((clip, _)), Some(stand_in)) = (there, &mut rig.stand_in) {
+                stand_in.replace(&name, clip);
+            }
+            actor.made_for = made_for;
         }
-        let actor = self.actors.get_mut(&view.entity)?;
+        actor.clip.clone_from(&name);
         let head = member.head.zip(head_clip);
         let nodes = [head.as_ref().map(|(part, _)| part.node), Some(body.node)];
         for (part, clip) in head.into_iter().chain([(body, own)]) {
@@ -339,64 +327,28 @@ impl Scenes {
     }
 
     /// Bring the hands together that are together in the scene.
-    fn join_hands(&mut self, tree: &mut Tree, staged: &[(usize, StagedActorView)]) {
-        let mut hands = Vec::new();
-        for (_, view) in staged {
-            let Some(actor) = self.actors.get_mut(&view.entity) else {
+    fn join_hands(&self, tree: &mut Tree) {
+        let bodies = self.actors.iter().filter_map(|(who, actor)| {
+            let node = actor.nodes[1]?;
+            let stand_in = tree.get::<Rig>(node)?.stand_in.as_ref()?;
+            // All of these are counted from the origin of the area.
+            let hands = ARMS.map(|(hand, _)| Some(stand_in.goal(hand)?.translation));
+            Some((*who, node, hands))
+        });
+        let bodies: Vec<_> = bodies.collect();
+        for (who, node, hands) in &bodies {
+            let others = bodies.iter().filter(|(other, ..)| other != who);
+            let others: Vec<Vec3> = others.flat_map(|own| own.2).flatten().collect();
+            let stand_in = tree.get_mut::<Rig>(*node);
+            let Some(stand_in) = stand_in.and_then(|rig| rig.stand_in.as_mut()) else {
                 continue;
             };
-            let Some(ghosts) = &mut actor.ghosts else {
-                continue;
-            };
-            let places = ghosts
-                .each_mut()
-                .map(|ghost| ghost.hands(elapsed(view), view.looping));
-            hands.push((view.entity, places));
-        }
-        let near = |who: EntityId, hand: Vec3| {
-            let others = hands.iter().filter(|(other, _)| *other != who);
-            let others = others.flat_map(|(_, [scene, _])| scene.iter().flatten());
-            others
-                .map(|other| other.distance(hand))
-                .fold(f32::MAX, f32::min)
-        };
-        for (who, [scene, own]) in &hands {
-            let Some(actor) = self.actors.get_mut(who) else {
-                continue;
-            };
-            let mut goals = [None; 2];
-            for (arm, goal) in goals.iter_mut().enumerate() {
-                let (Some(wanted), Some(own)) = (scene[arm], own[arm]) else {
-                    continue;
-                };
-                let limit = if actor.meets[arm] { PART } else { MEET };
-                actor.meets[arm] = near(*who, wanted) <= limit;
-                if actor.meets[arm] && own.distance(wanted) <= TOO_FAR {
-                    // Both are counted from the origin of the area.
-                    *goal = Some(Target::Place(wanted));
-                }
-            }
-            let Some(rig) = actor.nodes[1].and_then(|body| tree.get_mut::<Rig>(body)) else {
-                continue;
-            };
-            if rig.reaches.is_empty() {
-                if goals.iter().all(Option::is_none) {
-                    continue;
-                }
-                rig.reaches = ARMS
-                    .iter()
-                    .map(|(hand, [upper, lower])| {
-                        let mut reach = Reach::new(upper, lower, hand);
-                        reach.seconds = REACH;
-                        Aimed {
-                            part: reach,
-                            at: None,
-                        }
-                    })
-                    .collect();
-            }
-            for (reach, goal) in rig.reaches.iter_mut().zip(goals) {
-                reach.at = goal;
+            for (reach, hand) in stand_in.hands.iter_mut().zip(hands) {
+                let weights = hand.iter().flat_map(|hand| {
+                    let distances = others.iter().map(|other| other.distance(*hand));
+                    distances.map(meeting)
+                });
+                reach.weight = weights.fold(0.0, f32::max);
             }
         }
     }
@@ -482,7 +434,18 @@ fn leave(tree: &mut Tree, actor: &Actor) {
     for node in actor.nodes.iter().flatten() {
         if let Some(rig) = tree.get_mut::<Rig>(*node) {
             rig.player.remove_layer(LAYER);
-            rig.reaches.clear();
+            rig.stand_in = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hands_meet_when_they_are_close_and_part_softly() {
+        assert_eq!([0.0, MEET, PART, 1.0].map(meeting), [1.0, 1.0, 0.0, 0.0]);
+        assert!((meeting((MEET + PART) / 2.0) - 0.5).abs() < 1e-5);
     }
 }

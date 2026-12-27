@@ -7,7 +7,6 @@
 pub mod actors;
 pub mod cast;
 pub mod clips;
-pub mod coplanar;
 pub mod dangly;
 pub mod emitters;
 pub mod flares;
@@ -472,9 +471,7 @@ impl Area {
             fill_from,
             gain: light::GAIN,
         };
-        let walls = (self.stage, ROOM);
-        self.room_light
-            .update(tree, walls, camera, people, around, delta);
+        self.room_light.update(tree, ROOM, camera, people, around);
     }
 
     fn go_behind(&mut self, play: &Play) {
@@ -500,12 +497,6 @@ impl Area {
             room.is_asked = true;
             let node = model.spawn(tree, self.hall, Transform::at(room.place));
             set_layers(tree, node, &model, true);
-            let boxes = model.parts(tree, node).into_iter();
-            let boxes = boxes.filter_map(|(part, _, mesh)| {
-                let bounds = mesh.mesh.bounds()?;
-                Some((part, bounds.min, bounds.max))
-            });
-            coplanar::put_in_order(tree, &boxes.collect::<Vec<_>>());
             self.lamps.add(tree, node, &model);
             self.flares.add(tree, node, &model);
             sprites::attach(tree, node, &model, BAKED);

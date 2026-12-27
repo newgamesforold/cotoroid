@@ -93,7 +93,7 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
     column()
         .gap(8.0)
         .expand()
-        .child(label("Game files").uppercase().style("Section"))
+        .child(label("Game files").uppercase().style("Subheading"))
         .child(label("The copy of the game Cotoroid reads. It is never changed.").style("Faint"))
         .child(separator(Axis::X))
         .child(

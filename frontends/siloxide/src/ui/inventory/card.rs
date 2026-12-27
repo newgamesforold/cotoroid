@@ -74,7 +74,7 @@ pub fn card(_: &mut Tree) -> Child {
         Some(shown) => filled(tree, shown),
         None => column()
             .gap(u(0.5))
-            .child(label("Nothing selected").uppercase().style("Section"))
+            .child(label("Nothing selected").uppercase().style("Subheading"))
             .child(
                 label(
                     "Select an item in the list, or a slot on the equipment page, to see it here.",
@@ -106,7 +106,7 @@ fn filled(tree: &mut Tree, shown: &Shown) -> Element<Column> {
         .gap(u(0.4))
         .expand_x()
         .child(head)
-        .child(label(&about.kind).uppercase().style("Section"));
+        .child(label(&about.kind).uppercase().style("Subheading"));
     let where_to = places(shown);
     if !where_to.is_empty() {
         words = words.child(text(&where_to));

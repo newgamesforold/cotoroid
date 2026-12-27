@@ -9,6 +9,7 @@ use cotoroid_siloxide::menu::setup;
 use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::options::Options;
 use siloxide::app::Request;
+use siloxide::input::{PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -120,27 +121,55 @@ fn a_patch_and_its_hotfix_can_be_chosen_together() -> Checked {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_gamepad_chooses_a_download_in_a_window_of_the_game() -> Checked {
-    use siloxide::input::{PadButton, PadId};
     let install = Install::new()?;
     let mut robot = at_the_patches(&install)?;
-    // The button is chosen with the keys, and pressed on the gamepad.
-    robot.wait(0.3)?;
-    let add = robot.node("Add the download")?;
-    robot.tree().grab_focus(add);
-    for pressed in [true, false] {
-        robot.game().event(InputEvent::PadButton {
-            pad: PadId(0),
-            button: PadButton::South,
-            pressed,
-        });
-        robot.frame()?.frame()?;
-    }
+    press_with_pad(&mut robot, "Add the download")?;
     robot.expect("Choose the K1CP download")?;
     let system = robot.game().system();
     let is_window = |request: &Request| matches!(request, Request::PickFiles(_));
     assert!(!system.requests().iter().any(is_window));
     picture(&mut robot, "setup_chooser.png")?;
     Ok(())
+}
+
+#[test]
+fn a_gamepad_chooses_the_folder_of_the_game_in_a_window_of_the_game() -> Checked {
+    let install = Install::new()?;
+    let mut robot = robot(&install)?;
+    robot.click("Find my game")?.expect("Choose folder...")?;
+    press_with_pad(&mut robot, "Choose folder...")?;
+    robot.expect("Choose the Knights of the Old Republic folder")?;
+    let system = robot.game().system();
+    let is_window = |request: &Request| matches!(request, Request::PickFolder(_));
+    assert!(!system.requests().iter().any(is_window));
+    picture(&mut robot, "setup_folder_chooser.png")?;
+    // It begins in the player's own folder, which is no game.
+    robot.expect_gone("#note")?;
+    tap(&mut robot, PadButton::Start)?;
+    robot.expect_gone("Choose the Knights of the Old Republic folder")?;
+    robot.expect("#note")?;
+    Ok(())
+}
+
+/// Press a button of a gamepad, and let go of it.
+fn tap(robot: &mut Robot, button: PadButton) -> Checked {
+    for pressed in [true, false] {
+        robot.game().event(InputEvent::PadButton {
+            pad: PadId(0),
+            button,
+            pressed,
+        });
+        robot.frame()?.frame()?;
+    }
+    Ok(())
+}
+
+/// Press something on the gamepad that was chosen with the keys.
+fn press_with_pad(robot: &mut Robot, name: &str) -> Checked {
+    robot.wait(0.3)?;
+    let node = robot.node(name)?;
+    robot.tree().grab_focus(node);
+    tap(robot, PadButton::South)
 }
 
 /// The page in the settings about the game that was just set up.

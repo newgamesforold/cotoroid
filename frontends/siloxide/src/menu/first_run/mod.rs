@@ -411,7 +411,6 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
         },
     );
     plain()
-        .fill()
         .name("setup")
         .hold_focus()
         .mouse(MouseFilter::Stop)

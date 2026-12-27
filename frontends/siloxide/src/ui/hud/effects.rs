@@ -248,7 +248,7 @@ pub fn examined() -> Element<Follow> {
             };
             let mut rows = column().gap(SIZE * 0.4);
             if let Some(name) = name {
-                rows = rows.child(label(name).style("Section"));
+                rows = rows.child(label(name).style("Subheading"));
             }
             for Shown(group) in groups {
                 let mut line = row().gap(SIZE * 0.5);

@@ -62,7 +62,7 @@ pub fn spoken(talk: NodeId, line: &Line, reading: Reading) -> Element<Panel> {
     if !line.speaker.is_empty() || line.tag.is_some() {
         let mut head = row().gap(u(0.5));
         if !line.speaker.is_empty() {
-            let who = reading.words(&line.speaker, "Section", 0.85).uppercase();
+            let who = reading.words(&line.speaker, "Subheading", 0.85).uppercase();
             head = head.child(who.name("speaker"));
         }
         head = head.children(line.tag.iter().map(|tag| badge(tag, reading, false)));
@@ -212,7 +212,7 @@ pub fn history(said: &[Said], reading: Reading) -> Element<Panel> {
         let is_you = said.who.is_none();
         let mut all = column().gap(u(0.1)).expand_x();
         if let Some(who) = said.who.as_deref().filter(|who| !who.is_empty()) {
-            all = all.child(reading.words(who, "Section", 0.87).uppercase());
+            all = all.child(reading.words(who, "Subheading", 0.87).uppercase());
         }
         let text = if is_you {
             format!("YOU \u{2014} {}", said.text)
@@ -236,7 +236,7 @@ pub fn history(said: &[Said], reading: Reading) -> Element<Panel> {
         .expand_x()
         .child(
             reading
-                .words("Conversation so far", "Section", 0.87)
+                .words("Conversation so far", "Subheading", 0.87)
                 .uppercase(),
         )
         .children(lines);

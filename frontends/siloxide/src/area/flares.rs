@@ -4,17 +4,14 @@
 use std::path::Path;
 
 use cotoroid_frontend::session::texture_file;
-use siloxide::asset::{MeshData, Transform};
+use siloxide::asset::Transform;
 use siloxide::prelude::*;
-use siloxide::render::{
-    Instance, Material, MaterialId, MeshId, PackedMesh, ShadowCasting, SurfaceShader,
-};
-use siloxide::world::SharedPicture;
+use siloxide::render::FlarePiece;
+use siloxide::world::{Flare3d, SharedPicture};
 
 use super::light::THINGS;
 use super::models::{AreaModel, AskedPicture, Lamp, Models};
 
-const SHADER: &str = include_str!("flares.wgsl");
 /// Not more lamps than this have one at a time: the nearest.
 const MOST: usize = 4;
 /// The outer share of its radius in which a flare gets weaker.
@@ -23,6 +20,12 @@ const FADE: f32 = 0.25;
 const UNIT: f32 = 0.2;
 const LARGEST: f32 = 10.0;
 const USUAL: f32 = 0.9;
+/// The most of the picture's height that one covers.
+const HIGHEST: f32 = 0.8;
+/// How large the lamp itself is, in metres, and how near to the edge of the picture its flare gets weaker, as a share of the
+/// picture's height.
+const LAMP: f32 = 0.15;
+const EDGE: f32 = 0.06;
 
 /// One picture of a flare.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +62,15 @@ fn strength(radius: f32, distance: f32) -> f32 {
     ((radius - distance) / (radius * FADE)).clamp(0.0, 1.0)
 }
 
+impl Element {
+    fn piece(&self, picture: &SharedPicture, tint: Vec3) -> FlarePiece {
+        // The engine counts from the lamp, and 1 is the middle of the picture.
+        FlarePiece::new(picture.id(), 1.0 - self.along, HIGHEST)
+            .with_metres(self.size)
+            .with_color(tint)
+    }
+}
+
 #[derive(Debug)]
 struct Flare {
     lamp: NodeId,
@@ -66,15 +78,15 @@ struct Flare {
     tint: Vec3,
     /// What is still to come, as soon as someone is near.
     waits: Vec<Element>,
-    shown: Vec<NodeId>,
+    /// It has a node of its own, so that it does not go out with the lamp.
+    node: NodeId,
+    pictures: Vec<SharedPicture>,
 }
 
 /// All flares of the present area.
 #[derive(Debug, Default)]
 pub struct Flares {
     all: Vec<Flare>,
-    quad: Option<MeshId>,
-    materials: Vec<(MaterialId, SharedPicture)>,
 }
 
 impl Flares {
@@ -93,12 +105,21 @@ impl Flares {
                 Vec3::ONE
             };
             if let Some(lamp_node) = tree.bone_node(node, name) {
+                let own = tree.spawn_3d(lamp_node, "flare", Transform::default());
+                let flare = Flare3d {
+                    radius: LAMP,
+                    edge: EDGE,
+                    layers: THINGS,
+                    ..Flare3d::new(Vec::new())
+                };
+                tree.insert(own, flare);
                 self.all.push(Flare {
                     lamp: lamp_node,
                     radius: lamp.flare_radius,
                     tint: super::light::linear(tint),
                     waits,
-                    shown: Vec::new(),
+                    node: own,
+                    pictures: Vec::new(),
                 });
             }
         }
@@ -121,28 +142,25 @@ impl Flares {
                 self.make(tree, models, cache, index);
             }
             let flare = &self.all[index];
-            for node in &flare.shown {
-                if let Some(mesh) = tree.get_mut::<Mesh3d>(*node) {
-                    mesh.instance.visible = distance.is_some();
-                    let strong = distance.map_or(0.0, |far| strength(flare.radius, far));
-                    mesh.set_value("strength", strong);
-                }
+            if let Some(own) = tree.get_mut::<Flare3d>(flare.node) {
+                own.strength = distance.map_or(0.0, |far| strength(flare.radius, far));
             }
         }
     }
 
     /// Show what of a flare has been read by now.
     fn make(&mut self, tree: &mut Tree, models: &mut Models, cache: &Path, index: usize) {
-        let mut waits = std::mem::take(&mut self.all[index].waits);
-        waits.retain(|element| {
+        let flare = &mut self.all[index];
+        let (node, tint, pictures) = (flare.node, flare.tint, &mut flare.pictures);
+        flare.waits.retain(|element| {
             let file = texture_file(cache, &element.picture);
-            let asked = file.map(|file| models.ask_picture(tree, &file));
-            match asked {
+            match file.map(|file| models.ask_picture(tree, &file)) {
                 Some(AskedPicture::Wait) => return true,
                 Some(AskedPicture::Here(picture)) => {
-                    if let Err(error) = self.show(tree, index, element, picture) {
-                        log::error!("could not show the flare of a lamp: {error}");
+                    if let Some(own) = tree.get_mut::<Flare3d>(node) {
+                        own.pieces.push(element.piece(&picture, tint));
                     }
+                    pictures.push(picture);
                 }
                 None | Some(AskedPicture::Never) => {
                     log::warn!("there is no picture {} for a flare", element.picture);
@@ -150,59 +168,12 @@ impl Flares {
             }
             false
         });
-        self.all[index].waits = waits;
-    }
-
-    fn show(
-        &mut self,
-        tree: &mut Tree,
-        index: usize,
-        element: &Element,
-        picture: SharedPicture,
-    ) -> Result<(), BoxError> {
-        let flare = &mut self.all[index];
-        let shader = SurfaceShader::with_options("flares.wgsl", SHADER, &[], &[])?;
-        let material = Material::new(&shader)
-            .with("picture", picture.id())?
-            .with("tint", flare.tint)?
-            .with("size", element.size)?
-            .with("along", element.along)?;
-        let renderer = tree.renderer()?;
-        let quad = match self.quad {
-            Some(quad) => quad,
-            None => renderer.create_mesh(PackedMesh::new(&MeshData::quad(Vec2::ONE))?)?,
-        };
-        self.quad = Some(quad);
-        let material = renderer.create_material(material);
-        self.materials.push((material, picture));
-        let node = tree.spawn_3d(flare.lamp, "flare", Transform::default());
-        let mut mesh = Mesh3d::new(quad, material);
-        mesh.instance = Instance {
-            layers: THINGS,
-            shadow: ShadowCasting::Off,
-            // It goes anywhere in the picture.
-            margin: flare.radius,
-            ..Instance::new(quad, material)
-        };
-        tree.insert(node, mesh);
-        flare.shown.push(node);
-        Ok(())
     }
 
     /// Let go of everything.
     pub fn clear(&mut self, tree: &mut Tree) {
         for flare in self.all.drain(..) {
-            for node in flare.shown {
-                tree.free(node);
-            }
-        }
-        if let Ok(renderer) = tree.renderer() {
-            for (material, _) in self.materials.drain(..) {
-                renderer.remove_material(material);
-            }
-            if let Some(quad) = self.quad.take() {
-                renderer.remove_mesh(quad);
-            }
+            tree.free(flare.node);
         }
     }
 }
@@ -210,16 +181,6 @@ impl Flares {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_shader_can_be_read() -> Result<(), BoxError> {
-        let shader = SurfaceShader::with_options("flares.wgsl", SHADER, &[], &[])?;
-        Material::new(&shader)
-            .with("tint", Vec3::ONE)?
-            .with("size", 1.0)?
-            .with("along", 1.0)?;
-        Ok(())
-    }
 
     #[test]
     fn a_flare_has_a_picture_for_each_size_and_place() {

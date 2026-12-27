@@ -274,7 +274,7 @@ fn shown(talk: NodeId, line: &Line, reading: Reading) -> Element<Plain> {
         all = all.child(spoken::spoken(talk, line, reading));
     }
     // What stands in a container cannot choose its place.
-    plain().fill().mouse(MouseFilter::Ignore).child(all)
+    plain().mouse(MouseFilter::Ignore).child(all)
 }
 
 /// What can be pressed.

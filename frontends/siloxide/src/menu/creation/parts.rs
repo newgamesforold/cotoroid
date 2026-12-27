@@ -84,9 +84,10 @@ pub fn entry(section: Section, marks: Marks) -> Element<ButtonBox> {
         .uppercase()
         .look(Style::new().text(color))
         .align_y(Align::Center);
+    // They are at the other end of the line.
     let signs = plain()
+        .expand()
         .mouse(MouseFilter::Ignore)
-        .fill()
         .draw(move |_, _, painter| draw_marks(painter, marks));
     let gap = plain().min_size(0.7 * SIZE, 0.0);
     let own = button_box(row().child(gap).child(name).child(signs));

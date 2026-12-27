@@ -88,7 +88,7 @@ pub fn bubble() -> Element<Follow> {
             };
             let mut words = column().gap(2.0);
             if let Some(who) = who {
-                words = words.child(label(who).style("Section"));
+                words = words.child(label(who).style("Subheading"));
             }
             let words = words.child(
                 label(text)

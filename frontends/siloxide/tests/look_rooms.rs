@@ -5,7 +5,8 @@ mod common;
 mod look_support;
 
 use cotoroid_siloxide::play::Play;
-use look_support::{add_file, cast};
+use look_support::{add_file, add_node, cast, edit};
+use serde_json::json;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 use siloxide::world::InRoom3d;
@@ -48,6 +49,28 @@ fn rooms_that_the_area_does_not_list_are_not_drawn() -> Checked {
         .iter()
         .filter(|member| tree.get::<InRoom3d>(member.holder).is_some());
     assert!(rooms.count() > 0);
+    Ok(())
+}
+
+#[test]
+fn a_rug_at_the_height_of_its_floor_lies_on_it() -> Checked {
+    let content = common::Content::hall()?;
+    edit(&content, "syn_r0", |document| {
+        let nodes = document["nodes"].as_array();
+        let mut nodes = nodes.into_iter().flatten();
+        let floor = nodes.find(|node| node["name"] == "floor");
+        let mesh = floor.expect("it has a floor")["mesh"].clone();
+        add_node(document, json!({ "name": "rug", "mesh": mesh }));
+    })?;
+    let mut robot = content.robot()?;
+    let room = cast(&mut robot).rooms[0].model.clone().ok_or("no room")?;
+    let loaded = &room.model.model;
+    let raised = ["floor", "rug"].map(|name| {
+        let nodes = &loaded.model.nodes;
+        let node = nodes.iter().position(|node| node.name == name)?;
+        Some(loaded.raised(node, 0))
+    });
+    assert_eq!(raised, [Some(0), Some(1)]);
     Ok(())
 }
 

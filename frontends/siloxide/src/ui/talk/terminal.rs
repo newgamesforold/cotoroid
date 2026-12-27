@@ -166,7 +166,6 @@ pub fn terminal(talk: NodeId, line: &Line, is_typing: bool, tree: &Tree) -> Elem
         .child(words);
     let is_feed = line.is_feed;
     plain()
-        .fill()
         .draw(move |_, _, painter| {
             if !is_feed {
                 painter

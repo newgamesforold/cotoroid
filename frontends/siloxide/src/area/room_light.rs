@@ -2,14 +2,18 @@
 //! The light of a room on whoever stands in it. All of it is in the room's light maps, which shine on nobody, so it is read from
 //! them: rays go out from someone's chest, and what the light maps say where they end shines back.
 //!
-//! [`mix`] is the rule and knows nothing of the engine. [`RoomLight`] asks for the rays, a few people at a time.
+//! [`mix`] is the rule and knows nothing of the engine, which sends out the rays for those whom [`RoomLight`] chooses: see
+//! [`LitByRoom3d`].
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use cotoroid_assets::dds::{Dds, level_dims};
 use glam::Vec4;
-use siloxide::asset::{ImageData, ImageFormat, ImageShape, Ray};
+use siloxide::asset::{ImageData, ImageFormat, ImageShape};
 use siloxide::prelude::*;
 use siloxide::render::Ambient;
-use siloxide::world::{LightMap3d, Rig, Solid3d};
+use siloxide::world::{LightMap3d, LitByRoom3d, Rig, RoomLightLimits, RoomRay};
 
 use super::light::{PEOPLE, PEOPLE_IN_ROOMS, linear, luminance};
 
@@ -19,13 +23,13 @@ const WALL_COLOR: f32 = 0.75;
 const AREA_SHARE: f32 = 0.25;
 /// Nobody is ever in darker light than this.
 const DARKEST: f32 = 0.16;
-/// Where the rays begin, above the feet.
+/// How high the chest of someone is above their feet.
 pub const CHEST: f32 = 1.0;
 /// How far to look for the floor, the ceiling and the walls, and how much each of them counts.
 const FLOOR: (f32, f32) = (3.3, 0.2);
 pub const CEILING: (f32, f32) = (25.0, 0.2);
 const WALLS: (f32, f32) = (45.0, 0.6);
-const WALL_RAYS: usize = 8;
+const WALL_RAYS: u32 = 8;
 /// How much brighter or darker one side can be than the mean.
 const RATIO: std::ops::RangeInclusive<f32> = 0.45..=2.0;
 /// Somewhere darker than this share of the usual, the light that keeps people from looking flat gets weaker, but never by more
@@ -38,10 +42,11 @@ pub const KEPT: f32 = 0.5;
 /// The least share of it that a dark side gets.
 const DARK_SIDE: f32 = 0.25;
 
-/// How many people take the light of the room, how often some of them look for it, and how many do then.
+/// How many people take the light of the room.
 const MOST: usize = 12;
-const EVERY: f32 = 0.07;
-const AT_ONCE: usize = 4;
+/// How many rays go out in a frame, which is enough for two of them.
+const RAYS: usize = 2 * RAYS_EACH;
+const RAYS_EACH: usize = WALL_RAYS as usize + 2;
 /// How long most of a change takes, in seconds.
 const SOFT: f32 = 0.6;
 /// The smallest side of the picture that a light map is read from. More would only take memory.
@@ -55,14 +60,6 @@ const SIDES: [Vec3; 6] = [
     Vec3::Z,
     Vec3::NEG_Z,
 ];
-
-/// The light map of a solid mesh. It is on the node of the [`Solid3d`].
-#[derive(Debug, Clone)]
-pub struct BakedLight {
-    pub map: LightMap3d,
-    /// It lies along the first texture coordinates and not along the second.
-    pub on_first: bool,
-}
 
 /// A light map in a form that can be read here, made small.
 #[must_use]
@@ -89,24 +86,30 @@ pub fn readable(bytes: &[u8]) -> Option<LightMap3d> {
         image: image.into(),
         energy: 1.0,
         numbers: true,
+        on_first: false,
     })
 }
 
-/// A ray, how far it goes, and how much it counts.
-fn rays() -> impl Iterator<Item = (Vec3, f32, f32)> {
-    let up_and_down = [
-        (Vec3::NEG_Y, FLOOR.0, FLOOR.1),
-        (Vec3::Y, CEILING.0, CEILING.1),
-    ];
-    let walls = (0..WALL_RAYS).map(|index| {
-        let (z, x) = (std::f32::consts::TAU * index as f32 / WALL_RAYS as f32).sin_cos();
-        (
-            Vec3::new(x, 0.15, z).normalize(),
-            WALLS.0,
-            WALLS.1 / WALL_RAYS as f32,
-        )
+/// What a ray says about the light: its direction, how much it counts, and the light where it ended, if there is any.
+type Seen = (Vec3, f32, Option<Vec3>);
+
+/// How much a ray counts that went some way.
+fn share(way: Vec3) -> f32 {
+    match way.y {
+        up if up > 0.5 => CEILING.1,
+        up if up < -0.5 => FLOOR.1,
+        _ => WALLS.1 / WALL_RAYS as f32,
+    }
+}
+
+/// What the engine's rays found.
+fn seen(rays: &[RoomRay]) -> Vec<Seen> {
+    let seen = rays.iter().map(|ray| {
+        // It goes as far down as up, but a floor far below is not where one stands.
+        let is_near = ray.way.y > -0.5 || ray.distance.is_some_and(|far| far <= FLOOR.0);
+        (ray.way, share(ray.way), ray.light.filter(|_| is_near))
     });
-    up_and_down.into_iter().chain(walls)
+    seen.collect()
 }
 
 /// From amounts of light to the numbers of a picture, which go on beyond 1.
@@ -142,9 +145,9 @@ pub struct Usual {
     times: u32,
 }
 
-/// The light on someone. `seen` has each ray's direction, how much it counts, and the light where it ends, if there is any.
+/// The light on someone.
 #[must_use]
-pub fn mix(seen: &[(Vec3, f32, Option<Vec3>)], around: &Around, usual: &mut Usual) -> Ambient {
+pub fn mix(seen: &[Seen], around: &Around, usual: &mut Usual) -> Ambient {
     let area = linear(around.area);
     if seen.iter().all(|(_, _, light)| light.is_none()) {
         return Ambient::even(linear(around.area + around.lamps));
@@ -210,101 +213,88 @@ pub struct Person {
 /// Who has the light of the room.
 #[derive(Debug, Default)]
 pub struct RoomLight {
-    /// The body, and how long ago its light was looked for.
-    lit: Vec<(NodeId, f32)>,
-    usual: Usual,
-    wait: f32,
+    lit: Vec<NodeId>,
+    usual: Rc<Cell<Usual>>,
 }
 
 impl RoomLight {
-    /// Give those nearest to the camera the light where they are. `around` says what else there is at a place.
+    /// Give those nearest to the camera the light where they are, from the walls that share a bit with `mask`. `around` says what
+    /// else there is at a place.
     pub fn update(
         &mut self,
         tree: &mut Tree,
-        (stage, mask): (NodeId, u32),
+        mask: u32,
         camera: Vec3,
         mut people: Vec<Person>,
         around: impl Fn(&Tree, Vec3) -> Around,
-        delta: f32,
     ) {
-        self.lit.iter_mut().for_each(|(_, age)| *age += delta);
-        self.wait -= delta;
-        if self.wait > 0.0 {
-            return;
-        }
-        self.wait = EVERY;
         let away = |person: &Person| person.at.distance_squared(camera);
         people.sort_by(|a, b| away(a).total_cmp(&away(b)));
         people.truncate(MOST);
-        self.lit.retain(|(body, _)| {
+        self.lit.retain(|body| {
             let stays = people.iter().any(|person| person.body == *body);
-            if !stays && let Some(rig) = tree.get_mut::<Rig>(*body) {
-                rig.surroundings.light = None;
-                rig.whole.layers = Some(PEOPLE);
+            if !stays {
+                put_out(tree, *body);
             }
             stays
         });
-        let age = |person: &Person| {
-            let own = self.lit.iter().find(|(body, _)| *body == person.body);
-            own.map_or(f32::INFINITY, |(_, age)| *age)
-        };
-        // Someone new must not stand in the wrong light even once.
-        let mut due: Vec<(Person, f32)> =
-            people.iter().map(|person| (*person, age(person))).collect();
-        due.sort_by(|a, b| b.1.total_cmp(&a.1));
-        let new = due.iter().take_while(|(_, age)| age.is_infinite()).count();
-        for (person, age) in due.into_iter().take(new + AT_ONCE) {
-            let chest = person.at + Vec3::Y * CHEST;
-            let seen: Vec<_> = rays()
-                .map(|(way, far, share)| {
-                    (way, share, light_from(tree, stage, mask, chest, way, far))
-                })
-                .collect();
-            let light = mix(&seen, &around(tree, chest), &mut self.usual);
+        let mut new = 0;
+        for person in people {
+            let around = around(tree, person.at + Vec3::Y * CHEST);
+            tree.insert(person.body, around);
+            if self.lit.contains(&person.body) {
+                continue;
+            }
             let Some(rig) = tree.get_mut::<Rig>(person.body) else {
                 continue;
             };
-            rig.surroundings.light = Some(light);
             rig.surroundings.seconds = SOFT;
             rig.whole.layers = Some(PEOPLE_IN_ROOMS);
-            if age.is_infinite() {
-                rig.surroundings.skip();
-                self.lit.push((person.body, 0.0));
-            } else if let Some(own) = self.lit.iter_mut().find(|(body, _)| *body == person.body) {
-                own.1 = 0.0;
-            }
+            tree.insert(person.body, self.rays(mask));
+            self.lit.push(person.body);
+            new += 1;
         }
+        // Someone new must not stand in the wrong light even once.
+        let rays = RAYS + new * RAYS_EACH;
+        tree.insert_resource(RoomLightLimits { rays });
+    }
+
+    /// Where the rays of someone go, and what becomes of what they find.
+    fn rays(&self, mask: u32) -> LitByRoom3d {
+        let usual = Rc::clone(&self.usual);
+        let rays = LitByRoom3d {
+            distance: WALLS.0,
+            height: Some(CEILING.0),
+            side_rays: WALL_RAYS,
+            up_rays: 1,
+            down_rays: 1,
+            ..LitByRoom3d::new(mask)
+        };
+        rays.with_mix(move |tree, found| {
+            let around = tree.get::<Around>(found.node)?;
+            let mut all = usual.get();
+            let light = mix(&seen(&found.rays), around, &mut all);
+            usual.set(all);
+            Some(light)
+        })
     }
 
     /// Give everyone the area's one ambient light again.
     pub fn put_out(&mut self, tree: &mut Tree) {
-        for (body, _) in self.lit.drain(..) {
-            if let Some(rig) = tree.get_mut::<Rig>(body) {
-                rig.surroundings.light = None;
-                rig.whole.layers = Some(PEOPLE);
-            }
+        for body in self.lit.drain(..) {
+            put_out(tree, body);
         }
     }
 }
 
-/// The baked light where a ray ends. Linear.
-pub fn light_from(
-    tree: &Tree,
-    stage: NodeId,
-    mask: u32,
-    from: Vec3,
-    way: Vec3,
-    far: f32,
-) -> Option<Vec3> {
-    let met = tree.cast_ray(stage, &Ray::new(from, way), far, mask)?;
-    let baked = tree.get::<BakedLight>(met.node)?;
-    let mesh = &tree.get::<Solid3d>(met.node)?.mesh;
-    let uv = if baked.on_first {
-        mesh.uv(&met.hit)
-    } else {
-        mesh.uv2(&met.hit)
-    };
-    Some(baked.map.at(uv?))
+/// Give someone the area's one ambient light again.
+fn put_out(tree: &mut Tree, body: NodeId) {
+    tree.remove::<LitByRoom3d>(body);
+    tree.remove::<Around>(body);
+    if let Some(rig) = tree.get_mut::<Rig>(body) {
+        rig.surroundings.light = None;
+        rig.whole.layers = Some(PEOPLE);
+    }
 }
 
 #[cfg(test)]
@@ -319,10 +309,36 @@ mod tests {
         gain: 1.0,
     };
 
-    fn seen(light: impl Fn(Vec3) -> Option<f32>) -> Vec<(Vec3, f32, Option<Vec3>)> {
-        rays()
-            .map(|(way, _, share)| (way, share, light(way).map(Vec3::splat)))
-            .collect()
+    /// What the rays say if the light is so in each direction, on walls that are near.
+    fn seen(light: impl Fn(Vec3) -> Option<f32>) -> Vec<Seen> {
+        let level = (0..WALL_RAYS).map(|index| {
+            let (z, x) = (std::f32::consts::TAU * index as f32 / WALL_RAYS as f32).sin_cos();
+            Vec3::new(x, 0.0, z)
+        });
+        let ways = level.chain([Vec3::Y, Vec3::NEG_Y]);
+        let rays = ways.map(|way| ray(way, 1.0, light(way)));
+        super::seen(&rays.collect::<Vec<_>>())
+    }
+
+    fn ray(way: Vec3, far: f32, light: Option<f32>) -> RoomRay {
+        RoomRay {
+            way,
+            distance: Some(far),
+            hit: None,
+            light: light.map(Vec3::splat),
+            node: None,
+        }
+    }
+
+    #[test]
+    fn a_floor_far_below_gives_no_light() {
+        let light = |way, far| super::seen(&[ray(way, far, Some(1.0))])[0].2;
+        assert!(light(Vec3::NEG_Y, 3.0).is_some());
+        assert!(light(Vec3::NEG_Y, 4.0).is_none());
+        assert!(light(Vec3::Y, 20.0).is_some());
+        assert!(light(Vec3::X, 40.0).is_some());
+        let whole: f32 = seen(|_| None).iter().map(|own| own.1).sum();
+        assert!((whole - 1.0).abs() < 1e-6);
     }
 
     #[test]

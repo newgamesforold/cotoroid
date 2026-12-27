@@ -114,7 +114,7 @@ pub fn screen() -> Element<Follow> {
                 // `menu::loading` covers everything then.
                 return Child::from(plain().untouchable());
             }
-            let everything = plain().name("minigame").fill().untouchable();
+            let everything = plain().name("minigame").untouchable();
             everything
                 .draw(|tree, _, painter| {
                     let red = tree.resource::<Flash>().map_or(0.0, |flash| flash.0);

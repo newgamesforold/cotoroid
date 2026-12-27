@@ -150,7 +150,7 @@ pub fn screen(tree: &mut Tree) -> Element<Panel> {
                 .child(
                     label("Chosen")
                         .uppercase()
-                        .style("Section")
+                        .style("Subheading")
                         .align_y(Align::Center),
                 )
                 .child(if count > most {

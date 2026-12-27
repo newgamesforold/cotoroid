@@ -296,16 +296,21 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) {
     hud::spawn(tree, root);
     tree.add(
         root,
-        follow(shown, |tree, shown| screen(tree, *shown))
-            .fill()
-            .mouse(MouseFilter::Ignore),
+        follow(shown, |tree, shown| {
+            // What is right below a `Follow` has no place of its own, and pages have one.
+            plain()
+                .mouse(MouseFilter::Ignore)
+                .child(screen(tree, *shown))
+        })
+        .fill()
+        .mouse(MouseFilter::Ignore),
     );
 }
 
 fn screen(tree: &mut Tree, shown: Shown) -> Child {
     match shown {
         // `menu::loading` covers everything then.
-        Shown::Loading | Shown::World => plain().fill().untouchable().into(),
+        Shown::Loading | Shown::World => plain().untouchable().into(),
         Shown::Talk => talk::panel().into(),
         Shown::Store => store::screen(tree).into(),
         Shown::Container => container::screen(tree).into(),
@@ -584,5 +589,5 @@ fn members() -> Element<Follow> {
 
 /// A small heading over a part of a page.
 fn section_title(text: &str) -> Element<Label> {
-    label(text).uppercase().style("Section")
+    label(text).uppercase().style("Subheading")
 }

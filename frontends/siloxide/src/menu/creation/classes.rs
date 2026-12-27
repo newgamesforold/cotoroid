@@ -69,7 +69,7 @@ pub fn page(tree: &mut Tree, size: Vec2) -> Element<Plain> {
     let count = rows.len();
     // The view goes on a little below the light, so that nothing of it is cut off.
     let tall = layout.figure.y * 1.12;
-    let mut all = plain().fill().mouse(MouseFilter::Ignore);
+    let mut all = plain().mouse(MouseFilter::Ignore);
     for (at, row) in rows.iter().enumerate() {
         let left = layout.middle(size, at, count) - layout.figure.x * 0.5;
         all = all.child(
@@ -103,7 +103,7 @@ fn words(
     layout: Layout,
     seen: Option<&(Vec<Class>, usize, i32, u64)>,
 ) -> Element<Plain> {
-    let all = plain().fill().mouse(MouseFilter::Ignore);
+    let all = plain().mouse(MouseFilter::Ignore);
     let Some((classes, pointed, gender, _)) = seen else {
         return all;
     };

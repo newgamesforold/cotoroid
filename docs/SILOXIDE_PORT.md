@@ -7,12 +7,12 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 27 December 2026, against Siloxide 0.3.0 (`45cb43b`). It is played and tested with synthetic modules only. **No real area has been shown with it yet**, so everything about real models, sounds and frame times is open.
+As of 27 December 2026, against Siloxide 0.4.0 (`530f437`). It is played and tested with synthetic modules only. **No real area has been shown with it yet**, so everything about real models, sounds and frame times is open.
 
 ## In short
 
 - The game can be played from the title to the credits: setup, character creation, areas, conversations, films, fights with their effects, all screens, races and turrets, saves, settings and gamepad.
-- **Nothing in the engine stops the port.** Both lists of wishes, W1 to W100, are built, apart from two that wait for hardware. The port uses the second list since 0.3.0 wherever it fits, and has lost much of its own code to it. Where it does not fit, there is a third list of 13 wishes, W101 to W113. One of them is an error in the engine that the port works around (W112).
+- **Nothing in the engine stops the port.** Three lists of wishes, W1 to W113, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. Four small wishes are left, W114 to W117. One of them is an error in the engine (W117).
 - What is left in Cotoroid is mostly detail in the looks, and the updater. The largest unknown is how it does with a real installation on a real graphics card.
 
 ## 1. State of the port
@@ -62,7 +62,7 @@ As of 27 December 2026, against Siloxide 0.3.0 (`45cb43b`). It is played and tes
 | Galaxy map | `galaxy_map_panel.gd` | yes | without the jump between the stars and the model of the Star Forge (`star_forge_model.gd`) |
 | Pazaak, workbench, swoop upgrades | `pazaak_panel.gd`, `upgrade_panel.gd`, `swoop_upgrade_panel.gd` | yes | |
 | Title with its backdrop, loading, end of the game | `title*.gd`, `start_veil.gd`, `death_screen.gd` | yes | the backdrop has no smoke, no motes and no chooser of shots |
-| First setup, character creation, mods, patches, reports | `first_run.gd`, `character_creation.gd`, `mods_page.gd`, `patch_page.gd`, `report_page.gd` | yes | applying a patch from its page has no test beyond choosing its files; a gamepad can choose files, but not a folder; started with `--config`, the page for the game's files says that no game is set up, because the shared setup does not know of that file |
+| First setup, character creation, mods, patches, reports | `first_run.gd`, `character_creation.gd`, `mods_page.gd`, `patch_page.gd`, `report_page.gd` | yes | applying a patch from its page has no test beyond choosing its files; started with `--config`, the page for the game's files says that no game is set up, because the shared setup does not know of that file |
 | Saves: pictures, deleting, automatic ones, bringing them forward, those of the original | `save_load.gd`, `save_forward.gd`, `autosave.gd`, … | yes | not tried with real saves |
 | Settings, keys, gamepad with wheel and hub | `settings*.gd`, `controls_page.gd`, `gamepad.gd`, `pad_*.gd`, `force_wheel.gd` | yes | chords on a gamepad were not tried by hand; no switch back to the original's effects |
 | Updates | `updater.gd` | no | releases hold only the Godot frontend, and the program has no HTTP client |
@@ -75,11 +75,12 @@ As of 27 December 2026, against Siloxide 0.3.0 (`45cb43b`). It is played and tes
 
 ## 2. Work for Siloxide
 
-Siloxide's page [What Cotoroid needs from Siloxide](https://github.com/newgamesforold/Siloxide/blob/main/docs/cotoroid-requirements.md) has three lists of wishes with the same numbers as here. It also says when each is done and how much it matters.
+Siloxide's page [What Cotoroid needs from Siloxide](https://github.com/newgamesforold/Siloxide/blob/main/docs/cotoroid-requirements.md) has four lists of wishes with the same numbers as here. It also says when each is done and how much it matters.
 
 - The first, W1 to W62, is built, apart from the two that wait for hardware (W52, W53). The port uses it wherever it fits.
 - The second, W63 to W100, came from this port and is built since 0.3.0. [Below](#what-the-port-uses-of-the-second-list) is what the port does with it.
-- [The third](#the-third-list), W101 to W113, came from putting the second to use. It is on that page once [its pull request](https://github.com/newgamesforold/Siloxide/pull/8) is merged.
+- The third, W101 to W113, came from putting the second to use and is built since 0.4.0. [Below](#what-the-port-uses-of-the-third-list) is what the port does with it.
+- [The fourth](#the-fourth-list), W114 to W117, came from putting the third to use. It is on that page once its pull request is merged.
 
 Cotoroid is GPL: none of its code may be copied into Siloxide. The files named here are there to read the *behaviour* from. They are in `frontends/siloxide/src`.
 
@@ -87,7 +88,7 @@ Cotoroid is GPL: none of its code may be copied into Siloxide. The files named h
 
 | # | What | In the port |
 |---|---|---|
-| W63, W70 | Models with the game's own materials, and with walls for some of their meshes | `area/models.rs` hands its materials to the engine's store, which now shares and drops the models. A model's lamps, emitters and names are still in a table beside it (W104) |
+| W63, W70 | Models with the game's own materials, and with walls for some of their meshes | `area/models.rs` hands its materials to the engine's store, which now shares and drops the models |
 | W64, W65 | The same shader compiled once; values for beams, trails and particles | one material for all blades, bolts and streaks of a kind: `fx/kit.rs`, `area/sprites.rs`. A clip can change how large particles are |
 | W68 | Shadows that take a share of the baked light | `area/shadows.rs`; the game's shader has no light function of its own any more |
 | W69 | Marks on the ground with a shader | pools and pulses follow uneven ground: `Scene::laid` in `fx/scene.rs` |
@@ -107,45 +108,55 @@ These the port does not use, with the reason:
 
 | # | What | Why not |
 |---|---|---|
-| W66 | Light from a room | too many rays for a crowd, and light maps on the other texture coordinates: W101, W102. `area/room_light.rs` stays |
 | W67, W83 | Sorting of particles; small ones for the interface | nothing needed a change |
 | W72 | Grass with a colour and a picture for each tuft | ours takes the light of the floor and grows as one comes near: `area/grass.rs` |
 | W73 | A normal map from a height map | the original's files need another formula: `area/relief.rs` |
-| W84, W85, W100 | Stand-ins, reaches that let go, hands that meet | W105. `people/scenes.rs` plays the clip that the original gives each body |
-| W86 | Limits of a gaze | W106. The heads are models of their own |
+| W100 | Hands that meet, with `Meeting3d` | arms would also follow the scene while no hands meet: W115 |
 | W88 | A lift for `Chase` and `Turret` | the game's core says where the camera is in each frame |
-| W89 | `Attenuation::Linear` | W107. The game counts the distance from the leader, not from the camera |
+| W89 | `Attenuation::Linear` | the game counts the distance of a cry from the leader, not from the camera: W114 |
 | W94 | A client for the web | the updater has nothing to offer yet: releases hold only the Godot frontend |
-| W97 | Lens flares | W108 |
-| W98 | Flat meshes raised by themselves | W109 |
 | W99 | Lips from a timed list | the original's lists have no rests, so there is nothing to gain |
 
-### The third list
+Light from a room (W66), stand-ins and reaches (W84, W85), the limits of a gaze (W86), lens flares (W97) and raised flat meshes (W98) were on this list too. With the third list they fit.
 
-None of these blocks the port. They were read in the engine's source at 0.3.0.
+### What the port uses of the third list
+
+| # | What | In the port |
+|---|---|---|
+| W101 | Light from a room for a crowd | `area/room_light.rs` says who has it, where the rays go and how what they find is mixed. The engine sends them, 20 in a frame at most, and more only for whoever has just come |
+| W102, W103 | Light maps on the first texture coordinates, and the mesh that a ray met | the second copy of every wall with a light map is gone, which saves memory; `area/grass.rs` reads the light of its floor in the same way |
+| W104 | A model that carries the game's own data | the table beside the store is gone from `area/models.rs` |
+| W105 | A stand-in that knows both sides of a scene | the two hidden bodies for each actor are gone from `people/scenes.rs` |
+| W106 | A gaze that is measured from another node | `people/heads.rs` only says how far a head turns |
+| W108 | Flares with sizes in metres and without a lamp | `area/flares.rs`; the game's own shader for them is gone |
+| W109 | Flat meshes raised in the order of the file | one line in `area/models.rs` in place of `area/coplanar.rs`. It is worked out while the model is read |
+| W111 | A chooser for a folder | the setup and the mods page, for whoever holds a gamepad: `menu/folder.rs` |
+| W112 | A model without materials arrives | the way around it is gone |
+| W113 | A robot that hears warnings and errors | the tests that play a module fail at the first warning, and those with an installed game at the first error. That showed at once that most pages had lost their margin, that a style of the game had the name of one of the engine's, and W117 |
+
+These the port does not use, with the reason:
+
+| # | What | Why not |
+|---|---|---|
+| W107 | Loudness by the distance from another place than the ear | it counts for all sounds, and in this game only cries are as loud as they are for the leader: W114 |
+| W110 | The picture that the window showed last | it costs a copy of the picture in each frame. The menu opens one frame later instead, which nobody sees |
+
+### The fourth list
+
+None of these blocks the port. They were found at 0.4.0.
 
 | # | What is missing | A way to do it | Where Cotoroid does it now |
 |---|---|---|---|
-| W101 | **Light from a room for a crowd.** `LitByRoom3d` sends 26 rays for each character, all equally far, as often as it moves. | the number of rays and their length by direction, and a most for each frame, with turns | `area/room_light.rs` |
-| W102 | **Light maps on the first texture coordinates.** `LightMap3d` reads the second. | a choice of the set | `area/room_light.rs` |
-| W103 | **The mesh that a ray met.** With `Walls3d` the game gets a triangle's number, but not the mesh it is of. | the mesh or its coordinates with `Met`, and the hit in `RoomRay` | `area/room_light.rs` |
-| W104 | **A model that carries the game's own data.** `Models` keeps the `ModelFile` only. | a value of the game's beside it, which goes with it | `area/models.rs` |
-| W105 | **A stand-in that knows both sides of a scene.** `StandIn` moves the first body with the clip of the one that stands in. | a clip for the first body, and a most by which a hand is led away | `people/scenes.rs` |
-| W106 | **A gaze that is measured from another node.** Its limits count from the same model. | a node in place of a bone | `people/heads.rs` |
-| W107 | **Loudness by the distance from another place than the ear.** | a second place in `Listener` | `sound/voices.rs` |
-| W108 | **Flares with sizes in metres and without a lamp.** | a size that shrinks with distance, up to a share of the screen | `area/flares.rs` |
-| W109 | **Flat meshes raised in the order of the file.** `raise_flat` puts the smaller one on top. | a switch | `area/coplanar.rs` |
-| W110 | **The picture that the window showed last.** `take_picture` gives the next one, so the menu opens a frame later. | keep the last one if the game asks for it | `menu/report.rs` |
-| W111 | **A chooser for a folder** that works with a gamepad. | as `file_chooser` | the system's window |
-| W112 | **A model without materials never arrives.** An error: the store waits for the shaders of what has come, and does nothing while there are none. | go on when there is nothing to wait for | `area/models.rs` gives such a model a material that nothing wears |
-| W113 | **A robot that hears errors.** A shader that the engine refuses is only logged, so a test does not notice. | the log of a test to ask for, or a test that fails at the first error | a test in `fx/kit.rs` makes every shader of the effects |
+| W114 | **Loudness by the distance from another place, sound by sound.** `Listener::near` counts for all that is heard. | a choice with each sound, or for a bus | `fade` in `sound/voices.rs` |
+| W115 | **Hands that a scene leaves alone until they meet.** A `StandIn` leads its hands all the time, also in a `Meeting3d`. | a switch in `Meeting` that leads them only as much as they meet | `join_hands` in `people/scenes.rs` |
+| W116 | **A robot that keeps quiet but for what is expected.** `keep_quiet` knows no exceptions. | a list of lines that may come | tests with an installed game only watch for errors: `tests/common/install.rs` |
+| W117 | **A figure that does not blink when its page is built again.** An error: a `follow` hands the picture of the old `model_view` to the new one, although it is gone. | forget the picture with the view that made it, wherever it is shown | nowhere; one frame lacks the figure, such as when a level is chosen. Two tests with figures only watch for errors: in `tests/pages.rs` and `tests/panels_pages.rs` |
 
 **Stays in Cotoroid:** everything that reads KotOR's files or follows its rules, the looks of its effects, the cameras its conversations ask for, setup, mods and saves.
 
 ## Suggested order
 
 1. **One real area with a real installation, on a real graphics card.** It answers more than anything else here, and may change what comes first below.
-2. In Siloxide: W112, which is an error, then W101, W102 and W107, which let the most code go here, and W111 for whoever plays with a gamepad.
-3. What the real area shows to be missing, in Cotoroid.
-4. The rest of the list, as other games need it too.
-5. Packaging, then the updater, so that others can try it.
+2. What the real area shows to be missing, in Cotoroid or in Siloxide.
+3. The wishes that are left, W117 first, whenever Siloxide is worked on anyway.
+4. Packaging, then the updater, so that others can try it.

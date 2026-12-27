@@ -118,7 +118,7 @@ pub fn screen(tree: &mut Tree) -> Element<Panel> {
             column()
                 .gap(8.0)
                 .expand()
-                .child(label(title).uppercase().style("Section"))
+                .child(label(title).uppercase().style("Subheading"))
                 .child(label(intro(open)).style("Faint"))
                 .child(separator(Axis::X))
                 .child(

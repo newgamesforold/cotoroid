@@ -12,6 +12,7 @@ use siloxide::ui::file_chooser;
 
 use super::pages::{first, frame, go_button, item, lines};
 use super::{FirstRun, Step, browse_to, change, copy, go, next, say, second, small};
+use crate::menu::folder;
 use crate::menu::setup::model::{self, Patch, PatchedGame, Patches, Progress};
 use crate::menu::setup::{self, words, work};
 use crate::ui::theme::{DIM, ERROR, GOOD, SIZE, WARN};
@@ -33,8 +34,7 @@ pub fn ask_for_files(
     then: fn(&mut Tree, Vec<PathBuf>),
 ) -> Option<Answer<Vec<PathBuf>>> {
     let dialog = archives(title);
-    let input = tree.resource::<Input>();
-    if input.is_some_and(|input| input.last_used().is_pad()) {
+    if folder::is_with_pad(tree) {
         let chooser = file_chooser(&dialog.title).kind("Archives", &ARCHIVES);
         let chooser = match dialog.folder {
             Some(folder) => chooser.folder(folder),

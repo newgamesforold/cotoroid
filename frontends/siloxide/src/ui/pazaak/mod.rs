@@ -224,7 +224,10 @@ pub fn screen() -> Element<Plain> {
     let doubt = follow(
         |tree| tree.resource::<Screens>()?.pazaak.doubt.clone(),
         |_, doubt| match doubt {
-            Some((deed, why)) => Child::from(asked(*deed, why)),
+            Some((deed, why)) => {
+                let question = asked(*deed, why);
+                Child::from(plain().mouse(MouseFilter::Ignore).child(question))
+            }
             None => plain().untouchable().into(),
         },
     );
