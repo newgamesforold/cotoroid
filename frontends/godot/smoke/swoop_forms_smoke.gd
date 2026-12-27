@@ -6,7 +6,7 @@
 # content, no game files. Each takes any object with the calls of CotoroidWorld it uses, so this
 # checks their own logic (when they show, the rows and what is marked, the commands their buttons
 # and Esc send, the core's message) without a core. The commands' real effect is the core's own
-# (crates/cotoroid-core/tests) and the adapter's (crates/cotoroid-godot/src/stepper/swoop_upgrade.rs,
+# (crates/cotoroid-core/tests) and the adapter's (crates/cotoroid-frontend/src/stepper/swoop_upgrade.rs,
 # forms.rs).
 # One `swoop_forms_smoke: name=value` line per observation; the test reads them.
 #   godot --headless --path frontends/godot res://smoke/swoop_forms_smoke.tscn

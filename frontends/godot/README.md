@@ -325,7 +325,7 @@ no text shows no panel, and the debug dots are hidden. The orbit camera comes
 back when the conversation ends. Camera models are converted by `assets build
 --module <resref>` along with the module.
 
-The placement maths is engine-free Rust (`crates/cotoroid-godot/src/camera.rs`,
+The placement maths is engine-free Rust (`crates/cotoroid-frontend/src/camera.rs`,
 unit-tested); the scene only moves the camera. Headless check, which also prints
 the hash that must equal `cotoroid-cli module run`:
 
@@ -348,7 +348,7 @@ write to a Git Bash `/c/...` path).
 - Facing: the core's binary angle (65,536 per turn, counter-clockwise about up)
   is the same angle as a yaw about Godot +Y (`entity_yaw()` returns radians).
 - The single definition of this mapping (and of the fixed-step accumulator) is
-  the module docs of `crates/cotoroid-godot/src/stepper.rs`.
+  the module docs of `crates/cotoroid-frontend/src/stepper.rs`.
 
 `physics_ticks_per_second` in `project.godot` must equal
 `cotoroid_core::TICK_RATE_HZ`; a test checks this.
@@ -447,7 +447,7 @@ into Godot's `InputMap`. No screen names a key: a screen asks
 `KEYMAP.pressed(event, KEYMAP.OPEN_JOURNAL)` and shows `KEYMAP.label(...)`.
 Movement is the same: `module.gd` asks `KEYMAP.movement_action(event)` and tells
 the Rust adapter the action by name (`CotoroidWorld.input_action("move_forward",
-true)`, `crates/cotoroid-godot/src/input.rs` `ACTION_NAMES`); the adapter holds
+true)`, `crates/cotoroid-frontend/src/input.rs` `ACTION_NAMES`); the adapter holds
 which actions are down and turns them into a `Steer`. It knows no key. The
 defaults are the **Modern** keys; the original's keys are the **Classic**
 preset.

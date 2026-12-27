@@ -3,7 +3,7 @@
 # Places the camera from content while the core says content owns it (protocol
 # v11, ADR-0029 amendment 1; specs/presentation.md section 8). The core emits
 # one DialogueCamera directive per conversation entry; CotoroidWorld resolves
-# it (crates/cotoroid-godot/src/camera.rs, dialog_camera.rs) into one of
+# it (crates/cotoroid-frontend/src/camera.rs, dialog_camera.rs) into one of
 #   static    a camera of the area (GIT CameraList): position, orientation,
 #             pitch and field of view as the file stores them;
 #   animated  a clip of the conversation's camera model (the opening's flyby):

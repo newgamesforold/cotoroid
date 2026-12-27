@@ -1,0 +1,451 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The pages with something on them: things, a store, a level, a party and a map. The modules are those of the core's own
+//! tests.
+
+mod common;
+#[path = "../../../crates/cotoroid-core/tests/dialogue_common/mod.rs"]
+mod dialogue_common;
+#[path = "../../../crates/cotoroid-godot/tests/galaxy_fixture/mod.rs"]
+mod galaxy_fixture;
+#[path = "../../../crates/cotoroid-core/tests/interact_common/mod.rs"]
+mod interact_common;
+#[path = "../../../crates/cotoroid-core/tests/items_common/mod.rs"]
+mod items_common;
+#[path = "../../../crates/cotoroid-core/tests/k2_common/mod.rs"]
+mod k2_common;
+#[path = "../../../crates/cotoroid-core/tests/party_common/mod.rs"]
+mod party_common;
+#[path = "../../../crates/cotoroid-godot/tests/pazaak_fixture/mod.rs"]
+mod pazaak_fixture;
+#[path = "../../../crates/cotoroid-godot/tests/screens_fixture/mod.rs"]
+mod screens_fixture;
+#[path = "../../../crates/cotoroid-core/tests/scripts_common/mod.rs"]
+mod scripts_common;
+
+use cotoroid_core::items::slots;
+use cotoroid_formats::gff::{Struct, Value};
+use cotoroid_formats::twoda::TwoDa;
+use cotoroid_protocol::EntityKind;
+use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::ui::{Page, Shown, member, shown};
+use k2_common::K2Module;
+use scripts_common::{E, St, TestModule, call, d, s, tag};
+use siloxide::prelude::*;
+use siloxide::testing::Robot;
+
+type Checked = Result<(), BoxError>;
+
+fn player() -> E {
+    call("GetFirstPC", vec![])
+}
+
+fn at_load(module: &mut TestModule, body: Vec<St>) {
+    module.script("syn_begin", body);
+    module.on_module_load("syn_begin");
+}
+
+fn robot(module: &TestModule, class: Option<&str>) -> Result<(common::Content, Robot), BoxError> {
+    let mut content = common::Content::of(module.files(), class)?;
+    if std::env::var_os("COTOROID_PICTURES").is_some() {
+        content.size = Vec2::new(1280.0, 720.0);
+    }
+    let robot = content.robot()?;
+    Ok((content, robot))
+}
+
+/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test pages`.
+fn look(robot: &mut Robot, name: &str) -> Checked {
+    if let Some(folder) = std::env::var_os("COTOROID_PICTURES") {
+        let file = std::path::Path::new(&folder).join(format!("{name}.png"));
+        robot.wait(0.1)?.save_picture(file)?;
+    }
+    Ok(())
+}
+
+fn play(robot: &mut Robot) -> Result<&mut Play, BoxError> {
+    robot
+        .tree()
+        .resource_mut::<Play>()
+        .ok_or_else(|| "there is no game".into())
+}
+
+/// The names of what someone wears, and where.
+fn worn(robot: &mut Robot) -> Result<Vec<(u8, String)>, BoxError> {
+    let stepper = &play(robot)?.stepper;
+    let leader = stepper
+        .leader_id()
+        .or_else(|| stepper.player_id())
+        .ok_or("nobody leads")?;
+    let worn = stepper.equipment(leader);
+    Ok(worn
+        .iter()
+        .map(|worn| (worn.slot, worn.item.tag.clone()))
+        .collect())
+}
+
+#[test]
+fn things_are_taken_out_of_a_box_and_worn() -> Checked {
+    let (_content, mut robot) = robot(&items_common::items_module(), None)?;
+    let stepper = &mut play(&mut robot)?.stepper;
+    let things = stepper.module_view().ok_or("no module")?.entities.iter();
+    let first = things
+        .filter(|one| one.kind == EntityKind::Placeable)
+        .map(|one| one.id)
+        .next();
+    let first = first
+        .and_then(|one| stepper.index_of(one))
+        .ok_or("no box")?;
+    stepper
+        .interact(first)
+        .map_err(|error| format!("{error:?}"))?;
+    robot.expect("#container")?.expect("SYN_BLASTER")?;
+    look(&mut robot, "container")?;
+    robot.click("SYN_BLASTER")?.expect_gone("SYN_BLASTER")?;
+    robot
+        .click("Take all")?
+        .click("Close")?
+        .expect_gone("#container")?;
+
+    robot
+        .press("KeyI")?
+        .click("#to the pack")?
+        .expect("#pack > SYN_BLASTER")?;
+    look(&mut robot, "inventory")?;
+    // The keys turn to the next kind of things and back, and words are looked for in the names.
+    let listed = |count: usize| {
+        move |robot: &mut Robot| {
+            let mut lists = robot.tree().iter::<LongList>();
+            lists.next().is_some_and(|(_, list)| list.len() == count)
+        }
+    };
+    robot
+        .wait_until("both are listed", listed(2))?
+        .press("BracketRight")?
+        .wait_until("only the weapon is listed", listed(1))?
+        .press("BracketLeft")?
+        .wait_until("both are listed again", listed(2))?
+        .fill("#search", "med")?
+        .wait_until("one was found", listed(1))?;
+    look(&mut robot, "inventory search")?;
+    // What is typed there opens no other page.
+    robot.press("KeyM")?.press("KeyP")?.press("BracketRight")?;
+    assert_eq!(shown(robot.tree()), Shown::Page(Page::Inventory));
+    robot
+        .fill("#search", "")?
+        .wait_until("everything is there", listed(2))?;
+    robot
+        .click("#pack > SYN_BLASTER")?
+        .click("#Equip")?
+        .expect("Equipped SYN_BLASTER.")?;
+    assert_eq!(
+        worn(&mut robot)?,
+        [(slots::RIGHT_WEAPON, "SYN_BLASTER".to_owned())]
+    );
+    // The slot leads to the pack, where what is worn is selected.
+    robot
+        .press("Escape")?
+        .click("#Right hand")?
+        .click("Unequip")?
+        .expect("SYN_BLASTER is back in the pack.")?;
+    assert_eq!(worn(&mut robot)?, []);
+    Ok(())
+}
+
+#[test]
+fn a_store_sells_and_buys() -> Checked {
+    let mut module = items_common::items_module();
+    for (file, cost) in [
+        ("syn_blaster.uti", 120),
+        ("syn_medpac.uti", 10),
+        ("syn_great.uti", 400),
+    ] {
+        module.set(file, "Cost", Value::Dword(cost));
+    }
+    let stock = |name: &str| {
+        let mut entry = items_common::inventory_entry(name);
+        entry.push("Infinite", Value::Byte(0));
+        entry
+    };
+    module.set("syn_m.utm", "MarkUp", Value::Int(100));
+    module.set("syn_m.utm", "MarkDown", Value::Int(50));
+    module.set("syn_m.utm", "BuySellFlag", Value::Byte(3));
+    module.set(
+        "syn_m.utm",
+        "ItemList",
+        Value::List(vec![stock("syn_blaster"), stock("syn_great")]),
+    );
+    at_load(
+        &mut module,
+        vec![
+            d("GiveGoldToCreature", vec![player(), E::I(200)]),
+            d(
+                "OpenStore",
+                vec![tag("SYN_STORE"), player(), E::I(0), E::I(0)],
+            ),
+        ],
+    );
+    let (_content, mut robot) = robot(&module, None)?;
+    robot
+        .expect("#store")?
+        .expect("#credits > 200")?
+        .expect("SYN_GREAT")?;
+    look(&mut robot, "store")?;
+    robot
+        .click("#For sale > SYN_BLASTER")?
+        .click("Buy")?
+        .expect("#credits > 80")?
+        .expect("#Your pack > SYN_BLASTER")?;
+    robot
+        .click("#For sale > SYN_GREAT")?
+        .click("Buy")?
+        .expect("Not enough credits.")?;
+    assert_eq!(
+        play(&mut robot)?.stepper.credits(),
+        80,
+        "it was bought without the credits for it"
+    );
+    robot
+        .click("#Your pack > SYN_BLASTER")?
+        .click("Sell")?
+        .expect("#credits > 140")?;
+    robot.click("Close")?.expect_gone("#store")?;
+    assert_eq!(shown(robot.tree()), Shown::World);
+    Ok(())
+}
+
+#[test]
+fn a_level_is_chosen_and_taken() -> Checked {
+    let (_content, mut robot) = robot(&screens_fixture::module(1000), Some("beta:1"))?;
+    robot.press("KeyC")?.expect("#character")?;
+    look(&mut robot, "character")?;
+    robot.click("Level up")?.expect("#level up")?;
+    look(&mut robot, "level up")?;
+    let level = |robot: &mut Robot| -> Result<u32, BoxError> {
+        let stepper = &play(robot)?.stepper;
+        let leader = stepper.leader_id().ok_or("nobody leads")?;
+        Ok(stepper.character_sheet(leader).ok_or("no sheet")?.level)
+    };
+    assert_eq!(level(&mut robot)?, 1);
+    // Every step can be looked at, forth and back.
+    robot.expect("Summary")?;
+    while robot.sees("Next") {
+        robot.click("Next")?;
+    }
+    robot.expect("Confirm")?;
+    look(&mut robot, "level up summary")?;
+    robot.click("Auto-fill the rest")?.expect("#character")?;
+    assert_eq!(level(&mut robot)?, 2);
+    robot
+        .press("KeyC")?
+        .expect_gone("#character")?
+        .press("KeyJ")?
+        .expect("Quest A")?
+        .expect("Finished")?;
+    look(&mut robot, "journal")?;
+    Ok(())
+}
+
+#[test]
+fn a_party_is_chosen() -> Checked {
+    let mut module = TestModule::new();
+    at_load(
+        &mut module,
+        vec![
+            d("AddAvailableNPCByTemplate", vec![E::I(0), s("syn_c")]),
+            d("AddAvailableNPCByTemplate", vec![E::I(3), s("syn_c")]),
+            d("ShowPartySelectionGUI", vec![s(""), E::I(-1), E::I(-1)]),
+        ],
+    );
+    let (_content, mut robot) = robot(&module, None)?;
+    robot.expect("#party selection")?.expect("0 / 2")?;
+    look(&mut robot, "party")?;
+    robot.click("Companion 4")?.expect("1 / 2")?;
+    robot.click("Confirm")?.expect_gone("#party selection")?;
+    robot.wait_until("someone came along", |robot| {
+        play(robot).is_ok_and(|play| play.stepper.party_members().len() == 2)
+    })?;
+    // The keys go from one to the next while things are looked at.
+    robot.press("KeyI")?.expect("#inventory")?;
+    let leader = member(robot.tree());
+    for (there, back) in [("Tab", "PageUp"), ("Shift+Tab", "Tab")] {
+        robot.press(there)?;
+        assert_ne!(member(robot.tree()), leader, "{there}");
+        robot.press(back)?;
+        assert_eq!(member(robot.tree()), leader, "{back}");
+    }
+    robot.press("KeyP")?.expect("#party")?;
+    look(&mut robot, "party of two")?;
+    Ok(())
+}
+
+#[test]
+fn the_map_shows_the_notes_of_places_that_were_seen() -> Checked {
+    let mut module = TestModule::new();
+    let mut map = Struct::new(0);
+    for (name, value) in [
+        ("MapPt1X", 0.1),
+        ("MapPt1Y", 0.1),
+        ("MapPt2X", 0.9),
+        ("MapPt2Y", 0.9),
+        ("WorldPt1X", 0.0),
+        ("WorldPt1Y", 4.0),
+        ("WorldPt2X", 12.0),
+        ("WorldPt2Y", 0.0),
+    ] {
+        map.push(name, Value::Float(value));
+    }
+    map.push("NorthAxis", Value::Int(0));
+    map.push("MapZoom", Value::Int(1));
+    map.push("MapResX", Value::Int(18));
+    module.set("syn_area.are", "Map", Value::Struct(Box::new(map)));
+    let (_content, mut robot) = robot(&module, None)?;
+    robot.wait(0.3)?.press("KeyM")?.expect("#map > Notes")?;
+    look(&mut robot, "map")?;
+    Ok(())
+}
+
+#[test]
+fn a_planet_is_chosen_on_the_galaxy_map() -> Checked {
+    let (_content, mut robot) = robot(&galaxy_fixture::module(), None)?;
+    robot
+        .expect("#galaxy map")?
+        .expect("#Home > Current")?
+        .expect("#Beta > Locked")?
+        .expect("#destination > Alpha")?
+        .expect_gone("Hidden")?;
+    look(&mut robot, "galaxy map")?;
+    robot.click("#travel")?.expect_gone("#galaxy map")?;
+    assert_eq!(shown(robot.tree()), Shown::World);
+    Ok(())
+}
+
+#[test]
+fn a_match_of_pazaak_is_played_and_given_up() -> Checked {
+    let (_content, mut robot) = robot(&pazaak_fixture::module(), None)?;
+    robot.patience = std::time::Duration::from_secs(5);
+    robot
+        .expect("#pazaak")?
+        .expect("10 of 10")?
+        .expect("From 1 to 50")?;
+    look(&mut robot, "pazaak stake")?;
+    robot
+        .click("#stake 50")?
+        .click("#stake 25")?
+        .click("#stake more")?
+        .click("Start")?
+        .expect("Your turn")?;
+    look(&mut robot, "pazaak")?;
+    robot
+        .click("Stand")?
+        .expect_gone("Your turn")?
+        .click("Forfeit...")?
+        .expect("Forfeit the match?")?;
+    look(&mut robot, "pazaak forfeit")?;
+    robot
+        .press("Escape")?
+        .expect_gone("Forfeit the match?")?
+        .click("Forfeit...")?
+        .click("#yes")?
+        .expect_gone("#pazaak")?;
+    robot.expect("You forfeited the match. Stake 26, credits now 174.")?;
+    assert_eq!(play(&mut robot)?.stepper.credits(), 174);
+    Ok(())
+}
+
+#[test]
+fn a_part_is_put_into_a_weapon_and_taken_out() -> Checked {
+    let mut module = items_common::items_module();
+    let mut parts = TwoDa::new(
+        ["label", "template", "upgradetype"]
+            .map(String::from)
+            .to_vec(),
+    );
+    parts.push_row(
+        ["Scope", "syn_medpac", "4"]
+            .map(|cell| Some(cell.to_owned()))
+            .to_vec(),
+    );
+    module.file("upgrade.2da", parts.to_binary()?);
+    let mut better = Struct::new(0);
+    better.push("PropertyName", Value::Word(38));
+    better.push("Subtype", Value::Word(0));
+    better.push("CostTable", Value::Byte(1));
+    better.push("CostValue", Value::Word(2));
+    better.push("UpgradeType", Value::Byte(0));
+    module.set(
+        "syn_blaster.uti",
+        "PropertiesList",
+        Value::List(vec![better]),
+    );
+    let give = |name: &str| d("CreateItemOnObject", vec![s(name), player(), E::I(1)]);
+    at_load(
+        &mut module,
+        vec![
+            give("syn_blaster"),
+            give("syn_medpac"),
+            d("ShowUpgradeScreen", vec![E::Invalid]),
+        ],
+    );
+    let (_content, mut robot) = robot(&module, None)?;
+    robot
+        .expect("#workbench")?
+        .expect("SYN_BLASTER > 0 / 1")?
+        .expect("#Upgrade > SYN_MEDPAC")?
+        .expect("#preview")?;
+    look(&mut robot, "workbench")?;
+    robot
+        .click("Install")?
+        .expect("SYN_BLASTER > 1 / 1")?
+        .expect("Without it")?
+        .click("Remove")?
+        .expect("SYN_BLASTER > 0 / 1")?
+        .press("Escape")?
+        .expect_gone("#workbench")?;
+    assert_eq!(shown(robot.tree()), Shown::World);
+    Ok(())
+}
+
+#[test]
+fn a_swoop_gets_another_engine() -> Checked {
+    let mut module = TestModule::new();
+    let columns = ["label", "template", "level", "group"].map(String::from);
+    let mut parts = TwoDa::new(columns.to_vec());
+    for row in [
+        ["Stock", "", "0", "0"],
+        ["Fast", "syn_fast", "1", "0"],
+        ["Light", "syn_light", "1", "2"],
+    ] {
+        let cells = row.map(|cell| (!cell.is_empty()).then(|| cell.to_owned()));
+        parts.push_row(cells.to_vec());
+    }
+    module.file("swoopupgrade.2da", parts.to_binary()?);
+    let engine = items_common::uti(
+        "syn_fast",
+        vec![
+            ("BaseItem", Value::Int(0)),
+            ("Tag", items_common::tag_of("syn_fast")),
+        ],
+    );
+    module.file("syn_fast.uti", engine);
+    module.k2_script(
+        "syn_begin",
+        vec![
+            d("CreateItemOnObject", vec![s("syn_fast"), player(), E::I(1)]),
+            d("ShowSwoopUpgradeScreen", vec![]),
+        ],
+    );
+    module.on_module_load("syn_begin");
+    let (_content, mut robot) = robot(&module, None)?;
+    robot
+        .expect("#swoop upgrades")?
+        .expect("#Engine > Stock > Equipped")?
+        .expect("#Frame > Light > Level 1, not owned")?;
+    look(&mut robot, "swoop")?;
+    robot
+        .click("#Engine > Fast")?
+        .expect("#Engine > Fast > Equipped")?
+        .click("Close")?
+        .expect_gone("#swoop upgrades")?;
+    assert_eq!(shown(robot.tree()), Shown::World);
+    Ok(())
+}

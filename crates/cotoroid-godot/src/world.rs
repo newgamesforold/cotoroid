@@ -28,7 +28,6 @@ use crate::stepper::EntityAnimationState;
 // Items, containers and module changes (protocol v9, ADR-0025 amendment 1).
 mod combat_api;
 mod inventory_api;
-pub(crate) use inventory_api::damage_type_text;
 // Player actions: items, powers, locks (protocol v11, ADR-0030).
 mod actions_api;
 // Detected mines and traps: their ground areas and the disarm and recover commands.
@@ -514,7 +513,7 @@ impl CotoroidWorld {
         let strings = |a: &PackedStringArray| -> Vec<String> {
             a.as_slice().iter().map(ToString::to_string).collect()
         };
-        let spec = actions_api::with_force_and_skills(
+        let spec = crate::session::with_force_and_skills(
             spec,
             &strings(&self.pc_power),
             &self.pc_force_points.to_string(),

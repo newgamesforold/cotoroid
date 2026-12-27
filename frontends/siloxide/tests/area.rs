@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A small area that this repository makes itself, played without a window.
+
+mod common;
+
+use std::time::Duration;
+
+use cotoroid_protocol::{Position, Tick};
+use cotoroid_siloxide::area::View;
+use cotoroid_siloxide::play::Play;
+use siloxide::prelude::*;
+use siloxide::testing::Robot;
+
+type Checked = Result<(), BoxError>;
+
+fn place(robot: &mut Robot) -> Position {
+    let play = robot
+        .tree()
+        .resource::<Play>()
+        .expect("a game is being played");
+    let player = play.stepper.player_index().expect("there is a player");
+    play.stepper
+        .entity_view(player)
+        .expect("the player is there")
+        .position
+}
+
+#[test]
+fn the_player_walks_with_the_keys() -> Checked {
+    let content = common::Content::new()?;
+    let mut robot = content.robot()?;
+    let before = place(&mut robot);
+    robot.hold(Key::KeyW, true)?;
+    robot.wait(1.0)?;
+    robot.hold(Key::KeyW, false)?;
+    robot.wait(0.2)?;
+    let after = place(&mut robot);
+    // The camera is behind the player, who faces +Y of the core.
+    assert!(
+        after.y_mm > before.y_mm + 1000,
+        "from {before:?} to {after:?}"
+    );
+    assert!(
+        (after.x_mm - before.x_mm).abs() < 50,
+        "from {before:?} to {after:?}"
+    );
+    robot.wait(0.5)?;
+    assert_eq!(place(&mut robot), after, "nobody holds a key any more");
+    Ok(())
+}
+
+#[test]
+fn nothing_happens_while_the_area_loads() -> Checked {
+    let content = common::Content::new()?;
+    let mut robot = Robot::with(content.game()?)?;
+    robot.patience = Duration::from_secs(20);
+    assert!(
+        !robot
+            .tree()
+            .resource::<View>()
+            .is_some_and(|view| view.ready)
+    );
+    assert_eq!(
+        robot
+            .tree()
+            .resource::<Play>()
+            .expect("a game")
+            .stepper
+            .tick(),
+        Tick(0)
+    );
+    robot.wait_until("the area", |robot| {
+        robot
+            .tree()
+            .resource::<View>()
+            .is_some_and(|view| view.ready)
+    })?;
+    robot.wait(0.5)?;
+    assert!(
+        robot
+            .tree()
+            .resource::<Play>()
+            .expect("a game")
+            .stepper
+            .tick()
+            > Tick(20)
+    );
+    Ok(())
+}
+
+#[test]
+fn the_world_does_not_depend_on_how_it_is_shown() -> Checked {
+    let content = common::Content::new()?;
+    let hash = |slow: bool| -> Result<String, BoxError> {
+        let mut game = content.game()?;
+        game.delta = if slow { 1.0 / 30.0 } else { 1.0 / 60.0 };
+        let mut robot = Robot::with(game)?;
+        robot.patience = Duration::from_secs(20);
+        robot.wait_until("the area", |robot| {
+            robot
+                .tree()
+                .resource::<Play>()
+                .is_some_and(|play| play.stepper.tick() >= Tick(120))
+        })?;
+        let play = robot.tree().resource::<Play>().ok_or("no game")?;
+        assert_eq!(play.stepper.tick(), Tick(120));
+        Ok(play
+            .stepper
+            .determinism_hash()?
+            .ok_or("nothing was recorded")?)
+    };
+    assert_eq!(hash(false)?, hash(true)?);
+    Ok(())
+}
+
+/// Not a check, but a way to look at the area: `COTOROID_PICTURE=file.png cargo test -- --ignored picture`.
+#[test]
+#[ignore = "it writes a file for someone to look at"]
+fn picture() -> Checked {
+    let path = std::env::var("COTOROID_PICTURE")?;
+    let mut game = common::Content::hall()?.robot()?;
+    game.wait(0.5)?.save_picture(path)?;
+    Ok(())
+}

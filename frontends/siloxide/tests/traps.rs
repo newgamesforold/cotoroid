@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The mines that the party finds, played by a robot in the module of the core's own tests.
+
+mod common;
+
+use cotoroid_formats::gff::Value;
+use cotoroid_frontend::stepper::TrapMarker;
+use cotoroid_siloxide::area::View;
+use cotoroid_siloxide::play::{Play, metres};
+use cotoroid_siloxide::traps::Named;
+use siloxide::prelude::*;
+use siloxide::testing::Robot;
+
+type Checked = Result<(), BoxError>;
+
+/// The hall, where one walks into a mine that is easy to find.
+fn mined() -> Result<common::Content, BoxError> {
+    let content = common::Content::hall()?;
+    content.run_scripts()?;
+    content.change("syn_t.utt", |trigger| {
+        for (field, value) in [
+            ("TrapFlag", 1),
+            ("TrapType", 0),
+            ("TrapDetectable", 1),
+            ("TrapDetectDC", 0),
+            ("TrapDisarmable", 1),
+            ("TrapOneShot", 1),
+        ] {
+            trigger.push(field, Value::Byte(value));
+        }
+    })?;
+    // Where the player sees it at once.
+    content.change("syn_area.git", |area| {
+        let triggers = area
+            .fields
+            .iter_mut()
+            .find(|field| field.label == "TriggerList");
+        let Some(Value::List(triggers)) = triggers.map(|field| &mut field.value) else {
+            return;
+        };
+        for field in triggers.iter_mut().flat_map(|trigger| &mut trigger.fields) {
+            match field.label.as_str() {
+                "XPosition" => field.value = Value::Float(1.2),
+                "YPosition" => field.value = Value::Float(1.5),
+                _ => {}
+            }
+        }
+    })?;
+    Ok(content)
+}
+
+fn trap(robot: &mut Robot) -> Option<TrapMarker> {
+    let play = robot.tree().resource::<Play>()?;
+    play.stepper.detected_traps().first().cloned()
+}
+
+fn look(robot: &mut Robot, name: &str) -> Checked {
+    if let Some(folder) = std::env::var_os("COTOROID_PICTURES") {
+        let file = std::path::Path::new(&folder).join(format!("{name}.png"));
+        robot.wait(0.05)?.save_picture(file)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_mine_that_was_found_glows_on_the_floor_and_tells_its_name() -> Checked {
+    let content = mined()?;
+    let mut robot = content.robot()?;
+    robot.wait_until("the mine", |robot| trap(robot).is_some())?;
+    robot.wait(0.1)?;
+    assert!(robot.sees("found a mine."), "one is told");
+    let trap = trap(&mut robot).ok_or("no mine")?;
+    let camera = |robot: &mut Robot| robot.tree().resource::<View>().map(|view| view.camera);
+    let camera = camera(&mut robot).ok_or("no view")?;
+    let at = camera.project(metres(trap.center), content.size);
+    let at = at.ok_or("the mine is behind the camera")?;
+    let red = |robot: &mut Robot| -> Result<u8, BoxError> {
+        let picture = robot.picture()?;
+        let scale = picture.width as f32 / content.size.x;
+        Ok(picture.pixel((at.x * scale) as u32, (at.y * scale) as u32)[0])
+    };
+    let marks = |robot: &mut Robot| {
+        let tree = robot.tree();
+        tree.find_anywhere(tree.root(), "trap")
+            .filter(|mark| tree.visible(*mark))
+    };
+    assert!(marks(&mut robot).is_some());
+    look(&mut robot, "trap_low")?;
+    let mut seen = Vec::new();
+    // Half a beat, wherever it is now.
+    for _ in 0..8 {
+        robot.wait(0.1)?;
+        seen.push(red(&mut robot)?);
+    }
+    look(&mut robot, "trap_high")?;
+    let (least, most) = (seen.iter().min(), seen.iter().max());
+    assert!(
+        least
+            .zip(most)
+            .is_some_and(|(least, most)| *most > least + 10),
+        "{seen:?}"
+    );
+
+    // The mouse on it.
+    let tree = robot.tree();
+    assert!(tree.resource::<Named>().is_none());
+    robot.hover_at(at)?.wait(0.1)?;
+    let named = robot.tree().resource::<Named>().cloned();
+    assert_eq!(named.map(|named| named.trap), Some(trap.entity));
+    look(&mut robot, "trap_named")?;
+
+    // Below a page there is none.
+    robot.press("Escape")?.wait(0.1)?;
+    assert!(marks(&mut robot).is_none());
+    assert!(robot.tree().resource::<Named>().is_none());
+    Ok(())
+}

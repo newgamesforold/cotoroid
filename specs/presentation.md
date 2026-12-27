@@ -85,11 +85,11 @@ ADR-0032 supersedes the original audio scope: GIT `AreaProperties` music and amb
 
 ## 7. Tests
 
-`crates/cotoroid-core/tests/presentation.rs` (26 tests) and `presentation_props.rs` (one proptest: random presentation scripts never panic, keep the fade within bounds and replay to the same hash), on the synthetic module; `crates/cotoroid-godot/tests/presentation_adapters.rs` (2) and the unit tests of `cotoroid-godot/src/presentation.rs`; protocol round trips (`v10_presentation_types_json_round_trip`).
+`crates/cotoroid-core/tests/presentation.rs` (26 tests) and `presentation_props.rs` (one proptest: random presentation scripts never panic, keep the fade within bounds and replay to the same hash), on the synthetic module; `crates/cotoroid-godot/tests/presentation_adapters.rs` (2) and the unit tests of `cotoroid-frontend/src/presentation.rs`; protocol round trips (`v10_presentation_types_json_round_trip`).
 
 ## 8. Conversation and flyby cameras (ADR-0029 amendment 1, protocol v11)
 
-What the camera does while the core says content owns it (`ControlView::camera` is `Content`: a conversation other than a bark is in progress). The core emits one `DialogueCamera { shot }` per entered entry (ADR-0018 decision 9); this section says how a frontend draws it, and the one thing the core times itself. Code: `crates/cotoroid-core/src/dialogue/cameras.rs` (timing and the static camera view), `crates/cotoroid-godot/src/camera.rs` (placement, engine-free), `crates/cotoroid-godot/src/world/camera_api.rs` and `frontends/godot/scripts/content_camera.gd` (the Godot side). Choices without original-engine evidence are provisional.
+What the camera does while the core says content owns it (`ControlView::camera` is `Content`: a conversation other than a bark is in progress). The core emits one `DialogueCamera { shot }` per entered entry (ADR-0018 decision 9); this section says how a frontend draws it, and the one thing the core times itself. Code: `crates/cotoroid-core/src/dialogue/cameras.rs` (timing and the static camera view), `crates/cotoroid-frontend/src/camera.rs` (placement, engine-free), `crates/cotoroid-godot/src/world/camera_api.rs` and `frontends/godot/scripts/content_camera.gd` (the Godot side). Choices without original-engine evidence are provisional.
 
 ### 8.1 References
 
@@ -169,7 +169,7 @@ An entry whose conversation has a camera model, whose `WaitFlags` has bit 1 and 
 
 ### 8.8 Tests
 
-`crates/cotoroid-core/tests/dialogue_cameras.rs` (the timing rule and every way to miss it, precedence over a voice-over and a delay, the line really ends at the animation's length, the field of view, the module view's cameras, determinism), the unit tests of `dialogue/cameras.rs` (clip names, fixed-point conversion, bad fields), of `cotoroid-godot/src/camera.rs` and `stepper/camera_track.rs` (the shot table, the awaited-reply turn, static poses at pitch 0, 90 and 180 and a quarter turn, speaker poses, coincident and non-finite inputs, `panel_wanted`), the protocol round trip, and the Godot smoke `frontends/godot/smoke/content_camera.tscn` (headless: the camera is where the directive puts it in every frame of the opening, animated shots move it, the headless hash equals the CLI's; windowed with `--shot=T:<png>`: screenshots written to a folder of your choice).
+`crates/cotoroid-core/tests/dialogue_cameras.rs` (the timing rule and every way to miss it, precedence over a voice-over and a delay, the line really ends at the animation's length, the field of view, the module view's cameras, determinism), the unit tests of `dialogue/cameras.rs` (clip names, fixed-point conversion, bad fields), of `cotoroid-frontend/src/camera.rs` and `stepper/camera_track.rs` (the shot table, the awaited-reply turn, static poses at pitch 0, 90 and 180 and a quarter turn, speaker poses, coincident and non-finite inputs, `panel_wanted`), the protocol round trip, and the Godot smoke `frontends/godot/smoke/content_camera.tscn` (headless: the camera is where the directive puts it in every frame of the opening, animated shots move it, the headless hash equals the CLI's; windowed with `--shot=T:<png>`: screenshots written to a folder of your choice).
 
 ## 9. Audio evidence and remaining probes
 

@@ -134,7 +134,7 @@ Not verified against the original game: what it shows when an armour's texture v
 ## Coordinate conventions
 
 - Content: right-handed, Z up, metres, `f32`. Core: integer millimetres, Z up; quantised once at load. Facings: `Facing(u16)`, 65,536 per turn, counter-clockwise about +Z, 0 = model looks along +Y.
-- Frontend (Godot): core `(x, y, z)` -> Godot `(x, z, -y)`, a rotation (`crates/cotoroid-godot/src/stepper.rs`); a core facing is the same angle about Godot +Y. Converted glTF models already use this mapping (ADR-0004 section 6), so a room model is placed at its LYT position and an object model at its entity position with its facing as yaw.
+- Frontend (Godot): core `(x, y, z)` -> Godot `(x, z, -y)`, a rotation (`crates/cotoroid-frontend/src/stepper.rs`); a core facing is the same angle about Godot +Y. Converted glTF models already use this mapping (ADR-0004 section 6), so a room model is placed at its LYT position and an object model at its entity position with its facing as yaw.
 
 ## Reuse
 

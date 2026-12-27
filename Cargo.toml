@@ -2,13 +2,14 @@
 
 [workspace]
 resolver = "3"
-exclude = ["fuzz"]
+exclude = ["fuzz", "frontends/siloxide"]
 members = [
     "crates/cotoroid-hack",
     "crates/cotoroid-protocol",
     "crates/cotoroid-core",
     "crates/cotoroid-resources",
     "crates/cotoroid-conformance",
+    "crates/cotoroid-frontend",
     "crates/cotoroid-godot",
     "crates/cotoroid-formats",
     "crates/cotoroid-save",
@@ -37,6 +38,7 @@ cotoroid-protocol = { path = "crates/cotoroid-protocol" }
 cotoroid-core = { path = "crates/cotoroid-core" }
 cotoroid-resources = { path = "crates/cotoroid-resources" }
 cotoroid-conformance = { path = "crates/cotoroid-conformance" }
+cotoroid-frontend = { path = "crates/cotoroid-frontend" }
 cotoroid-godot = { path = "crates/cotoroid-godot" }
 cotoroid-formats = { path = "crates/cotoroid-formats" }
 cotoroid-save = { path = "crates/cotoroid-save" }

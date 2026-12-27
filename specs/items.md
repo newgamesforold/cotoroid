@@ -103,7 +103,7 @@ Gold and credits and stores (built, ADR-0037, `specs/stores.md`), item propertie
 
 ## 9. The player's inventory and containers (ADR-0025 amendment 1, protocol v9)
 
-Implementation: `items/commands.rs` (the five commands, the views, the refusal names), `items/hooks.rs` (the module and container hooks), `items/carry.rs` (the player's items across a transition), `items/saved.rs` (saved inventories), `script/item_hook_routines.rs`, `cotoroid-save` `items.rs`, `apps/cotoroid-cli/src/module_inventory.rs`, `crates/cotoroid-godot/src/stepper/inventory.rs`, `world/inventory_api.rs`, `frontends/godot/scripts/inventory_panel.gd`.
+Implementation: `items/commands.rs` (the five commands, the views, the refusal names), `items/hooks.rs` (the module and container hooks), `items/carry.rs` (the player's items across a transition), `items/saved.rs` (saved inventories), `script/item_hook_routines.rs`, `cotoroid-save` `items.rs`, `apps/cotoroid-cli/src/module_inventory.rs`, `crates/cotoroid-frontend/src/stepper/inventory.rs`, `world/inventory_api.rs`, `frontends/godot/scripts/inventory_panel.gd`.
 Tests: `crates/cotoroid-core/tests/item_commands.rs`, `item_commands_props.rs`, `item_transition.rs`, `saved_items.rs`; `crates/cotoroid-godot/tests/item_adapters.rs`; unit tests in `items/commands.rs`, `cotoroid-save` `items.rs` and `module_inventory.rs`.
 
 | Command | Does | Refusals (in order) |

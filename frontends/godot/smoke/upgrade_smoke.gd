@@ -7,7 +7,7 @@
 # installed, the candidates and the activation mark, the gated properties, the
 # commands its buttons and Esc send, the core's message, a new opening) without
 # a core. The commands' real effect is the core's own (crates/cotoroid-core/
-# tests/upgrades.rs) and the adapter's (crates/cotoroid-godot/src/stepper/
+# tests/upgrades.rs) and the adapter's (crates/cotoroid-frontend/src/stepper/
 # upgrades.rs).
 # One `upgrade_smoke: name=value` line per observation; the test reads them.
 #   godot --headless --path frontends/godot res://smoke/upgrade_smoke.tscn

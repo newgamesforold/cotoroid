@@ -7,7 +7,7 @@
 
 ## Context
 
-Today the only gameplay authority over the player's commands is the per-object `commandable` flag (`ObjState::commandable`, `crates/cotoroid-core/src/script/state.rs`), checked by `World::apply_move`. Otherwise the core accepts a `MoveIntent` for **any** movable entity. The Godot adapter sends commands for whichever entity index it is given (`Stepper::move_to`, `crates/cotoroid-godot/src/stepper.rs`), and `module.gd` happens to send only the player's index. A frontend bug, or a second frontend, could move an enemy creature, and the core would allow it.
+Today the only gameplay authority over the player's commands is the per-object `commandable` flag (`ObjState::commandable`, `crates/cotoroid-core/src/script/state.rs`), checked by `World::apply_move`. Otherwise the core accepts a `MoveIntent` for **any** movable entity. The Godot adapter sends commands for whichever entity index it is given (`Stepper::move_to`, `crates/cotoroid-frontend/src/stepper.rs`), and `module.gd` happens to send only the player's index. A frontend bug, or a second frontend, could move an enemy creature, and the core would allow it.
 
 Content takes control from the player in many ways. K1CP call sites, counted by `ncs frequency` on a K1CP install:
 

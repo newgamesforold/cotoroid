@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Looking around with the mouse: the rules of `control_style.gd`. While one does, the mouse turns the camera and cannot be
+//! seen. The middle of the picture points at things in its place, as it always does with a gamepad, and a dot marks it.
+
+use cotoroid_frontend::input::click_command;
+use cotoroid_protocol::EntityId;
+use siloxide::app::{MouseMode, Window};
+use siloxide::asset::Ray;
+use siloxide::input::MouseButton;
+use siloxide::prelude::*;
+use siloxide::settings::SettingsTree;
+
+use crate::area::View;
+use crate::area::orbit::{DOOR, ROOM};
+use crate::play::Play;
+use crate::settings;
+use crate::ui::hud::{self, soft};
+use crate::ui::theme::{GOLD, SIZE};
+use crate::ui::{Shown, shown};
+
+const STYLE: &str = "controls.style";
+const MOUSE_LOOK: &str = "mouse_look";
+/// How far the camera turns for a pixel of the mouse, in radians.
+const TURN: f32 = 0.0035;
+/// The camera looks past the leader then: so far to the right of the head and above it, in metres.
+const SHOULDER: [f32; 2] = [0.6, 0.3];
+/// How fast it goes there, in parts of the way a second.
+const SHOULDER_RATE: f32 = 4.0;
+/// How far from a wall it stays, in metres.
+const WALL_ROOM: f32 = 0.2;
+/// How far up the camera may look while the middle of the picture points, in radians.
+pub const HIGHEST: f32 = 0.2;
+
+/// What the middle of the picture does. A resource of the tree.
+#[derive(Debug, Default)]
+pub struct Aim {
+    /// Whether this may hold the mouse at all, whatever the settings say.
+    is_allowed: bool,
+    /// The mouse turns the camera now.
+    holds_mouse: bool,
+    /// The middle of the picture points.
+    is_soft: bool,
+    /// The player wants to see the pointer for now.
+    is_freed: bool,
+    shoulder: f32,
+    target: Option<usize>,
+    turned: Vec2,
+}
+
+/// Whether the middle of the picture points at things, and not the mouse.
+pub fn is_soft(tree: &Tree) -> bool {
+    tree.resource::<Aim>().is_some_and(|aim| aim.is_soft)
+}
+
+/// What it points at.
+pub fn target(tree: &Tree) -> Option<usize> {
+    tree.resource::<Aim>()?.target
+}
+
+/// Turn the camera as far as so many pixels of the mouse would, with a sensitivity from the settings.
+pub fn push(tree: &mut Tree, pixels: Vec2, sensitivity: &str) {
+    let mut by = pixels * TURN * settings::speed(tree, sensitivity);
+    if settings::is_on(tree, "controls.invert_look") {
+        by.y = -by.y;
+    }
+    if let Some(aim) = tree.resource_mut::<Aim>() {
+        aim.turned += by;
+    }
+}
+
+/// How far the camera is to be turned since this was asked last, in radians.
+pub fn take_turn(tree: &mut Tree) -> Vec2 {
+    let aim = tree.resource_mut::<Aim>();
+    aim.map(|aim| std::mem::take(&mut aim.turned))
+        .unwrap_or_default()
+}
+
+/// How far beside the leader's head the camera looks, if it looks along `yaw`. `area` is a node of the world.
+pub fn shoulder(tree: &Tree, area: NodeId, head: Vec3, yaw: f32) -> Vec3 {
+    let share = tree.resource::<Aim>().map_or(0.0, |aim| aim.shoulder);
+    if share <= 0.0 {
+        return Vec3::ZERO;
+    }
+    let [side, up] = SHOULDER;
+    let to = (Vec3::new(yaw.cos(), 0.0, -yaw.sin()) * side + Vec3::Y * up) * share;
+    let far = to.length();
+    let ray = Ray::new(head, to / far);
+    // Beside a wall it stays nearer.
+    let met = tree.cast_ray(area, &ray, far * 1.4, ROOM | DOOR);
+    let free = met.map_or(1.0, |met| {
+        ((met.hit.distance - WALL_ROOM) / far).clamp(0.0, 1.0)
+    });
+    to * free
+}
+
+/// Do with someone what a click on them would do.
+pub fn act_on(tree: &mut Tree, target: EntityId) {
+    if let Some(view) = tree.resource_mut::<View>() {
+        view.selected = Some(target);
+    }
+    let play = tree.resource_mut::<Play>();
+    let Some(play) = play.filter(|play| play.takes_world_input()) else {
+        return;
+    };
+    let control = play.stepper.control();
+    let command = play
+        .stepper
+        .with_affordances(|list| click_command(control, list, target));
+    if let Some(command) = command {
+        play.stepper.queue(command);
+    }
+}
+
+/// Do so with whatever the middle of the picture points at.
+pub fn act(tree: &mut Tree) {
+    let found = tree.resource::<Play>().and_then(|play| {
+        play.stepper
+            .entity_id(soft::target(tree, play, target(tree))?)
+    });
+    if let Some(target) = found {
+        act_on(tree, target);
+    }
+}
+
+/// Look around with the mouse for as long as the program runs. `is_allowed` is whether the settings decide about it, and
+/// else the mouse is never held.
+pub fn spawn(tree: &mut Tree, parent: NodeId, is_allowed: bool) {
+    tree.insert_resource(Aim {
+        is_allowed,
+        ..Aim::default()
+    });
+    let dot = plain()
+        .name("reticle")
+        .fill()
+        .untouchable()
+        .draw(|tree, _, painter| {
+            let Some(aim) = tree.resource::<Aim>().filter(|aim| aim.is_soft) else {
+                return;
+            };
+            if !settings::is_on(tree, "controls.show_reticle") {
+                return;
+            }
+            let middle = painter.rect().center();
+            let play = tree.resource::<Play>();
+            let is_enemy = |target| play.is_some_and(|play| play.stepper.is_attackable(target));
+            let (size, color) = match aim.target {
+                None => (1.0, Color::WHITE.with_alpha(178)),
+                Some(target) if is_enemy(target) => (1.5, Color::rgb(255, 115, 102)),
+                Some(_) => (1.5, GOLD),
+            };
+            let radius = (0.11 * SIZE).max(1.5) * size;
+            let edge = Color::BLACK.with_alpha(115);
+            painter.canvas.fill_circle(middle, radius + 1.0, edge);
+            painter.canvas.fill_circle(middle, radius, color);
+        });
+    let dot = tree.add(parent, dot);
+    tree.attach(dot, Looker);
+}
+
+#[derive(Debug)]
+struct Looker;
+
+impl Behavior for Looker {
+    /// While the mouse is held, nothing of it is for the interface.
+    fn input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
+        if !tree.resource::<Aim>().is_some_and(|aim| aim.holds_mouse) {
+            return false;
+        }
+        match event {
+            InputEvent::MouseMotion { delta, .. } => {
+                push(tree, *delta, "controls.mouse_sensitivity");
+                true
+            }
+            InputEvent::MouseButton {
+                button, pressed, ..
+            } => {
+                if *button == MouseButton::Left && *pressed {
+                    act(tree);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn process(&mut self, tree: &mut Tree, dot: NodeId, delta: f32) {
+        let play = tree.resource::<Play>();
+        let is_world = shown(tree) == Shown::World
+            && !tree.is_modal()
+            && play.is_some_and(Play::takes_world_input);
+        let is_planning = play.is_some_and(|play| play.stepper.tactical_pause());
+        let input = tree.resource::<Input>();
+        let uses_pad = input.is_some_and(|input| input.last_used().is_pad());
+        let pressed =
+            |name: &str| is_world && input.is_some_and(|input| input.actions.pressed(name));
+        let (frees, switches) = (pressed("free_cursor"), pressed("switch_control_style"));
+        if switches {
+            let looks = settings::choice(tree, STYLE) == MOUSE_LOOK;
+            let (next, name) = if looks {
+                ("cursor", "Cursor controls")
+            } else {
+                (MOUSE_LOOK, "Mouse look controls")
+            };
+            tree.set_setting(STYLE, next);
+            hud::tell(tree, name);
+        }
+        let looks = settings::choice(tree, STYLE) == MOUSE_LOOK;
+        let Some(aim) = tree.resource_mut::<Aim>() else {
+            return;
+        };
+        let looks = looks && aim.is_allowed;
+        let plans = looks && is_planning && !uses_pad;
+        aim.is_freed = is_world && !switches && (aim.is_freed != (frees && looks && !plans));
+        aim.holds_mouse = is_world && looks && !plans && !aim.is_freed;
+        let was_soft = aim.is_soft;
+        aim.is_soft = is_world && !plans && (aim.holds_mouse || uses_pad);
+        let (holds, is_soft, before) = (aim.holds_mouse, aim.is_soft, aim.target);
+        if !plans {
+            let step = SHOULDER_RATE * delta;
+            aim.shoulder = if is_soft {
+                (aim.shoulder + step).min(1.0)
+            } else {
+                (aim.shoulder - step).max(0.0)
+            };
+        }
+        let mode = if holds {
+            MouseMode::Captured
+        } else if is_soft {
+            MouseMode::Hidden
+        } else {
+            MouseMode::Free
+        };
+        if let Some(window) = tree.resource_mut::<Window>()
+            && window.mouse_mode() != mode
+        {
+            window.set_mouse_mode(mode);
+        }
+        let target = tree
+            .resource::<Play>()
+            .filter(|_| is_soft)
+            .and_then(|play| soft::target(tree, play, before));
+        if let Some(aim) = tree.resource_mut::<Aim>() {
+            aim.target = target;
+        }
+        if was_soft != is_soft || before != target {
+            tree.redraw(dot);
+        }
+    }
+}

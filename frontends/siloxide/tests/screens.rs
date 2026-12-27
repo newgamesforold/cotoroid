@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What is drawn over the world, used the way a player does.
+
+mod common;
+
+use cotoroid_frontend::session_save::{SaveListing, list_saves};
+use cotoroid_protocol::EntityKind;
+use cotoroid_siloxide::area::View;
+use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::ui::{Page, Shown, shown};
+use siloxide::prelude::*;
+use siloxide::testing::Robot;
+
+type Checked = Result<(), BoxError>;
+
+#[test]
+fn each_page_opens_and_closes_with_its_key_and_the_world_waits() -> Checked {
+    let content = common::Content::new()?;
+    let mut robot = content.robot()?;
+    let pages = [
+        ("KeyI", Page::Inventory, "#inventory"),
+        ("KeyC", Page::Character, "#character"),
+        ("KeyJ", Page::Journal, "#journal"),
+        ("KeyK", Page::Abilities, "#abilities"),
+        ("KeyL", Page::Log, "#log"),
+        ("KeyM", Page::Map, "#map"),
+        ("Escape", Page::Pause, "#pause"),
+    ];
+    for (key, page, name) in pages {
+        assert_eq!(shown(robot.tree()), Shown::World);
+        robot.press(key)?.expect(name)?;
+        assert_eq!(shown(robot.tree()), Shown::Page(page));
+        let tick = |tree: &Tree| tree.resource::<Play>().map(|play| play.stepper.tick());
+        let before = tick(robot.tree());
+        robot.wait(0.3)?;
+        assert_eq!(
+            tick(robot.tree()),
+            before,
+            "the world goes on behind {name}"
+        );
+        robot.press(key)?.expect_gone(name)?;
+        robot.wait(0.3)?;
+        assert!(
+            tick(robot.tree()) > before,
+            "the world does not go on after {name}"
+        );
+    }
+    Ok(())
+}
+
+fn talk_to_someone(robot: &mut Robot) -> Checked {
+    let play = robot.tree().resource_mut::<Play>().ok_or("no game")?;
+    let someone = play
+        .stepper
+        .module_view()
+        .ok_or("no module")?
+        .entities
+        .iter();
+    let someone = someone
+        .filter(|one| one.kind == EntityKind::Creature)
+        .map(|one| one.id)
+        .next();
+    let someone = someone
+        .and_then(|one| play.stepper.index_of(one))
+        .ok_or("nobody is there")?;
+    play.stepper
+        .interact(someone)
+        .map_err(|error| format!("{error:?}"))?;
+    Ok(())
+}
+
+#[test]
+fn a_conversation_is_read_and_answered() -> Checked {
+    let content = common::Content::talk()?;
+    let mut robot = content.robot()?;
+    talk_to_someone(&mut robot)?;
+    robot
+        .expect("Is anyone there?")?
+        .expect("#reply 1 > I am.")?
+        .expect("#reply 2 > Farewell.")?;
+    assert_eq!(shown(robot.tree()), Shown::Talk);
+    // Once the answers can be given, they stay shut for a moment more.
+    robot.wait_until("an answer is awaited", |robot| {
+        robot
+            .tree()
+            .resource::<Play>()
+            .is_some_and(|play| play.stepper.dialogue_awaiting_reply())
+    })?;
+    robot
+        .press("Digit1")?
+        .wait(0.5)?
+        .expect("Is anyone there?")?;
+    robot.press("Digit1")?.expect("Then come closer.")?;
+    robot
+        .press("KeyH")?
+        .expect("#history > Is anyone there?")?
+        .expect("YOU \u{2014} I am.")?
+        .press("KeyH")?
+        .expect_gone("Is anyone there?")?;
+    robot.wait_until("an answer is awaited", |robot| {
+        robot
+            .tree()
+            .resource::<Play>()
+            .is_some_and(|play| play.stepper.dialogue_awaiting_reply())
+    })?;
+    robot
+        .wait(0.5)?
+        .click("#reply 1")?
+        .expect_gone("#talk > Farewell.")?;
+    robot.wait_until("the world is back", |robot| {
+        shown(robot.tree()) == Shown::World
+    })?;
+    Ok(())
+}
+
+fn loudness(robot: &mut Robot) -> Result<f32, BoxError> {
+    // What is still under way is not what is asked for.
+    robot.wait(0.1)?.record_sound().wait(0.2)?;
+    Ok(robot
+        .recorded_sound()
+        .iter()
+        .flatten()
+        .fold(0.0, |most, sample| sample.abs().max(most)))
+}
+
+#[test]
+fn something_that_hums_is_heard_and_waits_with_the_world() -> Checked {
+    let content = common::Content::talk()?;
+    let mut robot = content.robot()?;
+    assert!(loudness(&mut robot)? > 0.1, "nothing is heard");
+    robot.press("KeyI")?.expect("#inventory")?;
+    assert_eq!(
+        loudness(&mut robot)?,
+        0.0,
+        "it goes on while the world stands still"
+    );
+    robot.press("KeyI")?.expect_gone("#inventory")?;
+    assert!(loudness(&mut robot)? > 0.1, "it does not come back");
+    Ok(())
+}
+
+#[test]
+fn a_game_is_saved_listed_and_only_replaced_when_asked() -> Checked {
+    let content = common::Content::new()?;
+    let mut robot = content.robot()?;
+    let saved = |robot: &mut Robot| -> Result<Vec<(String, Option<String>)>, BoxError> {
+        let config = cotoroid_siloxide::saving::place(robot.tree())?;
+        let hash = |save: &SaveListing| Some(save.header.as_ref()?.payload_sha256.clone());
+        Ok(list_saves(&config.cotoroid_saves, "")
+            .iter()
+            .map(|save| (save.name.clone(), hash(save)))
+            .collect())
+    };
+    assert_eq!(saved(&mut robot)?, []);
+    robot.press("Escape")?.click("Save")?.expect("#save page")?;
+    robot
+        .fill("#name", "../out")?
+        .click("#save")?
+        .expect("#save page")?;
+    assert_eq!(saved(&mut robot)?, [], "a name that is a path was taken");
+    robot
+        .fill("#name", "first")?
+        .click("#save")?
+        .expect_gone("#save page")?;
+    let first = saved(&mut robot)?;
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].0, "first");
+    assert!(content.saves().is_dir());
+
+    robot
+        .wait(0.3)?
+        .press("Escape")?
+        .click("Save")?
+        .fill("#name", "first")?
+        .click("#save")?;
+    robot
+        .expect("Overwrite save?")?
+        .click("Cancel")?
+        .expect_gone("Overwrite save?")?;
+    assert_eq!(
+        saved(&mut robot)?,
+        first,
+        "it was replaced without being asked to"
+    );
+    robot
+        .click("#save")?
+        .click("Overwrite")?
+        .expect_gone("#save page")?;
+    let second = saved(&mut robot)?;
+    assert_eq!(second.len(), 1);
+    assert_ne!(second, first, "it was not replaced");
+
+    // The module is not of an installed game, so its save cannot be read again. The player is told.
+    robot
+        .press("Escape")?
+        .click("Load")?
+        .expect("#load page")?
+        .expect("first")?;
+    Ok(())
+}
+
+#[test]
+fn a_game_that_was_loaded_takes_the_place_of_the_other() -> Checked {
+    let content = common::Content::new()?;
+    let mut robot = content.robot()?;
+    robot.wait(0.5)?;
+    let session = content.options().open()?;
+    let play = robot.tree().resource_mut::<Play>().ok_or("no game")?;
+    let before = play.stepper.tick().0;
+    play.replace(session);
+    robot.frame()?;
+    robot.wait_until("the area is there again", |robot| {
+        robot
+            .tree()
+            .resource::<View>()
+            .is_some_and(|view| view.ready)
+    })?;
+    assert!(
+        robot
+            .tree()
+            .resource::<Play>()
+            .is_some_and(|play| play.stepper.tick().0 < before && play.game == 1)
+    );
+    robot.press("KeyI")?.expect("#inventory")?;
+    Ok(())
+}
+
+/// Not a check, but a way to look at the pages: `COTOROID_PICTURES=folder cargo test --test screens -- --ignored pictures`.
+#[test]
+#[ignore = "it writes files for someone to look at"]
+fn pictures() -> Checked {
+    let folder = std::path::PathBuf::from(std::env::var("COTOROID_PICTURES")?);
+    let mut content = common::Content::hall()?;
+    content.size = Vec2::new(1280.0, 720.0);
+    let mut robot = content.robot()?;
+    robot.wait(0.3)?.save_picture(folder.join("world.png"))?;
+    for (key, name) in [
+        ("KeyI", "inventory"),
+        ("KeyC", "character"),
+        ("KeyJ", "journal"),
+        ("KeyK", "abilities"),
+        ("KeyL", "log"),
+        ("KeyM", "map"),
+        ("Escape", "pause"),
+    ] {
+        robot
+            .press(key)?
+            .expect(&format!("#{name}"))?
+            .save_picture(folder.join(format!("{name}.png")))?;
+        robot.press(key)?.expect_gone(&format!("#{name}"))?;
+    }
+    robot
+        .press("Escape")?
+        .click("Save")?
+        .expect("#save page")?
+        .save_picture(folder.join("save.png"))?;
+    robot
+        .fill("#name", "First steps")?
+        .click("#save")?
+        .expect_gone("#save page")?;
+    robot
+        .press("Escape")?
+        .click("Load")?
+        .expect("#load page")?
+        .save_picture(folder.join("load.png"))?;
+
+    let mut content = common::Content::talk()?;
+    content.size = Vec2::new(1280.0, 720.0);
+    let mut robot = content.robot()?;
+    talk_to_someone(&mut robot)?;
+    robot.expect("Is anyone there?")?;
+    robot.wait_until("an answer is awaited", |robot| {
+        robot
+            .tree()
+            .resource::<Play>()
+            .is_some_and(|play| play.stepper.dialogue_awaiting_reply())
+    })?;
+    robot.frame()?.save_picture(folder.join("talk.png"))?;
+    Ok(())
+}

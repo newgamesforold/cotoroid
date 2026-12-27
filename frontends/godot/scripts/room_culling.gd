@@ -9,7 +9,7 @@
 # markers (waypoints, triggers, sounds, cameras) are never culled. A hidden room's or
 # object's lights go with it, as in the original (hide the lights too).
 #
-# The rooms come from world.room_visibility() (the area's VIS file, crates/cotoroid-godot/src/room_vis.rs).
+# The rooms come from world.room_visibility() (the area's VIS file, crates/cotoroid-frontend/src/room_vis.rs).
 # Choices of ours, provisional:
 #   - The VIS table is made symmetric: a room that lists the camera's room is drawn too, since some
 #     VIS files list a pair one way only (the Sandral estate).
