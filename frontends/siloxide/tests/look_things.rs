@@ -65,6 +65,14 @@ fn golden(robot: &mut Robot) -> Result<usize, BoxError> {
 #[test]
 fn what_is_under_the_mouse_gets_a_golden_line() -> Checked {
     let content = content()?;
+    // Their warm light is golden too, and people move in it.
+    for room in ["syn_r0", "syn_r1", "syn_r2"] {
+        edit(&content, room, |document| {
+            let nodes = document["nodes"].as_array_mut().expect("it has nodes");
+            let lamp = nodes.iter_mut().find(|node| node["name"] == "lamp");
+            lamp.expect("it has a lamp")["extras"] = json!({});
+        })?;
+    }
     let mut robot = content.robot()?;
     robot.wait(0.2)?;
     let before = golden(&mut robot)?;
@@ -80,6 +88,8 @@ fn what_is_under_the_mouse_gets_a_golden_line() -> Checked {
     robot.hover_at(Vec2::new(5.0, 260.0))?;
     robot.wait(0.2)?;
     assert_eq!(golden(&mut robot)?, before);
+    let rig = robot.tree().get::<Rig>(thing).ok_or("it has no rig")?;
+    assert!(rig.looks.is_empty());
     Ok(())
 }
 
