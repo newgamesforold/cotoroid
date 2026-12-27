@@ -2,6 +2,8 @@
 //! Clicks, pages that open, and news for the player: the sounds that a table of the game has for its interface, by their names there.
 //! The rules are those of `frontends/godot/scripts/ui_sound.gd`.
 
+use std::time::Duration;
+
 use cotoroid_formats::twoda::TwoDa;
 use cotoroid_frontend::menu::gui_sound_ref;
 use cotoroid_protocol::CoreEvent;
@@ -26,6 +28,8 @@ const UPGRADE: &str = "Upgrade";
 const ALL: [&str; 9] = [
     CLICK, HOVER, CHECK, ERROR, OPENS, CLOSES, LEVEL_UP, NEW_QUEST, UPGRADE,
 ];
+/// The least time from one to the next of the same, so that a mouse that goes over a list does not rattle.
+pub const GAP: Duration = Duration::from_millis(80);
 /// How many of them are heard at once.
 const MANY: usize = 3;
 
@@ -76,6 +80,7 @@ impl Clicks {
                 group: Some(VoiceGroup::new(MANY)),
                 ..PlayOptions::default()
             },
+            gap: GAP,
             ..InterfaceSounds::default()
         };
         for label in ALL {

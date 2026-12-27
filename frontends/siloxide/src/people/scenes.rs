@@ -446,10 +446,9 @@ fn drive(
         player.remove_layer(super::lips::LAYER);
         player.layer(LAYER).set_release(None);
     }
-    // The body below may go faster or slower meanwhile.
-    let speed = player.speed();
     let mut layer = player.layer(LAYER);
-    layer.set_speed(if speed > 0.0 { 1.0 / speed } else { 1.0 });
+    // The body below may go faster or slower meanwhile.
+    layer.set_own_clock(true);
     let elapsed = elapsed(view);
     let time = at(elapsed, clip.duration, view.looping);
     let is_other = layer.current().is_none_or(|current| current.name != name);

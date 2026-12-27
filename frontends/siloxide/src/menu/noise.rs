@@ -11,6 +11,8 @@ use siloxide::InterfaceSounds;
 use siloxide::audio::{Looping, Voice};
 use siloxide::prelude::*;
 
+use crate::sound::interface;
+
 /// The buses of the title. Those of a game come and go with it.
 pub const MUSIC: &str = "title music";
 pub const EFFECTS: &str = "title effects";
@@ -52,6 +54,7 @@ pub fn install(tree: &mut Tree, resources: &mut AudioResources, cache: &AudioCac
         .and_then(|bytes| TwoDa::parse(&bytes).ok());
     let mut own = InterfaceSounds {
         options,
+        gap: interface::GAP,
         ..InterfaceSounds::default()
     };
     for label in SOUNDS {
