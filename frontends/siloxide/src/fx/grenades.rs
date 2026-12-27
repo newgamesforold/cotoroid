@@ -165,9 +165,9 @@ impl Scene<'_> {
 
     fn pulse(&mut self, pulse: Pulse, r: f32, at: Vec3) {
         let seed = self.dice.between(0.0, 17.0);
-        let place = sized(at + Vec3::Y * 0.05, pulse.across * r);
+        let across = pulse.across * r;
         self.after(pulse.begins, move |scene| {
-            scene.shown(Shape::Floor, Paint::Pulse, place, move |_, t, _| {
+            scene.laid(Paint::Pulse, at, across, move |t| {
                 let gone = t / pulse.seconds;
                 (gone < 1.0).then(|| Values {
                     b: [pulse.crackles, seed, 0.0, 0.0],
@@ -641,9 +641,8 @@ impl Scene<'_> {
         };
         self.fling(&threads, middle);
         let seed = self.dice.between(0.0, 20.0);
-        let place = sized(at + Vec3::Y * 0.04, r * 2.6);
         let life = 3.6;
-        self.shown(Shape::Floor, Paint::Puddle, place, move |_, t, _| {
+        self.laid(Paint::Puddle, at, r * 2.6, move |t| {
             let spread = ((t - 0.12) / 0.7).clamp(0.0, 1.0);
             let left = 1.0 - smooth(life * 0.45, life * 0.95, t);
             let color = shown(0.85, 0.5, 0.06);

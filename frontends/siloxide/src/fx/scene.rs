@@ -8,10 +8,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use cotoroid_protocol::EntityId;
+use glam::Affine3A;
 use siloxide::asset::{Emitter, Flow, Transform};
 use siloxide::prelude::*;
-use siloxide::render::Light;
-use siloxide::world::{Effect, EffectPart, LampKind, LampWeight, Light3d};
+use siloxide::render::{Decal, Light};
+use siloxide::world::{Decal3d, Effect, EffectPart, LampKind, LampWeight, Light3d};
 
 use super::dice::Dice;
 use super::kit::{Kit, Paint, Shape, Values};
@@ -26,6 +27,8 @@ pub const TICKS: f64 = 60.0;
 /// Where a chest is, and the text above a head, over someone whose body is not known.
 const CHEST: f32 = 1.0;
 const TOP: f32 = 1.9;
+/// What lies on the ground reaches steps that are half as high or as deep as this.
+const GROUND: f32 = 1.2;
 
 /// Moves something on. It gets its age in seconds and says whether it goes on.
 pub type Drive = Box<dyn FnMut(&mut Scene<'_>, f32) -> bool>;
@@ -251,6 +254,34 @@ impl Scene<'_> {
             };
             values.put(scene.tree, node);
             put(scene.tree, node, own);
+            true
+        });
+    }
+
+    /// Lay a paint on the ground, over steps and slopes, until `values` says no more. It gets the age in seconds.
+    pub fn laid(
+        &mut self,
+        paint: Paint,
+        at: Vec3,
+        across: f32,
+        mut values: impl FnMut(f32) -> Option<Values> + 'static,
+    ) {
+        let Some(first) = values(0.0) else { return };
+        let Some(material) = self.kit.line(self.tree, paint) else {
+            return;
+        };
+        let size = Vec3::new(across, GROUND, across);
+        let mut decal = Decal::with_material(material, Affine3A::IDENTITY, size);
+        // Not up the walls.
+        decal.normal_fade = 0.6;
+        let node = self.tree.spawn_3d(self.root, "effect", Transform::at(at));
+        self.tree.insert(node, Decal3d(decal));
+        first.put_on_ground(self.tree, node);
+        self.drive(node, move |scene, age| {
+            let Some(values) = values(age) else {
+                return false;
+            };
+            values.put_on_ground(scene.tree, node);
             true
         });
     }

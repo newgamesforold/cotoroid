@@ -13,7 +13,7 @@ use siloxide::render::{Material, MaterialId, SurfaceShader};
 use siloxide::world::{LoadedModel, Rig, Trail3d};
 
 use super::content::pixels;
-use super::kit::{Kit, Paint, shader};
+use super::kit::{Kit, Paint, line_values, shader};
 use super::palette::shown;
 use super::scene::Scene;
 use crate::area::cast::Part;
@@ -315,9 +315,10 @@ fn streak(
         return None;
     }
     let bright = Vec4::new(1.4 * 0.85, 0.0, 0.0, 0.0);
-    let material = kit.colored(tree, Paint::Swing, color.extend(1.0), bright)?;
+    let material = kit.line(tree, Paint::Swing)?;
     let node = tree.spawn_3d(bone, "streak", Transform::IDENTITY);
     let mut trail = Trail3d::new(material, ends, STREAK);
+    trail.values = line_values(color.extend(1.0), bright);
     trail.jump = JUMP;
     trail.emitting = false;
     tree.insert(node, trail);

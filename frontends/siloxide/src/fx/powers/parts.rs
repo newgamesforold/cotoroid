@@ -10,7 +10,7 @@ use siloxide::world::Trail3d;
 use super::Power;
 use super::designs::Hands;
 use crate::fx::bursts::{Ring, Spray};
-use crate::fx::kit::{Paint, Shape, Values, sized};
+use crate::fx::kit::{Paint, Shape, Values, line_values, sized};
 use crate::fx::palette::{
     DARK_CRIMSON, DARK_INK, DUST, FORCE_CORE, FORCE_RIM, LIGHT_HEART, LIGHT_WHITE, Side,
 };
@@ -376,14 +376,15 @@ impl Scene<'_> {
     ) {
         for n in 0..count {
             let white = glam::Vec4::new(0.25, 0.2, 0.2, 0.0);
-            let paint = Paint::Arc;
-            let material = self.kit.colored(self.tree, paint, color.extend(0.7), white);
+            let material = self.kit.line(self.tree, Paint::Arc);
             let (Some(material), Some((first, _))) = (material, at(self, 0.0)) else {
                 return;
             };
             let node = self.tree.spawn_3d(self.root, "whirl", Transform::at(first));
             let edge = [Vec3::Y * width * 0.5, Vec3::NEG_Y * width * 0.5];
-            self.tree.insert(node, Trail3d::new(material, edge, 0.3));
+            let mut trail = Trail3d::new(material, edge, 0.3);
+            trail.values = line_values(color.extend(0.7), white);
+            self.tree.insert(node, trail);
             let share = n as f32 / count as f32;
             let mut at = at.clone();
             let mut going = None;
@@ -442,7 +443,7 @@ impl Scene<'_> {
     ) {
         let white = glam::Vec4::new(0.1, 0.1, 0.2, 0.0);
         let color = color.extend(0.28);
-        let Some(material) = self.kit.colored(self.tree, Paint::Arc, color, white) else {
+        let Some(material) = self.kit.line(self.tree, Paint::Arc) else {
             return;
         };
         let at = self.spot(index, spot);
@@ -450,8 +451,9 @@ impl Scene<'_> {
             .tree
             .spawn_3d(self.root, "after image", Transform::at(at));
         let edge = [Vec3::Y * width, Vec3::NEG_Y * width];
-        self.tree
-            .insert(node, Trail3d::new(material, edge, seconds));
+        let mut trail = Trail3d::new(material, edge, seconds);
+        trail.values = line_values(color, white);
+        self.tree.insert(node, trail);
         let ends = ends.clone();
         let mut last = self.feet(index);
         let mut speed = 0.0;

@@ -288,11 +288,11 @@ impl Sprites {
         Ok(sprite)
     }
 
-    fn bolt(&mut self, renderer: &mut Renderer, bolt: &Bolt) -> Arc<Sprite> {
-        let known = self.known.entry(format!("bolt|{}", bolt.color));
+    /// What all lightning is made of. Each bolt has its own colour.
+    fn bolt(&mut self, renderer: &mut Renderer) -> Arc<Sprite> {
+        let known = self.known.entry("bolt".to_owned());
         let made = known.or_insert_with(|| {
-            let color = super::light::linear(bolt.color.truncate()).extend(bolt.color.w);
-            let mut material = ribbon_material(color);
+            let mut material = ribbon_material(Vec4::ONE);
             material.priority = 2;
             Arc::new(Sprite {
                 id: renderer.create_material(material),
@@ -382,7 +382,7 @@ impl Sprites {
                     bursts,
                 },
                 (Kind::Bolt(bolt), _) => What::Bolt {
-                    sprite: self.bolt(renderer, &bolt),
+                    sprite: self.bolt(renderer),
                     bolt,
                     end: end.clone(),
                 },
@@ -669,6 +669,8 @@ pub fn attach(tree: &mut Tree, node: NodeId, model: &AreaModel, layers: u32) {
                 };
                 let mut beam = Beam3d::new(sprite.id, from, to, bolt.width).with_shape(shape);
                 beam.layers = layers;
+                let color = super::light::linear(bolt.color.truncate()).extend(bolt.color.w);
+                beam.set_value("tint", color);
                 tree.insert(bone, beam);
             }
             What::Chunks {

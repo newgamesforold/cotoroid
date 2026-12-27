@@ -10,7 +10,7 @@ use siloxide::world::{Beam3d, BeamShape, Trail3d};
 
 use super::bursts::any_way;
 use super::kit::Shape;
-use super::kit::{Paint, Values, sized};
+use super::kit::{Paint, Values, line_values, sized};
 use super::scene::{Scene, ease_out, put};
 
 /// How a line looks.
@@ -91,9 +91,10 @@ impl Scene<'_> {
         } else {
             Paint::Arc
         };
-        let material = self.kit.colored(self.tree, paint, color, white)?;
+        let material = self.kit.line(self.tree, paint)?;
         let node = self.tree.spawn_3d(self.root, "strand", Transform::IDENTITY);
         let mut beam = Beam3d::new(material, from, to, strand.width);
+        beam.values = line_values(color, white);
         if let Some([spread, changes]) = strand.jagged {
             beam = beam.with_shape(BeamShape::Lightning { spread, changes });
         }
@@ -132,7 +133,7 @@ impl Scene<'_> {
     pub fn ink(&mut self, at: Vec3, count: u32, reach: f32) {
         let color = super::palette::DARK_INK.extend(0.9);
         let white = Vec4::new(0.0, 0.7, 0.3, 0.0);
-        let Some(material) = self.kit.colored(self.tree, Paint::Ink, color, white) else {
+        let Some(material) = self.kit.line(self.tree, Paint::Ink) else {
             return;
         };
         for _ in 0..count {
@@ -142,7 +143,9 @@ impl Scene<'_> {
             let curl = self.dice.between(-1.0, 1.0) * reach;
             let node = self.tree.spawn_3d(self.root, "ink", Transform::at(at));
             let edge = [Vec3::Y * 0.02 * reach, Vec3::NEG_Y * 0.02 * reach];
-            self.tree.insert(node, Trail3d::new(material, edge, 0.18));
+            let mut trail = Trail3d::new(material, edge, 0.18);
+            trail.values = line_values(color, white);
+            self.tree.insert(node, trail);
             self.drive(node, move |scene, age| {
                 let t = age.min(0.4);
                 let place = at + way * speed * t * (1.0 - 0.5 * t) + side * curl * 0.5 * t * t
@@ -172,7 +175,7 @@ impl Scene<'_> {
         } else {
             (Paint::Arc, Vec4::new(0.35, 0.25, 0.3, 0.0))
         };
-        let Some(material) = self.kit.colored(self.tree, paint, color, white) else {
+        let Some(material) = self.kit.line(self.tree, paint) else {
             return;
         };
         let way = first - from;
@@ -185,7 +188,8 @@ impl Scene<'_> {
         let sway = self.dice.between(0.0, TAU);
         let across = way.cross(self.to_eye(from)).normalize_or(Vec3::Y) * flight.width * 0.5;
         let node = self.tree.spawn_3d(self.root, "flight", Transform::at(from));
-        let trail = Trail3d::new(material, [across, -across], flight.tail);
+        let mut trail = Trail3d::new(material, [across, -across], flight.tail);
+        trail.values = line_values(color, white);
         self.tree.insert(node, trail);
         let mut last = first;
         self.drive(node, move |scene, age| {

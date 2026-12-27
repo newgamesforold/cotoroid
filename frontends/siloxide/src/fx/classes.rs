@@ -11,7 +11,7 @@ use siloxide::world::Trail3d;
 
 use super::bursts::{Ring, Sparks, Spray};
 use super::content::{Small, SmallKind};
-use super::kit::{Paint, Shape, Values};
+use super::kit::{Paint, Shape, Values, line_values};
 use super::scene::{Scene, lighter, put, smooth};
 use super::visuals::Life;
 
@@ -145,10 +145,7 @@ impl Scene<'_> {
 
     fn bands(&mut self, color: Vec3, r: f32, at: Vec3) -> Vec<NodeId> {
         let white = Vec4::new(0.3, 0.3, 0.2, 0.0);
-        let material = self
-            .kit
-            .colored(self.tree, Paint::Arc, color.extend(0.8), white);
-        let Some(material) = material else {
+        let Some(material) = self.kit.line(self.tree, Paint::Arc) else {
             return Vec::new();
         };
         (0..2)
@@ -156,7 +153,9 @@ impl Scene<'_> {
                 let place = Transform::at(at + Vec3::X * r);
                 let node = self.tree.spawn_3d(self.root, "band", place);
                 let edge = [Vec3::Y * 0.06, Vec3::NEG_Y * 0.06];
-                self.tree.insert(node, Trail3d::new(material, edge, 0.55));
+                let mut trail = Trail3d::new(material, edge, 0.55);
+                trail.values = line_values(color.extend(0.8), white);
+                self.tree.insert(node, trail);
                 node
             })
             .collect()

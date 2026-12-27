@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What effects are drawn with: a few shapes and shaders that all of them share.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use glam::Vec4;
@@ -76,7 +75,7 @@ pub enum Paint {
     Ring,
     RingFacing,
     DustRing,
-    /// Beams and lightning. It needs a colour of its own: see [`Kit::colored`].
+    /// Beams and lightning.
     Arc,
     /// The same, but dark.
     Ink,
@@ -144,6 +143,11 @@ impl Paint {
         Self::Shell,
         Self::Wall,
     ];
+
+    /// Whether it lies on whatever ground there is, instead of being a shape of its own.
+    fn is_on_ground(self) -> bool {
+        matches!(self, Self::Pulse | Self::Puddle)
+    }
 
     /// Whether it goes through depth in steps, of which there can be fewer.
     fn has_steps(self) -> bool {
@@ -220,19 +224,34 @@ impl Values {
         }
     }
 
-    /// Give a mesh in the tree these numbers.
-    pub fn put(&self, tree: &mut Tree, node: NodeId) {
-        let Some(mesh) = tree.get_mut::<Mesh3d>(node) else {
-            return;
-        };
-        for (name, value) in [
+    /// By their names in the shaders.
+    fn named(&self) -> [(&'static str, Vec4); 5] {
+        [
             ("fx_color", self.color),
             ("fx_other", self.other),
             ("fx_a", Vec4::from(self.a)),
             ("fx_b", Vec4::from(self.b)),
             ("fx_c", Vec4::from(self.c)),
-        ] {
+        ]
+    }
+
+    /// Give a mesh in the tree these numbers.
+    pub fn put(&self, tree: &mut Tree, node: NodeId) {
+        let Some(mesh) = tree.get_mut::<Mesh3d>(node) else {
+            return;
+        };
+        for (name, value) in self.named() {
             mesh.set_value(name, value);
+        }
+    }
+
+    /// Give them to what lies on the ground.
+    pub fn put_on_ground(&self, tree: &mut Tree, node: NodeId) {
+        let Some(Decal3d(decal)) = tree.get_mut::<Decal3d>(node) else {
+            return;
+        };
+        for (name, value) in self.named() {
+            decal.set_value(name, value);
         }
     }
 }
@@ -247,8 +266,6 @@ pub struct Kit {
     shapes: BTreeMap<Shape, MeshId>,
     /// Those that go through depth are there twice, the second time with fewer steps.
     paints: BTreeMap<(Paint, bool), MaterialId>,
-    /// Materials with a colour of their own, by that and their other numbers in thousandths.
-    colored: BTreeMap<(Paint, [i32; 8]), MaterialId>,
     /// What went wrong was told already.
     has_failed: bool,
 }
@@ -263,10 +280,6 @@ impl Kit {
         for paint in Paint::ALL {
             let made = self.paint(tree, paint);
             self.checked(made);
-        }
-        for paint in [Paint::Arc, Paint::Ink, Paint::Swing] {
-            // The shader is the same for every colour.
-            self.colored(tree, paint, Vec4::ONE, Vec4::ONE);
         }
     }
 
@@ -328,66 +341,34 @@ impl Kit {
         if is_cheap {
             defines.push("CHEAP");
         }
-        let material = Material::new(&shader(name, source, &defines)?);
+        let mut material = Material::new(&shader(name, source, &defines)?);
+        material.for_decals = paint.is_on_ground();
         let material = tree.renderer()?.create_material(material);
         self.paints.insert((paint, is_cheap), material);
         Ok(material)
     }
 
-    /// A material for what cannot bring numbers of its own, such as a trail or a beam: it has the parameters `color` and
-    /// `white`. The same numbers always give the same one.
-    pub fn colored(
-        &mut self,
-        tree: &mut Tree,
-        paint: Paint,
-        color: Vec4,
-        white: Vec4,
-    ) -> Option<MaterialId> {
-        let made = self.make_colored(tree, paint, color, white);
+    /// The material of a line, such as a trail or a beam, or of what lies on the ground. Give the line its numbers with [`line_values`].
+    pub fn line(&mut self, tree: &mut Tree, paint: Paint) -> Option<MaterialId> {
+        let made = self.paint(tree, paint);
         self.checked(made)
     }
-
-    fn make_colored(
-        &mut self,
-        tree: &mut Tree,
-        paint: Paint,
-        color: Vec4,
-        white: Vec4,
-    ) -> Result<MaterialId, BoxError> {
-        let numbers = [color, white].map(|four| (four * 1000.0).round().as_ivec4().to_array());
-        let numbers = numbers.concat().try_into().unwrap_or_default();
-        if let Some(material) = self.colored.get(&(paint, numbers)) {
-            return Ok(*material);
-        }
-        let (name, source, defines) = paint.shader();
-        let material = Material::new(&shader(name, source, defines)?)
-            .with("color", color)?
-            .with("white", white)?;
-        let material = tree.renderer()?.create_material(material);
-        self.colored.insert((paint, numbers), material);
-        Ok(material)
-    }
 }
 
-thread_local! {
-    /// The engine compiles each shader that is made anew, also from the same text, so each is only made once.
-    static SHADERS: RefCell<BTreeMap<String, SurfaceShader>> = RefCell::default();
+/// The numbers of a line: its colour, and what its shader says of the other four.
+#[must_use]
+pub fn line_values(color: Vec4, white: Vec4) -> siloxide::world::Values {
+    siloxide::world::Values::default()
+        .with("fx_color", color)
+        .with("fx_other", white)
 }
 
-/// A shader of the effects.
+/// A shader of the effects. The engine has each only once, however often it is asked for.
 pub fn shader(name: &str, source: &str, defines: &[&str]) -> Result<SurfaceShader, BoxError> {
-    let key = format!("{name} {}", defines.join(" "));
-    if let Some(known) = SHADERS.with_borrow(|shaders| shaders.get(&key).cloned()) {
-        return Ok(known);
-    }
-    let made = SurfaceShader::with_options(
-        name,
-        source,
-        &[("common".to_owned(), COMMON.to_owned())],
-        defines,
-    )?;
-    SHADERS.with_borrow_mut(|shaders| shaders.insert(key, made.clone()));
-    Ok(made)
+    let includes = [("common".to_owned(), COMMON.to_owned())];
+    Ok(SurfaceShader::with_options(
+        name, source, &includes, defines,
+    )?)
 }
 
 /// A place with a size.
