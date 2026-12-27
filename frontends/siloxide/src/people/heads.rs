@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::PI;
 
 use cotoroid_frontend::head_track;
-use siloxide::asset::{Gaze, Skeleton};
+use siloxide::asset::{Gaze, GazeLimits, Skeleton};
 use siloxide::prelude::*;
 use siloxide::world::{Aimed, Rig, Target};
 
@@ -45,26 +45,10 @@ pub fn body_aim(drawn: f32, wanted: f32) -> f32 {
     }
 }
 
-/// The way a head should look for a way `to` someone, both as seen from the body, which faces -Z. `None` for straight ahead.
-fn limited(to: Vec3) -> Option<Vec3> {
-    let side = (-to.x).atan2(-to.z);
-    let up = to.y.atan2(to.x.hypot(to.z));
-    if side.abs() > BEHIND {
-        return None;
-    }
-    let (side, up) = (side.clamp(-TO_THE_SIDE, TO_THE_SIDE), up.clamp(-UP, UP));
-    Some(Quat::from_rotation_y(side) * Quat::from_rotation_x(up) * Vec3::NEG_Z)
-}
-
 /// The way that a bone looks in its own space, if at rest it looks where the model does.
 fn ahead(skeleton: &Skeleton, bone: usize) -> Vec3 {
-    let mut rotation = Quat::IDENTITY;
-    let mut at = Some(bone);
-    while let Some(bone) = at {
-        rotation = skeleton.rest(bone).rotation * rotation;
-        at = skeleton.parent(bone);
-    }
-    rotation.normalize().inverse() * Vec3::NEG_Z
+    let (_, rotation, _) = skeleton.rest_global(bone).to_scale_rotation_translation();
+    rotation.inverse() * Vec3::NEG_Z
 }
 
 #[derive(Debug, Default)]
@@ -127,14 +111,10 @@ impl Heads {
             };
             let target = other.map(|other| {
                 covering.insert(index);
-                let from: Vec3 = place(tree, head, &neck);
-                let body = tree.global_transform(member.holder);
-                let to = body.inverse().transform_vector3(eyes(tree, &other) - from);
-                let to = limited(to).unwrap_or(Vec3::NEG_Z);
-                // Far enough away that it does not matter how the head moves meanwhile.
-                from + body.transform_vector3(to) * 100.0
+                eyes(tree, &other)
             });
-            aim(tree, head, &neck, target);
+            let body = member.body.as_ref().map(|body| body.node);
+            aim(tree, head, body, &neck, target);
         }
         if tree.resource::<Covering>().map(|own| &own.0) != Some(&covering) {
             tree.insert_resource(Covering(covering));
@@ -156,11 +136,12 @@ fn eyes(tree: &mut Tree, whom: &Member) -> Vec3 {
     }
 }
 
-/// Let a head look at a place, or go back to what its clips say.
-fn aim(tree: &mut Tree, head: &Part, neck: &str, target: Option<Vec3>) {
+/// Let the head of a body look at a place, or go back to what its clips say.
+fn aim(tree: &mut Tree, head: &Part, body: Option<NodeId>, neck: &str, target: Option<Vec3>) {
     let Some(rig) = tree.get_mut::<Rig>(head.node) else {
         return;
     };
+    rig.gazes_from = body;
     let target = target.map(Target::Place);
     if let Some(gaze) = rig.gazes.first_mut() {
         gaze.at = target;
@@ -171,9 +152,8 @@ fn aim(tree: &mut Tree, head: &Part, neck: &str, target: Option<Vec3>) {
     };
     let mut gaze = Gaze::new(neck);
     gaze.forward = ahead(rig.pose.skeleton(), bone);
-    // The limits are those of the target. This is only for a clip that itself looks away.
-    gaze.limit = 80_f32.to_radians();
-    gaze.gives_up = PI;
+    gaze.limits = Some(GazeLimits::new(TO_THE_SIDE, UP, UP));
+    gaze.gives_up = BEHIND;
     gaze.seconds = SECONDS;
     rig.gazes.push(Aimed::new(gaze, target));
 }
@@ -190,17 +170,5 @@ mod tests {
         // The short way round.
         let turned = body_aim(3.0, -3.0);
         assert_eq!(turned, 3.0);
-    }
-
-    #[test]
-    fn a_head_turns_only_so_far() {
-        let side = |way: Vec3| (-way.x).atan2(-way.z).to_degrees();
-        let left = limited(Vec3::new(-5.0, 0.0, -5.0)).expect("it is in front");
-        assert!((side(left) - 40.0).abs() < 1e-3, "{left}");
-        let near = limited(Vec3::new(1.0, 0.0, -5.0)).expect("it is in front");
-        assert!((side(near) + 11.31).abs() < 0.01, "{near}");
-        let high = limited(Vec3::new(0.0, 9.0, -1.0)).expect("it is in front");
-        assert!((high.y.asin().to_degrees() - 30.0).abs() < 1e-3);
-        assert_eq!(limited(Vec3::Z), None);
     }
 }
