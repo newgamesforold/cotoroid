@@ -640,7 +640,13 @@ impl ScriptContent for Content<'_, '_> {
     }
 
     fn wav_ms(&mut self, name: &str) -> Option<u64> {
-        crate::dialogue::library::voice_ms(&mut |ty| self.reader.read(name, ty).ok().flatten())
+        // The read trace names the WAV, there or not, and another type only
+        // when that file is there: a line nobody recorded leaves the trace it
+        // always did (playtest recordings pin it).
+        crate::dialogue::library::voice_ms(&mut |ty| {
+            let there = ty == ResourceType::Wav || self.reader.exists(Reader::key(name, ty).ok()?);
+            there.then(|| self.reader.read(name, ty).ok().flatten())?
+        })
     }
 
     fn read_2da(&mut self, name: &str) -> Option<Vec<u8>> {

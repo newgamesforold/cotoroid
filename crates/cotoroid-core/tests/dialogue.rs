@@ -1151,6 +1151,14 @@ fn a_voice_that_is_only_an_mp3_times_the_line() {
     };
     let (timing, world) = first(&m);
     assert_eq!(timing, [(60, NodeTiming::VoiceOver)]);
+    // The read trace names the types tried only as far as files are there.
+    let voices = |m: &TestModule| -> Vec<String> {
+        let reads = load(m).report.reads;
+        let names = reads.into_iter().map(|r| r.key);
+        names.filter(|k| k.starts_with("syn_vo.")).collect()
+    };
+    assert_eq!(voices(&m), ["syn_vo.wav", "syn_vo.mp3"]);
+    assert_eq!(voices(&module_with(&dlg)), ["syn_vo.wav"]);
     // A save reads the conversation back the same.
     crate::dialogue_reply_record::save_and_restore(&m, &world);
 
