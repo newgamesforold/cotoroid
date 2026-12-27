@@ -207,11 +207,11 @@ fn show(tree: &mut Tree, holder: NodeId, model: &AreaModel) {
         let scale = 1.0 / found.extents().max_element().max(1e-3) / 2.0;
         tree.insert(
             node,
-            Transform {
+            Spatial::from(Transform {
                 translation: -found.center() * scale,
                 scale: Vec3::splat(scale),
                 ..Transform::default()
-            },
+            }),
         );
     }
 }

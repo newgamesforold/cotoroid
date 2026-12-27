@@ -34,6 +34,7 @@ use scripts_common::{E, St, TestModule, call, d, s, tag};
 use siloxide::canvas::TextureId;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
+use siloxide::world::Rig;
 
 type Checked = Result<(), BoxError>;
 
@@ -362,6 +363,50 @@ fn a_planet_is_chosen_on_the_galaxy_map() -> Checked {
     look(&mut robot, "galaxy map")?;
     robot.click("#travel")?.expect_gone("#galaxy map")?;
     assert_eq!(shown(robot.tree()), Shown::World);
+    Ok(())
+}
+
+/// The models of planets come in any size. Here one is six metres wide and far from its middle.
+#[test]
+fn a_planet_with_a_model_is_as_large_as_the_others() -> Checked {
+    let (middle, size) = ([5.0, -2.0, 3.0], [6.0, 4.0, 5.0]);
+    let (mdl, mdx) = common::hall::part("syn_planet", middle, size, "metal").build();
+    let mut module = galaxy_fixture::module();
+    let columns = ["label", "name", "description", "icon", "model", "guitag"];
+    let mut planets = TwoDa::new(columns.map(str::to_owned).to_vec());
+    for (label, ..) in galaxy_fixture::ROWS {
+        let model = (label == "Alpha").then(|| "syn_planet".to_owned());
+        planets.push_row(vec![Some(label.to_owned()), None, None, None, model, None]);
+    }
+    module
+        .file("planetary.2da", planets.to_binary()?)
+        .file("syn_planet.mdl", mdl)
+        .file("syn_planet.mdx", mdx);
+    let mut content = common::Content::seen(module.files(), &common::hall::pictures())?;
+    if std::env::var_os("COTOROID_PICTURES").is_some() {
+        content.size = Vec2::new(1280.0, 720.0);
+    }
+    let mut robot = content.robot()?;
+    robot.expect("#galaxy map")?;
+    let planet = |tree: &Tree| {
+        let nodes = tree.descendants(tree.root());
+        nodes.into_iter().find(|node| {
+            tree.get::<Rig>(*node).is_some()
+                && tree
+                    .parent(*node)
+                    .is_some_and(|holder| tree.name(holder) == "globe")
+        })
+    };
+    robot.wait_until("the planet's model", move |robot| {
+        planet(robot.tree()).is_some()
+    })?;
+    look(&mut robot, "galaxy map with a model")?;
+    let tree = robot.tree();
+    let bounds = planet(tree).and_then(|planet| tree.model_bounds(planet));
+    let bounds = bounds.ok_or("the planet has no shape")?;
+    let largest = bounds.extents().max_element() * 2.0;
+    assert!((largest - 1.0).abs() < 1e-3, "{largest} instead of 1");
+    assert!(bounds.center().length() < 1e-3, "{}", bounds.center());
     Ok(())
 }
 
