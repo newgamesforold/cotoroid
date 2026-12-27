@@ -211,8 +211,9 @@ fn the_names_go_up_at_the_end_and_then_one_can_leave() -> Checked {
     robot.wait_until("the names", |robot| robot.sees("Someone else"))?;
     robot.wait(6.0)?;
     look(&mut robot, "credits")?;
+    // Any key will do.
     robot
-        .press("Escape")?
+        .press("A")?
         .expect("The end.")?
         .expect("Main menu")?
         .expect("Quit to desktop")?

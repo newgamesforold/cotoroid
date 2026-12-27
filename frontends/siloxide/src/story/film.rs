@@ -81,9 +81,6 @@ pub fn is_showing(tree: &Tree) -> bool {
 #[derive(Debug)]
 struct Shown {
     node: NodeId,
-    film: NodeId,
-    /// What has tried to take the keyboard since. It gets it when the film is over.
-    waiting: Option<NodeId>,
     wanted: Wanted,
 }
 
@@ -130,9 +127,6 @@ impl Behavior for Films {
         {
             tree.close_popup(shown.node);
             tree.free_later(shown.node);
-            if let Some(waiting) = shown.waiting.filter(|node| tree.is_shown(*node)) {
-                tree.grab_focus(waiting);
-            }
             done(tree, &shown.wanted);
             if !is_lost {
                 remember(tree, &shown.wanted);
@@ -144,24 +138,13 @@ impl Behavior for Films {
                 break;
             };
             match self.begin(tree, node, &wanted) {
-                Ok(node) => {
-                    let film = tree.find_anywhere(node, "film").unwrap_or(node);
-                    self.shown = Some(Shown {
-                        node,
-                        film,
-                        waiting: None,
-                        wanted,
-                    });
-                }
+                Ok(node) => self.shown = Some(Shown { node, wanted }),
                 Err(error) => {
                     // The world must not wait for what never comes.
                     log::warn!("the film {} cannot be shown: {error}", wanted.name);
                     done(tree, &wanted);
                 }
             }
-        }
-        if let Some(shown) = &mut self.shown {
-            shown.keep_focus(tree);
         }
         let is_showing = self.shown.is_some();
         if is_showing != self.is_quiet {
@@ -180,17 +163,6 @@ impl Behavior for Films {
         }
         if let Some(bus) = &self.bus {
             bus.remove();
-        }
-    }
-}
-
-impl Shown {
-    /// What is built behind a film, such as the title, takes the keyboard. The keys that end the film must reach it, though.
-    fn keep_focus(&mut self, tree: &mut Tree) {
-        let focused = tree.focused();
-        if self.wanted.can_skip && focused != Some(self.film) {
-            self.waiting = focused.or(self.waiting);
-            tree.grab_focus(self.film);
         }
     }
 }
@@ -221,7 +193,8 @@ impl Films {
             tree.tell_later(node, |films: &mut Self, _| films.ended = true);
         });
         let screen = tree.add(node, black().child(aspect(SHAPE).fill().child(film)));
-        tree.open_modal(screen, false);
+        // What is built behind it meanwhile, such as the title, gets the keyboard when it is over.
+        tree.open_modal_at(screen, PopupAt::Full, false);
         Ok(screen)
     }
 }

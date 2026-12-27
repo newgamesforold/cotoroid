@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The end of the story: the names of those who made the game go up over black, and then one can leave. The rules are those of
+//! The end of the story: the names of those who made the game go up over black until any key is pressed, and then one can leave. The rules are those of
 //! `frontends/godot/scripts/ending_screen.gd`. A game that is lost has a page of its own (`ui::saves::over`).
 
 use siloxide::prelude::*;
-use siloxide::ui::Canceled;
+use siloxide::ui::AnyPress;
 
 use super::{Part, Telling, black};
 use crate::menu;
@@ -119,23 +119,13 @@ impl Ending {
             );
         let page = tree.add(node, black());
         let roll = tree.add(page, roll);
-        // Enter and the like press this, as nothing else is there.
-        let skip = button("")
-            .name("skip credits")
-            .tint(Color::TRANSPARENT)
-            .mouse(MouseFilter::Ignore)
-            .at(0.0, 0.0, 1.0, 1.0)
-            .press_tells(node, move |ending: &mut Self, tree| {
-                ending.close(tree, node, game);
-            });
-        let skip = tree.add(page, skip);
-        tree.on(page, move |tree, _, _: &Canceled| {
+        tree.on(page, move |tree, _, press: &AnyPress| {
+            press.accept();
             tree.tell_later(node, move |ending: &mut Self, tree| {
                 ending.close(tree, node, game);
             });
         });
-        tree.open_modal(page, true);
-        tree.grab_focus(skip);
+        tree.open_modal_at(page, PopupAt::Full, false);
         self.page = Some((page, game));
         self.roll = Some((roll, 0.0, f32::INFINITY));
     }
@@ -166,7 +156,7 @@ impl Ending {
                 .child(choices),
         );
         let page = tree.add(node, page);
-        tree.open_modal(page, false);
+        tree.open_modal_at(page, PopupAt::Full, false);
         self.page = Some((page, game));
     }
 }

@@ -11,16 +11,12 @@ pub mod windows;
 
 use siloxide::prelude::*;
 
-/// A black screen over everything. A popup is as large as it has to be, but never larger than the window.
+/// A black screen, to be opened over everything.
 fn black() -> Element<Plain> {
-    let more_than_any_window = 100_000.0;
-    plain()
-        .min_size(more_than_any_window, more_than_any_window)
-        .mouse(MouseFilter::Stop)
-        .draw(|_, _, painter| {
-            let everything = painter.rect();
-            painter.canvas.fill_rect(everything, Color::BLACK);
-        })
+    plain().mouse(MouseFilter::Stop).draw(|_, _, painter| {
+        let everything = painter.rect();
+        painter.canvas.fill_rect(everything, Color::BLACK);
+    })
 }
 
 /// Something of the story that lies over everything.
