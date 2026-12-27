@@ -30,8 +30,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use cotoroid_resources::{ContentProfile, TextureQuality};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::convert::{Progress, STEP_REMOVE_OLD};
 use crate::dds::StoredFormat;
 use crate::model::ModelReport;
 use crate::texture::{ColourSpace, TextureKind};
@@ -235,8 +237,9 @@ pub struct SupersededReport {
 
 const TOMBSTONE_SUFFIX: &str = ".removing";
 
-fn dir_bytes(dir: &Path) -> u64 {
-    let mut total = 0u64;
+/// Every file under `dir`, and the bytes they hold.
+fn files_under(dir: &Path) -> (Vec<PathBuf>, u64) {
+    let (mut files, mut total) = (Vec::new(), 0u64);
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else {
@@ -246,12 +249,13 @@ fn dir_bytes(dir: &Path) -> u64 {
             let Ok(ft) = e.file_type() else { continue };
             if ft.is_dir() {
                 stack.push(e.path());
-            } else if let Ok(m) = e.metadata() {
-                total += m.len();
+            } else {
+                total += e.metadata().map_or(0, |m| m.len());
+                files.push(e.path());
             }
         }
     }
-    total
+    (files, total)
 }
 
 /// Removes every fingerprint directory of `profile`'s asset cache except
@@ -274,6 +278,23 @@ pub fn remove_superseded(
     cache_root: &Path,
     profile: &str,
     keep: &str,
+) -> Result<SupersededReport, AssetError> {
+    remove_superseded_with_progress(cache_root, profile, keep, &Progress::new())
+}
+
+/// As [`remove_superseded`], reporting through `progress` and stopping early
+/// when it is cancelled. Runs on worker threads of its own, which have all
+/// ended when it returns.
+///
+/// # Errors
+///
+/// As [`remove_superseded`]; [`AssetError::Cancelled`] after
+/// [`Progress::cancel`]. What is left is a tombstone, removed at the next call.
+pub fn remove_superseded_with_progress(
+    cache_root: &Path,
+    profile: &str,
+    keep: &str,
+    progress: &Progress,
 ) -> Result<SupersededReport, AssetError> {
     let plain = !keep.is_empty()
         && keep != "."
@@ -303,6 +324,9 @@ pub fn remove_superseded(
         if name == keep {
             continue;
         }
+        if progress.is_cancelled() {
+            return Err(AssetError::Cancelled);
+        }
         let path = e.path();
         let tomb = if is_tomb {
             path.clone()
@@ -313,7 +337,21 @@ pub fn remove_superseded(
             report.failures.push((path, err.to_string()));
             continue;
         }
-        let bytes = dir_bytes(&tomb);
+        progress.begin_step(STEP_REMOVE_OLD, 0);
+        let (files, bytes) = files_under(&tomb);
+        progress.begin_step(STEP_REMOVE_OLD, files.len());
+        crate::workers::on_own_workers(|| {
+            files.par_iter().for_each(|f| {
+                if !progress.is_cancelled() {
+                    // One that stays is reported by the removal of the folder.
+                    let _ = std::fs::remove_file(f);
+                    progress.tick();
+                }
+            });
+        })?;
+        if progress.is_cancelled() {
+            return Err(AssetError::Cancelled);
+        }
         match std::fs::remove_dir_all(&tomb) {
             Ok(()) => {
                 report.removed += 1;
@@ -730,6 +768,24 @@ mod tests {
             ContentDigest::Stat { files: 1, .. }
         ));
         assert_eq!(mixed, fp(lower.path()));
+    }
+
+    #[test]
+    fn a_cancelled_removal_of_old_caches_is_finished_by_the_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        mk_fp(r, "k1-modded", "aaa", 10);
+        mk_fp(r, "k1-modded", "keepme", 5);
+        let progress = Progress::new();
+        progress.cancel();
+        let ended = remove_superseded_with_progress(r, "k1-modded", "keepme", &progress);
+        assert!(matches!(ended, Err(AssetError::Cancelled)), "{ended:?}");
+        progress.reset();
+        let rep = remove_superseded_with_progress(r, "k1-modded", "keepme", &progress).unwrap();
+        assert_eq!((rep.removed, rep.bytes_freed), (1, 10));
+        assert_eq!((progress.done(), progress.total()), (1, 1));
+        assert!(progress.is_tidying());
+        assert!(r.join("k1-modded/assets/keepme/models/a.glb").is_file());
     }
 
     #[test]

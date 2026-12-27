@@ -177,12 +177,17 @@ pub struct BuildSummary {
     pub stunts_cached: usize,
 }
 
+/// The step of a prune that looks through the shared stores.
+pub(crate) const STEP_CHECK_STORES: &str = "stored files";
+/// The step that removes files no cache needs any more.
+pub(crate) const STEP_REMOVE_OLD: &str = "old files";
+
 /// Progress and cancellation of a build, shared with another thread (the mod
 /// manager's Apply shows it). Counting it changes no output: a build with and
 /// without one writes the same bytes.
 ///
 /// `done` and `total` count the current step (`models`, `textures`,
-/// `stunt variants`) and restart at each step. The textures and stunt totals
+/// `stunt variants`, then the steps of the tidying) and restart at each step. The textures and stunt totals
 /// are fixed when their step begins, since every model is converted first; the
 /// models total can grow once or twice as supermodels are found.
 #[derive(Debug, Default)]
@@ -230,6 +235,30 @@ impl Progress {
         self.step.lock().map(|s| s.clone()).unwrap_or_default()
     }
 
+    /// Whether the build itself is over and what goes on is the tidying after
+    /// it, which can be cancelled without losing anything.
+    #[must_use]
+    pub fn is_tidying(&self) -> bool {
+        matches!(self.step().as_str(), STEP_CHECK_STORES | STEP_REMOVE_OLD)
+    }
+
+    /// The current step for the player, with its count when there is one:
+    /// "Building textures: 3 of 9". `None` before the first step.
+    #[must_use]
+    pub fn describe(&self) -> Option<String> {
+        let step = self.step();
+        let text = match step.as_str() {
+            "" => return None,
+            STEP_CHECK_STORES => "Looking for files no longer needed".to_owned(),
+            STEP_REMOVE_OLD => "Removing files no longer needed".to_owned(),
+            what => format!("Building {what}"),
+        };
+        Some(match self.total() {
+            0 => text,
+            total => format!("{text}: {} of {total}", self.done()),
+        })
+    }
+
     /// Clears the counters, the cancel flag and the step, for the next job.
     pub fn reset(&self) {
         self.done.store(0, Ordering::Relaxed);
@@ -245,7 +274,7 @@ impl Progress {
     }
 
     /// Starts step `text` with `total` assets and nothing done.
-    fn begin_step(&self, text: &str, total: usize) {
+    pub(crate) fn begin_step(&self, text: &str, total: usize) {
         self.set_step(text);
         self.done.store(0, Ordering::Relaxed);
         self.total.store(total, Ordering::Relaxed);
@@ -255,7 +284,7 @@ impl Progress {
         self.total.fetch_add(n, Ordering::Relaxed);
     }
 
-    fn tick(&self) {
+    pub(crate) fn tick(&self) {
         self.done.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -2564,6 +2593,27 @@ impl StuntVariants {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progress_describes_each_step_in_words_with_its_count() {
+        let p = Progress::new();
+        assert_eq!(p.describe(), None);
+        p.begin_step("textures", 9);
+        p.tick();
+        assert_eq!(p.describe().as_deref(), Some("Building textures: 1 of 9"));
+        assert!(!p.is_tidying());
+        p.begin_step(STEP_CHECK_STORES, 0);
+        assert_eq!(
+            p.describe().as_deref(),
+            Some("Looking for files no longer needed")
+        );
+        assert!(p.is_tidying());
+        p.begin_step(STEP_REMOVE_OLD, 4);
+        assert_eq!(
+            p.describe().as_deref(),
+            Some("Removing files no longer needed: 0 of 4")
+        );
+    }
 
     #[test]
     fn lyt_rooms_parses_the_room_lines() {
