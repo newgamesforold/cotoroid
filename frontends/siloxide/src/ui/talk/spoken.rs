@@ -9,7 +9,7 @@ use crate::ui::choices::Choices;
 use crate::ui::hud;
 use crate::ui::kit::{letters, u};
 use crate::ui::theme::{
-    CHOSEN, CYAN, DEEP, DIM, GOLD, HEIGHT, HOVER, PANEL, STEEL, TEXT, WIDTH, between, frame,
+    CHOSEN, CYAN, DEEP, DIM, GOLD, HEIGHT, HOVER, PANEL, STEEL, TEXT, WIDTH, frame,
 };
 
 /// The size of the text, and how many times that the panel is wide at most.
@@ -180,7 +180,7 @@ fn reply(
             let accent = if is_down { GOLD } else { CYAN };
             let fill = match (is_down, is_hot) {
                 (true, _) => CHOSEN,
-                (_, true) => between(faint(DEEP, 0.5), HOVER, 0.7),
+                (_, true) => faint(DEEP, 0.5).mix(HOVER, 0.7),
                 _ => faint(DEEP, 0.5),
             };
             painter.canvas.fill_rect(room, fill);
@@ -225,7 +225,7 @@ pub fn history(said: &[Said], reading: Reading) -> Element<Panel> {
             .untouchable()
             .expand_x();
         words = words.look(Style::default().size(reading.size).text(if is_you {
-            between(GOLD, TEXT, 0.3)
+            GOLD.mix(TEXT, 0.3)
         } else {
             TEXT
         }));

@@ -214,7 +214,9 @@ impl Chart {
             } else {
                 (TEXT, size * 0.7)
             };
-            MapMark::new(note.at, MarkLook::Dot { color, radius }).text(&note.text)
+            let corners = [Vec2::NEG_Y, Vec2::X, Vec2::Y, Vec2::NEG_X];
+            let corners = corners.map(|corner| corner * radius);
+            MapMark::polygon(note.at, corners, color).text(&note.text)
         });
         let mut marks: Vec<MapMark> = notes.collect();
         let turned = self.map.as_ref().map_or(0, AreaMap::arrow_turn_degrees) as f32;

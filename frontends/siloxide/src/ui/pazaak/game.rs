@@ -12,7 +12,7 @@ use super::{Deed, TARGET, want};
 use crate::ui::kit::Ink;
 use crate::ui::kit::u;
 use crate::ui::section_title;
-use crate::ui::theme::{CYAN, ERROR, FP, TEXT, WARN, between};
+use crate::ui::theme::{CYAN, ERROR, FP, TEXT, WARN};
 
 const PLACES: usize = 9;
 const SETS: u8 = 3;
@@ -249,9 +249,9 @@ fn in_hand(held: PazaakCard, place: u8, can: bool) -> Element<Column> {
         row().gap(u(0.15)).children(ways.into_iter().map(|way| {
             let (value, minus, two) = way;
             let color = if minus {
-                between(ERROR, TEXT, 0.4)
+                ERROR.mix(TEXT, 0.4)
             } else {
-                between(FP, TEXT, 0.45)
+                FP.mix(TEXT, 0.45)
             };
             button(&sign_text(&format!("{value:+}")))
                 .style("SmallButton")

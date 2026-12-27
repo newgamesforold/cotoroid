@@ -8,7 +8,7 @@ use siloxide::prelude::*;
 use super::{CLOSE_AT, TARGET};
 use crate::ui::kit::{letters, u};
 use crate::ui::theme::{
-    CYAN, DEEP, ERROR, FP, GOLD, GOOD, LINE, STEEL, TEXT, WARN, between, box_style, draw_box,
+    CYAN, DEEP, ERROR, FP, GOLD, GOOD, LINE, STEEL, TEXT, WARN, box_style, draw_box,
 };
 
 /// How much higher than wide a card is.
@@ -58,13 +58,13 @@ impl Kind {
     }
 
     fn colors(self) -> Colors {
-        let darker = |color: Color, by: f32| between(color, Color::rgb(0, 0, 0), by);
+        let darker = |color: Color, by: f32| color.mix(Color::BLACK, by);
         match self {
-            Self::Plus => [FP, FP, darker(FP, 0.35), between(FP, TEXT, 0.45)],
-            Self::Minus => [ERROR, ERROR, darker(ERROR, 0.3), between(ERROR, TEXT, 0.4)],
+            Self::Plus => [FP, FP, darker(FP, 0.35), FP.mix(TEXT, 0.45)],
+            Self::Minus => [ERROR, ERROR, darker(ERROR, 0.3), ERROR.mix(TEXT, 0.4)],
             Self::Flip => [FP, ERROR, darker(WARN, 0.4), TEXT],
             Self::Either => [FP, ERROR, darker(GOLD, 0.2), TEXT],
-            Self::Special => [GOLD, GOLD, darker(GOLD, 0.35), between(GOLD, TEXT, 0.45)],
+            Self::Special => [GOLD, GOLD, darker(GOLD, 0.35), GOLD.mix(TEXT, 0.45)],
             Self::Back => [LINE, LINE, LINE, TEXT],
             Self::Main => {
                 let quiet = STEEL.with_alpha(128);
@@ -237,7 +237,7 @@ fn paint(painter: &mut Painter<'_>, room: Rect, face: &Face) {
     let middle = Vec2::new(room.center().x, room.min.y + room.size().y * 0.52);
     for step in 0..4u8 {
         let radius = room.size().x * (0.46 - 0.09 * f32::from(step));
-        let color = faded(between(left, right, 0.5).with_alpha(9), 1.0);
+        let color = faded(left.mix(right, 0.5).with_alpha(9), 1.0);
         painter.canvas.fill_circle(middle, radius, color);
     }
     // The band along the top, a half of it for each side.

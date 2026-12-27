@@ -36,21 +36,6 @@ pub const HEIGHT: f32 = 54.0 * SIZE;
 /// How wide a window of the usual shape is.
 pub const WIDTH: f32 = HEIGHT * 16.0 / 9.0;
 
-/// A colour between two others. The first alone at 0.
-#[must_use]
-pub fn between(from: Color, to: Color, share: f32) -> Color {
-    let part = |from: u8, to: u8| {
-        let (from, to) = (f32::from(from), f32::from(to));
-        (from + (to - from) * share.clamp(0.0, 1.0)).round() as u8
-    };
-    Color::rgba(
-        part(from.r, to.r),
-        part(from.g, to.g),
-        part(from.b, to.b),
-        part(from.a, to.a),
-    )
-}
-
 /// A box of which the top left and the bottom right corners are cut off.
 #[must_use]
 pub fn box_style(by: f32, fill: Color, line: Color) -> BoxStyle {

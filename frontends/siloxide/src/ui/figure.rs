@@ -284,7 +284,6 @@ impl<W> Figure<W> {
             stand_node(tree, head.node);
             self.head = Some(own);
         }
-        let is_other = is_other || had != head.node;
         if had != head.node {
             // It went with the head that it was on.
             *mask = Part::default();
@@ -302,14 +301,6 @@ impl<W> Figure<W> {
         for (part, hook, name) in [(right, "rhand", &look.right), (left, "lhand", &look.left)] {
             let on = on_body.clone();
             put(tree, models, part, on, hook, name.as_deref(), &mut is_whole);
-        }
-        if is_other
-            && let Some(view) = tree
-                .parent(holder)
-                .and_then(|world| tree.parent(world))
-                .and_then(|view| tree.get_mut::<ModelView>(view))
-        {
-            view.refit();
         }
         is_whole
     }
