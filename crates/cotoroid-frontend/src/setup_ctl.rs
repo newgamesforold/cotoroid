@@ -768,16 +768,12 @@ impl SetupCtl {
         let (mut detail, mut done, mut total) = (String::new(), 0u64, 0u64);
         let (mut fraction, mut indeterminate) = (-1.0f64, false);
         if running && s.kind == "build" {
-            let what = self.progress.step();
             done = self.progress.done() as u64;
             total = self.progress.total() as u64;
-            step = if what.is_empty() {
-                "Preparing the build".to_owned()
-            } else if total > 0 {
-                format!("Building {what}: {done} of {total}")
-            } else {
-                format!("Building {what}")
-            };
+            step = self
+                .progress
+                .describe()
+                .unwrap_or_else(|| "Preparing the build".to_owned());
             if total > 0 {
                 #[allow(clippy::cast_precision_loss)]
                 {
@@ -785,7 +781,12 @@ impl SetupCtl {
                 }
             }
             indeterminate = total == 0;
-            "Assets already built for this content are reused".clone_into(&mut detail);
+            if self.progress.is_tidying() {
+                crate::mods_ctl::TIDYING_DETAIL
+            } else {
+                "Assets already built for this content are reused"
+            }
+            .clone_into(&mut detail);
         } else if running && s.kind == "import" {
             if let Some((index, n, name)) = &s.import {
                 step = format!("Importing {index} of {n}");
@@ -1341,8 +1342,12 @@ fn build_profile(
         "{} models and {} textures; {} failed.",
         summary.models.requested, summary.textures.requested, failed
     );
-    for line in crate::mods_ctl::release_superseded(&cfg.cache_root, &stale_bases(&cfg, id), &built)
-    {
+    for line in crate::mods_ctl::release_superseded(
+        &cfg.cache_root,
+        &stale_bases(&cfg, id),
+        &built,
+        progress,
+    ) {
         note.push(' ');
         note.push_str(&line);
     }
@@ -1675,8 +1680,22 @@ members = []
         ] {
             fs::create_dir_all(root.join(profile).join("assets").join(fp)).unwrap();
         }
-        crate::mods_ctl::release_superseded(&root, &stale_bases(&cfg, ProfileId::K1Patched), "new");
+        crate::mods_ctl::release_superseded(
+            &root,
+            &stale_bases(&cfg, ProfileId::K1Patched),
+            "new",
+            &Progress::new(),
+        );
         let a = |p: &str, f: &str| root.join(p).join("assets").join(f).exists();
+        // Cancelled, it says so and leaves the rest to the next build.
+        fs::create_dir_all(root.join("k1-vanilla").join("assets").join("later")).unwrap();
+        let cancelled = Progress::new();
+        cancelled.cancel();
+        let bases = stale_bases(&cfg, ProfileId::K1Patched);
+        let notes = crate::mods_ctl::release_superseded(&root, &bases, "new", &cancelled);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("was cancelled"), "{notes:?}");
+        assert!(a("k1-vanilla", "later"));
         assert!(!a("k1-vanilla", "old"));
         assert!(!a("k1-patched", "older"));
         assert!(a("k1-patched", "new"));

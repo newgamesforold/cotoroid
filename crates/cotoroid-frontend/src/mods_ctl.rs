@@ -426,16 +426,12 @@ impl ModsCtl {
         let (mut fraction, mut indeterminate, mut index) = (-1.0f64, false, 0u64);
         if running {
             if s.assets_stage {
-                let what = self.progress.step();
                 done = self.progress.done() as u64;
                 total = self.progress.total() as u64;
-                step = if what.is_empty() {
-                    "Preparing the asset build".to_owned()
-                } else if total > 0 {
-                    format!("Building {what}: {done} of {total}")
-                } else {
-                    format!("Building {what}")
-                };
+                step = self
+                    .progress
+                    .describe()
+                    .unwrap_or_else(|| "Preparing the asset build".to_owned());
                 index = done;
                 if total > 0 {
                     #[allow(clippy::cast_precision_loss)]
@@ -443,8 +439,12 @@ impl ModsCtl {
                         fraction = (done as f64 / total as f64).clamp(0.0, 1.0);
                     }
                 }
-                detail =
-                    "Models and textures converted for an earlier mod set are reused".to_owned();
+                detail = if self.progress.is_tidying() {
+                    TIDYING_DETAIL
+                } else {
+                    "Models and textures converted for an earlier mod set are reused"
+                }
+                .to_owned();
             } else {
                 let snap = self.mods_progress.snapshot();
                 if snap.phase != Phase::Idle {
@@ -639,6 +639,7 @@ fn run_apply(
                     &cache_root,
                     &[ProfileId::modded_of(p.game)],
                     &built,
+                    &ctx.progress,
                 ));
             }
             Err(AssetError::Cancelled) => {
@@ -713,19 +714,29 @@ fn build_modded_assets(
     Ok((note, cfg.cache_root.clone(), built))
 }
 
+/// The second line of a job's progress while [`release_superseded`] runs.
+pub(crate) const TIDYING_DETAIL: &str =
+    "The game data is ready. This only frees disk space, and you can cancel it";
+
 /// After a successful build: removes every cache directory of `profiles`
 /// except `keep` (for the modded profile, only one cache folder of mod content
 /// is kept; ADR-0004 §29) and releases the shared-store entries no cache refers
 /// to any more. Prune is safe beside a concurrent builder: caches hold hard
 /// links or copies of the store files, so a store entry removed here is only a
 /// copy source, never a cache file. Never fails the build; the outcome comes
-/// back as notes.
-pub fn release_superseded(cache_root: &Path, profiles: &[ProfileId], keep: &str) -> Vec<String> {
+/// back as notes. The build is complete by now, so cancelling `progress` only
+/// ends the tidying: the next build goes on with it.
+pub fn release_superseded(
+    cache_root: &Path,
+    profiles: &[ProfileId],
+    keep: &str,
+    progress: &Progress,
+) -> Vec<String> {
     let mut notes = Vec::new();
     for profile in profiles {
-        notes.extend(remove_profile_caches(cache_root, *profile, keep));
+        notes.extend(remove_profile_caches(cache_root, *profile, keep, progress));
     }
-    match cotoroid_assets::store::prune(cache_root, true) {
+    match cotoroid_assets::store::prune_with_progress(cache_root, true, progress) {
         Ok(p) if p.applied && p.orphans + p.model_orphans > 0 => {
             let n = p.orphans + p.model_orphans;
             notes.push(format!(
@@ -740,19 +751,33 @@ pub fn release_superseded(cache_root: &Path, profiles: &[ProfileId], keep: &str)
             p.unreadable_indexes
         )),
         Ok(_) => {}
+        Err(AssetError::Cancelled) => notes.push(
+            "Removing files no longer needed was cancelled; the next build goes on with it."
+                .to_owned(),
+        ),
         Err(e) => notes.push(format!("The shared stores were not tidied: {e}")),
     }
     notes
 }
 
-fn remove_profile_caches(cache_root: &Path, profile: ProfileId, keep: &str) -> Vec<String> {
+fn remove_profile_caches(
+    cache_root: &Path,
+    profile: ProfileId,
+    keep: &str,
+    progress: &Progress,
+) -> Vec<String> {
     let mut notes = Vec::new();
     let what = if profile == ProfileId::modded_of(profile.game()) {
         "mod-set cache"
     } else {
         "cache"
     };
-    match cotoroid_assets::cache::remove_superseded(cache_root, profile.as_str(), keep) {
+    match cotoroid_assets::cache::remove_superseded_with_progress(
+        cache_root,
+        profile.as_str(),
+        keep,
+        progress,
+    ) {
         Ok(r) => {
             if r.removed > 0 {
                 notes.push(format!(
@@ -774,6 +799,8 @@ fn remove_profile_caches(cache_root: &Path, profile: ProfileId, keep: &str) -> V
                 ));
             }
         }
+        // The prune that follows says so once.
+        Err(AssetError::Cancelled) => {}
         Err(e) => notes.push(format!("Older {what}s were not removed: {e}")),
     }
     notes
