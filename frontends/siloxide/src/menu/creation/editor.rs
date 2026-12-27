@@ -81,7 +81,6 @@ pub fn page(tree: &mut Tree, size: Vec2) -> Element<Plain> {
     let play_width = width.min(SIZE * 22.0);
     let play_left = size.x - side - play_width;
     plain()
-        .fill()
         .mouse(MouseFilter::Ignore)
         .child(figure)
         .child(

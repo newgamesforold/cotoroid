@@ -265,9 +265,11 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
     theme.set("Name", words(1.4, GOLD).font(bold));
     theme.set("Value", words(1.8, TEXT).font(bold));
     theme.set(
-        "Section",
+        "Subheading",
         words(0.87, CYAN).font(medium).metric(Metric::GlyphGap, 1.5),
     );
+    // For what is only sometimes shown in another way.
+    theme.set("Ordinary", Style::of("Label"));
     theme.set("Faint", words(0.85, DIM));
     theme.set("GoldStrong", words(1.0, GOLD).font(bold));
     theme.set("HudReason", words(0.75, TEXT).font(medium));

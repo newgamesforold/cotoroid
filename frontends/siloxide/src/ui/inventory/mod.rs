@@ -418,7 +418,7 @@ pub fn screen(tree: &mut Tree) -> Element<Panel> {
                 .child(
                     label("Credits")
                         .uppercase()
-                        .style("Section")
+                        .style("Subheading")
                         .align_y(Align::Center),
                 )
                 .child(label(&grouped(*credits)).style("Name").name("credits"))
@@ -499,7 +499,7 @@ fn middle() -> Element<Plain> {
                 .child(
                     label(&level.unwrap_or_default())
                         .uppercase()
-                        .style("Section")
+                        .style("Subheading")
                         .align_x(Align::Center),
                 )
         },

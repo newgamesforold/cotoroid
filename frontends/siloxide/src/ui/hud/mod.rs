@@ -510,7 +510,7 @@ fn paused() -> Element<Follow> {
             let mut words = column().gap(2.0).child(
                 label(&format!("Paused  ({key})"))
                     .uppercase()
-                    .style("Section")
+                    .style("Subheading")
                     .ink(WARN)
                     .name("paused")
                     .align_x(Align::Center),

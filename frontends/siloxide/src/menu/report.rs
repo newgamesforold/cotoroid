@@ -268,7 +268,7 @@ fn form(tree: &mut Tree) -> Element<Column> {
         .child(title)
         .child(kinds)
         .child(what)
-        .child(label("Files to attach (optional)").uppercase().style("Section"))
+        .child(label("Files to attach (optional)").uppercase().style("Subheading"))
         .child(save)
         .child(note(
             "The developers can load the game where you are. It holds your character, party and progress.",

@@ -387,7 +387,6 @@ fn point_at(tree: &mut Tree, class: usize) {
 pub fn screen(tree: &mut Tree) -> Element<Plain> {
     let root = plain()
         .name("creation")
-        .fill()
         .mouse(MouseFilter::Stop)
         .hold_focus()
         .child(stage::backdrop())

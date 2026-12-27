@@ -84,7 +84,7 @@ fn seen(tree: &Tree) -> Option<Seen> {
 
 fn over(tree: &mut Tree, page: Page) -> Child {
     let content: Child = match page {
-        Page::Menu => return plain().fill().untouchable().into(),
+        Page::Menu => return plain().untouchable().into(),
         Page::Load => saves::load(tree).into(),
         Page::Settings => settings_page::screen(tree).into(),
         Page::Movies => crate::story::shelf::screen(tree).into(),
@@ -95,7 +95,6 @@ fn over(tree: &mut Tree, page: Page) -> Child {
         Page::Mods => mods::screen().into(),
     };
     plain()
-        .fill()
         .mouse(MouseFilter::Stop)
         .hold_focus()
         .draw(|_, _, painter| {
@@ -160,7 +159,7 @@ fn lay_out(size: Vec2, bars: usize, lines: usize, foot: f32) -> Layout {
 }
 
 fn menu(tree: &mut Tree) -> Element<Plain> {
-    let all = plain().fill().mouse(MouseFilter::Ignore);
+    let all = plain().mouse(MouseFilter::Ignore);
     let (Some(title), Some(seen)) = (tree.resource::<Title>(), seen(tree)) else {
         return all;
     };

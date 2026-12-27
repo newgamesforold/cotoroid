@@ -78,7 +78,7 @@ pub fn seen(tree: &Tree) -> Option<Seen> {
 
 /// All cards, from the foot of the free part beside the menu upwards.
 pub fn screen(tree: &Tree) -> Element<Plain> {
-    let all = plain().fill().mouse(MouseFilter::Ignore);
+    let all = plain().mouse(MouseFilter::Ignore);
     let Some(seen) = seen(tree).filter(|seen| !seen.is_behind) else {
         return all;
     };

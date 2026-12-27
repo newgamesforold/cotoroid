@@ -146,7 +146,7 @@ pub fn screen(tree: &mut Tree) -> Element<Panel> {
                 .child(
                     label("Credits")
                         .uppercase()
-                        .style("Section")
+                        .style("Subheading")
                         .align_y(Align::Center),
                 )
                 .child(
