@@ -483,55 +483,81 @@ impl Struct {
 
     typed_getter!(
         /// A `BYTE` field.
-        get_byte, Byte, u8
+        get_byte,
+        Byte,
+        u8
     );
     typed_getter!(
         /// A `CHAR` field.
-        get_char, Char, i8
+        get_char,
+        Char,
+        i8
     );
     typed_getter!(
         /// A `WORD` field.
-        get_word, Word, u16
+        get_word,
+        Word,
+        u16
     );
     typed_getter!(
         /// A `SHORT` field.
-        get_short, Short, i16
+        get_short,
+        Short,
+        i16
     );
     typed_getter!(
         /// A `DWORD` field.
-        get_dword, Dword, u32
+        get_dword,
+        Dword,
+        u32
     );
     typed_getter!(
         /// An `INT` field.
-        get_int, Int, i32
+        get_int,
+        Int,
+        i32
     );
     typed_getter!(
         /// A `DWORD64` field.
-        get_dword64, Dword64, u64
+        get_dword64,
+        Dword64,
+        u64
     );
     typed_getter!(
         /// An `INT64` field.
-        get_int64, Int64, i64
+        get_int64,
+        Int64,
+        i64
     );
     typed_getter!(
         /// A `FLOAT` field.
-        get_float, Float, f32
+        get_float,
+        Float,
+        f32
     );
     typed_getter!(
         /// A `DOUBLE` field.
-        get_double, Double, f64
+        get_double,
+        Double,
+        f64
     );
     typed_getter!(
         /// A `StrRef` field.
-        get_strref, StrRef, u32
+        get_strref,
+        StrRef,
+        u32
     );
     typed_getter!(
         /// An `Orientation` field.
-        get_orientation, Orientation, [f32; 4]
+        get_orientation,
+        Orientation,
+        [f32; 4]
     );
     typed_getter!(
         /// A `Vector` field.
-        get_vector, Vector, [f32; 3]
+        get_vector,
+        Vector,
+        [f32; 3]
     );
 
     /// A `CExoString` field.

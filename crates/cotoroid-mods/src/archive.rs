@@ -296,9 +296,6 @@ pub fn hex(bytes: &[u8]) -> String {
 
 /// True when the metadata is a symlink or (on Windows) any reparse point.
 fn is_link(meta: &fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -307,7 +304,7 @@ fn is_link(meta: &fs::Metadata) -> bool {
             return true;
         }
     }
-    false
+    meta.file_type().is_symlink()
 }
 
 /// Walks an extracted tree: refuses links, counts bytes and entries.

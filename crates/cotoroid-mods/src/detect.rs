@@ -200,9 +200,6 @@ pub enum DetectError {
 }
 
 fn is_link(meta: &fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -210,7 +207,7 @@ fn is_link(meta: &fs::Metadata) -> bool {
             return true;
         }
     }
-    false
+    meta.file_type().is_symlink()
 }
 
 /// All files under `top` as `/`-joined relative paths, sorted. Links are skipped.

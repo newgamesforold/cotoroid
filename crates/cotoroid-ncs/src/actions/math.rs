@@ -895,9 +895,9 @@ mod tests {
         fn mul_small(&mut self, m: u64) {
             // m up to 2^32
             let mut c = 0u128;
-            for i in 0..LIMBS {
-                let p = u128::from(self.0[i]) * u128::from(m) + c;
-                self.0[i] = p as u32;
+            for limb in &mut self.0 {
+                let p = u128::from(*limb) * u128::from(m) + c;
+                *limb = p as u32;
                 c = p >> 32;
             }
             assert_eq!(c, 0, "overflow");

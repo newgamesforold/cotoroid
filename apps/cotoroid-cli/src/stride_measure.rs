@@ -364,7 +364,7 @@ fn principal_axis(points: &[[f64; 3]]) -> Option<[f64; 2]> {
         (0.0, 1.0)
     };
     let len = (vx * vx + vy * vy).sqrt();
-    (len > 1e-12).then(|| [vx / len, vy / len])
+    (len > 1e-12).then_some([vx / len, vy / len])
 }
 
 /// Longest cyclic run of `true` in `mask` as `(start, length)`; `None` when

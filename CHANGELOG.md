@@ -6,6 +6,8 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- For contributors: Cotoroid is built with Rust 1.101, the version pinned by `rust-toolchain.toml`. It was 1.98.
+
 ## 0.9.0
 
 The first public release. Everything before it is summarised in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) rather than listed here.

@@ -286,7 +286,7 @@ impl Follower {
         };
         while self.next < list.len() && near(&list[self.next]) {
             let exact = list[self.next].x_mm == here.x_mm && list[self.next].y_mm == here.y_mm;
-            if exact || list.get(self.next + 1).is_none_or(&free_toward) {
+            if exact || list.get(self.next + 1).is_none_or(free_toward) {
                 self.next += 1;
             } else {
                 break;

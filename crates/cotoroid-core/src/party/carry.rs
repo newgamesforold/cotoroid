@@ -1049,8 +1049,8 @@ impl World {
         // The equipment gives its properties again in this world (a member's
         // effects do not travel).
         self.apply_equipped_properties(id);
-        let descriptor = carry.descriptor.map_or_else(
-            || EntityDescriptor {
+        let descriptor = carry.descriptor.map_or(
+            EntityDescriptor {
                 id,
                 kind: EntityKind::Creature,
                 tag: None,

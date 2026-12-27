@@ -1969,6 +1969,40 @@ pub fn run_scheduled_forced(
     ))
 }
 
+/// The [`DeferredContent`] a deferring restore leaves in place until its
+/// caller hands the world its own (`world_save::restore_world_deferring`):
+/// nothing builds the kept modules, so entering one is refused, and a save
+/// refuses while it is set.
+#[derive(Debug)]
+pub(crate) struct NotBuilt(pub(crate) std::collections::BTreeSet<String>);
+
+impl DeferredContent for NotBuilt {
+    fn pending(&self, module: &str) -> bool {
+        self.0.contains(module)
+    }
+
+    fn attached(&self, module: &str, _kept: &Arc<World>) -> Result<Arc<World>, String> {
+        Err(format!("kept module `{module}` has no content yet"))
+    }
+}
+
+/// Makes `to[p]` what `from[o]` is, nothing included.
+fn copy_or_clear<V: Clone>(
+    from: &BTreeMap<EntityId, V>,
+    o: EntityId,
+    to: &mut BTreeMap<EntityId, V>,
+    p: EntityId,
+) {
+    match from.get(&o) {
+        Some(v) => {
+            to.insert(p, v.clone());
+        }
+        None => {
+            to.remove(&p);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2056,40 +2090,6 @@ mod tests {
             TransitionRefusal::LoadFailed,
         ] {
             assert_ne!(refusal_name(r), "other");
-        }
-    }
-}
-
-/// The [`DeferredContent`] a deferring restore leaves in place until its
-/// caller hands the world its own (`world_save::restore_world_deferring`):
-/// nothing builds the kept modules, so entering one is refused, and a save
-/// refuses while it is set.
-#[derive(Debug)]
-pub(crate) struct NotBuilt(pub(crate) std::collections::BTreeSet<String>);
-
-impl DeferredContent for NotBuilt {
-    fn pending(&self, module: &str) -> bool {
-        self.0.contains(module)
-    }
-
-    fn attached(&self, module: &str, _kept: &Arc<World>) -> Result<Arc<World>, String> {
-        Err(format!("kept module `{module}` has no content yet"))
-    }
-}
-
-/// Makes `to[p]` what `from[o]` is, nothing included.
-fn copy_or_clear<V: Clone>(
-    from: &BTreeMap<EntityId, V>,
-    o: EntityId,
-    to: &mut BTreeMap<EntityId, V>,
-    p: EntityId,
-) {
-    match from.get(&o) {
-        Some(v) => {
-            to.insert(p, v.clone());
-        }
-        None => {
-            to.remove(&p);
         }
     }
 }

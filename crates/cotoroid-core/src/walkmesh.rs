@@ -624,8 +624,8 @@ impl AreaWalkmesh {
             if !self.pathable(face) {
                 continue;
             }
-            for side in 0..3 {
-                if self.faces[face as usize].neighbours[side].is_none() {
+            for (side, next) in self.faces[face as usize].neighbours.iter().enumerate() {
+                if next.is_none() {
                     open.push((face, side));
                 }
             }
@@ -1622,8 +1622,8 @@ impl AreaWalkmesh {
             if !self.pathable(id) {
                 continue;
             }
-            for side in 0..3 {
-                if f.neighbours[side].is_none() {
+            for (side, next) in f.neighbours.iter().enumerate() {
+                if next.is_none() {
                     let (a, b) = self.side_points(id, side);
                     out.push((xy(a), xy(b)));
                 }

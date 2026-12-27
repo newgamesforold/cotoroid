@@ -901,7 +901,7 @@ impl RoutePolicy {
             .module
             .polygons
             .iter()
-            .filter(|p| trigger_stand_point(&p.points, &obs.module.walkmesh).is_some_and(&in_exit))
+            .filter(|p| trigger_stand_point(&p.points, &obs.module.walkmesh).is_some_and(in_exit))
             .map(|p| p.entity)
             .collect();
         out.extend(doors);

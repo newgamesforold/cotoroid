@@ -473,10 +473,7 @@ pub fn engaged_with_party(world: &World, foe: EntityId) -> bool {
         return false;
     }
     let alive_member = |m: EntityId| world.control.in_party(m) && !world.is_dead(m);
-    if world
-        .attempted_attack_target(foe)
-        .is_some_and(&alive_member)
-    {
+    if world.attempted_attack_target(foe).is_some_and(alive_member) {
         return true;
     }
     if world
@@ -491,7 +488,7 @@ pub fn engaged_with_party(world: &World, foe: EntityId) -> bool {
         && world
             .combatant(foe)
             .and_then(|c| c.last_target)
-            .is_some_and(&alive_member)
+            .is_some_and(alive_member)
     {
         return true;
     }
