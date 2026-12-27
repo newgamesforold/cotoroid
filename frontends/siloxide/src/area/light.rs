@@ -10,7 +10,7 @@ use siloxide::render::{
     Adjustments, Environment, Fog, FogKind, Glow, GlowBlend, Light, LightKind, Shadow, Ssao, Ssil,
     Ssr, Tonemap,
 };
-use siloxide::world::{LampKind, LampWeight, SharedPicture};
+use siloxide::world::{LampKind, LampWeight, LightOffset3d, SharedPicture};
 
 use super::models::{AreaModel, Lamp};
 use super::room_light;
@@ -57,6 +57,9 @@ const FILL_ENERGY: f32 = 0.5;
 const MAX_DISTANCE: f32 = 45.0;
 /// How often it is worked out who stands in the light of which lamp, in seconds.
 const CHOOSE_EVERY: f32 = 0.1;
+/// A lamp stays this far from the middle of whoever it lights, in metres, while it is not higher above their feet than the second.
+const ACTOR_GAP: f32 = 0.6;
+const ACTOR_HEIGHT: f32 = 2.2;
 /// Someone's middle, for whom a lamp is chosen.
 const ACTOR_MIDDLE: f32 = 1.1;
 pub const ACTOR_LAMP_DECAY: f32 = 0.35;
@@ -435,12 +438,41 @@ impl Lamps {
                 .map(|middle| middle.distance(place))
                 .reduce(f32::min)
                 .unwrap_or(f32::INFINITY);
+            let clear = clear_of(place, actors);
+            let turned = tree.global_transform(*node).inverse();
+            match clear {
+                Some(clear) => {
+                    let offset = LightOffset3d(turned.transform_point3(clear));
+                    if tree.get::<LightOffset3d>(*node) != Some(&offset) {
+                        tree.insert(*node, offset);
+                    }
+                }
+                None => _ = tree.remove::<LightOffset3d>(*node),
+            }
             let importance = importance(lamp, nearest / lamp.radius.max(0.1));
             if let Some(weight) = tree.get_mut::<LampWeight>(*node) {
                 weight.importance = importance;
             }
         }
     }
+}
+
+/// Where a lamp shines from that is inside of someone, such as that of a screen whose reader stands close to it. It would make them
+/// white from there, so it moves out to their side. `None` if it is clear of all of them. `actors` are where they stand.
+fn clear_of(lamp: Vec3, actors: &[Vec3]) -> Option<Vec3> {
+    let away = |feet: &Vec3| Vec2::new(lamp.x - feet.x, lamp.z - feet.z);
+    let inside = actors.iter().filter(|feet| {
+        (feet.y..=feet.y + ACTOR_HEIGHT).contains(&lamp.y) && away(feet).length() < ACTOR_GAP
+    });
+    let feet = inside.min_by(|a, b| away(a).length().total_cmp(&away(b).length()))?;
+    let way = away(feet);
+    let way = if way.length() < 0.01 {
+        Vec2::X
+    } else {
+        way.normalize()
+    };
+    let out = way * ACTOR_GAP;
+    Some(Vec3::new(feet.x + out.x, lamp.y, feet.z + out.y))
 }
 
 /// How much a lamp matters to whoever is nearest to it, at a share of its radius.
@@ -466,6 +498,16 @@ fn importance(lamp: &Lamp, share: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lamp_moves_out_of_whoever_stands_in_it() {
+        let clear = |lamp: Vec3| clear_of(lamp, &[Vec3::X * 9.0, Vec3::ZERO]);
+        let chest = clear(Vec3::new(0.1, 1.4, 0.0)).expect("it is inside");
+        assert!(chest.abs_diff_eq(Vec3::new(ACTOR_GAP, 1.4, 0.0), 1e-5));
+        assert!(clear(Vec3::Y).is_some_and(|out| out.x == ACTOR_GAP));
+        assert_eq!(clear(Vec3::new(0.2, 3.0, 0.0)), None, "above the head");
+        assert_eq!(clear(Vec3::new(0.7, 1.4, 0.0)), None, "beside them");
+    }
 
     #[test]
     fn colours_of_area_files_have_red_in_the_lowest_byte() {
