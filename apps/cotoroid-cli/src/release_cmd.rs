@@ -174,7 +174,7 @@ mod tests {
     fn a_made_key_signs_a_list_that_verifies_and_is_never_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("keys");
-        keygen(&out).unwrap();
+        assert_eq!(keygen(&out).unwrap(), ExitCode::SUCCESS);
         assert!(
             keygen(&out).is_err(),
             "a second keygen must not replace the key"
@@ -182,25 +182,27 @@ mod tests {
         let secret = fs::read_to_string(out.join(SECRET_NAME)).unwrap();
         let sums = dir.path().join("SHA256SUMS.txt");
         fs::write(&sums, format!("{}  a.exe\n", "0".repeat(64))).unwrap();
-        run(&ReleaseArgs {
+        let done = run(&ReleaseArgs {
             command: ReleaseCommand::Sign {
                 file: sums.clone(),
                 key: out.join(SECRET_NAME),
             },
         })
         .unwrap();
+        assert_eq!(done, ExitCode::SUCCESS);
         // The public half, re-derived from the secret, verifies the signature.
         let seed: Vec<u8> = (0..32)
             .map(|i| u8::from_str_radix(&secret.trim()[i * 2..i * 2 + 2], 16).unwrap())
             .collect();
         let (_, public) = update::key_pair(seed.try_into().unwrap());
-        run(&ReleaseArgs {
+        let done = run(&ReleaseArgs {
             command: ReleaseCommand::Verify {
                 file: sums.clone(),
                 public: Some(public),
             },
         })
         .unwrap();
+        assert_eq!(done, ExitCode::SUCCESS);
         let (_, other) = update::key_pair([1u8; 32]);
         assert!(
             run(&ReleaseArgs {

@@ -168,9 +168,6 @@ fn folder_files(root: &Path) -> Result<Vec<(String, u64, u64, PathBuf)>, ScanErr
 }
 
 fn is_link(meta: &fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -178,7 +175,7 @@ fn is_link(meta: &fs::Metadata) -> bool {
             return true;
         }
     }
-    false
+    meta.file_type().is_symlink()
 }
 
 type FolderFile = (String, u64, u64, PathBuf);

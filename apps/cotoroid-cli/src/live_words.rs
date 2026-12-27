@@ -1493,19 +1493,17 @@ impl Engine {
                     if matches!(mark, Mark::Seam { .. }) {
                         self.floor = tick + 1;
                         // A standing word that said `@until-seam` ends with the first seam after it.
-                        for k in 0..i {
+                        for earlier in &mut self.words[..i] {
                             if matches!(
-                                self.words[k].trigger,
+                                earlier.trigger,
                                 Trigger::After {
                                     every: true,
                                     until_seam: true,
                                     ..
                                 }
-                            ) && matches!(
-                                self.words[k].state,
-                                State::Waiting | State::Armed { .. }
-                            ) {
-                                self.words[k].state = State::Fired(tick);
+                            ) && matches!(earlier.state, State::Waiting | State::Armed { .. })
+                            {
+                                earlier.state = State::Fired(tick);
                             }
                         }
                         if self.end_seam.as_deref() == Some(mark.name()) {

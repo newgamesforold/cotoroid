@@ -1545,8 +1545,8 @@ impl<'a> Blockers<'a> {
         }
         // The side the follower would take.
         let own = self.slide_vector(hit, from, desired, true);
-        let first = own.map_or_else(
-            || match self.handed {
+        let first = own.map_or(
+            match self.handed {
                 0 => 1,
                 h => h,
             },

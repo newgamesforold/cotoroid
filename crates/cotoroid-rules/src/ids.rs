@@ -46,35 +46,43 @@ macro_rules! row_id {
 
 row_id!(
     /// A row of `classes`.
-    ClassId, "classes"
+    ClassId,
+    "classes"
 );
 row_id!(
     /// A row of `feat`.
-    FeatId, "feat"
+    FeatId,
+    "feat"
 );
 row_id!(
     /// A row of `skills`.
-    SkillId, "skills"
+    SkillId,
+    "skills"
 );
 row_id!(
     /// A row of `baseitems`.
-    BaseItemId, "baseitems"
+    BaseItemId,
+    "baseitems"
 );
 row_id!(
     /// A row of `racialtypes`.
-    RacialTypeId, "racialtypes"
+    RacialTypeId,
+    "racialtypes"
 );
 row_id!(
     /// A row of `appearance`.
-    AppearanceId, "appearance"
+    AppearanceId,
+    "appearance"
 );
 row_id!(
     /// A row of `spells` (Force powers).
-    SpellId, "spells"
+    SpellId,
+    "spells"
 );
 row_id!(
     /// A row of `creaturesize`.
-    CreatureSizeId, "creaturesize"
+    CreatureSizeId,
+    "creaturesize"
 );
 
 /// One class and the number of levels taken in it.

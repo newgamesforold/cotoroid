@@ -154,13 +154,13 @@ impl CombatAnimationCatalog {
 
                 damage[w] = combat_animations
                     .cell_by_name(combat_idx, &dmg_col)
-                    .and_then(&resolve_anim);
+                    .and_then(resolve_anim);
                 dodge[w] = combat_animations
                     .cell_by_name(combat_idx, &ddg_col)
-                    .and_then(&resolve_anim);
+                    .and_then(resolve_anim);
                 parry[w] = combat_animations
                     .cell_by_name(combat_idx, &pry_col)
-                    .and_then(&resolve_anim);
+                    .and_then(resolve_anim);
             }
 
             entries.insert(
