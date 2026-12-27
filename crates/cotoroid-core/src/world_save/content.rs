@@ -38,7 +38,7 @@ use super::forward::{RestoreMode, UnsafeItem};
 use super::phases::RestorePhases;
 use super::{RestoreContext, RestoreError, SaveError};
 use crate::dialogue::DialogueLibrary;
-use crate::dialogue::library::{LoadedDialogue, VoiceField, load_dialogue, wav_duration_ms};
+use crate::dialogue::library::{LoadedDialogue, VoiceField, load_dialogue, voice_ms};
 use crate::items::ItemStatic;
 use crate::module::RebuildSpec;
 use crate::party::spawn::Kit;
@@ -748,7 +748,7 @@ fn saved_dialogue(
     let mut dialogue = load_dialogue(
         name,
         bytes,
-        &mut |w| rd(w, ResourceType::Wav).and_then(|b| wav_duration_ms(&b)),
+        &mut |w| voice_ms(&mut |ty| rd(w, ty)),
         &mut |t| rd(t, ResourceType::TwoDa),
     )?;
     // The camera model's animations time the silent nodes (24e).
@@ -1902,7 +1902,7 @@ fn parse_dialogue(m: &ResourceManager, name: &str, bytes: &[u8]) -> Option<Loade
     let mut dialogue = load_dialogue(
         name,
         bytes,
-        &mut |w| read(m, w, ResourceType::Wav).and_then(|b| wav_duration_ms(&b)),
+        &mut |w| voice_ms(&mut |ty| read(m, w, ty)),
         &mut |t| read(m, t, ResourceType::TwoDa),
     )?;
     attach_dialogue_models(m, &mut dialogue);

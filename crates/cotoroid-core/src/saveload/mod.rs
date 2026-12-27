@@ -21,6 +21,7 @@
 //! | `PARTYTABLE.res` `PT_GOLD`, `PT_XP_POOL` | nothing (stored in [`PartyRecord`]) |
 //! | `PARTYTABLE.res` `GlxyMap` (`GlxyMapPlntMsk`, `GlxyMapSelPnt`, `GlxyMapNumPnts`) | the galaxy map state: the available planets, the selected one (ADR-0040); selectability is not saved by the original and starts clear |
 //! | `pifo.ifo` | the player, when the save has no `LASTMODULE` archive |
+//! | the `AVAILNPCn` creatures | the party's members, beside the player at the entry point when the save has no `LASTMODULE` archive |
 //!
 //! The content's IFO and ARE stay (hooks, area name and tag, entry area);
 //! everything else the save carries is counted in [`SaveLoadReport`].
@@ -34,10 +35,11 @@ mod queues;
 mod report;
 mod vitality;
 
-use cotoroid_formats::gff::{Gff, Struct, Value};
+use cotoroid_formats::gff::{FileType, Gff, Struct, Value};
+use cotoroid_formats::git::GitKind;
 use cotoroid_formats::ifo::Ifo;
 use cotoroid_resources::{ResRef, ResourceKey, ResourceManager, ResourceType};
-use cotoroid_save::{PlayerSummary, SaveImage};
+use cotoroid_save::{Part, PartyTable, PlayerSummary, SaveImage};
 
 pub(crate) use objects::inline_template;
 mod k2;
@@ -45,12 +47,15 @@ pub use k2::check_save_game;
 pub use queues::SavedQueuesReport;
 pub use report::{
     GlobalsReport, HitPointReport, JournalReport, K2Report, LocalsReport, ModuleStateSource,
-    ObjectReport, OverlayStatus, PartyRecord, PartyReport, PlayerReport, RunStart, SaveLoadReport,
+    ObjectReport, OverlayStatus, PartyRecord, PartyReport, PlayerNameSource, PlayerReport,
+    RunStart, SaveLoadReport,
 };
 pub use vitality::{VitalityCheck, VitalityRole};
 
-use crate::creature::{CreatureSheet, SheetOrigin, SheetReport};
+use crate::ai::CreatureName;
+use crate::creature::{CreatureSheet, PlayerName, SheetOrigin, SheetReport};
 use crate::module::{LoadOptions, LoadedModule, ModuleError, load_module_overlaid};
+use crate::party::Standing;
 use crate::world::World;
 
 /// What the module load takes from a save (ADR-0021 decision 2).
@@ -58,6 +63,9 @@ use crate::world::World;
 pub(crate) struct Overlay {
     /// The saved GIT (made readable), replacing the content GIT.
     pub(crate) git: Option<Gff>,
+    /// The companions who enter with the player when there is no saved GIT:
+    /// they follow the content GIT's own creatures.
+    pub(crate) entering: Vec<Struct>,
     /// The saved area, replacing the IFO's entry area.
     pub(crate) area: Option<String>,
     /// The place of each saved object in the content GIT.
@@ -173,6 +181,42 @@ fn summary_pairs(s: &PlayerSummary) -> Vec<(i32, i16)> {
     s.classes.iter().map(|c| (c.class, c.level)).collect()
 }
 
+/// The name of the player: `FirstName` and `LastName` of its creature, which
+/// hold the text the player typed. KotOR II's party table has the name again
+/// (`PT_PCNAME`), used when the creature has none. A companion in the main
+/// character's place is named as any creature is, from the talk table.
+fn saved_name(
+    p: &Struct,
+    k2_table: Option<&PartyTable>,
+    r: &mut PlayerReport,
+) -> Option<PlayerName> {
+    let name = CreatureName::from_utc(None, Some(p));
+    let stand_in =
+        k2_table.is_some() && p.get_integer(cotoroid_save::labels::PLAYER_CREATED) == Some(0);
+    if stand_in || name.first.strref.is_some() {
+        r.name = PlayerNameSource::Companion;
+        return None;
+    }
+    let typed = |text: Option<String>| text.unwrap_or_default().trim().to_owned();
+    let own = PlayerName {
+        first: typed(name.first.text),
+        last: typed(name.last.text),
+    };
+    if !own.full().is_empty() {
+        r.name = PlayerNameSource::Creature;
+        return Some(own);
+    }
+    let own = PlayerName {
+        first: typed(k2_table.and_then(|t| t.player_name.clone())),
+        last: String::new(),
+    };
+    if own.first.is_empty() {
+        return None;
+    }
+    r.name = PlayerNameSource::PartyTable;
+    Some(own)
+}
+
 /// The saved player: the sheet from the struct through ADR-0019's one sheet
 /// type, the classes from the reader's summary.
 fn saved_player(
@@ -279,11 +323,19 @@ pub fn load_from_save(
         }
         (None, None) => return Err(SaveLoadError::NoPlayer),
     };
-    let player = saved_player(player_struct, summary, from_module, &mut report.player);
+    let mut player = saved_player(player_struct, summary, from_module, &mut report.player);
+    let k2_table = match &image.party {
+        Part::Loaded(t) if k2_fields && t.is_kotor2() => Some(t),
+        _ => None,
+    };
+    player.sheet.name = saved_name(player_struct, k2_table, &mut report.player);
 
     let mut prepared_party = crate::party::PreparedParty::default();
     let mut indices = objects::ContentIndices::new();
-    let (git, area, sanitized) = match saved {
+    let mut entering = Vec::new();
+    // `saved_git` holds what the save says of the creatures, at the index each
+    // has in the GIT the module is loaded with.
+    let (git, area, saved_git) = match saved {
         Some(m) => {
             if let Some(ifo) = content_ifo(manager)
                 && !ifo.areas.contains(&m.area)
@@ -301,19 +353,47 @@ pub fn load_from_save(
             prepared_party = crate::party::prepare_saved(
                 image,
                 &mut s.gff,
-                player.position,
-                player.direction,
+                Standing {
+                    at: player.position,
+                    direction: player.direction,
+                    entering: false,
+                },
                 k2_fields,
                 &mut report,
             );
-            (Some(s.gff.clone()), Some(m.area.clone()), Some(s))
+            (Some(s.gff.clone()), Some(m.area.clone()), Some(s.gff))
         }
         None => {
             report.module_state = ModuleStateSource::Absent;
             report.notes.push(
                 "no saved state for LASTMODULE: the content GIT and entry point are used".into(),
             );
-            (None, None, None)
+            // The party enters with the player. The save says nothing of the
+            // creatures the content places, so a blank stands for each.
+            let party = crate::module::entry_point(manager).map(|entry| {
+                let mut git = Gff::new(FileType(*b"GIT "));
+                git.root.push(
+                    GitKind::Creature.list_label(),
+                    Value::List(vec![Struct::new(0); entry.creatures]),
+                );
+                prepared_party = crate::party::prepare_saved(
+                    image,
+                    &mut git,
+                    Standing {
+                        at: Some(entry.position),
+                        direction: Some(entry.direction),
+                        entering: true,
+                    },
+                    k2_fields,
+                    &mut report,
+                );
+                entering = crate::party::creature_list(&mut git)
+                    .and_then(|l| l.get(entry.creatures..))
+                    .unwrap_or_default()
+                    .to_vec();
+                git
+            });
+            (None, None, party)
         }
     };
     let scripts = git.as_ref().map_or_else(Vec::new, |g| {
@@ -321,6 +401,7 @@ pub fn load_from_save(
     });
     let overlay = Overlay {
         git,
+        entering,
         area,
         indices,
         player,
@@ -345,7 +426,13 @@ pub fn load_from_save(
     report.area.clone_from(&load_report.area);
 
     let saved_ifo = saved.and_then(|m| m.ifo.as_ref());
-    let saved_git = sanitized.as_ref().map(|s| &s.gff);
+    let saved_git = saved_git.as_ref();
+    // A companion in the player's place is named from the talk table.
+    if report.player.name == PlayerNameSource::Companion
+        && let Some(id) = world.player()
+    {
+        world.set_creature_name(id, CreatureName::from_utc(None, Some(player_struct)));
+    }
     // The module-load scripts of this world run for a loaded
     // save: `GetLoadFromSaveGame` is TRUE until the end of tick 1.
     world.objects.load_from_save = true;
@@ -360,6 +447,9 @@ pub fn load_from_save(
         player_struct,
         &mut report,
     );
+    if saved.is_none() {
+        world.saved_puppets_enter();
+    }
     k2::creatures(&mut world, saved_git, player_struct, &mut report);
     k2::count_info(image, &mut report);
     apply::player_items(&mut world, image, player_struct, &mut report);

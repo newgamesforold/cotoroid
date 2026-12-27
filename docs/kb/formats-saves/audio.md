@@ -3,10 +3,10 @@
 # Audio files: WAV and LIP
 
 Area: formats and saves
-Games: KotOR I Confirmed, KotOR II partial (LIP empty files only, WAV not checked)
-Last reviewed: 2026-12-17
+Games: KotOR I Confirmed, KotOR II partial (LIP empty files and loose MP3 files only, WAV not checked)
+Last reviewed: 2026-12-27
 
-Sound, music and voice-over are stored under the `.wav` extension, but the bytes behind that extension come in several shapes, some of which are not what the name suggests. The simulation never plays audio, yet it needs the **length** of each voice-over line: dialogue timing in the core depends on it. LIP files give the mouth shapes for a spoken line.
+Sound, music and voice-over are stored under the `.wav` extension (the patched KotOR II adds a few `.mp3` files), but the bytes behind that extension come in several shapes, some of which are not what the name suggests. The simulation never plays audio, yet it needs the **length** of each voice-over line: dialogue timing in the core depends on it. LIP files give the mouth shapes for a spoken line.
 
 How a line is played, how the mouth follows it and what happens at the end of a line are in [../scripts-dialogue/voice-and-lipsync.md](../scripts-dialogue/voice-and-lipsync.md). Where WAV and LIP resources sit in the lookup order is in [resources.md](resources.md).
 
@@ -106,12 +106,13 @@ LIP resources are stored in the game's lip-sync archives, not next to the voice 
 ## KotOR II
 
 - **WAV shapes, RIFF layout, duration rules.** Not checked. Reference engines use one WAV reader for both games, which suggests the shapes match; that is not evidence. KotOR II keeps voice-over in a different folder (`GameTraits` field `voice_dir`: `streamvoice`).
+- **Loose `.mp3` files.** With the community patch, the music folder and the voice folder hold a few files named `.mp3` beside the `.wav` files. Each is a bare MP3 stream with no RIFF, some behind an ID3v2 tag, and the tag's size field is not always followed at once by the first frame. Nearly all have no `.wav` of the same name. Conversations name them, and the patched music table names the music. Status: Confirmed that the files exist and are named; whether the original plays them, and which it takes when both types exist, is Unknown.
 - **LIP format.** Not checked on stock KotOR II files. The patched KotOR II profile ships a number of **zero-byte** LIP files in its override folder and in module and lip archives. A zero-byte LIP is not a valid LIP (it has no header). Status: Confirmed that the files exist; what the engine does with one is Unknown.
 - **Mouth playback.** Different page: [../scripts-dialogue/voice-and-lipsync.md](../scripts-dialogue/voice-and-lipsync.md).
 
 ## Edge cases
 
-- The first four bytes `FF F3 60 C4` alone mark a decoy frame. Another MP3 frame header at offset 0 is a bare MP3, not a decoy frame; no bare MP3 occurs in the checked installs.
+- The first four bytes `FF F3 60 C4` alone mark a decoy frame. Another MP3 frame header at offset 0 is a bare MP3, not a decoy frame; no bare MP3 occurs in the checked KotOR I installs; the patched KotOR II has a few, named `.mp3`.
 - An inner RIFF that is itself a stub would still report the decoy wrapper; none exists.
 - A stub with no bytes after its header is an empty file, not an MP3.
 - A RIFF size that disagrees with the file length is normal for stubs and an anomaly for anything else (none seen).
@@ -136,6 +137,7 @@ LIP resources are stored in the game's lip-sync archives, not next to the voice 
 | LIP layout: `LIP `, `V1.0`, length, count, 5-byte keyframes | Confirmed | Not checked | content structure; synthetic test `round_trip_is_byte_identical`; reference engine reone 9417f636, KotOR.js 002dfe03 |
 | LIP shapes are 0 to 15 and index the rig's own animation | Confirmed | Not checked | content structure |
 | Honest MPEG-tag voice files exist and no reference engine plays them | Confirmed | Not checked | content structure |
+| Loose `.mp3` files exist without a `.wav` of the name | Confirmed: none | Confirmed (community patch) | content structure |
 | Zero-byte LIP files exist in the patched content | Not checked | Confirmed | content structure |
 | The engine treats a zero-byte LIP as no lip track | Not checked | Unknown | — |
 | Whether any reachable line uses the honest-tag files | Unknown | Not checked | — |
@@ -152,4 +154,5 @@ LIP resources are stored in the game's lip-sync archives, not next to the voice 
 - (KotOR I) Which of the patch-added honest-tag voice files can a player reach, given that the common reference engines refuse them?
 - (KotOR II) Are the WAV shapes, the decoy frame offset and the stub size the same as in KotOR I?
 - (KotOR II) Is the LIP layout identical on stock KotOR II files, and how does the original engine treat a zero-byte one?
+- (KotOR II) Does the original play a loose `.mp3` file, and which file does it take when a `.wav` of the same name exists?
 - (KotOR II) Does KotOR II's talk table (`dialog.tlk`) also store zero for every sound length?

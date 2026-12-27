@@ -275,6 +275,8 @@ world.entities.*.sheet.hit_points
 world.entities.*.sheet.max_force_points
 world.entities.*.sheet.max_hit_points
 world.entities.*.sheet.min_one_hp
+world.entities.*.sheet.name
+world.entities.*.sheet.name.first
 world.entities.*.sheet.origin
 world.entities.*.sheet.origin::Save
 world.entities.*.sheet.origin::Template
@@ -1154,6 +1156,8 @@ world.transit.kept.*.entities.*.sheet.hit_points
 world.transit.kept.*.entities.*.sheet.max_force_points
 world.transit.kept.*.entities.*.sheet.max_hit_points
 world.transit.kept.*.entities.*.sheet.min_one_hp
+world.transit.kept.*.entities.*.sheet.name
+world.transit.kept.*.entities.*.sheet.name.first
 world.transit.kept.*.entities.*.sheet.origin
 world.transit.kept.*.entities.*.sheet.origin::Save
 world.transit.kept.*.entities.*.sheet.origin::Template

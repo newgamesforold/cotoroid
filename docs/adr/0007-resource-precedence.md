@@ -111,3 +111,14 @@ A behaviour description answers O3 for KotOR II (medium confidence, unverified i
 - **Not built.** Steam Workshop folders as extra `Override/` folders, and `swkotor2.ini`'s `[Alias]`: Cotoroid's own mod manager is the way to add mods (ADR-0054).
 - **Saves.** No change of protocol or schema.
 - **Tests.** `directory::tests::one_level_scope_reads_the_direct_subfolders_and_no_deeper`, `k2_override_is_read_one_folder_deep`, `kotor_ii_cuts_a_template_name_over_16_bytes`.
+
+## Amendment 7 (2026-12-27): loose MP3 files, and the types of a sound
+
+Resource precedence changes only by ADR (rule 9). A type is added; the order of the layers is unchanged.
+
+- **What was wrong.** KotOR II with its community patches has music and voices that exist only as `.mp3`: two tracks in `StreamMusic` and 21 voices in `StreamVoice`, each named by a conversation. The registry had no such type, so rule T3 skipped the files at the scan, and the lookup asked for WAV and BMU only. The tracks were silent, and the lines were silent and timed as if nobody had recorded them.
+- **The type.** `mp3` is registered as 25014, the number xoreos gives it. No archive holds the type; the number only keys loose files.
+- **The types of a sound** are looked up in one order, `ResourceType::AUDIO`: WAV, BMU, MP3. The first type that any layer holds is taken, so a WAV in the streams goes before an MP3 in Override. That is how WAV and BMU were looked up before, so nothing that was found resolves to another file. reone looks for the MP3 first; no name in an install we know has both and differs by it, but for one voice.
+- **Who uses it.** The frontends' sound lookup (`AudioResources::resolve`), the length of a voice in the module load and in a restore, the length of a bark, and the content check.
+- **Consequences.** The converter already took bare MPEG data and keeps it as it is (ADR-0032 decision 7). A line whose voice is found now lasts as long as the voice. A Cotoroid save of KotOR II pins the voice lengths of its conversations, so one made before this in a module that loads such a conversation no longer matches exactly and is offered to be brought forward (ADR-0031 amendment 26). A playtest recording pins what the start module's load read, so one that starts in such a module has to be made again. The load's read trace names an MP3 or BMU only when there is one: nothing changes for KotOR I.
+- **Tests.** `precedence::a_loose_mp3_is_a_resource_of_its_own_type`; `session::a_sound_is_found_as_wav_then_bmu_then_mp3` (`cotoroid-frontend`); `dialogue::a_voice_that_is_only_an_mp3_times_the_line`.

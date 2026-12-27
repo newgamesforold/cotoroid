@@ -33,13 +33,17 @@ pub fn project_dir() -> PathBuf {
         .join("godot")
 }
 
-/// `<target>/debug` of the running test binary (`<target>/debug/deps/x.exe`).
+/// `<target>/debug` of the running test binary: `<target>/debug/deps/x.exe`, or
+/// from Cargo 1.101 on `<target>/debug/build/<crate>/<hash>/out/x.exe`.
 pub fn debug_dir() -> PathBuf {
     let exe = std::env::current_exe().expect("test executable path");
     exe.ancestors()
-        .find(|dir| dir.file_name() == Some(OsStr::new("deps")))
+        .find(|dir| {
+            dir.file_name()
+                .is_some_and(|name| name == "deps" || name == "build")
+        })
         .and_then(Path::parent)
-        .expect("test binary lives in target/<profile>/deps")
+        .expect("test binary lives in target/<profile>/deps or build")
         .to_path_buf()
 }
 

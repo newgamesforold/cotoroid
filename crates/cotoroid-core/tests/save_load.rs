@@ -399,9 +399,11 @@ fn without_a_saved_module_state_the_content_objects_and_entry_are_used() {
         started.loaded.world.module_view().map(|v| v.entry),
         content.world.module_view().map(|v| v.entry)
     );
+    assert_eq!(started.report.party.spawned, 1);
     assert_eq!(
-        started.loaded.report.entities, content.report.entities,
-        "the content GIT is used"
+        started.loaded.report.entities,
+        content.report.entities + 1,
+        "the content GIT is used, and the companion comes in with the hero"
     );
 }
 

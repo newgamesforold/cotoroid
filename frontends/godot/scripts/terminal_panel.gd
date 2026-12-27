@@ -37,6 +37,8 @@ const TYPE_MAX_SECONDS := 1.0
 const TYPE_MAX_SECONDS_AWAITING := 0.33
 ## The open animation, seconds.
 const OPEN_SECONDS := 0.2
+# How much of the grid lies over the dimmed scene behind the screen.
+const BACKDROP_STRENGTH := 0.1
 ## The tags the terminal and droid scripts look for (`GetItemPossessedBy(GetFirstPC(), tag)`)
 ## and spend. Repair parts have no base item of their own: base item 56 is the droid repair
 ## kit, which heals a droid and is not what a repair conversation spends.
@@ -122,7 +124,7 @@ func setup(world: Node) -> void:
 	panel.add_child(_dim)
 	_backdrop = ColorRect.new()
 	_backdrop.material = UI.shader(UI.BACKDROP)
-	_backdrop.modulate = Color(Color.WHITE, 0.1)
+	_backdrop.material.set_shader_parameter("strength", BACKDROP_STRENGTH)
 	_fill(_backdrop)
 	panel.add_child(_backdrop)
 

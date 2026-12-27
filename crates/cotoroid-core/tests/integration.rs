@@ -197,6 +197,7 @@ pub mod room_animations;
 pub mod save_debug;
 pub mod save_load;
 pub mod save_load_props;
+pub mod save_party_entry;
 pub mod save_restore_malformed;
 pub mod save_schema;
 pub mod saved_items;

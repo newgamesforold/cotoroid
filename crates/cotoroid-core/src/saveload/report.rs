@@ -150,8 +150,38 @@ pub struct PlayerReport {
     pub pifo_differs: Option<bool>,
     /// The player's appearance row came from the save.
     pub appearance_from_save: bool,
+    /// Where the player's name came from (never the name itself).
+    pub name: PlayerNameSource,
     /// What building the sheet from the struct found.
     pub sheet: SheetReport,
+}
+
+/// Where a save start took the name of the player from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PlayerNameSource {
+    /// The save names nobody.
+    #[default]
+    None,
+    /// `FirstName` and `LastName` of the player's creature.
+    Creature,
+    /// `PT_PCNAME` of the party table (KotOR II), when the creature has none.
+    PartyTable,
+    /// A companion is in the player's place and keeps the name of their
+    /// template.
+    Companion,
+}
+
+impl PlayerNameSource {
+    /// A stable name for reports.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Creature => "creature",
+            Self::PartyTable => "party-table",
+            Self::Companion => "companion",
+        }
+    }
 }
 
 /// Global variables (decision 2, "global variables").

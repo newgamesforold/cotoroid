@@ -4,7 +4,7 @@
 
 Area: world and AI
 Games: KotOR I partial (walkmesh data Confirmed; spacing, doors, speeds and turning Provisional), KotOR II partial (spacing and doors Provisional; rate rules, phase rule and turn step Provisional; tilt, full turns and steady speeds not checked)
-Last reviewed: 2026-12-20
+Last reviewed: 2026-12-27
 
 A walking creature stays on walkable floor, keeps clear of walls and other bodies, and moves at a rate while its facing turns. This page covers how the original games use the walkmesh while running, how a route is planned round walls, creatures and closed doors, and what is known about speeds and turning. The walkmesh file layout is in [../formats-saves/models.md](../formats-saves/models.md).
 
@@ -268,4 +268,5 @@ Not checked on KotOR II: the tilt blend, a full-turn time, steady speeds, run to
 - (KotOR II) Is the kept distance observed in play?
 - (KotOR II) Do the reference speeds, the tilt blend and the full-turn times match KotOR I, and which modifiers do the two extra speed rules name?
 - (KotOR II) Does a bumped creature move only to a safe-searched point?
+- (KotOR II) Does a creature that placeables shut in on all sides set off at all when it is sent somewhere outside, and how near to them does it come?
 - (KotOR II) Do room links and door states behave at run time as in KotOR I?

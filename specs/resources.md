@@ -131,6 +131,7 @@ Notes:
 - `2045` has two names (`dft`, `dtf`) in X and J; the registry stores one canonical extension (`dft`) and accepts `dtf` on input.
 - `3005` (`bwm`) is listed by X, J and P but KotOR I walkmeshes are `wok`/`dwk`/`pwk`; keep the id registered, do not assume it occurs.
 - X additionally normalises some alias ids to a base type at index time (`ResourceManager::normalizeType`, `src/aurora/resman.cpp` L859-886: `qst2`->`qst`, `mdx2`->`mdx`, `txb2`->`txb`, and so on). KotOR I content does not use those ids; Cotoroid does **not** alias on read and keeps ids exact.
+- `mp3` is registered as `25014`, X's number for a type "only found as plain files" (`src/aurora/types.h`). It never comes from an archive. The patched KotOR II has loose files of it in `StreamMusic` and `StreamVoice`; KotOR I has none.
 - Engine-private ids in R (`0x1000` mp3, `0x1001` glsl, `0x2000` cursor) are not file ids and are not registered.
 
 ## 3. Resref rules
@@ -275,7 +276,7 @@ So one reference (X) says 10 RIMs are loaded; two (R, J) do not use them in play
 
 ### RL10. Stream directories and movies
 
-**Claim.** `streamwaves/` (voice-over), `streamsounds/` (sound effects), `streammusic/` (music) are looked up **by resref and type `wav`**, recursively through subdirectories, as loose files. `movies/` holds `.bik` files looked up by name. All are case-insensitive.
+**Claim.** `streamwaves/` (voice-over), `streamsounds/` (sound effects), `streammusic/` (music) are looked up **by resref and type `wav`** (then `bmu`, then `mp3`: ADR-0007 amendment 7), recursively through subdirectories, as loose files. `movies/` holds `.bik` files looked up by name. All are case-insensitive.
 
 **Sources.**
 - X: `kotor.cpp` L254-260: `streamsounds` (priority 100), `streamwaves` (101), `streammusic` (102), `movies` (103), all with depth `-1` (unlimited recursion). Files are ordinary resources keyed by stem and type, so a `.wav` in any subfolder is found by `(stem, wav)`; movies are found as `bik`.
