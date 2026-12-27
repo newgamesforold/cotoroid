@@ -23,8 +23,8 @@ use super::{Page, Title, look};
 use crate::area::actors::{bone, set_layers};
 use crate::area::light::{self, ACTORS, Lamps};
 use crate::area::models::{AreaModel, Asked, Models};
-use crate::area::start_loops;
 use crate::area::tiers::Tiers;
+use crate::area::{NO_ROOM, start_loops};
 use crate::menu::job::Job;
 use crate::play::from_core;
 use crate::{saved, saving, settings};
@@ -396,6 +396,7 @@ impl Backdrop {
         for (name, spot) in waiting {
             match models.ask(tree, &name) {
                 Asked::Wait => rest.push((name, spot)),
+                Asked::Never if name == NO_ROOM => {}
                 Asked::Never => log::warn!("{name} is missing behind the menu"),
                 Asked::Here(model) => self.put(tree, &model, &spot, shot.as_ref()),
             }
