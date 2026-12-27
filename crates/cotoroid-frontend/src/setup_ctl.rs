@@ -55,6 +55,10 @@ mod patches;
 /// Where the identity manifest is looked for, relative to a search root.
 const IDENTITIES_RELATIVE: [&str; 2] = ["config", "install-identities.toml"];
 
+/// The same manifest as it was when the program was built, for a program that is
+/// started where no file of it is found.
+const BUILT_IN_IDENTITIES: &str = include_str!("../../../config/install-identities.toml");
+
 /// How to start a controller.
 #[derive(Debug, Clone, Default)]
 pub struct SetupOptions {
@@ -66,7 +70,7 @@ pub struct SetupOptions {
     /// The Godot project folder, where a developer checkout's config is
     /// searched upward from.
     pub project_dir: PathBuf,
-    /// An explicit identity manifest (else searched for).
+    /// An explicit identity manifest (else searched for, else the built-in one).
     pub identities: Option<PathBuf>,
     /// The patches' own installers do not run here but under Wine (Linux):
     /// Cotoroid applies K1CP and K2CP from their downloads (ADR-0061 amendments
@@ -108,7 +112,6 @@ pub struct SetupCtl {
     drives: Vec<PathBuf>,
     manifest: IdentityManifest,
     manifest_note: String,
-    manifest_path: Option<PathBuf>,
     candidates: Vec<Candidate>,
     /// KotOR II (ADR-0064): the candidates of the last scan and the stored install.
     candidates_k2: Vec<Candidate>,
@@ -171,7 +174,7 @@ impl SetupCtl {
             Some(root) => Some(ShippedLayout::under(root)),
             None => ShippedLayout::from_env(&env),
         };
-        let (manifest, manifest_path, manifest_note) = load_manifest(&options);
+        let (manifest, manifest_note) = read_manifest(&manifest_places(&options));
         let stored = layout.as_ref().and_then(|l| read_install(l).ok().flatten());
         let stored_k2 = layout
             .as_ref()
@@ -184,7 +187,6 @@ impl SetupCtl {
             drives,
             manifest,
             manifest_note,
-            manifest_path,
             candidates: Vec::new(),
             candidates_k2: Vec::new(),
             stored_k2: Arc::new(Mutex::new(stored_k2)),
@@ -215,6 +217,18 @@ impl SetupCtl {
 
     fn stored_k2(&self) -> Option<StoredInstall> {
         lock(&self.stored_k2).clone()
+    }
+
+    /// Without an identity manifest nothing in a game folder is recognised, so what
+    /// would be stored of its edition and patches is not known.
+    fn require_manifest(&self) -> Result<(), String> {
+        if self.manifest.is_empty() {
+            return Err(format!(
+                "The game's version and patches cannot be recognised. {}",
+                self.manifest_note
+            ));
+        }
+        Ok(())
     }
 
     fn require_stored(&self) -> Result<StoredInstall, String> {
@@ -340,7 +354,7 @@ impl SetupCtl {
             "data_root": layout.map(|l| path(&l.data_root)),
             "saves_dir": layout.map(|l| path(&l.saves_parent())),
             "cache_root": layout.map(|l| path(&l.cache_root)),
-            "identities_loaded": self.manifest_path.is_some(),
+            "identities_loaded": !self.manifest.is_empty(),
             "identities_note": self.manifest_note,
             "reason": self.reason,
         })
@@ -379,7 +393,7 @@ impl SetupCtl {
     ///
     /// # Errors
     ///
-    /// Not a usable install, or the files cannot be written.
+    /// Not a usable install, no identity manifest, or the files cannot be written.
     pub fn choose(&mut self, path: &Path) -> Result<Value, String> {
         let key = normalize_path(path);
         let candidate = match self
@@ -409,8 +423,10 @@ impl SetupCtl {
     }
 
     /// Identifies `candidate` and writes the stored install for it. `k1-modded`
-    /// keeps a K1CP applied through the mod manager.
+    /// keeps a K1CP applied through the mod manager. Without an identity manifest
+    /// nothing is written.
     fn record_candidate(&mut self, candidate: &Candidate, modded: bool) -> Result<(), String> {
+        self.require_manifest()?;
         let layout = self.layout()?.clone();
         let old = self.stored();
         let mut next = StoredInstall::from_candidate(candidate, &self.manifest, modded);
@@ -595,7 +611,7 @@ impl SetupCtl {
     ///
     /// # Errors
     ///
-    /// No stored install, or it is lost and was not found again.
+    /// No stored install, no identity manifest, or it is lost and was not found again.
     pub fn rescan(&mut self) -> Result<Value, String> {
         self.layout()?;
         let s = self.require_stored()?;
@@ -942,16 +958,14 @@ fn picked_candidate(picked: &Path) -> Result<Candidate, String> {
     })
 }
 
-fn load_manifest(options: &SetupOptions) -> (IdentityManifest, Option<PathBuf>, String) {
-    let mut places: Vec<PathBuf> = Vec::new();
-    if let Some(p) = &options.identities {
-        places.push(p.clone());
-    }
+/// Where a file of the identity manifest may be, the first that is wanted first.
+fn manifest_places(options: &SetupOptions) -> Vec<PathBuf> {
     let relative = |dir: &Path| {
         IDENTITIES_RELATIVE
             .iter()
             .fold(dir.to_path_buf(), |p, s| p.join(s))
     };
+    let mut places: Vec<PathBuf> = options.identities.iter().cloned().collect();
     places.extend(options.project_dir.ancestors().map(relative));
     if let Some(exe_dir) = std::env::current_exe()
         .ok()
@@ -959,26 +973,31 @@ fn load_manifest(options: &SetupOptions) -> (IdentityManifest, Option<PathBuf>, 
     {
         places.extend(exe_dir.ancestors().take(4).map(relative));
     }
-    for p in places {
-        if p.is_file() {
-            return match IdentityManifest::load(&p) {
-                Ok(m) => (m, Some(p), String::new()),
-                Err(e) => (
-                    IdentityManifest::default(),
-                    None,
-                    format!(
-                        "The identity manifest {} could not be read: {e}",
-                        p.display()
-                    ),
-                ),
-            };
+    places
+}
+
+/// The first manifest among `places` that names something, else the built-in one,
+/// and what the player is told about a file that is of no use.
+fn read_manifest(places: &[PathBuf]) -> (IdentityManifest, String) {
+    let mut notes = Vec::new();
+    for p in places.iter().filter(|p| p.is_file()) {
+        match IdentityManifest::load(p) {
+            Ok(m) if m.is_empty() => notes.push(format!(
+                "The identity manifest {} names no version of a game.",
+                p.display()
+            )),
+            Ok(m) => return (m, notes.join(" ")),
+            Err(e) => notes.push(format!(
+                "The identity manifest {} could not be read: {e}",
+                p.display()
+            )),
         }
     }
-    (
-        IdentityManifest::default(),
-        None,
-        "No identity manifest was found; editions and K1CP versions cannot be named.".to_owned(),
-    )
+    let built_in = IdentityManifest::parse(BUILT_IN_IDENTITIES).unwrap_or_else(|e| {
+        notes.push(format!("The built-in identity manifest is malformed: {e}"));
+        IdentityManifest::default()
+    });
+    (built_in, notes.join(" "))
 }
 
 /// The suggested candidate: K1CP in the folder, then the newest K1CP, then
@@ -1422,6 +1441,34 @@ pub(super) mod tests {
                 Vec::new(),
             )
         }
+    }
+
+    #[test]
+    fn the_identity_manifest_is_found_wherever_the_program_is_started() {
+        let shipped = IdentityManifest::parse(BUILT_IN_IDENTITIES).unwrap();
+        assert!(!shipped.is_empty());
+        // No file of it anywhere: the built-in one, and nothing to tell.
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.toml");
+        let found = read_manifest(std::slice::from_ref(&missing));
+        assert_eq!(found, (shipped.clone(), String::new()));
+        // A file that cannot be read does not hide the built-in one, and is named.
+        let broken = dir.path().join("broken.toml");
+        fs::write(&broken, "[[edition]]\nname = 3").unwrap();
+        let (manifest, note) = read_manifest(&[missing, broken.clone()]);
+        assert_eq!(manifest, shipped);
+        assert!(note.contains("broken.toml"), "{note}");
+        // Nor does one with nothing in it.
+        let empty = dir.path().join("empty.toml");
+        fs::write(&empty, "").unwrap();
+        let (manifest, note) = read_manifest(&[empty]);
+        assert_eq!(manifest, shipped);
+        assert!(note.contains("empty.toml"), "{note}");
+        // A file that can be read comes before it.
+        let own = dir.path().join("own.toml");
+        fs::write(&own, "[[edition]]\nname = \"mine\"").unwrap();
+        let (manifest, _) = read_manifest(&[broken, own]);
+        assert_eq!(manifest.editions[0].name, "mine");
     }
 
     #[test]

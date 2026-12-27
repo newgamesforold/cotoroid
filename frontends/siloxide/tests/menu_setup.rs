@@ -5,6 +5,7 @@
 mod common;
 
 use common::install::Install;
+use cotoroid_siloxide::menu::setup;
 use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::options::Options;
 use siloxide::app::Request;
@@ -81,6 +82,17 @@ fn describes_the_game(robot: &mut Robot) -> Checked {
     robot.click("Copy report")?.expect("Report copied.")?;
     let report = robot.game().system().clipboard().text();
     assert!(report.is_some_and(|text| !text.is_empty()));
+    Ok(())
+}
+
+/// Tests run in the folder of this frontend, from which no file with the known versions of the games is found.
+#[test]
+fn versions_of_the_game_are_known_wherever_the_program_is_started() -> Checked {
+    let install = Install::new()?;
+    let mut robot = robot(&install)?;
+    let known = setup::with(robot.tree(), |setup| setup.requirements());
+    assert_eq!(known["identities_loaded"], true, "{known}");
+    assert_eq!(known["identities_note"], "", "{known}");
     Ok(())
 }
 

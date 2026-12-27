@@ -281,7 +281,7 @@ impl SetupCtl {
     ///
     /// KotOR II is off, the folder is not a usable KotOR II install, or it is
     /// partly patched (the message is `k2_patch_problem()`'s; nothing is
-    /// stored), or the files cannot be written.
+    /// stored), there is no identity manifest, or the files cannot be written.
     pub fn choose_k2(&mut self, path: &Path) -> Result<Value, String> {
         self.require_k2()?;
         let key = normalize_path(path);
@@ -294,6 +294,7 @@ impl SetupCtl {
             None => picked_candidate_k2(path)?,
         };
         check_k2(&candidate.path)?;
+        self.require_manifest()?;
         let id = identify_game(GameId::K2, &candidate.path, &self.manifest);
         if let Some(problem) = id.k2_patch_problem() {
             return Err(problem);

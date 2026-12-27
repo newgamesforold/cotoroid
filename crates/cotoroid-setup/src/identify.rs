@@ -149,6 +149,13 @@ impl IdentityManifest {
         Self::parse(&fs::read_to_string(path)?)
     }
 
+    /// Whether it names nothing that a game folder can be recognised by. What
+    /// is identified against it says nothing about the folder.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.editions.is_empty() && self.k1cp.is_empty() && self.patches.is_empty()
+    }
+
     /// The K1CP download whose `changes.ini` hashes to `sha256` (any case).
     #[must_use]
     pub fn identify_archive(&self, sha256: &str) -> Option<&K1cpArchive> {

@@ -253,6 +253,16 @@ impl SetupCtl {
         }
     }
 
+    /// `stored` brought up to date with what was identified in its folder, or
+    /// `None` when there is nothing to store. Without an identity manifest every
+    /// patch looks as if it were gone, so what is stored stays.
+    fn rechecked(&self, stored: &StoredInstall, id: &Identity) -> Option<StoredInstall> {
+        if self.manifest.is_empty() || id.k2_patch_problem().is_some() {
+            return None;
+        }
+        stored.recheck(id)
+    }
+
     /// Writes `next` as the stored install of its game. The active game stays:
     /// a KotOR I record would otherwise make KotOR I's profile the active one.
     fn record(&mut self, next: StoredInstall, active: ProfileId) -> Result<(), String> {
@@ -297,11 +307,7 @@ impl SetupCtl {
         let mut rebuild = false;
         let mut unbuilt = false;
         if let Some(stored) = recorded {
-            let next = if problem.is_none() {
-                stored.recheck(&id)
-            } else {
-                None
-            };
+            let next = self.rechecked(&stored, &id);
             rebuild = next.as_ref().unwrap_or(&stored).rebuild;
             if let Some(next) = next {
                 self.record(next, cfg.content_profile)?;
@@ -361,11 +367,7 @@ impl SetupCtl {
             }),
             // Without identities nothing in the folder can be recognised, and
             // an installed patch would be recommended again.
-            None if self.manifest_path.is_none()
-                && self.manifest == IdentityManifest::default() =>
-            {
-                None
-            }
+            None if self.manifest.is_empty() => None,
             None => pick_notice(&now, self.options.patch_archives, &|k| {
                 memo.dismissed.contains(k)
             }),
@@ -427,6 +429,7 @@ impl SetupCtl {
             // A KotOR I record would make it the active game.
             .filter(|_| game == GameId::K2 || cfg.game == GameId::K1)
             .ok_or_else(|| format!("no {} install has been chosen yet", game.title()))?;
+        self.require_manifest()?;
         let id = identify_game(game, &stored.root, &self.manifest);
         if folder_state(patch, &id).is_present() {
             return Err(format!("{title} is already in your game folder"));
@@ -597,9 +600,7 @@ impl SetupCtl {
             let problem = (game == GameId::K2)
                 .then(|| id.k2_patch_problem())
                 .flatten();
-            if problem.is_none()
-                && let Some(next) = s.recheck(&id)
-            {
+            if let Some(next) = self.rechecked(&s, &id) {
                 // KotOR I stays the active game while the first run lasts,
                 // and keeps the profile it is configured with (a KotOR II
                 // added later must not turn `k1-modded` into `k1-patched`).
@@ -676,7 +677,7 @@ impl SetupCtl {
 mod tests {
     use super::*;
     use crate::setup_ctl::tests::make_install;
-    use cotoroid_setup::identify::{K2CP, PatchEntry, TSLRCM, make_identity_entry};
+    use cotoroid_setup::identify::{K1cpEntry, K2CP, PatchEntry, TSLRCM, make_identity_entry};
     use cotoroid_setup::registry::FakeRegistry;
     use std::fs;
 
@@ -850,6 +851,57 @@ mod tests {
             (&s["game"], &s["notice"]["patch"]),
             (&json!("k1"), &json!("k1cp"))
         );
+    }
+
+    #[test]
+    fn without_an_identity_manifest_the_stored_patches_stay_as_they_are() {
+        let mut fx = Fx::new();
+        fs::write(fx.game("k1").join("override/c.mdl"), b"k1cp").unwrap();
+        fx.manifest.k1cp.push(K1cpEntry {
+            game: GameId::K1,
+            version: "1.10.0".to_owned(),
+            hotfix: Some("1.10.1".to_owned()),
+            files: make_identity_entry(&fx.game("k1"), &["override/c.mdl"]),
+        });
+        fx.install_tslrcm();
+        let mut ctl = fx.ctl();
+        ctl.choose(&fx.game("k1")).unwrap();
+        ctl.choose_k2(&fx.game("k2")).unwrap();
+        for (game, profile) in [("k1", "k1-patched"), ("k2", "k2-patched")] {
+            fx.write_cache(&ctl, profile);
+            ctl.built(game).unwrap();
+        }
+        let layout = ctl.layout().unwrap().clone();
+        let files = [
+            layout.install_file_for(GameId::K1),
+            layout.install_file_for(GameId::K2),
+            layout.paths_file(),
+        ];
+        let read = || files.clone().map(|f| fs::read_to_string(f).unwrap());
+
+        for game in ["k1", "k2"] {
+            ctl.switch_game(game).unwrap();
+            let before = read();
+            let mut blind = fx.ctl();
+            blind.manifest = IdentityManifest::default();
+            // The title asks for no patch and no build.
+            let s = blind.patch_status().unwrap();
+            assert_eq!(s["rebuild"], false, "{s}");
+            assert!(s["notice"].is_null(), "{s}");
+            blind.setup_patches().unwrap();
+            // What would have to store a status says why it does not.
+            for refused in [
+                blind.rescan().unwrap_err(),
+                blind.choose(&fx.game("k1")).unwrap_err(),
+                blind.choose_k2(&fx.game("k2")).unwrap_err(),
+            ] {
+                assert!(refused.contains("cannot be recognised"), "{refused}");
+            }
+            assert_eq!(read(), before);
+        }
+        // With it, nothing has changed either.
+        let s = fx.ctl().patch_status().unwrap();
+        assert_eq!(s["rebuild"], false, "{s}");
     }
 
     #[test]
