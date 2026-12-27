@@ -9,7 +9,7 @@ use std::task::Poll;
 use siloxide::app::{Answer, System};
 use siloxide::prelude::*;
 
-use super::first_run::archives;
+use super::first_run::ask_for_files;
 use super::setup::model::{Notice, PatchStatus, Progress};
 use super::setup::words::Line;
 use super::setup::{self, work};
@@ -23,7 +23,7 @@ const WIDTH: f32 = 40.0 * SIZE;
 struct State {
     note: Option<Line>,
     files: Vec<PathBuf>,
-    asked: Option<Answer<Option<PathBuf>>>,
+    asked: Option<Answer<Vec<PathBuf>>>,
 }
 
 fn state<R>(tree: &mut Tree, act: impl FnOnce(&mut State) -> R) -> R {
@@ -244,14 +244,11 @@ fn status_is_silent(tree: &Tree) -> bool {
 }
 
 fn ask(tree: &mut Tree, title: &str) {
-    let dialog = archives(title);
-    let answer = tree
-        .resource_mut::<System>()
-        .map(|system| system.pick_file(&dialog));
+    let answer = ask_for_files(tree, title, take);
     state(tree, |state| state.asked = answer);
 }
 
-/// Take the file that the player chose, once there is one.
+/// Take the files that the player chose, once there are any.
 pub fn process(tree: &mut Tree) {
     let Some(state) = tree.resource_mut::<State>() else {
         return;
@@ -260,8 +257,14 @@ pub fn process(tree: &mut Tree) {
         return;
     };
     state.asked = None;
-    state.files.extend(answer);
-    let count = state.files.len();
+    take(tree, answer);
+}
+
+fn take(tree: &mut Tree, answer: Vec<PathBuf>) {
+    let count = state(tree, |state| {
+        state.files.extend(answer);
+        state.files.len()
+    });
     let title = status(tree).notice.unwrap_or_default().title;
     match count {
         0 => {}

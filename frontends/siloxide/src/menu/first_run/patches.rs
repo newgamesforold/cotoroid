@@ -8,6 +8,7 @@ use std::task::Poll;
 
 use siloxide::app::{Answer, FileDialog, System};
 use siloxide::prelude::*;
+use siloxide::ui::file_chooser;
 
 use super::pages::{first, frame, go_button, item, lines};
 use super::{FirstRun, Step, browse_to, change, copy, go, next, say, second, small};
@@ -15,17 +16,43 @@ use crate::menu::setup::model::{self, Patch, PatchedGame, Patches, Progress};
 use crate::menu::setup::{self, words, work};
 use crate::ui::theme::{DIM, ERROR, GOOD, SIZE, WARN};
 
+/// The files that a patch is downloaded as.
+const ARCHIVES: [&str; 3] = ["zip", "7z", "rar"];
 /// How often the folders are looked at, in seconds.
 const AGAIN: f32 = 3.0;
 
-/// A file that the player is asked for.
+/// Files that the player is asked for.
 #[derive(Debug)]
-pub struct Asked(Answer<Option<PathBuf>>);
+pub struct Asked(Answer<Vec<PathBuf>>);
+
+/// Ask for one or more files: in the system's window, or in one that a gamepad can use for those who hold one. That one calls
+/// `then` with the files.
+pub fn ask_for_files(
+    tree: &mut Tree,
+    title: &str,
+    then: fn(&mut Tree, Vec<PathBuf>),
+) -> Option<Answer<Vec<PathBuf>>> {
+    let dialog = archives(title);
+    let input = tree.resource::<Input>();
+    if input.is_some_and(|input| input.last_used().is_pad()) {
+        let chooser = file_chooser(&dialog.title).kind("Archives", &ARCHIVES);
+        let chooser = match dialog.folder {
+            Some(folder) => chooser.folder(folder),
+            None => chooser,
+        };
+        chooser
+            .many()
+            .on_choose(move |tree, _, files| then(tree, files.to_vec()))
+            .open(tree);
+        return None;
+    }
+    let system = tree.resource_mut::<System>()?;
+    Some(system.pick_files(&dialog))
+}
 
 /// The kinds of files that a patch is downloaded as.
-#[must_use]
-pub fn archives(title: &str) -> FileDialog {
-    let kinds = ["zip", "7z", "rar"].map(str::to_owned).to_vec();
+fn archives(title: &str) -> FileDialog {
+    let kinds = ARCHIVES.map(str::to_owned).to_vec();
     FileDialog {
         title: format!("Choose the {title} download"),
         folder: downloads(),
@@ -86,20 +113,17 @@ pub fn process(tree: &mut Tree, delta: f32) {
 }
 
 fn ask_for_file(tree: &mut Tree, patch: (String, String)) {
-    let dialog = archives(&patch.1);
-    let Some(answer) = tree
-        .resource_mut::<System>()
-        .map(|system| system.pick_file(&dialog))
-    else {
-        return;
-    };
+    let title = patch.1.clone();
     if let Some(run) = tree.resource_mut::<FirstRun>() {
         run.patch = patch;
-        run.asked = Some(Asked(answer));
+    }
+    let answer = ask_for_files(tree, &title, take);
+    if let Some(run) = tree.resource_mut::<FirstRun>() {
+        run.asked = answer.map(Asked);
     }
 }
 
-fn take(tree: &mut Tree, answer: Option<PathBuf>) {
+fn take(tree: &mut Tree, answer: Vec<PathBuf>) {
     let Some(run) = tree.resource_mut::<FirstRun>() else {
         return;
     };
@@ -107,7 +131,7 @@ fn take(tree: &mut Tree, answer: Option<PathBuf>) {
     let (count, title) = (run.downloads.len(), run.patch.1.clone());
     match count {
         0 => {}
-        // The system lets the player choose one file at a time, and a hotfix has to go in together with its patch.
+        // A hotfix has to go in together with its patch, which not everybody knows.
         1 => ask_for_hotfix(tree, &title, apply, |tree| {
             let patch = tree.resource::<FirstRun>().map(|run| run.patch.clone());
             ask_for_file(tree, patch.unwrap_or_default());

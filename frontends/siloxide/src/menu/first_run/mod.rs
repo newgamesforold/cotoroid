@@ -11,7 +11,7 @@ mod pages;
 mod patches;
 mod saves;
 
-pub use patches::{archives, ask_for_hotfix};
+pub use patches::{ask_for_files, ask_for_hotfix};
 
 use std::collections::BTreeSet;
 

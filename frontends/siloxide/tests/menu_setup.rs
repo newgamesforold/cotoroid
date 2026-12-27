@@ -75,6 +75,74 @@ fn a_new_player_is_led_to_the_title() -> Checked {
     describes_the_game(&mut robot)
 }
 
+/// A new player at the page of the patches. Their downloads can only be added where installers do not run.
+#[cfg(target_os = "linux")]
+fn at_the_patches(install: &Install) -> Result<Robot, BoxError> {
+    let mut robot = robot(install)?;
+    robot
+        .click("Find my game")?
+        .expect("Choose folder...")?
+        .wait(0.3)?;
+    let game = install.folder().join("game");
+    robot.game().system().answer_path(&game);
+    robot.click("Choose folder...")?.expect("Suggested")?;
+    robot.click(&format!("Use {}", game.display()))?;
+    robot
+        .expect("KotOR II (experimental)")?
+        .click("Continue")?
+        .expect("Community patches")?;
+    Ok(robot)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_patch_and_its_hotfix_can_be_chosen_together() -> Checked {
+    let install = Install::new()?;
+    let files = ["patch.zip", "hotfix.zip"].map(|name| install.folder().join(name));
+    for file in &files {
+        std::fs::write(file, "no archive")?;
+    }
+    let mut robot = at_the_patches(&install)?;
+    // One file alone may lack its hotfix.
+    robot.game().system().answer_files([&files[0]]);
+    robot.click("Add the download")?.expect("Add the hotfix")?;
+    robot.click("Cancel")?.expect_gone("Add the hotfix")?;
+    robot.game().system().answer_files(&files);
+    robot
+        .click("Add the download")?
+        .expect("Community patches")?;
+    robot.wait(0.5)?.expect_gone("Add the hotfix")?;
+    // These are no archives, which is said.
+    robot.expect("#note")?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_gamepad_chooses_a_download_in_a_window_of_the_game() -> Checked {
+    use siloxide::input::{PadButton, PadId};
+    let install = Install::new()?;
+    let mut robot = at_the_patches(&install)?;
+    // The button is chosen with the keys, and pressed on the gamepad.
+    robot.wait(0.3)?;
+    let add = robot.node("Add the download")?;
+    robot.tree().grab_focus(add);
+    for pressed in [true, false] {
+        robot.game().event(InputEvent::PadButton {
+            pad: PadId(0),
+            button: PadButton::South,
+            pressed,
+        });
+        robot.frame()?.frame()?;
+    }
+    robot.expect("Choose the K1CP download")?;
+    let system = robot.game().system();
+    let is_window = |request: &Request| matches!(request, Request::PickFiles(_));
+    assert!(!system.requests().iter().any(is_window));
+    picture(&mut robot, "setup_chooser.png")?;
+    Ok(())
+}
+
 /// The page in the settings about the game that was just set up.
 fn describes_the_game(robot: &mut Robot) -> Checked {
     robot.click("Settings")?.click("Game files")?;
