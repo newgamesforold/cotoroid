@@ -2281,7 +2281,7 @@ func _process(delta: float) -> void:
 	var traps_on: bool = loaded and not world.input_suspended() and not _screen_over_world() and not world.camera_is_content()
 	_traps.update(delta, traps_on, camera, _hovered < 0)
 	fs = FRAME_SECTIONS.lap(&"m.traps", fs)
-	var bars_on: bool = loaded and not world.input_suspended() and not _screen_over_world() and bool(SETTINGS.get_value(SETTINGS.ENEMY_HP_BARS))
+	var bars_on: bool = loaded and not world.input_suspended() and not _screen_over_world()
 	_hp_bars.update(world, camera, _nodes, _hovered, bars_on, Callable(self, "_camera_sees"))
 	fs = FRAME_SECTIONS.lap(&"m.hp_bars", fs)
 	if _mini_map != null:

@@ -7,7 +7,7 @@
 # the creature's posed meshes (its head) each frame. A bar is left out when a wall or a door
 # hides both the head and the middle of the creature from the camera: being drawn in screen
 # space, it would otherwise show through them. Presentation only: nothing here decides an
-# outcome, and the setting "display/enemy_hp_bars" turns it off.
+# outcome. The bars are always on: they are not a setting.
 extends RefCounted
 
 const UI := preload("res://scripts/ui_kit.gd")
