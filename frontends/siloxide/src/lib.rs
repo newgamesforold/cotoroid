@@ -26,6 +26,9 @@ use menu::Program;
 use options::Options;
 use play::Play;
 
+/// The game's icon, which both frontends share.
+const ICON: &[u8] = include_bytes!("../../godot/brand/icon.png");
+
 /// The window that the game has at first.
 #[must_use]
 pub fn config() -> Config {
@@ -37,12 +40,14 @@ pub fn config() -> Config {
     }
 }
 
-/// The same with a window. Prepared shaders are kept in a file: a graphics driver may forget its own with every new version
-/// of the program, and to make them all again takes many seconds.
+/// The same with a window, which shows the game's icon in its title bar and in the task bar. Prepared shaders are kept in a
+/// file: a graphics driver may forget its own with every new version of the program, and to make them all again takes many
+/// seconds.
 #[must_use]
 pub fn windowed() -> Config {
     let folders = siloxide::app::Folders::of_user(&config().title);
     Config {
+        icon: siloxide::app::read_png(ICON).ok(),
         pipeline_cache: folders.map(|folders| folders.cache.join("shaders.bin")),
         ..config()
     }
@@ -152,5 +157,18 @@ mod tests {
         let folders = siloxide::app::Folders::of_user("Cotoroid");
         let wanted = folders.map(|folders| folders.cache.join("shaders.bin"));
         assert_eq!(windowed().pipeline_cache, wanted);
+    }
+
+    #[test]
+    fn a_window_has_the_icon_of_the_game() {
+        let icon = windowed().icon.expect("the icon can be read");
+        assert_eq!((icon.width, icon.height), (256, 256));
+        assert!(
+            icon.rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] == 255)
+        );
     }
 }
