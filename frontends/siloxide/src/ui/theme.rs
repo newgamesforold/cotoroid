@@ -299,6 +299,8 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
     theme.set("SmallError", words(0.85, ERROR));
     theme.set("SmallGold", words(0.85, GOLD));
     theme.set("SettingHelp", words(0.85, DIM));
+    theme.set("SettingHeading", words(1.0, CYAN).font(medium));
+    theme.set("SettingSection", words(1.15, CYAN).font(medium));
     theme.set("SettingWarning", words(0.85, WARN));
     theme.set(
         "TitleLogo",

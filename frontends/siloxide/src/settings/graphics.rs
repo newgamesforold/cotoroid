@@ -52,17 +52,19 @@ const BRIGHTNESS: f32 = 57.0;
 /// Add these settings to the list.
 pub fn add(list: SettingsList) -> SettingsList {
     let list = list.section("graphics", "Graphics");
-    let list = picture(looks(list));
-    PRESETS
-        .iter()
-        .fold(window(list), |list, (title, keys, probes)| {
+    let list = looks(list.heading("What there is to see"));
+    let list = picture(list.heading("The picture"));
+    PRESETS.iter().fold(
+        window(list.heading("Window and speed")),
+        |list, (title, keys, probes)| {
             let keys = IN_PRESETS.iter().zip(keys);
             let mut values: Vec<_> = keys
                 .map(|(name, key)| (*name, SettingValue::from(*key)))
                 .collect();
             values.push((PROBES, (*probes).into()));
             list.preset("graphics", title, &values)
-        })
+        },
+    )
 }
 
 /// What is there to be seen. Whoever draws it asks for these.
