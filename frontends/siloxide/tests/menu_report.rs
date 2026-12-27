@@ -135,3 +135,38 @@ fn a_marked_picture_and_a_save_are_written() -> Checked {
     robot.click("Done")?.click("Resume")?;
     Ok(())
 }
+
+/// The name and the bars of the player belong to what was seen, so a report shows them too.
+#[test]
+fn the_picture_shows_what_the_window_did() -> Checked {
+    let install = Install::of(Content::hall()?)?;
+    let mut robot = install.robot()?;
+    robot.click("New Game")?;
+    robot.wait_until("the game", |robot| {
+        let tree = robot.tree();
+        tree.resource::<Play>().is_some() && !loading::is_covering(tree)
+    })?;
+    let name = robot.wait(0.5)?.node("Unnamed")?;
+    let name = robot.tree().rect(name).ok_or("it has no place")?;
+    let seen = robot.game().picture()?;
+    robot.press("Escape")?.click("Report a problem")?;
+    robot.click("Attach a screenshot")?.click("#export")?;
+    robot.expect("Copy the details")?;
+    let written = files(install.folder().join("private"))?;
+    let shot = written
+        .iter()
+        .find(|file| file.extension().is_some_and(|kind| kind == "png"));
+    let shot = siloxide::app::read_png(&fs::read(shot.ok_or("no picture")?)?)?;
+    assert_eq!([shot.width, shot.height], [seen.width, seen.height]);
+    let (mut same, mut all) = (0, 0);
+    let pixels = seen.rgba.as_chunks::<4>().0.iter();
+    for (place, pair) in pixels.zip(shot.rgba.as_chunks::<4>().0).enumerate() {
+        let (x, y) = (place as u32 % seen.width, place as u32 / seen.width);
+        if name.contains(Vec2::new(x as f32, y as f32)) {
+            let is_close = pair.0.iter().zip(pair.1).all(|(a, b)| a.abs_diff(*b) < 12);
+            (same, all) = (same + usize::from(is_close), all + 1);
+        }
+    }
+    assert!(all > 0 && same * 10 > all * 9, "{same} of {all}");
+    Ok(())
+}

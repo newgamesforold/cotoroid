@@ -179,6 +179,9 @@ pub fn open(tree: &mut Tree, page: Option<Page>) {
         screens.page = page;
         screens.message.clear();
     }
+    if page.is_none() {
+        report::look_away(tree);
+    }
     if page == Some(Page::Inventory) {
         inventory::begin(tree);
     }
@@ -338,6 +341,8 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
 struct Interface {
     /// What the settings said when they were last looked at.
     chosen: Option<choices::Choices>,
+    /// The menu opens in this frame, after the picture for a report was taken in the one before.
+    pauses: bool,
 }
 
 impl Interface {
@@ -395,17 +400,15 @@ impl Behavior for Interface {
         if page.is_some() && !matches!(shown, Shown::Page(_) | Shown::Loading) {
             open(tree, None);
         }
+        let may_pause = matches!(shown, Shown::World | Shown::Minigame);
+        if std::mem::take(&mut self.pauses) && may_pause {
+            open(tree, Some(Page::Pause));
+            return;
+        }
         let Some(input) = tree.resource::<Input>() else {
             return;
         };
         let closes = input.actions.pressed("close_panel");
-        // The actions hear of a key even when it was a letter for a field.
-        let is_typing = tree
-            .focused()
-            .is_some_and(|focused| tree.get::<LineEdit>(focused).is_some());
-        if is_typing && !closes {
-            return;
-        }
         let opened = KEYS
             .iter()
             .find(|(key, _)| input.actions.pressed(key))
@@ -430,7 +433,10 @@ impl Behavior for Interface {
             Shown::Page(Page::Inventory) if tabs != 0 => inventory::step_tab(tree, tabs),
             // What was to be used on someone is put down first.
             Shown::World if closes && hud::fight::disarm(tree) => {}
-            Shown::World | Shown::Minigame if closes => open(tree, Some(Page::Pause)),
+            Shown::World | Shown::Minigame if closes => {
+                report::look(tree);
+                self.pauses = true;
+            }
             Shown::World if opened == Some(Page::Map) => {
                 map::visit(tree);
             }

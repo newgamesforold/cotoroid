@@ -9,7 +9,7 @@ use cotoroid_frontend::issue_report::{self as reports, Words};
 use cotoroid_frontend::play_clock::unix_seconds_now;
 use cotoroid_frontend::session::SessionError;
 use cotoroid_resources::{ProfileId, ResolvedConfig};
-use siloxide::app::{Folders, encode_png};
+use siloxide::app::{Computer, Folders, encode_png};
 use siloxide::gpu::{Gpu, Image};
 use siloxide::prelude::*;
 
@@ -121,7 +121,14 @@ fn of_game(play: &Play) -> Vec<(String, String)> {
 }
 
 fn of_computer(tree: &Tree) -> Vec<(String, String)> {
-    let mut lines = vec![line("OS", system()), line("CPU", processor())];
+    let own = Computer::read();
+    let mut lines = vec![
+        line("OS", or(&own.system, &own.version, std::env::consts::OS)),
+        line("Kernel", &own.kernel),
+        line("CPU", or(&own.processor, "", std::env::consts::ARCH)),
+        line("Threads", own.cores),
+        line("Memory", format!("{} GiB", (own.memory + (1 << 29)) >> 30)),
+    ];
     if let Some(gpu) = tree.resource::<Gpu>() {
         let adapter = gpu.adapter();
         let [major, minor] = adapter.vulkan;
@@ -136,24 +143,11 @@ fn of_computer(tree: &Tree) -> Vec<(String, String)> {
     lines
 }
 
-/// The value of the first line of a file that begins with `name`.
-fn value_in(path: &str, name: &str, separator: char) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let mut lines = text.lines().filter_map(|line| line.split_once(separator));
-    let (_, value) = lines.find(|(found, _)| found.trim() == name)?;
-    Some(value.trim().trim_matches('"').to_owned())
-}
-
-/// The name of the system, with its version where that can be read.
-fn system() -> String {
-    value_in("/etc/os-release", "PRETTY_NAME", '=')
-        .unwrap_or_else(|| std::env::consts::OS.to_owned())
-}
-
-fn processor() -> String {
-    value_in("/proc/cpuinfo", "model name", ':')
-        .or_else(|| std::env::var("PROCESSOR_IDENTIFIER").ok())
-        .unwrap_or_else(|| std::env::consts::ARCH.to_owned())
+/// What the system said, or something that is always known.
+fn or(name: &str, version: &str, otherwise: &str) -> String {
+    let said = format!("{name} {version}");
+    let said = said.trim();
+    if said.is_empty() { otherwise } else { said }.to_owned()
 }
 
 /// The last lines of the log, without anything that tells who the player is.

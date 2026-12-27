@@ -8,7 +8,7 @@ mod marking;
 mod writing;
 
 use cotoroid_frontend::issue_report::{KINDS, TITLE_MAX, WHAT_MAX, Words};
-use siloxide::app::System;
+use siloxide::app::{PendingPicture, System};
 use siloxide::canvas::TextureId;
 use siloxide::gpu::Image;
 use siloxide::prelude::*;
@@ -40,7 +40,7 @@ struct Report {
     words: Words,
     with_save: bool,
     with_shot: bool,
-    /// The world as it was when the report was begun.
+    /// What was seen before the menu was opened.
     shot: Option<Shot>,
     marks: Vec<Mark>,
     /// Draw lines instead of rings.
@@ -64,9 +64,48 @@ fn get<R: Default>(tree: &Tree, read: impl FnOnce(&Report) -> R) -> R {
     tree.resource::<Report>().map(read).unwrap_or_default()
 }
 
+/// What the window showed when the menu was about to cover it. A resource of the tree while the menu is open.
+#[derive(Debug)]
+struct Before {
+    picture: PendingPicture,
+    image: Option<Image>,
+}
+
+/// Keep what the window shows at the end of this frame, for a report that may follow. Whatever is to cover it must wait for
+/// the next frame.
+pub fn look(tree: &mut Tree) {
+    let picture = tree.resource_mut::<Window>().map(Window::take_picture);
+    if let Some(picture) = picture {
+        tree.insert_resource(Before {
+            picture,
+            image: None,
+        });
+    }
+}
+
+/// The menu is closed, so nobody will ask any more what was before it.
+pub fn look_away(tree: &mut Tree) {
+    tree.remove_resource::<Before>();
+}
+
+/// What the window showed before the menu, or only the world if that is not known.
+fn before(tree: &mut Tree) -> Option<Image> {
+    if let Some(before) = tree.resource_mut::<Before>() {
+        match before.picture.poll() {
+            Some(Ok(image)) => before.image = Some(image),
+            Some(Err(error)) => log::warn!("there is no picture of the window: {error}"),
+            None => {}
+        }
+        if before.image.is_some() {
+            return before.image.clone();
+        }
+    }
+    crate::saving::shot(tree)
+}
+
 /// Begin a new report about this moment.
 pub fn open(tree: &mut Tree) {
-    let image = crate::saving::shot(tree);
+    let image = before(tree);
     let shot = image.map(|image| {
         let texture = marking::upload(tree, &image)
             .inspect_err(|error| log::warn!("the picture cannot be shown: {error}"));
