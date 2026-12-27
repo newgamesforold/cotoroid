@@ -129,12 +129,14 @@ fn hold(tree: &mut Tree, action: &str, is_down: bool, shift: bool) {
         return;
     };
     let bindings = input.actions.bindings(action).iter();
-    let found = bindings
-        .copied()
-        .find_map(|Binding { trigger, modifiers }| match trigger {
+    let found = bindings.copied().find_map(
+        |Binding {
+             trigger, modifiers, ..
+         }| match trigger {
             Trigger::Key(key) | Trigger::Letter(key) => Some((key, modifiers)),
             _ => None,
-        });
+        },
+    );
     let Some((key, mut modifiers)) = found else {
         return;
     };

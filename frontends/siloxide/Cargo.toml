@@ -20,7 +20,7 @@ path = "src/main.rs"
 
 [dependencies]
 # Always one commit, so that a build means the same thing on every computer.
-siloxide = { git = "https://github.com/newgamesforold/Siloxide", rev = "b6ac860461163d953f95799ba261650640655959" }
+siloxide = { git = "https://github.com/newgamesforold/Siloxide", rev = "45cb43b3aef77bd647e62683822321fdd4332470" }
 cotoroid-assets = { path = "../../crates/cotoroid-assets" }
 cotoroid-core = { path = "../../crates/cotoroid-core" }
 cotoroid-formats = { path = "../../crates/cotoroid-formats" }

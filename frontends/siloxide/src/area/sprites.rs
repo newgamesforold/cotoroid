@@ -618,25 +618,13 @@ pub fn attach(tree: &mut Tree, node: NodeId, model: &AreaModel, layers: u32) {
                     attached.nodes.push(light_fire(tree, bone, &fire));
                 }
                 let instance = plain(quad, sprite.id, largest(emitter));
-                tree.insert(
-                    bone,
-                    Particles3d {
-                        particles,
-                        instance,
-                    },
-                );
+                tree.insert(bone, Particles3d::new(particles, instance));
                 attached.bursts.extend(bursts.then_some(bone));
             }
             What::Band { sprite, emitter } => {
                 let particles = Particles::new(emitter.clone());
                 let instance = plain(quad, sprite.id, 0.0);
-                tree.insert(
-                    bone,
-                    Particles3d {
-                        particles,
-                        instance,
-                    },
-                );
+                tree.insert(bone, Particles3d::new(particles, instance));
                 tree.insert(
                     bone,
                     Band3d {
@@ -698,13 +686,7 @@ pub fn attach(tree: &mut Tree, node: NodeId, model: &AreaModel, layers: u32) {
                 let mut particles = Particles::new(emitter.clone());
                 particles.set_emitting(*is_on && !bursts);
                 let instance = plain(*mesh, *material, 1.0);
-                tree.insert(
-                    bone,
-                    Particles3d {
-                        particles,
-                        instance,
-                    },
-                );
+                tree.insert(bone, Particles3d::new(particles, instance));
                 attached.bursts.extend(bursts.then_some(bone));
             }
         }
