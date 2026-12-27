@@ -925,6 +925,9 @@ func _run_probes(lighting: Node3D) -> void:
 	_check_probe_combine(PROBES)
 	_check_probe_directional(PROBES)
 	_check(probes.stats.misses >= 1, "a miss is counted")
+	_check(lighting.under_roof(left.position + Vector3.DOWN * 3.0), "a room's surface overhead is a roof")
+	_check(not lighting.under_roof(left.position) and not lighting.under_roof(off.position), "on it, and beside it, is open sky")
+	await _check_sun_stops_at_a_roof(lighting, left)
 	# Off: the probes are freed (a classic switch, or --lighting-probes=0).
 	lighting.set_mode("classic")
 	await get_tree().process_frame
@@ -933,6 +936,39 @@ func _run_probes(lighting: Node3D) -> void:
 	for a in [left, right, off]:
 		a.queue_free()
 	room.queue_free()
+
+
+# The actors' shadow falls from the sun of an area under open sky, and from the lamps under a roof.
+func _check_sun_stops_at_a_roof(lighting: Node, actor: Node3D) -> void:
+	var sun := _light_scene_for_shadow(Vector3(0.0, 400.0, 300.0), 5000.0)
+	lighting.set_fx("full")
+	lighting.set_actor_source(func(): return [actor])
+	var place := actor.position
+	for i in 3:
+		lighting.update(0.3)
+	_check(lighting._shadow_lamp == sun.get_child(0), "under open sky the shadow falls from the sun")
+	actor.position = place + Vector3.DOWN * 3.0
+	await get_tree().physics_frame
+	lighting._shadows._focus_id = actor.get_instance_id()
+	for i in 3:
+		lighting.update(0.3)
+	_check(lighting._shadows.focus() == actor.position and lighting._shadow_lamp == null and lighting._shadow_lamps is Array,
+			"under a roof it does not")
+	actor.position = place
+	sun.free()
+
+
+func _light_scene_for_shadow(at: Vector3, reach: float) -> Node3D:
+	var node := Node3D.new()
+	var light := OmniLight3D.new()
+	light.omni_range = reach
+	light.set_meta("lit", {"energy": 1.0, "scale": 1.0, "color": Color.WHITE, "range": reach, "multiplier": 1.0,
+			"fit": false, "priority": 1, "dynamic_type": 2, "shadow": true, "fading": false})
+	light.add_to_group(AREA_LIGHTING.GROUP)
+	node.add_child(light)
+	add_child(node)
+	node.global_position = at
+	return node
 
 
 # The pure ambient maths of the probes.
