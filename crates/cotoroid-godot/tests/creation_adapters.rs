@@ -507,6 +507,31 @@ fn the_soldier_has_a_granted_feat_and_a_feat_that_needs_another() {
     assert_eq!(ints(v.get("chosen_feats").unwrap()), [0]);
 }
 
+/// KotOR II's main character starts with more feats than its class gives a
+/// companion. They are granted too, not picked.
+#[test]
+fn the_main_characters_own_starting_feats_are_granted() {
+    let dir = tempfile::tempdir().unwrap();
+    write_content(dir.path(), true, true);
+    // On the second feat, and for the soldier's feat table only.
+    let feats = with_column(&feat_2da(), "aa_pc_granted", &["****", "1"]);
+    std::fs::write(dir.path().join("feat.2da"), feats.to_binary().unwrap()).unwrap();
+    let data = CreationData::load(&manager(dir.path()), Some(talk())).unwrap();
+    let v = data.view(&draft(SOLDIER));
+    let granted: Vec<_> = v.get("granted_feats").unwrap().as_arr().unwrap().to_vec();
+    let rows: Vec<_> = granted
+        .iter()
+        .map(|f| f.get("row").unwrap().as_int())
+        .collect();
+    assert_eq!(rows, [Some(3), Some(1)]);
+    assert!(
+        granted
+            .iter()
+            .all(|f| f.get("name").unwrap().as_str().unwrap().starts_with("text"))
+    );
+    assert_eq!(ints(v.get("chosen_feats").unwrap()), [0]);
+}
+
 #[test]
 fn the_default_draft_is_the_default_player() {
     let (_dir, _m, data) = data();
