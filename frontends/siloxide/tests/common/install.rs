@@ -13,11 +13,11 @@ use cotoroid_formats::tlk::{Tlk, TlkRecord};
 use cotoroid_resources::ResourceType;
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::{config, launch};
-use siloxide::app::{LogEar, LogLevel};
+use siloxide::app::LogLevel;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
-use super::{Content, RATE};
+use super::{Content, NO_CLASSES, NO_FILMS, NO_MUSIC};
 
 /// A game with one module, whose assets are converted, and where its saves go.
 pub struct Install {
@@ -143,6 +143,11 @@ impl Install {
         }
     }
 
+    /// Let warnings with these words pass, because the game lacks something on purpose.
+    pub fn allow(&mut self, what: &'static str) {
+        self.content.allowed.push(what);
+    }
+
     /// Someone who starts the program with these options.
     pub fn robot_with(&self, options: Options) -> Result<Robot, BoxError> {
         let config = Config {
@@ -150,19 +155,20 @@ impl Install {
             min_size: None,
             ..config()
         };
-        let (audio, sound) = Audio::offline(RATE);
-        // The game starts before there is a robot that hears it. Without this, those of other tests would.
-        let start = LogEar::new();
-        let game = Headless::new(config, |context| {
-            Game::new(context, audio, |tree, fonts| launch(tree, fonts, options))
-        })?;
-        let mut robot = Robot::with_sound(game, sound)?;
+        let is_new = options.first_run;
+        let mut robot = Robot::new(config, |tree, fonts| launch(tree, fonts, options))?;
         robot.patience = std::time::Duration::from_secs(20);
-        // Warnings are to be expected: there are no films and no music in this game.
-        if let Some(line) = start.take_first(LogLevel::Error) {
-            return Err(line.to_string().into());
+        robot
+            .allow_logged(NO_MUSIC)
+            .allow_logged(NO_FILMS)
+            .allow_logged(NO_CLASSES);
+        if is_new {
+            robot.allow_logged("no game is set up");
         }
-        robot.keep_quiet(LogLevel::Error)?;
+        for what in &self.content.allowed {
+            robot.allow_logged(what);
+        }
+        robot.keep_quiet(LogLevel::Warn)?;
         Ok(robot)
     }
 

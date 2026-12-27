@@ -9,7 +9,6 @@ use cotoroid_core::synthetic::ROOM_MODELS;
 use cotoroid_protocol::{Position, Tick};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::play::Play;
-use siloxide::app::{LogEar, LogLevel};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -128,12 +127,11 @@ fn picture() -> Checked {
 #[test]
 fn a_room_without_a_model_is_in_the_log() -> Checked {
     let mut content = common::Content::new()?;
-    content.quiet = LogLevel::Error;
+    content.allowed.push("has no model");
     content.lose(ROOM_MODELS[0])?;
-    let ear = LogEar::new();
-    content.robot()?;
     let wanted = format!("the room {} has no model", ROOM_MODELS[0]);
-    let heard: Vec<String> = ear.take().iter().map(ToString::to_string).collect();
+    let heard = content.robot()?.logged()?;
+    let heard: Vec<String> = heard.iter().map(ToString::to_string).collect();
     assert!(heard.iter().any(|line| line.contains(&wanted)), "{heard:?}");
     // One room is not to be seen, so it is not missing.
     assert!(!heard.iter().any(|line| line.contains("****")), "{heard:?}");

@@ -25,10 +25,18 @@ use cotoroid_siloxide::area::tiers::{Level, Tiers};
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::{Play, PlayConfig};
 use cotoroid_siloxide::{config, start};
-use siloxide::app::{LogEar, LogLevel};
+use siloxide::app::{Context, LogLevel};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 use tempfile::TempDir;
+
+/// The names of areas in the list of saves are only in an installed game, and most tests have none.
+pub const NO_NAMES: &str = "the areas of the saves have no names";
+/// Nor is there any music in the installed game of the tests, and no films.
+pub const NO_MUSIC: &str = "the title has no music";
+pub const NO_FILMS: &str = "install has no movies folder";
+/// Only the tests of character creation bring what that needs.
+pub const NO_CLASSES: &str = "no character can be made: the profile has no classes.2da";
 
 /// How fast the sound is, in samples a second.
 const RATE: u32 = 48_000;
@@ -48,8 +56,9 @@ pub struct Content {
     pub powers: Vec<String>,
     /// How large the picture is. Drawn by the processor, a small one saves most of the time.
     pub size: Vec2,
-    /// A test fails at the first line in the log that is as bad as this.
-    pub quiet: LogLevel,
+    /// A test fails at the first warning or error in the log, but for those by these modules or with these words, because the game
+    /// lacks something on purpose.
+    pub allowed: Vec<&'static str>,
 }
 
 impl Content {
@@ -353,7 +362,7 @@ impl Content {
             texts: vec!["one".to_owned()],
             powers: Vec::new(),
             size: Vec2::new(480.0, 270.0),
-            quiet: LogLevel::Warn,
+            allowed: Vec::new(),
         })
     }
 
@@ -388,24 +397,29 @@ impl Content {
             hold_clock: true,
             record: true,
         };
-        self.game_with(play, Audio::silent())
+        let config = self.config();
+        Ok(Headless::new(config, |context| {
+            self.game_with(play, context, Audio::silent())
+        })?)
     }
 
     fn game_with(
         &self,
         config_of_play: PlayConfig,
+        context: &mut Context<'_>,
         audio: Audio,
-    ) -> Result<Headless<Game>, BoxError> {
+    ) -> Result<Game, BoxError> {
         let mut play = Play::new(self.options().open()?, config_of_play);
         play.config_file = Some(self.dir.path().join("paths.toml"));
-        let config = Config {
+        Game::new(context, audio, |tree, fonts| start(tree, fonts, play))
+    }
+
+    fn config(&self) -> Config {
+        Config {
             size: self.size,
             min_size: None,
             ..config()
-        };
-        Ok(Headless::new(config, |context| {
-            Game::new(context, audio, |tree, fonts| start(tree, fonts, play))
-        })?)
+        }
     }
 
     /// Someone who plays the game, once it has loaded.
@@ -432,16 +446,15 @@ impl Content {
             hold_clock: true,
             record: false,
         };
-        let (audio, sound) = Audio::offline(RATE);
-        // The game starts before there is a robot that hears it. Without this, those of other tests would.
-        let start = LogEar::new();
-        let mut robot = Robot::with_sound(self.game_with(play, audio)?, sound)?;
+        let mut robot = Robot::new_with(self.config(), |context, audio| {
+            self.game_with(play, context, audio)
+        })?;
         robot.patience = std::time::Duration::from_secs(20);
         // Much that goes wrong is only logged, such as a shader that the engine refuses.
-        if let Some(line) = start.take_first(self.quiet) {
-            return Err(line.to_string().into());
+        for what in &self.allowed {
+            robot.allow_logged(what);
         }
-        robot.keep_quiet(self.quiet)?;
+        robot.keep_quiet(LogLevel::Warn)?;
         // The processor draws, and nobody looks at most of what it draws.
         robot.tree().insert_resource(Tiers {
             level: Level::Low,
