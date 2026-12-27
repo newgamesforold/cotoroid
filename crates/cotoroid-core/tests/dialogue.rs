@@ -1126,6 +1126,38 @@ fn voice_over_length_times_the_line() {
     )));
 }
 
+/// A voice that is there only as an MP3 is a voice (ADR-0007 amendment 7); a
+/// WAV of the name goes before it.
+#[test]
+fn a_voice_that_is_only_an_mp3_times_the_line() {
+    // MPEG-1 Layer III at 48 kbit/s: 6,000 bytes are a second.
+    let mp3 = |bytes: usize| {
+        let mut b = vec![0xff, 0xfb, 0x38, 0xc4];
+        b.resize(bytes, 0);
+        b
+    };
+    let mut dlg = two_step();
+    dlg.entries[0].vo_resref = Some(ResRef::new("syn_vo"));
+    let mut m = module_with(&dlg);
+    m.file("syn_vo.mp3", mp3(6_000));
+    let first = |m: &TestModule| {
+        let mut world = load(m).world;
+        let (events, snap) = run(&mut world, 2);
+        assert_eq!(
+            snap.dialogue.unwrap().voice_resref.as_deref(),
+            Some("syn_vo")
+        );
+        (node_timing(&events), world)
+    };
+    let (timing, world) = first(&m);
+    assert_eq!(timing, [(60, NodeTiming::VoiceOver)]);
+    // A save reads the conversation back the same.
+    crate::dialogue_reply_record::save_and_restore(&m, &world);
+
+    m.file("syn_vo.wav", wav(500));
+    assert_eq!(first(&m).0, [(30, NodeTiming::VoiceOver)]);
+}
+
 /// (ADR-0034) The lip sync candidate is the line's one name (`Sound` when
 /// populated, else `VO_ResRef`), normalized, and exposed in `DialogueNodeEntered` and `DialogueView`,
 /// even when WAV resources do not exist.

@@ -640,8 +640,7 @@ impl ScriptContent for Content<'_, '_> {
     }
 
     fn wav_ms(&mut self, name: &str) -> Option<u64> {
-        let bytes = self.reader.read(name, ResourceType::Wav).ok().flatten()?;
-        crate::dialogue::library::wav_duration_ms(&bytes)
+        crate::dialogue::library::voice_ms(&mut |ty| self.reader.read(name, ty).ok().flatten())
     }
 
     fn read_2da(&mut self, name: &str) -> Option<Vec<u8>> {

@@ -190,6 +190,7 @@ const RESOURCE_TYPES: &[(&str, u16)] = &[
     ("erf", 9997),
     ("bif", 9998),
     ("key", 9999),
+    ("mp3", 25014),
 ];
 
 /// The type id of an extension.

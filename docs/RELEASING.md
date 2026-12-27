@@ -114,7 +114,7 @@ After the export, `tooling\installer\add-window-icon.ps1` adds `frontends/godot/
 
 ## What a package never contains
 
-- Any game file (`.bif`, `.key`, `.tlk`, `.rim`, `.mod`, `.erf`, `.sav`, `.tpc`, `.ncs`, `.mdl`, `.mdx`, `.wav`, extracted 2DA or GFF files), any patch such as K1CP, TSLRCM or K2CP, or any mod (ADR-0061; AGENTS.md rule 1).
+- Any game file (`.bif`, `.key`, `.tlk`, `.rim`, `.mod`, `.erf`, `.sav`, `.tpc`, `.ncs`, `.mdl`, `.mdx`, `.wav`, `.mp3`, extracted 2DA or GFF files), any patch such as K1CP, TSLRCM or K2CP, or any mod (ADR-0061; AGENTS.md rule 1).
 - Converted assets. The engine converts from the player's own install into a cache on the player's machine.
 - Saves, logs, local configuration, or code-signing secrets.
 - Paths of the computer that built it, which would name its user.

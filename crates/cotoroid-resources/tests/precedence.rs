@@ -949,6 +949,22 @@ fn stream_dirs_found_recursively_by_stem_and_wav_type() {
 }
 
 #[test]
+fn a_loose_mp3_is_a_resource_of_its_own_type() {
+    let i = Install::new(&[
+        ("StreamMusic/theme.MP3", "mp3"),
+        ("StreamMusic/both.mp3", "mp3"),
+        ("StreamMusic/both.wav", "wav"),
+        ("StreamVoice/n_kreia/line.mp3", "v"),
+    ]);
+    let m = i.manager_for(ProfileId::K2Vanilla, StackOptions::default());
+    assert_eq!(text(&m, "theme.mp3").as_deref(), Some("mp3"));
+    assert_eq!(text(&m, "line.mp3").as_deref(), Some("v"));
+    // It is no other spelling of the WAV.
+    assert_eq!(text(&m, "theme.wav"), None);
+    assert_eq!(text(&m, "both.wav").as_deref(), Some("wav"));
+}
+
+#[test]
 fn the_voice_folder_is_the_games() {
     let i = Install::new(&[
         ("streamwaves/k1line.wav", "w"),

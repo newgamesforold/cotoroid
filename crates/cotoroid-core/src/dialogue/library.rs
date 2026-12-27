@@ -26,6 +26,7 @@ use cotoroid_formats::ncs::Operands;
 use cotoroid_formats::wav::WavInfo;
 use cotoroid_ncs::vm::Program;
 use cotoroid_protocol::{DialogueKind, DialogueText, EntityId};
+use cotoroid_resources::ResourceType;
 use sha2::{Digest, Sha256};
 
 use super::MAX_DIALOGUES;
@@ -773,7 +774,7 @@ pub(crate) trait DialogueContent {
     fn dlg_exists(&mut self, name: &str) -> bool;
     /// The bytes of a script.
     fn read_ncs(&mut self, name: &str) -> Option<Vec<u8>>;
-    /// The length of a WAV in milliseconds, from its header.
+    /// The length of a voice in milliseconds, from its header.
     fn wav_ms(&mut self, name: &str) -> Option<u64>;
     /// The bytes of a 2DA; the default has none.
     fn read_2da(&mut self, _name: &str) -> Option<Vec<u8>> {
@@ -791,10 +792,17 @@ pub(crate) trait DialogueContent {
     }
 }
 
-/// The length of a WAV from its bytes.
+/// The length of a WAV or MP3 from its bytes.
 #[must_use]
 pub fn wav_duration_ms(bytes: &[u8]) -> Option<u64> {
     WavInfo::parse(bytes).ok()?.duration_ms()
+}
+
+/// The length of the voice `read` finds, as the file the frontends play: the
+/// first type of [`ResourceType::AUDIO`] there is.
+pub(crate) fn voice_ms(read: &mut dyn FnMut(ResourceType) -> Option<Vec<u8>>) -> Option<u64> {
+    let bytes = ResourceType::AUDIO.into_iter().find_map(read)?;
+    wav_duration_ms(&bytes)
 }
 
 /// Builds the library: the closure described in the module docs. Programs

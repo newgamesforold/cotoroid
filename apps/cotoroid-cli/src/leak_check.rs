@@ -37,7 +37,7 @@ pub mod kb;
 /// release signing key.
 pub const PROTECTED_EXTENSIONS: &[&str] = &[
     "bif", "key", "tlk", "rim", "mod", "erf", "sav", "tpc", "ncs", "mdl", "mdx", "wav", "wok",
-    "dlg", "utc", "git", "are", "ifo", "gff", "2da", "res",
+    "mp3", "dlg", "utc", "git", "are", "ifo", "gff", "2da", "res",
     // The release signing key (`cotoroid-cli release keygen`, ADR-0061 amendment 7): never committed.
     "secret",
 ];
