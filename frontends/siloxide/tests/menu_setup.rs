@@ -46,7 +46,9 @@ fn a_new_player_is_led_to_the_title() -> Checked {
     robot.click("Choose folder...")?.expect("#note")?;
     robot.click("Choose folder...")?.expect("Suggested")?;
     picture(&mut robot, "setup_find.png")?;
-    robot.click("#use")?;
+    // The setup also lists the games that are really on this computer.
+    let game = install.folder().join("game");
+    robot.click(&format!("Use {}", game.display()))?;
     robot.expect("KotOR II (experimental)")?;
     picture(&mut robot, "setup_second.png")?;
     robot.click("Continue")?.expect("Community patches")?;
