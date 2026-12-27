@@ -47,7 +47,7 @@ use crate::keys;
 use crate::menu::{aim, pad};
 use crate::play::{Play, from_core};
 use crate::settings;
-use actors::{Actor, Scene, add_walls, set_layers};
+use actors::{Actor, Scene, set_layers};
 use cast::{Cast, Member, Part, Place};
 use flares::Flares;
 use grass::Grass;
@@ -509,7 +509,7 @@ impl Area {
             self.lamps.add(tree, node, &model);
             self.flares.add(tree, node, &model);
             sprites::attach(tree, node, &model, BAKED);
-            add_walls(tree, node, &model, ROOM);
+            model.stand(tree, node, ROOM);
             let loops = start_loops(tree, node, &model);
             self.sights.add(tree, self.stage, index, node, loops);
             room.model = Some(Part { node, model });
@@ -721,21 +721,6 @@ impl Area {
         let shut = shut.map_or(f32::INFINITY, |met| met.hit.distance);
         let followers = |id: EntityId| stepper.control().party.contains(&id);
         let mut best = None;
-        // Some things are only there to be used, and have nothing to see. They count where they are ahead of all others.
-        let (from, way) = camera.ray(position, size);
-        let unseen = self.actors.iter().enumerate().filter_map(|(index, actor)| {
-            let is_there = is_pickable(stepper, index)
-                && !stepper.entity_hidden(index)
-                && !actor.can_be_seen(tree);
-            let id = stepper.entity_id(index).filter(|_| is_there)?;
-            let met = (actor.halo_kind()).meet(
-                tree.global_transform(actor.holder).translation.into(),
-                from,
-                way,
-            )?;
-            (met < pick.max_distance.min(shut)).then_some((id, met))
-        });
-        let unseen = unseen.min_by(|a, b| a.1.total_cmp(&b.1));
         for found in tree.pick_models(self.stage, &pick) {
             let Some(index) = self.owner(tree, found.node) else {
                 continue;
@@ -747,18 +732,13 @@ impl Area {
             let Some(id) = stepper.entity_id(index) else {
                 continue;
             };
-            if let Some((unseen, met)) = unseen
-                && met < found.distance
-            {
-                return Some(unseen);
-            }
             // Those who follow the leader stand in the way more often than they are meant.
             if !followers(id) {
                 return Some(id);
             }
             best = best.or(Some(id));
         }
-        unseen.map(|(id, _)| id).or(best)
+        best
     }
 
     /// What to mark for someone or something under the mouse, if the leader can do anything with it.
@@ -767,7 +747,7 @@ impl Area {
             stepper.with_display_affordances(|list| list.iter().any(|entry| entry.target == id));
         let index = stepper.index_of(id).filter(|_| has_use)?;
         let actor = self.actors.get(index)?;
-        let body = actor.member().body.filter(|_| actor.can_be_seen(tree));
+        let body = actor.body.filter(|_| actor.can_be_seen(tree));
         let mut hooks = halo::RING_BONES.iter().filter(|_| body.is_none());
         let ring = hooks.find_map(|name| actor.hook(tree, name));
         let holder = tree.global_transform(actor.holder);
@@ -779,10 +759,10 @@ impl Area {
         })
     }
 
-    /// Whose model a node is, or belongs to.
+    /// Whose place or model a node is, or belongs to.
     fn owner(&self, tree: &Tree, node: NodeId) -> Option<usize> {
-        let above = tree
-            .ancestors(node)
+        let above = std::iter::once(node)
+            .chain(tree.ancestors(node))
             .take_while(|above| *above != self.stage)
             .last()?;
         self.actors.iter().position(|actor| actor.holder == above)

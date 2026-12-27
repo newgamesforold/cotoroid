@@ -4,13 +4,14 @@
 mod common;
 mod look_support;
 
+use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::area::leaving::Leaving;
 use look_support::{add_file, cast, edit, mesh, show_all};
 use serde_json::json;
 use siloxide::asset::Transform;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
-use siloxide::world::{Rig, Swing3d};
+use siloxide::world::{Outline3d, Rig, Swing3d};
 
 type Checked = Result<(), BoxError>;
 
@@ -83,13 +84,37 @@ fn what_is_under_the_mouse_gets_a_golden_line() -> Checked {
         robot.save_picture(path)?;
     }
     assert!(after > before + 60, "{before} {after}");
-    let rig = robot.tree().get::<Rig>(thing).ok_or("it has no rig")?;
-    assert!(!rig.looks.is_empty());
+    assert!(robot.tree().get::<Outline3d>(thing).is_some());
     robot.hover_at(Vec2::new(5.0, 260.0))?;
     robot.wait(0.2)?;
     assert_eq!(golden(&mut robot)?, before);
-    let rig = robot.tree().get::<Rig>(thing).ok_or("it has no rig")?;
-    assert!(rig.looks.is_empty());
+    assert!(robot.tree().get::<Outline3d>(thing).is_none());
+    Ok(())
+}
+
+#[test]
+fn what_has_nothing_to_see_gets_a_ring() -> Checked {
+    let content = content()?;
+    edit(&content, "syn_mp", |document| {
+        for node in document["nodes"].as_array_mut().expect("it has nodes") {
+            node.as_object_mut().expect("it is one").remove("mesh");
+        }
+    })?;
+    let mut robot = content.robot()?;
+    robot.wait(0.2)?;
+    let before = golden(&mut robot)?;
+    let thing = point(&mut robot)?;
+    robot.wait(0.2)?;
+    let after = golden(&mut robot)?;
+    let hovered = robot
+        .tree()
+        .resource::<View>()
+        .and_then(|view| view.hovered);
+    assert!(hovered.is_some());
+    assert!(after > before + 60, "{before} {after}");
+    assert!(robot.tree().get::<Outline3d>(thing).is_none());
+    robot.hover_at(Vec2::new(5.0, 260.0))?.wait(0.2)?;
+    assert_eq!(golden(&mut robot)?, before);
     Ok(())
 }
 

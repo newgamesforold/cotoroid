@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The converted models of the asset cache, read on other threads when something needs them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use cotoroid_assets::dds::{Dds, level_dims};
@@ -13,14 +13,17 @@ use siloxide::asset::{
 };
 use siloxide::prelude::*;
 use siloxide::render::RenderError;
-use siloxide::world::{LightMap3d, LoadedModel, ModelError, ModelFile, SharedPicture};
+use siloxide::world::{
+    Asked as Brought, LightMap3d, LoadedModel, ModelError, ModelFile, Models as Store,
+    PartMaterial, SharedMaterial, SharedPicture, Solid3d, Walls3d,
+};
 
 use super::dangly;
-use super::materials::{Extra, Materials, Ready, is_glow, is_light_mapped, notes};
+use super::materials::{self, Extra, is_glow, is_light_mapped, notes};
 use super::relief;
 use super::room_light::{BakedLight, readable};
 use super::sprites::{self, Effects, Sprites};
-use super::surfaces::{self, Around, Own, Seen};
+use super::surfaces::{self, Around, Kind, Own, Seen};
 use super::tracks::{Changed, Parts, Rest};
 
 /// A lamp of a model, as its author set it.
@@ -109,16 +112,14 @@ pub struct AreaModel {
     pub lamps: Vec<(String, Lamp)>,
     /// Whether it has surfaces with a light map.
     pub light_mapped: bool,
-    /// Its solid meshes: what the camera must stay out of.
-    pub walls: Vec<Wall>,
+    /// Its solid meshes with a light map. Rays that meet the others only need the engine's [`Walls3d`].
+    lit_walls: Vec<LitWall>,
     /// The pictures of its solid surfaces, by their places among its textures: what another set of clothes replaces.
     pub cloth: Vec<usize>,
     /// The one of them that most of its meshes show, such as the face of a head.
     pub main_picture: Option<usize>,
     /// What its emitters show.
     pub effects: Effects,
-    /// The pictures of its surfaces that are not among its textures.
-    _ready: Vec<Ready>,
     /// How each of its meshes glows and moves its picture, by the place of its node.
     pub own: BTreeMap<usize, Own>,
     /// How each of its loose meshes swings, by the place of its node.
@@ -127,14 +128,13 @@ pub struct AreaModel {
     pub rest: Rest,
 }
 
-/// A solid mesh of a model.
+/// A solid mesh of a model that gives light back.
 #[derive(Debug, Clone)]
-pub struct Wall {
-    /// The place of its node.
-    pub node: usize,
-    pub mesh: Arc<RayMesh>,
-    /// The light that was worked out for it.
-    pub light: Option<BakedLight>,
+struct LitWall {
+    /// The place of its node, and its own among the parts of that node's mesh.
+    place: (usize, usize),
+    mesh: Arc<RayMesh>,
+    light: BakedLight,
 }
 
 /// How long to blend into a clip that does not say.
@@ -189,6 +189,31 @@ impl AreaModel {
         }
     }
 
+    /// Let rays that share a bit with `mask` meet the solid meshes of a copy that is in the scene, and tell them the light that was
+    /// worked out for these.
+    pub fn stand(&self, tree: &mut Tree, node: NodeId, mask: u32) {
+        let own = tree.get::<Walls3d>(node).map_or(0, |walls| walls.mask);
+        if own == mask {
+            return;
+        }
+        tree.insert(node, Walls3d { mask });
+        if self.lit_walls.is_empty() {
+            return;
+        }
+        let mut before = None;
+        let mut number = 0;
+        for (part, index, _) in self.parts(tree, node) {
+            number = if before == Some(index) { number + 1 } else { 0 };
+            before = Some(index);
+            let own = |wall: &&LitWall| wall.place == (index, number);
+            if let Some(wall) = self.lit_walls.iter().find(own) {
+                let mesh = Arc::clone(&wall.mesh);
+                tree.insert(part, Solid3d { mesh, mask });
+                tree.insert(part, wall.light.clone());
+            }
+        }
+    }
+
     /// The length of one of its clips in seconds.
     #[must_use]
     pub fn length(&self, clip: &str) -> Option<f32> {
@@ -196,25 +221,22 @@ impl AreaModel {
     }
 }
 
-/// What is worked out about a model before it goes to the GPU.
-struct Prepared {
-    file: ModelFile,
-    fogged: bool,
+/// What is worked out about a model beside what the engine brings to the GPU.
+struct Notes {
     transitions: BTreeMap<String, f32>,
     lamps: Vec<(String, Lamp)>,
     light_mapped: bool,
-    walls: Vec<Wall>,
+    lit_walls: Vec<LitWall>,
     cloth: Vec<usize>,
     main_picture: Option<usize>,
     emitters: sprites::Read,
     rest: Rest,
-    extras: Vec<Extra>,
     own: BTreeMap<usize, Own>,
     swings: BTreeMap<usize, Swing>,
 }
 
 /// Read a model and work out everything that does not need the GPU.
-fn prepare(path: &Path) -> Result<Prepared, ModelError> {
+fn prepare(path: &Path) -> Result<(ModelFile, Notes), ModelError> {
     let mut model = Model::open(path)?;
     let folder = path.parent().unwrap_or(Path::new(""));
     let changed = Changed::read(&model.clips);
@@ -258,6 +280,10 @@ fn prepare(path: &Path) -> Result<Prepared, ModelError> {
         .flatten()
         .map(|(name, _)| (name.clone(), None))
         .collect();
+    // The engine's store waits for good for a model without any material, such as one that is only there for its names.
+    if model.materials.is_empty() {
+        model.materials.push(ModelMaterial::default());
+    }
     let mut file = ModelFile::new(model, |name| {
         let bytes = std::fs::read(folder.join(name))?;
         if let Some(light) = lights.get_mut(name) {
@@ -291,20 +317,13 @@ fn prepare(path: &Path) -> Result<Prepared, ModelError> {
         }
     }
     let model = &file.model;
-    let solid = |material: Option<usize>| {
-        !material
-            .and_then(|index| model.materials.get(index))
-            .is_some_and(is_glow)
-    };
-    let mut walls = Vec::new();
+    let mut lit_walls = Vec::new();
     for (index, node) in model.nodes.iter().enumerate() {
         let parts = node.mesh.map(|mesh| &model.meshes[mesh].primitives);
-        for part in parts.into_iter().flatten() {
-            if !solid(part.material) {
-                continue;
-            }
+        for (number, part) in parts.into_iter().flatten().enumerate() {
             let light = part
                 .material
+                .filter(|material| !model.materials.get(*material).is_some_and(is_glow))
                 .and_then(|material| light_maps_of.get(material)?.as_ref());
             let light = light.and_then(|(name, on_first)| {
                 let map = lights.get(name)?.clone()?;
@@ -313,29 +332,63 @@ fn prepare(path: &Path) -> Result<Prepared, ModelError> {
                     on_first: *on_first,
                 })
             });
-            walls.push(Wall {
-                node: index,
-                mesh: Arc::new(RayMesh::new(Arc::clone(&part.mesh))),
-                light,
-            });
+            if let Some(light) = light {
+                lit_walls.push(LitWall {
+                    place: (index, number),
+                    mesh: Arc::new(RayMesh::new(Arc::clone(&part.mesh))),
+                    light,
+                });
+            }
         }
     }
     let fogged = notes::<ModelNotes>(model.extras.as_deref()).fogged;
-    Ok(Prepared {
-        fogged: fogged.unwrap_or(true),
-        file,
+    let lit: BTreeSet<(usize, usize)> = lit_walls.iter().map(|wall| wall.place).collect();
+    let file = file
+        .with_walls(|part| {
+            let is_solid = !part.material().is_some_and(is_glow);
+            let is_lit = lit.contains(&(part.node, part.part));
+            if is_solid && !is_lit { !0 } else { 0 }
+        })
+        .prepare_walls();
+    let file = dressed(file, extras, fogged.unwrap_or(true));
+    let notes = Notes {
         transitions: changed.transitions,
         lamps,
         light_mapped,
-        walls,
+        lit_walls,
         cloth,
         main_picture,
         emitters,
         rest,
-        extras,
         own,
         swings,
+    };
+    Ok((file, notes))
+}
+
+/// Give a model our materials. Each is made once for all meshes that have it.
+fn dressed(file: ModelFile, extras: Vec<Extra>, fogged: bool) -> ModelFile {
+    let made = vec![None; extras.len()];
+    let made: Mutex<Vec<Option<SharedMaterial>>> = Mutex::new(made);
+    file.with_materials(move |tree, part, textures| {
+        let place = part.primitive().material;
+        let own = place.and_then(|place| Some((place, part.material()?, extras.get(place)?)));
+        let Some((place, material, extra)) = own else {
+            return Ok(PartMaterial::Usual);
+        };
+        let mut made = lock(&made);
+        let known = match &made[place] {
+            Some(known) => known.clone(),
+            None => materials::make(tree, material, textures, extra, fogged)?,
+        };
+        made[place] = Some(known.clone());
+        Ok(known.into())
     })
+}
+
+/// What a thread that has died left behind is as good as before.
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// What the surfaces of a model are made of, with the pictures that only they need.
@@ -370,6 +423,9 @@ fn extras(model: &Model, changed: &Changed, folder: &Path) -> Vec<Extra> {
             let pixels = dds.decode_rgba8(0, 0)?;
             relief::from_heights([dds.width, dds.height], &pixels, relief.scale).ok()
         });
+        if features.kind == Kind::Water {
+            _ = materials::waves();
+        }
         Extra {
             features,
             around,
@@ -436,8 +492,31 @@ pub enum AskedPicture {
 /// How much of a frame may go into bringing models to the GPU while the game goes on.
 const UPLOAD_TIME: Duration = Duration::from_millis(3);
 
+/// What was worked out about the models that the engine is bringing, by their files.
+type Known = Arc<Mutex<BTreeMap<String, Notes>>>;
+
+/// A resource with it. The engine's store of models is there with it, and is the same for all of our own.
+struct Reading(Known);
+
+/// Do something with the engine's store of models.
+fn with_store<R>(tree: &mut Tree, act: impl FnOnce(&mut Store, &Known) -> R) -> Option<R> {
+    if tree.resource::<Reading>().is_none() {
+        let known = Known::default();
+        let own = Arc::clone(&known);
+        tree.insert_resource(Store::new(move |name| {
+            let (file, notes) = prepare(Path::new(name))?;
+            lock(&own).insert(name.to_owned(), notes);
+            Ok(file)
+        }));
+        tree.insert_resource(Reading(known));
+    }
+    let known = Arc::clone(&tree.resource::<Reading>()?.0);
+    Some(act(tree.resource_mut::<Store>()?, &known))
+}
+
 enum State {
-    Loading(Job<Result<Prepared, ModelError>>),
+    /// With the name that the engine knows it by, which is its file.
+    Loading(String),
     Ready(Arc<AreaModel>),
     /// The cache has no such model, or it cannot be read.
     Missing,
@@ -458,7 +537,6 @@ pub struct Models {
     paths: BTreeMap<String, PathBuf>,
     states: BTreeMap<String, State>,
     pictures: BTreeMap<PathBuf, PictureState>,
-    materials: Materials,
     sprites: Sprites,
     loader: Loader,
     /// What is left of this frame for the GPU. Nothing is shown while an area loads, so it may take as long as it does then.
@@ -480,7 +558,6 @@ impl Models {
             paths,
             states: BTreeMap::new(),
             pictures: BTreeMap::new(),
-            materials: Materials::new()?,
             sprites: Sprites::new()?,
             loader: Loader::new(),
             time: Duration::MAX,
@@ -564,7 +641,7 @@ impl Models {
         let name = name.to_ascii_lowercase();
         if !self.states.contains_key(&name) {
             let state = match self.paths.get(&name).cloned() {
-                Some(path) => State::Loading(self.loader.spawn(0, move |_| prepare(&path))),
+                Some(path) => State::Loading(path.to_string_lossy().into_owned()),
                 None => {
                     log::debug!("the asset cache has no model {name}");
                     State::Missing
@@ -575,27 +652,37 @@ impl Models {
         let Some(state) = self.states.get_mut(&name) else {
             return Asked::Never;
         };
-        if let State::Loading(job) = state {
+        if let State::Loading(file) = state {
             if self.time.is_zero() {
                 return Asked::Wait;
             }
-            let Some(result) = job.poll() else {
-                return Asked::Wait;
-            };
-            let begin = Instant::now();
-            let result = result.map_err(|error| error.to_string());
-            let result = result.and_then(|read| read.map_err(|error| error.to_string()));
-            let shown = result.and_then(|read| {
-                upload(tree, &mut self.materials, &mut self.sprites, read)
-                    .map_err(|error| error.to_string())
+            let time = self.time;
+            let asked = with_store(tree, |store, known| {
+                store.time = time;
+                let asked = store.ask(file);
+                if matches!(asked, Brought::Wait) {
+                    return (asked, None);
+                }
+                // From here on it is ours to keep.
+                store.forget(file);
+                (asked, lock(known).remove(file))
             });
-            *state = shown.map_or_else(
-                |error| {
-                    log::warn!("could not load the model {name}: {error}");
-                    State::Missing
-                },
-                |model| State::Ready(Arc::new(model)),
-            );
+            let begin = Instant::now();
+            let sprites = &mut self.sprites;
+            *state = match asked {
+                Some((Brought::Wait, _)) => return Asked::Wait,
+                Some((Brought::Here(model), Some(notes))) => {
+                    match complete(tree, sprites, model, notes) {
+                        Ok(model) => State::Ready(Arc::new(model)),
+                        Err(error) => {
+                            log::warn!("could not load the model {name}: {error}");
+                            State::Missing
+                        }
+                    }
+                }
+                // The engine has said why.
+                Some((Brought::Here(_) | Brought::Never(_), _)) | None => State::Missing,
+            };
             self.time = self.time.saturating_sub(begin.elapsed());
         }
         match state {
@@ -641,40 +728,25 @@ impl Models {
     }
 }
 
-fn upload(
+/// Put together what the engine has brought and what we know about it.
+fn complete(
     tree: &mut Tree,
-    materials: &mut Materials,
     sprites: &mut Sprites,
-    read: Prepared,
+    model: Arc<LoadedModel>,
+    notes: Notes,
 ) -> Result<AreaModel, BoxError> {
-    let ready = read
-        .extras
-        .into_iter()
-        .map(|extra| materials.bring(tree, extra));
-    let ready: Vec<Ready> = ready.collect::<Result<_, _>>()?;
-    // The engine asks for the materials in the model's order.
-    let (mut next, none) = (ready.iter(), Ready::default());
-    let model = read.file.upload(tree, |material, textures| {
-        materials.make(
-            material,
-            textures,
-            next.next().unwrap_or(&none),
-            read.fogged,
-        )
-    })?;
     Ok(AreaModel {
         model,
-        transitions: read.transitions,
-        lamps: read.lamps,
-        light_mapped: read.light_mapped,
-        walls: read.walls,
-        cloth: read.cloth,
-        main_picture: read.main_picture,
-        effects: sprites.upload(tree, read.emitters)?,
-        rest: read.rest,
-        _ready: ready,
-        own: read.own,
-        swings: read.swings,
+        transitions: notes.transitions,
+        lamps: notes.lamps,
+        light_mapped: notes.light_mapped,
+        lit_walls: notes.lit_walls,
+        cloth: notes.cloth,
+        main_picture: notes.main_picture,
+        effects: sprites.upload(tree, notes.emitters)?,
+        rest: notes.rest,
+        own: notes.own,
+        swings: notes.swings,
     })
 }
 

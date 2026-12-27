@@ -5,11 +5,11 @@
 use siloxide::asset::{MeshData, Transform};
 use siloxide::prelude::*;
 use siloxide::render::{Material, MaterialId, MeshId, PackedMesh, ShadowCasting, SurfaceShader};
-use siloxide::world::{LookId, Rig};
-
-use super::cast::Part;
+use siloxide::world::{LookId, Outline3d, PickArea3d, Rig};
 
 const SHADER: &str = include_str!("halo.wgsl");
+/// The colour of the line, linear. That of the glow and the ring is in the shader.
+const GOLD: Vec3 = Vec3::new(1.0, 0.69, 0.033);
 /// How high above its place the ring is, in metres, and what the model may have instead to look at.
 const RING_HEIGHT: f32 = 0.5;
 pub const RING_BONES: [&str; 3] = ["lookathook", "talkdummy", "headhook"];
@@ -27,7 +27,7 @@ pub struct Target {
     /// Where it stands.
     pub holder: NodeId,
     /// Its body, if that can be seen.
-    pub body: Option<Part>,
+    pub body: Option<NodeId>,
     /// Where the ring belongs from there, if its model says so.
     pub ring: Option<Vec3>,
     pub kind: Kind,
@@ -41,30 +41,23 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn ball(self) -> (f32, f32) {
-        match self {
+    /// Where the mouse finds something without anything to see, around the place where it stands.
+    #[must_use]
+    pub fn area(self) -> PickArea3d {
+        let (radius, height) = match self {
             Self::Creature => BALL_CREATURE,
             Self::Door => BALL_DOOR,
             Self::Thing => BALL,
+        };
+        PickArea3d::Ball {
+            middle: Vec3::Y * height,
+            radius,
         }
-    }
-
-    /// How far along a line of sight one meets something without anything to see that stands at a place, if one does.
-    #[must_use]
-    pub fn meet(self, stands: Vec3, from: Vec3, way: Vec3) -> Option<f32> {
-        let (radius, height) = self.ball();
-        let from = from - (stands + Vec3::Y * height);
-        let along = from.dot(way);
-        let left = along * along - from.length_squared() + radius * radius;
-        let is_past = along > 0.0 && from.length() > radius;
-        (left >= 0.0 && !is_past).then(|| (-along - left.sqrt()).max(0.0))
     }
 }
 
 #[derive(Debug)]
 struct Drawn {
-    mask: MaterialId,
-    outline: MaterialId,
     glow: MaterialId,
     ring: MaterialId,
     quad: MeshId,
@@ -81,14 +74,14 @@ pub struct Halo {
 struct On {
     holder: NodeId,
     body: Option<NodeId>,
-    looks: Vec<LookId>,
+    glow: Option<LookId>,
     ring: Option<NodeId>,
 }
 
 impl Halo {
     /// Mark this, and nothing else.
     pub fn set(&mut self, tree: &mut Tree, target: Option<&Target>) -> Result<(), BoxError> {
-        let body = target.and_then(|target| Some(target.body.as_ref()?.node));
+        let body = target.and_then(|target| target.body);
         let is_same = match (&self.on, target) {
             (None, None) => true,
             (Some(on), Some(target)) => on.holder == target.holder && on.body == body,
@@ -102,42 +95,35 @@ impl Halo {
         let mut on = On {
             holder: target.holder,
             body,
-            looks: Vec::new(),
+            glow: None,
             ring: None,
         };
-        if self.drawn.is_none() {
-            self.drawn = Some(Drawn::make(tree)?);
-        }
-        let Some(drawn) = &self.drawn else {
-            return Ok(());
-        };
-        if let Some(part) = &target.body {
-            for (node, _, mesh) in part.model.parts(tree, part.node) {
-                let middle = (mesh.mesh.bounds()).map_or(Vec3::ZERO, |bounds| bounds.center());
-                if let Some(own) = tree.get_mut::<Mesh3d>(node) {
-                    own.set_value("halo_center", middle);
-                }
+        match body {
+            Some(body) if target.kind == Kind::Door => {
+                let glow = self.drawn(tree)?.glow;
+                let rig = tree.get_mut::<Rig>(body);
+                on.glow = rig.map(|rig| rig.looks.add(glow, 0.0));
             }
-            if let Some(rig) = tree.get_mut::<Rig>(part.node) {
-                let looks: &[MaterialId] = match target.kind {
-                    Kind::Door => &[drawn.glow],
-                    _ => &[drawn.mask, drawn.outline],
-                };
-                on.looks
-                    .extend(looks.iter().map(|look| rig.looks.add(*look, 0.0)));
-            }
-        } else {
-            on.ring = Some(drawn.put_ring(tree, target));
+            Some(body) => tree.outline(body, Some(Outline3d::new(GOLD)), 0.0),
+            None => on.ring = Some(self.drawn(tree)?.put_ring(tree, target)),
         }
         self.on = Some(on);
         Ok(())
     }
 
+    fn drawn(&mut self, tree: &mut Tree) -> Result<&Drawn, BoxError> {
+        match &mut self.drawn {
+            Some(drawn) => Ok(drawn),
+            none => Ok(none.insert(Drawn::make(tree)?)),
+        }
+    }
+
     fn take_off(&mut self, tree: &mut Tree) {
         let Some(on) = self.on.take() else { return };
-        if let Some(rig) = on.body.and_then(|body| tree.get_mut::<Rig>(body)) {
-            for look in on.looks {
-                rig.looks.end(look, 0.0);
+        if let Some(body) = on.body {
+            tree.outline(body, None, 0.0);
+            if let (Some(glow), Some(rig)) = (on.glow, tree.get_mut::<Rig>(body)) {
+                rig.looks.end(glow, 0.0);
             }
         }
         if let Some(ring) = on.ring {
@@ -152,7 +138,7 @@ impl Halo {
             return;
         };
         if let Ok(renderer) = tree.renderer() {
-            for material in [drawn.mask, drawn.outline, drawn.glow, drawn.ring] {
+            for material in [drawn.glow, drawn.ring] {
                 renderer.remove_material(material);
             }
             renderer.remove_mesh(drawn.quad);
@@ -171,8 +157,6 @@ impl Drawn {
             Ok(renderer.create_material(material))
         };
         Ok(Self {
-            mask: make("MASK", 1)?,
-            outline: make("OUTLINE", 2)?,
             glow: make("GLOW", 1)?,
             ring: make("RING", 2)?,
             quad: renderer.create_mesh(PackedMesh::new(&MeshData::quad(Vec2::ONE))?)?,
@@ -197,21 +181,5 @@ impl Drawn {
         mesh.set_value("least", least);
         tree.insert(ring, mesh);
         ring
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn one_meets_what_cannot_be_seen_where_it_stands() {
-        let from = Vec3::new(0.0, 0.5, 5.0);
-        let meet = |stands| Kind::Thing.meet(stands, from, Vec3::NEG_Z);
-        let ahead = meet(Vec3::ZERO).expect("it is ahead");
-        assert!((ahead - 4.4).abs() < 1e-5, "{ahead}");
-        assert_eq!(meet(Vec3::X), None);
-        assert_eq!(meet(Vec3::Z * 9.0), None);
-        assert_eq!(meet(Vec3::Z * 5.0), Some(0.0));
     }
 }

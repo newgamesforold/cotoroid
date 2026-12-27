@@ -13,7 +13,7 @@ use cotoroid_protocol::EntityKind;
 use siloxide::asset::Transform;
 use siloxide::prelude::*;
 use siloxide::render::ShadowCasting;
-use siloxide::world::{Rig, SharedPicture, Solid3d};
+use siloxide::world::{PickArea3d, Rig, SharedPicture, Walls3d};
 
 use super::cast::{Member, Part};
 use super::clips::{self, Choice, Driver, Wanted};
@@ -71,8 +71,6 @@ pub struct Actor {
     was_at: Vec3,
     turning: Option<&'static str>,
     tilt: Option<[f32; 4]>,
-    /// The solid parts of a door.
-    walls: Vec<NodeId>,
     open_for: f32,
     /// The leader is going through whoever this is, who can be seen through as long.
     is_passed: bool,
@@ -151,34 +149,10 @@ struct MeshShadow {
     shadow: serde_json::Value,
 }
 
-/// Give rays the solid meshes of a model that is in the scene. They go where its parts go.
-pub fn add_walls(tree: &mut Tree, node: NodeId, model: &AreaModel, mask: u32) -> Vec<NodeId> {
-    let mut walls = Vec::with_capacity(model.walls.len());
-    for own in &model.walls {
-        let name = &model.model.model.nodes[own.node].name;
-        let Some(bone) = tree.bone_node(node, name) else {
-            continue;
-        };
-        let wall = tree.spawn_3d(bone, "wall", Transform::default());
-        tree.insert(
-            wall,
-            Solid3d {
-                mesh: Arc::clone(&own.mesh),
-                mask,
-            },
-        );
-        if let Some(light) = &own.light {
-            tree.insert(wall, light.clone());
-        }
-        walls.push(wall);
-    }
-    walls
-}
-
 impl Actor {
     pub fn new(tree: &mut Tree, parent: NodeId, index: usize, kind: EntityKind) -> Self {
         let holder = tree.spawn_3d(parent, &format!("entity {index}"), Transform::default());
-        Self {
+        let actor = Self {
             holder,
             kind,
             wears: (String::new(), None),
@@ -194,11 +168,12 @@ impl Actor {
             was_at: Vec3::ZERO,
             turning: None,
             tilt: None,
-            walls: Vec::new(),
             open_for: 0.0,
             is_passed: false,
             waits: false,
-        }
+        };
+        actor.set_area(tree);
+        actor
     }
 
     /// What others may know of it.
@@ -229,6 +204,15 @@ impl Actor {
             .is_some_and(|body| tree.model_bounds(body).is_some())
     }
 
+    /// Let the mouse find it where it stands, as long as there is nothing to see of it.
+    fn set_area(&self, tree: &mut Tree) {
+        if self.can_be_seen(tree) {
+            tree.remove::<PickArea3d>(self.holder);
+        } else {
+            tree.insert(self.holder, self.halo_kind().area());
+        }
+    }
+
     pub fn halo_kind(&self) -> Kind {
         match self.kind {
             EntityKind::Door => Kind::Door,
@@ -250,7 +234,9 @@ impl Actor {
         let is_there = stepper.entity_alive(index);
         tree.set_visible(self.holder, is_there && !stepper.entity_hidden(index));
         if !is_there {
-            self.take_down_walls(tree);
+            if let (Some(body), Some(model)) = (self.body, &self.model) {
+                model.stand(tree, body, 0);
+            }
             self.waits = false;
             return;
         }
@@ -278,7 +264,6 @@ impl Actor {
         let place = tree.get::<Spatial>(self.holder)?.local;
         let left = tree.spawn_3d(above, "what is left", place);
         tree.reparent(body, left);
-        self.walls.clear();
         self.wears = (String::new(), None);
         self.model = None;
         self.head = None;
@@ -288,6 +273,7 @@ impl Actor {
         self.body_clips = Driver::default();
         self.head_clips = Driver::default();
         self.is_passed = false;
+        self.set_area(tree);
         Some(left)
     }
 
@@ -443,6 +429,7 @@ impl Actor {
                     .is_none_or(|worn| !Arc::ptr_eq(worn, &model))
                 {
                     tree.change_model(body, &model.model);
+                    tree.remove::<Walls3d>(body);
                     model.dress(tree, body);
                 }
                 body
@@ -482,6 +469,7 @@ impl Actor {
         self.body = Some(body);
         self.model = Some(model);
         self.wears = wears;
+        self.set_area(tree);
     }
 
     fn place(&mut self, tree: &mut Tree, scene: &Scene<'_>, index: usize) {
@@ -636,9 +624,6 @@ impl Actor {
         let (Some(body), Some(model)) = (self.body, &self.model) else {
             return;
         };
-        if self.walls.is_empty() {
-            self.walls = add_walls(tree, body, model, DOOR);
-        }
         let is_open = scene.play.stepper.entity_open(index).unwrap_or(false);
         self.open_for = if is_open {
             self.open_for + scene.delta
@@ -650,17 +635,7 @@ impl Actor {
             true if self.open_for < DOOR_SWING => SWINGING,
             true => 0,
         };
-        for wall in &self.walls {
-            if let Some(solid) = tree.get_mut::<Solid3d>(*wall) {
-                solid.mask = mask;
-            }
-        }
-    }
-
-    fn take_down_walls(&mut self, tree: &mut Tree) {
-        for wall in self.walls.drain(..) {
-            tree.free(wall);
-        }
+        model.stand(tree, body, mask);
     }
 
     /// A place on the body, such as `camerahook`.
