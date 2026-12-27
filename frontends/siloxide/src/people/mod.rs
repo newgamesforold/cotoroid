@@ -33,7 +33,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<(), BoxError> {
 }
 
 impl Behavior for People {
-    fn process(&mut self, tree: &mut Tree, _: NodeId, delta: f32) {
+    fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
         tree.with_resource::<Play, _>(|play, tree| {
             let serial = Some((play.game, play.stepper.module_serial()));
             let is_new = self.serial != serial;
@@ -43,7 +43,7 @@ impl Behavior for People {
                 self.heads.begin(tree);
             }
             // The clips of scenes are below those of lips.
-            self.scenes.update(tree, play);
+            self.scenes.update(tree, node, play);
             if is_new {
                 self.lips.begin(tree, play);
             } else {
