@@ -11,9 +11,9 @@
 #            actor's meshes) never see one; each frame moves them to their actors, and each
 #            reselect hands the pool to the actors nearest the camera. (Not a Decal: see the
 #            shader's header.)
-#   tier 3+  a real shadow on top: a DirectionalLight3D that shines from the area's own shadow light (the
-#            sun outdoors, the nearest lamp the content marks as casting shadows indoors; area_lighting.gd
-#            `shadow_lamp`), or along the actors' fill light where there is none, whose shadow map holds only
+#   tier 3+  a real shadow on top: a DirectionalLight3D that shines from the area's sun under open sky
+#            (area_lighting.gd `shadow_lamp`), from overhead among an area's lamps, which each lean it a little
+#            (`lean_among`), or along the actors' fill light where there is neither, whose shadow map holds only
 #            the actors (shadow_caster_mask), and an overlay on the room meshes near an actor
 #            (shaders/fx_shadow_cast.gdshader) that turns that shadow into darkening. The overlay is
 #            needed because a room's light is baked emission, which a shadow cannot darken. The
@@ -52,14 +52,24 @@ const CASTER_UNITS := 35.0
 const SHADOW_DISTANCE := CASTER_UNITS
 ## The shadow light adds no light to the rooms: its energy is only enough for it to count as a light.
 const LIGHT_ENERGY := 0.002
-## The lowest the shadow's light stands, degrees: a lamp level with an actor would draw its shadow across the room.
+## The lowest the shadow's light stands, degrees: a low sun would draw a shadow across the whole street.
 const MIN_ELEVATION := 25.0
-## How fast the shadow goes when its light changes, and comes back from the new one (per second), and how fast
-## its direction follows a lamp the actors walk past.
-const LAMP_FADE := 4.0
-const TURN_RATE := 6.0
-## How dark the real shadow gets.
+## The same among lamps, where the shadow is short and close to the feet: a body of 1.8 m casts 1 m at most.
+const LAMP_ELEVATION := 60.0
+## The shadow's direction and darkness ease to where they should be (time constant, seconds). It never fades out
+## to come back from another lamp: walking through a row of lamps, that blinked at every one.
+const EASE_SECONDS := 1.0
+## The longest step of the easing (seconds): a frame held up by loading would carry the shadow over in one jump.
+const MAX_STEP := 0.05
+## In a new area nothing eases for this long (seconds, a long frame counted as MAX_STEP), until its lamps and roofs are
+## known.
+const SNAP_SECONDS := 0.3
+## The shadow is aimed for one actor (`focus`): the `leader`, or in a scene the one nearest the camera, until another is
+## this much nearer.
+const FOCUS_KEEP := 0.5
+## How dark the real shadow gets, from a sun and among lamps.
 const CAST_STRENGTH := 0.8
+const LAMP_STRENGTH := 0.6
 ## Actors farther than this from the camera get no blob.
 const MAX_DISTANCE := CASTER_UNITS
 const RESELECT_SECONDS := 0.2
@@ -90,11 +100,17 @@ var _near_positions: Array = []
 var _cursor := 0
 var _room_key := 0
 var _scan_timer := 0.0
-# The light the real shadow is drawn from now (an instance id, 0 for the fill light), how much of the shadow
-# shows, and the direction its light shines.
-var _lamp_id := 0
-var _lamp_fade := 0.0
-var _shine := Vector3.ZERO
+## The character the player controls, null while a scene holds the camera.
+var leader: Node3D
+# The actor the shadow is aimed for (an instance id).
+var _focus_id := 0
+# How far the shadow leans (metres across the floor for each metre of height) and how dark it is: now, and where both ease to.
+# While `_snap` (seconds) is above 0 they go there at once.
+var _lean := Vector2.ZERO
+var _strength := 0.0
+var _goal_lean := Vector2.ZERO
+var _goal_strength := 0.0
+var _snap := SNAP_SECONDS
 
 
 func setup(camera: Camera3D, host: Node = null) -> void:
@@ -114,14 +130,24 @@ func reset() -> void:
 	stats.assigned = 0
 
 
-## Where the real shadow is wanted: the actor nearest the camera, or null when there is none.
+## The camera has cut to another shot: the shadow takes the actor now nearest and goes where it belongs in one frame.
+## Called before the area's light for `focus` is chosen.
+func cut(actors: Array) -> void:
+	if MODERN_FX.at_least(REAL_TIER):
+		_focus_id = 0
+		_pick_near(actors)
+		_snap = maxf(_snap, 0.001)
+
+
+## Where the real shadow is wanted: the leader, or the actor nearest the camera (FOCUS_KEEP), or null when there is none.
 func focus() -> Variant:
 	return null if _near_positions.is_empty() else _near_positions[0]
 
 
-## `actors` are the Node3Ds whose origin is at the feet; `lamp` is the area's shadow light the real shadow
-## comes from, and `fill` the actors' fill light, whose direction it takes where there is no `lamp`.
-func update(delta: float, actors: Array, fill: Node3D = null, lamp: Node3D = null) -> void:
+## `actors` are the Node3Ds whose origin is at the feet; `sun` is the area's far shadow light, if one reaches them;
+## `lamps` its near ones ([position, range, light, brightness], area_lighting.gd), and null in an area with no shadow
+## light at all, where the shadow falls as the actors' `fill` light shines.
+func update(delta: float, actors: Array, fill: Node3D = null, sun: Node3D = null, lamps: Variant = null) -> void:
 	if _camera == null or not is_inside_tree():
 		return
 	if MODERN_FX.version != _version:
@@ -135,14 +161,18 @@ func update(delta: float, actors: Array, fill: Node3D = null, lamp: Node3D = nul
 	if not MODERN_FX.at_least(MODERN_FX.FAST):
 		return
 	_timer -= delta
-	if _timer <= 0.0:
+	var settling := _snap > 0.0 and MODERN_FX.at_least(REAL_TIER)
+	if settling:
+		_focus_id = 0
+	if _timer <= 0.0 or settling:
 		_timer = RESELECT_SECONDS
 		_assign(actors)
 		if MODERN_FX.at_least(REAL_TIER):
 			_pick_near(actors)
+			_set_goal(fill, sun, lamps)
 	_follow()
 	if MODERN_FX.at_least(REAL_TIER):
-		_update_real(delta, fill, lamp)
+		_update_real(delta)
 	elif _light != null:
 		_end_real()
 
@@ -263,6 +293,13 @@ func _pick_near(actors: Array) -> void:
 			continue
 		near.append([d2, actor.global_position, actor])
 	near.sort_custom(func(a, b): return a[0] < b[0])
+	var led := is_instance_valid(leader) and near.any(func(n): return n[2] == leader)
+	for i in range(1, near.size()):
+		if near[i][2] == leader if led else near[i][2].get_instance_id() == _focus_id \
+				and near[0][0] > near[i][0] * FOCUS_KEEP * FOCUS_KEEP:
+			near.push_front(near.pop_at(i))
+			break
+	_focus_id = 0 if near.is_empty() else near[0][2].get_instance_id()
 	_near_positions.clear()
 	for i in mini(MAX_REAL, near.size()):
 		_near_positions.append(near[i][1])
@@ -289,36 +326,59 @@ static func shine_from(from: Vector3, at: Vector3) -> Vector3:
 	return Vector3(d.x, -drop, d.z).normalized() if drop > 0.001 else Vector3.DOWN
 
 
-# Points the shadow's light: from `lamp` onto the nearest actor, or as `fill` shines. The shadow of one light
-# goes before the next one's comes, so it never jumps.
-func _aim(delta: float, fill: Node3D, lamp: Node3D) -> void:
-	var wanted := _shine
-	if lamp != null and not _near_positions.is_empty():
-		wanted = shine_from(lamp.global_position, _near_positions[0])
-	elif lamp == null and fill != null:
-		wanted = -fill.global_transform.basis.z
-	var id := 0 if lamp == null else lamp.get_instance_id()
-	if _shine == Vector3.ZERO:
-		_lamp_id = id
-		_lamp_fade = 1.0
-		_shine = wanted
-	elif id != _lamp_id:
-		_lamp_fade = maxf(0.0, _lamp_fade - LAMP_FADE * delta)
-		if _lamp_fade == 0.0:
-			_lamp_id = id
-			_shine = wanted
-	else:
-		_lamp_fade = minf(1.0, _lamp_fade + LAMP_FADE * delta)
-		if _shine.distance_squared_to(wanted) > 1.0e-6:
-			_shine = _shine.lerp(wanted, minf(1.0, TURN_RATE * delta)).normalized()
-	_cast.set_shader_parameter("strength", CAST_STRENGTH * _lamp_fade)
-	if _shine == Vector3.ZERO:
+## How far a shadow at `at` leans among `lamps` ([position, range, light, brightness]), metres across the floor for each
+## metre of height. The light is overhead, and each lamp in reach leans it away by its share of the light here, which goes
+## to nothing at its range. Two on opposite sides leave the shadow under the feet, where the nearest of them would throw
+## it from one side to the other. The first lamp to come into reach takes the whole lean; `_aim` eases into it. Pure.
+static func lean_among(lamps: Array, at: Vector3) -> Vector2:
+	var chest := at + Vector3.UP
+	var sum := Vector2.ZERO
+	var total := 0.0
+	for lamp in lamps:
+		var away: Vector3 = chest - (lamp[0] as Vector3)
+		var distance := away.length()
+		if distance >= float(lamp[1]) or distance < 0.001:
+			continue
+		var edge := 1.0 - distance / float(lamp[1])
+		var weight := float(lamp[3]) * edge * edge
+		sum += Vector2(away.x, away.z) / distance * weight
+		total += weight
+	return Vector2.ZERO if total <= 0.0 else sum / total / tan(deg_to_rad(LAMP_ELEVATION))
+
+
+## The lean of a light that shines along `shine` (downwards). Pure.
+static func lean_of(shine: Vector3) -> Vector2:
+	return Vector2(shine.x, shine.z) / maxf(-shine.y, 0.01)
+
+
+# Where the shadow's direction and darkness should be, for the actor in focus.
+func _set_goal(fill: Node3D, sun: Node3D, lamps: Variant) -> void:
+	if _near_positions.is_empty():
 		return
-	var up := Vector3.UP if absf(_shine.y) < 0.99 else Vector3.BACK
-	_light.global_basis = Basis.looking_at(_shine, up)
+	_goal_strength = CAST_STRENGTH
+	if sun != null:
+		_goal_lean = lean_of(shine_from(sun.global_position, _near_positions[0]))
+	elif lamps is Array:
+		_goal_lean = lean_among(lamps, _near_positions[0])
+		_goal_strength = LAMP_STRENGTH
+	elif fill != null:
+		_goal_lean = lean_of(-fill.global_transform.basis.z)
 
 
-func _update_real(delta: float, fill: Node3D, lamp: Node3D) -> void:
+# Points the shadow's light, easing to the goal.
+func _aim(delta: float) -> void:
+	var step := minf(delta, MAX_STEP)
+	var share := 1.0 if _snap > 0.0 else 1.0 - exp(-step / EASE_SECONDS)
+	if not _near_positions.is_empty():
+		_snap -= step
+	_lean = _lean.lerp(_goal_lean, share)
+	_strength = lerpf(_strength, _goal_strength, share)
+	_cast.set_shader_parameter("strength", _strength)
+	# The up axis is a level one: the light is often near overhead.
+	_light.global_basis = Basis.looking_at(Vector3(_lean.x, -1.0, _lean.y), Vector3.BACK)
+
+
+func _update_real(delta: float) -> void:
 	if _light == null:
 		_light = DirectionalLight3D.new()
 		_light.name = "ActorShadow"
@@ -342,7 +402,7 @@ func _update_real(delta: float, fill: Node3D, lamp: Node3D) -> void:
 		add_child(_light)
 		_cast = ShaderMaterial.new()
 		_cast.shader = load(CAST_SHADER_PATH)
-	_aim(delta, fill, lamp)
+	_aim(delta)
 	_scan_timer -= delta
 	if _scan_timer <= 0.0:
 		_scan_timer = 1.0
@@ -361,8 +421,8 @@ func _end_real() -> void:
 			(held as MeshInstance3D).material_overlay = null
 	_overlaid.clear()
 	_cast = null
-	_shine = Vector3.ZERO
-	_lamp_id = 0
+	_snap = SNAP_SECONDS
+	_focus_id = 0
 	stats.real_meshes = 0
 
 

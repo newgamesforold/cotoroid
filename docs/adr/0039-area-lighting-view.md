@@ -131,3 +131,16 @@ Tests: `frontends/godot/smoke/area_lighting.gd` `_run_far_lamps`.
 - **Not settled.** The fog is still mixed in linear light. Whether the area file's sun also lights characters is unknown; they keep the light of amendment 7.
 
 Tests: `frontends/godot/smoke/baked_light_look.gd` (pictures, needs a window), `smoke/grass.gd` `_light_checks`, `smoke/area_lighting.gd`.
+
+## Amendment 9: indoor shadows come from overhead and only ease (2026-12-24)
+
+- **Status:** Accepted. Both games. Presentation only. Replaces the direction and the fade of amendment 6 among lamps; its level, sharpness, contact blob and the way a sun aims the shadow stay.
+- **Context.** Indoors the nearest flagged lamp changed every 1.2 to 3.2 seconds at a run in six of the eight interiors measured. At each change the shadow faded out and came back at another angle, often more than 90 degrees round. Averaging the directions of the lamps does not help: where two cancel out, the average flips too.
+- **Among lamps** (`fx_shadow.gd` `lean_among`) the light is overhead, and each flagged lamp in reach leans the shadow away from itself by its share of the light at the actor, which goes to nothing at the lamp's radius. Lamps on opposite sides shorten the shadow and do not turn it. The light never stands lower than 60 degrees, so a body casts about 1 m at most. The shadow is fainter there (0.6, from a sun 0.8).
+- **Easing.** Direction and darkness ease to their goal with a time constant of one second, and the shadow never fades out to change its light. A long frame counts as 0.05 s, so that loading does not make it jump. After a cut in a scene (its camera moves 1.5 m or more in a frame), and in a new area, they are there at once. The player's own camera never counts as cutting: a wall can push it that far.
+- **A sun wins under open sky.** Where a flagged lamp with a radius of 100 m or more reaches the actor, the shadow falls from it, whatever lamp is nearer. Under a roof (a room's surface within 25 m overhead, `under_roof`) the lamps decide: the sky lamp of an area with both streets and houses reaches into the houses too. In areas with both, such as the streets of Taris and Manaan, a lamp nearby took the shadow from the sun at about half the places. In recordings of KotOR I every shadow on a Taris street falls the same way.
+- **One actor in focus.** The shadow is aimed for the character the player controls, so turning the camera round the party no longer moves the shadows. While a scene holds the camera it is aimed for the actor nearest to it, until another is at half the distance.
+- **No light in reach.** In an area with flagged lamps the shadow then lies under the feet. The fill light gives the direction only in an area that has none.
+- **Against the original.** Its quality table allows more than one shadow light at once only at the best quality, and in a recording of an interior of KotOR I the shadows are short, faint and close to the feet. How it goes from one lamp to the next is unknown, so all of this is provisional.
+
+Tests: `frontends/godot/smoke/fx_atmosphere.gd` `_check_shadow_direction`, `_check_lean`, `_check_focus`; `smoke/area_lighting.gd` `_check_sun_stops_at_a_roof`.

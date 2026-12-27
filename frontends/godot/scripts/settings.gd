@@ -68,7 +68,6 @@ const SHOW_RETICLE := "controls/show_reticle"
 const AUTOSAVE := "saves/autosave"
 const MINIGAME_STAND_IN := "minigames/stand_in"
 const MINIGAME_AIM_SENSITIVITY := "minigames/aim_sensitivity"
-const ENEMY_HP_BARS := "display/enemy_hp_bars"
 ## Status looks on creatures (poison, ...; ADR-0026 amendment 29).
 const STATUS_LOOKS := "display/status_looks"
 ## Effect icons under each party portrait (frontend only).
@@ -147,8 +146,6 @@ const TABLE := [
 	[MINIGAME_AIM_SENSITIVITY, "Turret aim sensitivity", "choice", 0.1,
 		"Degrees the turret turns for each pixel the mouse moves.",
 		[[0.05, "Low"], [0.1, "Normal"], [0.2, "High"], [0.35, "Highest"]]],
-	[ENEMY_HP_BARS, "Show enemy health bars", "bool", true,
-		"A small bar over a hostile creature that is hurt, in combat or under the cursor."],
 	[STATUS_LOOKS, "Show status effects on characters", "bool", true,
 		"A glow on a creature that is poisoned (and other lasting conditions), for as long as it lasts. Needs the modern effects on."],
 	[PARTY_EFFECTS, "Show effects under party portraits", "bool", true,

@@ -270,6 +270,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Interface and ambience](presentation/interface-and-ambience.md#open-questions): What does the PC release show where a text holds a placeholder for an Xbox button?
 - [Lighting](presentation/lighting.md#open-questions): Which display drivers accept the gamma ramp in a window, and what are the exact start-room pixel values?
 - [Lighting](presentation/lighting.md#open-questions): Does anything raise the limit of three lights?
+- [Lighting](presentation/lighting.md#open-questions): How is the light of a character's shadow chosen, and what does the shadow do when that light changes?
 - [Visual effects](presentation/visual-effects.md#open-questions): What do the procedural shader looks, the creature visual callbacks and the HUD status widgets show on screen?
 - [Visual effects](presentation/visual-effects.md#open-questions): Is an instant look cut at 252 m, as a persistent one is?
 - [Visual effects](presentation/visual-effects.md#open-questions): Does a door keep a lasting visual effect, and does a placeable keep every copy of a repeated look?
@@ -499,6 +500,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Interface and ambience](presentation/interface-and-ambience.md#open-questions): Does the PC release ever open the popups with an Xbox button placeholder?
 - [Interface and ambience](presentation/interface-and-ambience.md#open-questions): Does any of this behave as in KotOR I?
 - [Lighting](presentation/lighting.md#open-questions): Which attenuation, fade rates, light tiebreaks, ambient-only and specular terms and post-process weights does it use?
+- [Lighting](presentation/lighting.md#open-questions): How is the light of a character's shadow chosen, and what does the shadow do when that light changes?
 - [Visual effects](presentation/visual-effects.md#open-questions): Does a door keep a lasting beam?
 - [Visual effects](presentation/visual-effects.md#open-questions): Are several copies of one look on one object drawn once or stacked?
 - [Visual effects](presentation/visual-effects.md#open-questions): Do `GetFirstEffect` and `RemoveEffect` work on a placeable or a door?
