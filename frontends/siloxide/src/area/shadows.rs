@@ -239,8 +239,10 @@ impl Shadows {
         if let Some(spatial) = tree.get_mut::<Spatial>(node) {
             spatial.local.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, way);
         }
-        if let Some(Light3d(light)) = tree.get_mut(node) {
-            light.energy = darkness;
+        if let Some(Light3d(light)) = tree.get_mut(node)
+            && let Some(shadow) = &mut light.shadow
+        {
+            shadow.baked_share = darkness;
         }
     }
 
@@ -289,11 +291,12 @@ fn is_under_roof(tree: &Tree, stage: NodeId, at: Vec3) -> bool {
     tree.cast_ray(stage, &up, CEILING.0, ROOM).is_some()
 }
 
-/// How the light-map shader takes it, its energy is the share of the baked light that is lost in its shadow.
+/// It gives no light, but its shadow takes a share of what is baked.
 fn sun() -> Light {
     let shadow = Shadow {
         casters: CASTERS,
         distance: FAR,
+        baked_share: DARKNESS,
         splits: [0.3, 1.0, 1.0],
         blur: 1.0,
         ..Shadow::default()
@@ -303,7 +306,7 @@ fn sun() -> Light {
         specular: 0.0,
         baked: true,
         fog_energy: 0.0,
-        ..Light::directional(Vec3::NEG_Y, Vec3::ONE, DARKNESS)
+        ..Light::directional(Vec3::NEG_Y, Vec3::ONE, 1.0)
     }
     .with_shadow(shadow)
 }

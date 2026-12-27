@@ -22,9 +22,9 @@ fn shadow(robot: &mut Robot) -> Result<(Vec3, f32), BoxError> {
     let tree = robot.tree();
     let shadow = tree.find(stage, "shadow").ok_or("there is no shadow")?;
     let light = tree.get::<Light3d>(shadow).ok_or("it is no light")?;
-    assert!(light.0.shadow.is_some());
+    let own = light.0.shadow.ok_or("it throws none")?;
     let way = tree.global_transform(shadow).transform_vector3(Vec3::NEG_Z);
-    Ok((way, light.0.energy))
+    Ok((way, own.baked_share))
 }
 
 #[test]

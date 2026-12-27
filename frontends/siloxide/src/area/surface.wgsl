@@ -47,9 +47,6 @@ global around_light: f32 = 0.5;
 // Whether the sky of the area can be reflected.
 global has_sky: f32 = 0.0;
 
-// The baked light here, for the shadows of people, which take a share of it.
-var<private> own_light: vec3f;
-
 fn modulo(a: f32, b: f32) -> f32 {
     return a - b * floor(a / b);
 }
@@ -341,7 +338,6 @@ fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
     s.albedo = base.rgb;
 #if LIGHT_MAP
     s.baked = baked * shade;
-    own_light = s.baked;
 #endif
     s.emission = base.rgb * illum;
 #if ENV_CUBE || ENV_BALL
@@ -389,15 +385,3 @@ fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
 #endif
 #endif
 }
-
-#if LIGHT_MAP
-fn light(l: LightIn, out: ptr<function, LightOut>) {
-    if !l.is_sun {
-        standard_light(l, out);
-        return;
-    }
-    // The only sun on these surfaces is that of the shadows (`shadows.rs`). What it gives is what someone takes away.
-    let facing = smoothstep(0.0, 0.2, dot(l.normal, l.direction));
-    (*out).diffuse += own_light * l.color / 3.14159265 * facing * l.attenuation;
-}
-#endif
