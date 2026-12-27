@@ -15,10 +15,10 @@ use cotoroid_frontend::stunt_pairs::world_stunt_pairs;
 use cotoroid_protocol::{EntityId, StagedActorView};
 use serde_json::Value;
 use siloxide::asset::{
-    Clip, Job, Loader, LoopMode, Model, Moment, Reach, Skeleton, StandIn, Transform,
+    Clip, Job, Loader, LoopMode, Meeting, Model, Moment, Reach, Skeleton, StandIn, Transform,
 };
 use siloxide::prelude::*;
-use siloxide::world::Rig;
+use siloxide::world::{Meeting3d, Rig};
 
 use crate::area::cast::{Cast, Part};
 use crate::play::Play;
@@ -103,18 +103,12 @@ enum Reading {
     Done(Option<Arc<Script>>),
 }
 
-/// How much hands meet that are so far apart in the scene.
-fn meeting(distance: f32) -> f32 {
-    ((PART - distance) / (PART - MEET)).clamp(0.0, 1.0)
-}
-
-/// Someone who plays the part of the body that the scene was made for. No hand goes anywhere until it meets another.
+/// Someone who plays the part of the body that the scene was made for.
 fn stand_in(made_for: &Arc<Skeleton>) -> StandIn {
     let hands = ARMS.map(|(hand, [upper, lower])| {
         let mut reach = Reach::new(upper, lower, hand);
         reach.seconds = REACH;
         reach.farthest = FARTHEST;
-        reach.weight = 0.0;
         reach
     });
     StandIn::new(Arc::clone(made_for), hands)
@@ -234,7 +228,7 @@ impl Scenes {
         }
     }
 
-    pub fn update(&mut self, tree: &mut Tree, play: &Play) {
+    pub fn update(&mut self, tree: &mut Tree, node: NodeId, play: &Play) {
         let stepper = &play.stepper;
         let staged = (0..stepper.entity_count()).filter_map(|index| {
             let view = stepper.entity_staged_view(index)?;
@@ -254,7 +248,7 @@ impl Scenes {
             }
             stays
         });
-        self.join_hands(tree);
+        self.join_hands(tree, node);
         if tree.resource::<OnStage>().map(|own| &own.0) != Some(&on_stage) {
             tree.insert_resource(OnStage(on_stage));
         }
@@ -326,30 +320,23 @@ impl Scenes {
         Some(())
     }
 
-    /// Bring the hands together that are together in the scene.
-    fn join_hands(&self, tree: &mut Tree) {
-        let bodies = self.actors.iter().filter_map(|(who, actor)| {
-            let node = actor.nodes[1]?;
-            let stand_in = tree.get::<Rig>(node)?.stand_in.as_ref()?;
-            // All of these are counted from the origin of the area.
-            let hands = ARMS.map(|(hand, _)| Some(stand_in.goal(hand)?.translation));
-            Some((*who, node, hands))
+    /// Bring the hands together that are together in the scene. Until then each arm does what the clip says.
+    fn join_hands(&self, tree: &mut Tree, node: NodeId) {
+        let bodies = self.actors.values().filter_map(|actor| {
+            let body = actor.nodes[1]?;
+            // Without the body that the scene was made for, nobody knows where the hands should be.
+            tree.get::<Rig>(body)?.stand_in.is_some().then_some(body)
         });
-        let bodies: Vec<_> = bodies.collect();
-        for (who, node, hands) in &bodies {
-            let others = bodies.iter().filter(|(other, ..)| other != who);
-            let others: Vec<Vec3> = others.flat_map(|own| own.2).flatten().collect();
-            let stand_in = tree.get_mut::<Rig>(*node);
-            let Some(stand_in) = stand_in.and_then(|rig| rig.stand_in.as_mut()) else {
-                continue;
-            };
-            for (reach, hand) in stand_in.hands.iter_mut().zip(hands) {
-                let weights = hand.iter().flat_map(|hand| {
-                    let distances = others.iter().map(|other| other.distance(*hand));
-                    distances.map(meeting)
-                });
-                reach.weight = weights.fold(0.0, f32::max);
-            }
+        let partners: Vec<NodeId> = bodies.collect();
+        if let Some(own) = tree.get_mut::<Meeting3d>(node) {
+            own.partners = partners;
+        } else if !partners.is_empty() {
+            let mut meeting = Meeting::default();
+            meeting.only_to_meet = true;
+            meeting.near = MEET;
+            meeting.far = PART;
+            meeting.seconds = REACH;
+            tree.insert(node, Meeting3d { partners, meeting });
         }
     }
 }
@@ -436,16 +423,5 @@ fn leave(tree: &mut Tree, actor: &Actor) {
             rig.player.remove_layer(LAYER);
             rig.stand_in = None;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hands_meet_when_they_are_close_and_part_softly() {
-        assert_eq!([0.0, MEET, PART, 1.0].map(meeting), [1.0, 1.0, 0.0, 0.0]);
-        assert!((meeting((MEET + PART) / 2.0) - 0.5).abs() < 1e-5);
     }
 }

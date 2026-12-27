@@ -3,10 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use siloxide::audio::Spatial;
 use siloxide::prelude::*;
 
 use crate::play::Play;
+use crate::sound::desk;
 
 /// From how far one hears them, in metres, and how near they have their own volume.
 const FAR: f32 = 40.0;
@@ -31,12 +31,7 @@ impl Noises {
         let options = PlayOptions {
             // It stands still with the world.
             bus: audio.bus("effects"),
-            spatial: Some(Spatial {
-                position: at,
-                unit_size: NEAR,
-                max_distance: FAR,
-                ..Spatial::default()
-            }),
+            spatial: Some(desk::at(at, NEAR, FAR)),
             ..PlayOptions::default()
         };
         audio.play_with(sound, options);

@@ -12,7 +12,7 @@ mod people_stage;
 #[path = "../../../crates/cotoroid-core/tests/scripts_common/mod.rs"]
 mod scripts_common;
 
-use common::Content;
+use common::{Content, NO_NAMES};
 use cotoroid_formats::gff::{Gff, Struct, Value};
 use cotoroid_formats::resref::ResRef16;
 use cotoroid_formats::ssf::Ssf;
@@ -21,8 +21,7 @@ use cotoroid_protocol::QueueMode;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::sound::{Hush, Spoken, Volumes};
 use people_stage::{RATE, beep, dress, table, unseen};
-use scripts_common::{E, TestModule, d, tag};
-use siloxide::app::LogLevel;
+use scripts_common::{E, TestModule, act, call, d, tag};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -172,6 +171,51 @@ fn someone_who_is_hurt_cries_out() -> Checked {
     Ok(())
 }
 
+/// The faction of those who like the player, in the table of the core's own tests.
+const FRIENDLY: u16 = 2;
+
+/// The camera is behind the leader, but a cry is as loud as it is for the leader.
+#[test]
+fn a_cry_fades_with_the_way_to_the_leader() -> Checked {
+    let cry = |metres: f32| -> Result<f32, BoxError> {
+        let mut module = combat_common::module();
+        voice(&mut module, &[12, 13])?;
+        module.set("syn_c.utc", "SoundSetFile", Value::Word(0));
+        // The player is at the same height.
+        interact_common::move_object(&mut module, "Creature List", 0, 0.5 + metres, 0.5);
+        // They stay where they are, and do not come to fight.
+        module.set("syn_c.utc", "FactionID", Value::Word(FRIENDLY));
+        let hurt = d(
+            "ApplyEffectToObject",
+            vec![
+                E::I(0),
+                call("EffectDamage", vec![E::I(1)]),
+                tag("SYN_CREATURE"),
+                E::F(0.0),
+            ],
+        );
+        module.script(
+            "syn_begin",
+            vec![d("DelayCommand", vec![E::F(1.0), act(vec![hurt])])],
+        );
+        module.hook("syn_area.are", "OnEnter", "syn_begin");
+        let content = unseen(Content::of(module.files(), None)?);
+        let mut robot = content.robot_covered(|_| {})?;
+        robot.record_sound().wait(2.0)?;
+        let sound = robot.recorded_sound();
+        // The power of both ears, so that the side it comes from makes no difference, and hardly that it is duller far away.
+        let power: f32 = sound.iter().flatten().map(|now| now * now).sum();
+        Ok((power / sound.len() as f32).sqrt())
+    };
+    // Someone of this size is heard fully up to 15 metres, and not at all from 25 on.
+    let (near, middle, far) = (cry(10.0)?, cry(20.0)?, cry(24.9)?);
+    assert!(near > 0.05, "it is not heard: {near}");
+    let share = middle / near;
+    assert!((share - 0.5).abs() < 0.05, "{middle} of {near}");
+    assert!(far < near * 0.03, "{far} of {near}");
+    Ok(())
+}
+
 #[test]
 fn a_remark_in_passing_is_heard_and_told_to_others() -> Checked {
     let mut module = TestModule::new();
@@ -235,10 +279,9 @@ fn pages_and_buttons_have_the_sounds_of_the_game() -> Checked {
     );
     module.file("syn_click.wav", beep(30));
     module.file("syn_open.wav", beep(30));
-    let content = Content::of(module.files(), None)?;
+    let mut content = Content::of(module.files(), None)?;
+    content.allowed.push(NO_NAMES);
     let mut robot = content.robot()?;
-    // The names of the areas are only in an installed game, and there is none.
-    robot.keep_quiet(LogLevel::Error)?;
     robot.record_sound().press("Escape")?.expect("#pause")?;
     robot.wait(0.3)?;
     let opened = robot

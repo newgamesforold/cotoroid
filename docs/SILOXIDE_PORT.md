@@ -7,12 +7,12 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 27 December 2026, against Siloxide 0.4.0 (`530f437`). Its own tests play synthetic modules. Since that day it has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
+As of 27 December 2026, against Siloxide 0.4.1 (`8176cf4`). Its own tests play synthetic modules. Since that day it has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
 - The game can be played from the title to the credits: setup, character creation, areas, conversations, films, fights with their effects, all screens, races and turrets, saves, settings and gamepad.
-- **Nothing in the engine stops the port.** Three lists of wishes, W1 to W113, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. Six small wishes are left, W114 to W119. One of them is an error in the engine (W117), and one ended the program (W118).
+- **Nothing in the engine stops the port.** Four lists of wishes, W1 to W117, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. Two small wishes are left, W118 and W119, and the port has a way around both.
 - With the real games every area shows, and recorded stretches of both stories play to their end. What is left in Cotoroid is mostly detail in the looks, and the updater. The largest unknowns are the sound by ear, a gamepad in the hand, and speed on other graphics cards.
 
 ## 1. State of the port
@@ -69,7 +69,7 @@ As of 27 December 2026, against Siloxide 0.4.0 (`530f437`). Its own tests play s
 
 ### Tried with the real games
 
-Both games, patched (`k1-patched`, `k2-patched`), on Windows 11 with an integrated Intel graphics card. The tools for it are in the frontend's [README](../frontends/siloxide/README.md#with-an-installed-game).
+Both games, patched (`k1-patched`, `k2-patched`), on Windows 11 with an integrated Intel graphics card. It was still Siloxide 0.4.0; with 0.4.1 the real games have not been tried again. The tools for it are in the frontend's [README](../frontends/siloxide/README.md#with-an-installed-game).
 
 | What | KotOR I | KotOR II |
 |---|---|---|
@@ -99,12 +99,13 @@ Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, oth
 
 ## 2. Work for Siloxide
 
-Siloxide's page [What Cotoroid needs from Siloxide](https://github.com/newgamesforold/Siloxide/blob/main/docs/cotoroid-requirements.md) has four lists of wishes with the same numbers as here. It also says when each is done and how much it matters.
+Siloxide's page [What Cotoroid needs from Siloxide](https://github.com/newgamesforold/Siloxide/blob/main/docs/cotoroid-requirements.md) has five lists of wishes with the same numbers as here. It also says when each is done and how much it matters.
 
 - The first, W1 to W62, is built, apart from the two that wait for hardware (W52, W53). The port uses it wherever it fits.
 - The second, W63 to W100, came from this port and is built since 0.3.0. [Below](#what-the-port-uses-of-the-second-list) is what the port does with it.
 - The third, W101 to W113, came from putting the second to use and is built since 0.4.0. [Below](#what-the-port-uses-of-the-third-list) is what the port does with it.
-- [The fourth](#the-fourth-list), W114 to W119, came from putting the third to use and from the real games. W114 to W117 are on that page once their pull request is merged; W118 and W119 are only here.
+- The fourth, W114 to W117, came from putting the third to use and is built since 0.4.1. [Below](#what-the-port-uses-of-the-fourth-list) is what the port does with it.
+- [The fifth](#the-fifth-list), W118 and W119, came from the real games. It is on that page once its pull request is merged.
 
 Cotoroid is GPL: none of its code may be copied into Siloxide. The files named here are there to read the *behaviour* from. They are in `frontends/siloxide/src`.
 
@@ -135,13 +136,11 @@ These the port does not use, with the reason:
 | W67, W83 | Sorting of particles; small ones for the interface | nothing needed a change |
 | W72 | Grass with a colour and a picture for each tuft | ours takes the light of the floor and grows as one comes near: `area/grass.rs` |
 | W73 | A normal map from a height map | the original's files need another formula: `area/relief.rs` |
-| W100 | Hands that meet, with `Meeting3d` | arms would also follow the scene while no hands meet: W115 |
 | W88 | A lift for `Chase` and `Turret` | the game's core says where the camera is in each frame |
-| W89 | `Attenuation::Linear` | the game counts the distance of a cry from the leader, not from the camera: W114 |
 | W94 | A client for the web | the updater has nothing to offer yet: releases hold only the Godot frontend |
 | W99 | Lips from a timed list | the original's lists have no rests, so there is nothing to gain |
 
-Light from a room (W66), stand-ins and reaches (W84, W85), the limits of a gaze (W86), lens flares (W97) and raised flat meshes (W98) were on this list too. With the third list they fit.
+Light from a room (W66), stand-ins and reaches (W84, W85), the limits of a gaze (W86), lens flares (W97) and raised flat meshes (W98) were on this list too. With the third list they fit. Hands that meet (W100) and the even fade of a sound (W89) fit since the fourth.
 
 ### What the port uses of the third list
 
@@ -158,23 +157,23 @@ Light from a room (W66), stand-ins and reaches (W84, W85), the limits of a gaze 
 | W112 | A model without materials arrives | the way around it is gone |
 | W113 | A robot that hears warnings and errors | the tests that play a module fail at the first warning, and those with an installed game at the first error. That showed at once that most pages had lost their margin, that a style of the game had the name of one of the engine's, and W117 |
 
-These the port does not use, with the reason:
+One the port does not use: the picture that the window showed last (W110) costs a copy of the picture in each frame. The menu opens one frame later instead, which nobody sees.
 
-| # | What | Why not |
+### What the port uses of the fourth list
+
+| # | What | In the port |
 |---|---|---|
-| W107 | Loudness by the distance from another place than the ear | it counts for all sounds, and in this game only cries are as loud as they are for the leader: W114 |
-| W110 | The picture that the window showed last | it costs a copy of the picture in each frame. The menu opens one frame later instead, which nobody sees |
+| W114, W107, W89 | Loudness by the distance from another place, sound by sound | `sound/voices.rs` puts an ear at the leader's head and says between which distances a cry fades. All other sounds are as loud as they are for the camera: `at` in `sound/desk.rs` |
+| W115, W100 | Hands that a scene leaves alone until they meet | `people/scenes.rs` only says who plays the scene and how close hands are that meet. Where one of two arms is too short, the other hand now comes to it |
+| W116 | A robot that keeps quiet but for what is expected | all tests that play a game fail at the first warning, also those with an installed game. The few that cause one name it. `Robot::new_with` starts the game, so that no test hears the start of another's |
+| W117 | A figure that does not blink when its page is built again | nothing to do; the tests with figures watch for warnings like the others |
 
-### The fourth list
+### The fifth list
 
-None of these blocks the port. They were found at 0.4.0, the last two with the real games.
+Neither blocks the port. Both were found with the real games, and are still so in 0.4.1.
 
 | # | What is missing | A way to do it | Where Cotoroid does it now |
 |---|---|---|---|
-| W114 | **Loudness by the distance from another place, sound by sound.** `Listener::near` counts for all that is heard. | a choice with each sound, or for a bus | `fade` in `sound/voices.rs` |
-| W115 | **Hands that a scene leaves alone until they meet.** A `StandIn` leads its hands all the time, also in a `Meeting3d`. | a switch in `Meeting` that leads them only as much as they meet | `join_hands` in `people/scenes.rs` |
-| W116 | **A robot that keeps quiet but for what is expected.** `keep_quiet` knows no exceptions. | a list of lines that may come | tests with an installed game only watch for errors: `tests/common/install.rs` |
-| W117 | **A figure that does not blink when its page is built again.** An error: a `follow` hands the picture of the old `model_view` to the new one, although it is gone. | forget the picture with the view that made it, wherever it is shown | nowhere; one frame lacks the figure, such as when a level is chosen. Two tests with figures only watch for errors: in `tests/pages.rs` and `tests/panels_pages.rs` |
 | W118 | **A removed material that does not end the program.** Drawing something whose material is gone is an error that ends everything. A destroyed texture is only left out, with a warning. | the same for materials: leave it out and warn once | `left` in `fx/blades.rs` keeps the materials of blades until their bodies are gone |
 | W119 | **A place that is not taken silently.** `tree.insert(node, Transform)` compiles and does nothing: a node is where its `Spatial` says. | move the node, or say in the log that nothing reads it | nowhere; it had kept the ring below a target from following it |
 
@@ -184,5 +183,5 @@ None of these blocks the port. They were found at 0.4.0, the last two with the r
 
 1. By hand: the sound, a gamepad, a captured mouse, and an hour of play in a window. A program cannot judge these.
 2. The open points of [the trial](#tried-with-the-real-games), and longer recordings of KotOR II.
-3. The wishes that are left, W117 first, whenever Siloxide is worked on anyway.
+3. The wishes that are left, W118 first, whenever Siloxide is worked on anyway.
 4. Packaging, then the updater, so that others can try it.

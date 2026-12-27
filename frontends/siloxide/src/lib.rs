@@ -150,8 +150,7 @@ mod tests {
         assert_eq!(config().pipeline_cache, None);
         // A user without a home folder has nowhere to keep them.
         let folders = siloxide::app::Folders::of_user("Cotoroid");
-        let kept = windowed().pipeline_cache;
-        assert_eq!(kept.is_some(), folders.is_some());
-        assert!(kept.is_none_or(|file| file.ends_with("cache/shaders.bin")));
+        let wanted = folders.map(|folders| folders.cache.join("shaders.bin"));
+        assert_eq!(windowed().pipeline_cache, wanted);
     }
 }

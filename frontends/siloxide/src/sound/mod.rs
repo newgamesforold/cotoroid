@@ -3,7 +3,7 @@
 //! finds the file and plays it. Its rules are those of `frontends/godot/scripts/audio_frontend.gd`.
 
 mod combat;
-mod desk;
+pub(crate) mod desk;
 pub mod interface;
 mod rooms;
 mod steps;
@@ -160,7 +160,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
         desk,
         steps: Steps::default(),
         fights: Fights::default(),
-        cries: Cries::default(),
+        cries: Cries::new(tree, node),
         clicks: Clicks::default(),
         serial: None,
         music: None,
@@ -339,7 +339,7 @@ impl Sounds {
         self.keep_lasting(play);
         self.steps.update(tree, &mut self.desk, play, delta);
         self.fights.update(tree, &mut self.desk, play);
-        self.cries.update(play, delta);
+        self.cries.update(tree, play, delta);
         self.echo.update(play, delta);
         self.keep_objects(play);
         if let Some((who, speech)) = &self.bark
@@ -778,7 +778,7 @@ impl Sounds {
             let offset = Vec3::new(x as f32, cue.elevation_mm as f32, -y as f32) / 1000.0;
             let metres = |millimetres: u32| millimetres as f32 / 1000.0;
             at = Some(offset);
-            way.place = Some((
+            way.place = Some(desk::at(
                 place + offset,
                 metres(cue.min_distance_mm),
                 metres(cue.max_distance_mm),

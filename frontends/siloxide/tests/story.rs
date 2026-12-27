@@ -12,7 +12,6 @@ use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::story::{self, Part, film, seen};
 use scripts_common::{E, St, TestModule, d, s};
-use siloxide::app::LogLevel;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -99,11 +98,10 @@ fn lessons_and_messages_come_one_after_the_other_while_the_world_waits() -> Chec
 #[test]
 fn a_film_is_shown_before_what_comes_with_it_and_is_remembered() -> Checked {
     let module = module(vec![d("PlayMovie", vec![s("Syn_Film")])], &[])?;
-    let content = content(&module)?;
+    let mut content = content(&module)?;
     content.add_film("syn_film", &common::film::film(100))?;
+    content.allowed.push("the film nothing cannot be shown");
     let mut robot = content.robot()?;
-    // One of the films is missing.
-    robot.keep_quiet(LogLevel::Error)?;
     wait_for(&mut robot, Part::Film)?;
     robot.wait(0.5)?;
     look(&mut robot, "film")?;
@@ -135,10 +133,11 @@ fn a_film_is_shown_before_what_comes_with_it_and_is_remembered() -> Checked {
 
 #[test]
 fn the_title_comes_after_its_films_and_shows_them_again() -> Checked {
-    let install = Install::new()?;
+    let mut install = Install::new()?;
+    // The others are not there, and are left out.
+    install.allow("no such movie");
     let films = install.folder().join("game/movies");
     std::fs::create_dir_all(&films)?;
-    // The others are not there, and are left out.
     for name in ["legal", "leclogo"] {
         std::fs::write(films.join(format!("{name}.bik")), common::film::film(600))?;
     }
@@ -190,8 +189,7 @@ fn the_title_comes_after_its_films_and_shows_them_again() -> Checked {
 fn a_film_that_is_missing_does_not_hold_the_world_up() -> Checked {
     let module = module(vec![d("PlayMovie", vec![s("syn_gone")])], &[])?;
     let mut content = content(&module)?;
-    // That it is missing is a warning.
-    content.quiet = LogLevel::Error;
+    content.allowed.push("the film syn_gone cannot be shown");
     let mut robot = content.robot()?;
     robot.wait(0.5)?;
     assert!(play(&mut robot)?.stepper.tick().0 > 10);
@@ -211,8 +209,10 @@ fn the_names_go_up_at_the_end_and_then_one_can_leave() -> Checked {
     }
     module.file("credits.2da", table.to_binary()?);
     let mut content = content(&module)?;
-    // The title lists the saves. The names of their areas are only in an installed game, and there is none.
-    content.quiet = LogLevel::Error;
+    // The title comes afterwards, and there is no installed game that could be begun there.
+    content
+        .allowed
+        .extend([common::NO_NAMES, common::NO_MUSIC, "no game can be begun"]);
     let mut robot = content.robot()?;
     wait_for(&mut robot, Part::Ending)?;
     robot.wait_until("the names", |robot| robot.sees("Someone else"))?;

@@ -100,7 +100,8 @@ fn the_menu_is_used_with_the_keys_alone() -> Checked {
 
 #[test]
 fn what_cannot_be_played_is_said() -> Checked {
-    let install = Install::new()?;
+    let mut install = Install::new()?;
+    install.allow("required resource container missing: chitin.key");
     std::fs::remove_file(install.folder().join("game/chitin.key"))?;
     let mut robot = install.robot()?;
     at_title(&mut robot)?;
@@ -110,7 +111,8 @@ fn what_cannot_be_played_is_said() -> Checked {
     robot.expect(&problem)?;
 
     // A module that is not there leads to the title as well.
-    let install = Install::new()?;
+    let mut install = Install::new()?;
+    install.allow("module `nowhere`");
     let options = Options {
         module: "nowhere".to_owned(),
         ..install.options()

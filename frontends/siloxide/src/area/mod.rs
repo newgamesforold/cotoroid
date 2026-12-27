@@ -104,7 +104,7 @@ struct Room {
 }
 
 /// What a layout calls a room that is not to be seen.
-const NO_ROOM: &str = "****";
+pub(crate) const NO_ROOM: &str = "****";
 
 /// The name of the node with the picture of the world.
 pub const SCREEN: &str = "world picture";

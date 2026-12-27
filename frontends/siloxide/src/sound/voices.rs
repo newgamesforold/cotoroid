@@ -8,10 +8,13 @@ use cotoroid_frontend::voice_sets::{self, CHANNEL_RADII, PriorityGroup, VoiceSet
 use cotoroid_protocol::{
     ActionId, CoreEvent, EffectKind, EntityId, EntityKind, LeaderCause, SkillEffect, UnlockMethod,
 };
-use siloxide::audio::Voice;
+use siloxide::asset::Transform;
+use siloxide::audio::{Attenuation, HeardFrom, Voice};
 use siloxide::prelude::*;
+use siloxide::world::Screen3d;
 
 use super::desk::{Chance, Desk, HERE, Kind, Way};
+use crate::area::cast::Cast;
 use crate::play::Play;
 
 const BATTLE_CRY: &[&str] = &[
@@ -81,12 +84,14 @@ struct Own {
 struct Said {
     voice: Voice,
     channel: &'static str,
-    /// Who says it, how loud, and between which distances it fades. `None` for what is said into the player's ear.
-    from: Option<(EntityId, f32, [f32; 2])>,
+    /// Who says it. `None` for what is said into the player's ear.
+    from: Option<EntityId>,
 }
 
 #[derive(Debug)]
 pub struct Cries {
+    /// Where the leader's ears are. A cry is as loud as it is there, though it comes from the side where the camera sees it.
+    ear: NodeId,
     chance: Chance,
     groups: BTreeMap<String, PriorityGroup>,
     voices: BTreeMap<EntityId, Own>,
@@ -99,9 +104,16 @@ pub struct Cries {
     now: f64,
 }
 
-impl Default for Cries {
-    fn default() -> Self {
+/// Whether a blow has taken someone below the health at which they say so.
+fn is_low_now(left: i32, lost: i32, most: i32) -> bool {
+    most > 0 && left * LOW < most && (left + lost) * LOW >= most
+}
+
+impl Cries {
+    /// For everyone in the area. What this needs in the scene is put under `parent`.
+    pub fn new(tree: &mut Tree, parent: NodeId) -> Self {
         Self {
+            ear: tree.spawn_3d(parent, "ear", Transform::default()),
             chance: Chance::new(0x0C070),
             groups: BTreeMap::new(),
             voices: BTreeMap::new(),
@@ -111,23 +123,7 @@ impl Default for Cries {
             now: 0.0,
         }
     }
-}
 
-/// How loud someone is at a distance who is heard fully up to the first of two distances and not at all from the second on.
-#[must_use]
-pub fn fade(distance: f32, [full, end]: [f32; 2]) -> f32 {
-    if end <= full {
-        return if distance < end { 1.0 } else { 0.0 };
-    }
-    ((end - distance) / (end - full)).clamp(0.0, 1.0)
-}
-
-/// Whether a blow has taken someone below the health at which they say so.
-fn is_low_now(left: i32, lost: i32, most: i32) -> bool {
-    most > 0 && left * LOW < most && (left + lost) * LOW >= most
-}
-
-impl Cries {
     /// Begin with another module.
     pub fn begin(&mut self, play: &Play) {
         self.end();
@@ -142,20 +138,30 @@ impl Cries {
         self.now = 0.0;
     }
 
-    pub fn update(&mut self, play: &Play, delta: f32) {
+    pub fn update(&mut self, tree: &mut Tree, play: &Play, delta: f32) {
         self.now += f64::from(delta);
-        let ear = play.focus().map(|index| play.position(index));
+        self.listen(tree, play);
         self.said.retain(|said| {
-            if let (Some((whose, volume, radii)), Some(ear)) = (said.from, ear)
-                && let Some(index) = play.stepper.index_of(whose)
-            {
-                let place = play.position(index);
-                said.voice.set_position(place + Vec3::Y * MOUTH);
+            if let Some(index) = said.from.and_then(|whose| play.stepper.index_of(whose)) {
                 said.voice
-                    .set_volume(volume * fade(place.distance(ear), radii));
+                    .set_position(play.position(index) + Vec3::Y * MOUTH);
             }
             !said.voice.is_finished()
         });
+    }
+
+    /// Hear cries as far away as they are from the leader.
+    fn listen(&self, tree: &mut Tree, play: &Play) {
+        if let Some(index) = play.focus()
+            && let Some(ear) = tree.get_mut::<Spatial>(self.ear)
+        {
+            // As high as the mouths, so that only the way between the two counts.
+            ear.local.translation = play.position(index) + Vec3::Y * MOUTH;
+        }
+        let screen = tree.resource::<Cast>().map(|cast| cast.screen);
+        if let Some(screen) = screen.and_then(|screen| tree.get_mut::<Screen3d>(screen)) {
+            screen.hears_as_far_as = Some(self.ear);
+        }
     }
 
     /// Let everyone say what they have to about what has happened.
@@ -312,13 +318,15 @@ impl Cries {
         let volume = (group.volume as f32 / 127.0).clamp(0.0, 1.0);
         let octaves = (self.chance.next() * 2.0 - 1.0) * group.variance_permille as f32 / 1000.0;
         let way = Way {
-            // How it fades is worked out in every frame.
-            place: is_placed.then_some((place + Vec3::Y * MOUTH, f32::INFINITY, 0.0)),
-            volume: if is_placed {
-                volume * fade(distance, radii)
-            } else {
-                volume
-            },
+            place: is_placed.then(|| siloxide::audio::Spatial {
+                position: place + Vec3::Y * MOUTH,
+                attenuation: Attenuation::Linear,
+                unit_size: radii[0],
+                max_distance: radii[1],
+                heard_from: HeardFrom::Near,
+                ..Default::default()
+            }),
+            volume,
             pitch: octaves.exp2(),
             ..HERE
         };
@@ -327,7 +335,7 @@ impl Cries {
             self.said.push(Said {
                 voice,
                 channel,
-                from: is_placed.then_some((who, volume, radii)),
+                from: is_placed.then_some(who),
             });
         }
     }
@@ -382,15 +390,6 @@ fn voice_of(play: &Play, who: EntityId) -> Own {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_voice_fades_evenly_between_its_two_distances() {
-        let radii = [5.0, 20.0];
-        assert_eq!(fade(3.0, radii), 1.0);
-        assert_eq!(fade(12.5, radii), 0.5);
-        assert_eq!(fade(20.0, radii), 0.0);
-        assert_eq!(fade(4.0, [5.0, 5.0]), 1.0);
-    }
 
     #[test]
     fn low_health_is_told_once_when_it_comes() {
