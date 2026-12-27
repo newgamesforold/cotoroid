@@ -91,7 +91,6 @@ This found eleven errors in this frontend and one in the shared character creati
 Open, and not matters of this frontend:
 
 - **Atton's first conversation (KotOR II) in both frontends.** A droid attacks the player some way off, Atton hears it and walks to the bars of the cage. The still cameras after that miss Atton's face. It is about how far a shout carries, or about whether someone who is shut in sets off at all.
-- **Saves of the original lose the hero's name**, which is then "Unnamed". An autosave written while an area was entered also loses the two companions: the party's list has them, but nobody builds them. Both are in the core's loading of such saves ([ADR-0021](adr/0021-loading-original-saves.md)).
 - **Music that is only there as `.mp3`** is not found, in either frontend: `mus_a_arriv` and `mus_a_visas` of KotOR II.
 - **The Godot frontend's screen of a computer** covers the picture behind it almost wholly, though its script asks for a tenth.
 

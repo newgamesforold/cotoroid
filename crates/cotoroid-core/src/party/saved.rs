@@ -21,6 +21,12 @@
 //!    applies the controlled character, solo mode and the AI numbers, and
 //!    stands members whose struct had no position next to the player.
 //!
+//! When the save has no state for its module (an autosave written while the
+//! party entered it), the same is done with the content's objects: the party
+//! enters with the player ([`Standing::entering`]). Where the structs say the
+//! members stood is a place in the module they left, so all of them stand
+//! where a module change puts followers.
+//!
 //! A companion who is available and no member waits at the table: their
 //! struct is built the same way, and [`bench_saved`] then takes them out of
 //! the module again and onto the bench (ADR-0027 amendment 42), so a script or
@@ -36,6 +42,7 @@ use cotoroid_formats::git::{Git, GitKind};
 use cotoroid_protocol::EntityKind;
 use cotoroid_save::{Part, SaveImage};
 
+use super::carry::Gather;
 use crate::saveload::SaveLoadReport;
 use crate::world::World;
 
@@ -50,6 +57,36 @@ pub(crate) struct PreparedPuppet {
     pub(crate) active: bool,
 }
 
+/// Where the player of a save start stands.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Standing {
+    /// The position (metres), when one is known.
+    pub(crate) at: Option<[f32; 3]>,
+    /// The facing direction, likewise.
+    pub(crate) direction: Option<[f32; 2]>,
+    /// The save has no state for the module: the party is entering it, and
+    /// the positions in the companions' structs are of another module.
+    pub(crate) entering: bool,
+}
+
+impl Standing {
+    /// Puts `s` where the player stands.
+    fn place(self, s: &mut Struct) {
+        let at = self.at.unwrap_or([0.0; 3]);
+        set_float(s, "XPosition", at[0]);
+        set_float(s, "YPosition", at[1]);
+        set_float(s, "ZPosition", at[2]);
+        let dir = self.direction.unwrap_or([0.0, 1.0]);
+        set_float(s, "XOrientation", dir[0]);
+        set_float(s, "YOrientation", dir[1]);
+    }
+
+    /// Whether `s` stands where it says.
+    fn keeps(self, s: &Struct) -> bool {
+        !self.entering && has_position(s)
+    }
+}
+
 /// What [`prepare_saved`] decided: which creature of the overlay GIT stands
 /// for which member.
 #[derive(Debug, Clone, Default)]
@@ -62,12 +99,15 @@ pub(crate) struct PreparedParty {
     /// companions who wait at the table; `standing` when the saved GIT already
     /// had them.
     waiting: Vec<(i32, usize, bool)>,
+    /// The party enters the module ([`Standing::entering`]).
+    entering: bool,
     /// KotOR II: the puppets' creatures added to the GIT (module docs of
     /// `saveload/k2.rs`).
     pub(crate) puppets: Vec<PreparedPuppet>,
 }
 
-fn creature_list(git: &mut Gff) -> Option<&mut Vec<Struct>> {
+/// The creature list of a GIT, made when it is missing.
+pub(crate) fn creature_list(git: &mut Gff) -> Option<&mut Vec<Struct>> {
     let found = git
         .root
         .fields
@@ -114,15 +154,17 @@ fn has_position(s: &Struct) -> bool {
 pub(crate) fn prepare_saved(
     image: &SaveImage,
     git: &mut Gff,
-    player_at: Option<[f32; 3]>,
-    player_dir: Option<[f32; 2]>,
+    player: Standing,
     k2: bool,
     report: &mut SaveLoadReport,
 ) -> PreparedParty {
     let Part::Loaded(table) = &image.party else {
         return PreparedParty::default();
     };
-    let mut prepared = PreparedParty::default();
+    let mut prepared = PreparedParty {
+        entering: player.entering,
+        ..PreparedParty::default()
+    };
     for member in &table.members {
         let Ok(npc) = usize::try_from(member.id) else {
             report.party.unbuilt += 1;
@@ -149,15 +191,9 @@ pub(crate) fn prepare_saved(
             continue;
         }
         let mut s = companion.creature.clone();
-        let placed = has_position(&s);
+        let placed = player.keeps(&s);
         if !placed {
-            let at = player_at.unwrap_or([0.0; 3]);
-            set_float(&mut s, "XPosition", at[0]);
-            set_float(&mut s, "YPosition", at[1]);
-            set_float(&mut s, "ZPosition", at[2]);
-            let dir = player_dir.unwrap_or([0.0, 1.0]);
-            set_float(&mut s, "XOrientation", dir[0]);
-            set_float(&mut s, "YOrientation", dir[1]);
+            player.place(&mut s);
         }
         // A saved object has no template reference; the GIT view needs an
         // (empty) one, and the loader then reads the struct itself.
@@ -171,17 +207,9 @@ pub(crate) fn prepare_saved(
         prepared.members.push((member.id, list.len(), placed));
         list.push(s);
     }
-    prepare_waiting(
-        image,
-        table,
-        git,
-        player_at,
-        player_dir,
-        report,
-        &mut prepared,
-    );
+    prepare_waiting(image, table, git, player, report, &mut prepared);
     if k2 && table.is_kotor2() {
-        prepared.puppets = prepare_puppets(image, table, git, player_at, player_dir, report);
+        prepared.puppets = prepare_puppets(image, table, git, player, report);
     }
     prepared
 }
@@ -192,8 +220,7 @@ fn prepare_waiting(
     image: &SaveImage,
     table: &cotoroid_save::PartyTable,
     git: &mut Gff,
-    player_at: Option<[f32; 3]>,
-    player_dir: Option<[f32; 2]>,
+    player: Standing,
     report: &mut SaveLoadReport,
     prepared: &mut PreparedParty,
 ) {
@@ -222,13 +249,7 @@ fn prepare_waiting(
         }
         let mut s = c.creature.clone();
         // Where they stood belongs to the module they were left in.
-        let at = player_at.unwrap_or([0.0; 3]);
-        set_float(&mut s, "XPosition", at[0]);
-        set_float(&mut s, "YPosition", at[1]);
-        set_float(&mut s, "ZPosition", at[2]);
-        let dir = player_dir.unwrap_or([0.0, 1.0]);
-        set_float(&mut s, "XOrientation", dir[0]);
-        set_float(&mut s, "YOrientation", dir[1]);
+        player.place(&mut s);
         if s.get("TemplateResRef").is_none() {
             s.push("TemplateResRef", Value::ResRef(GffResRef::new("")));
         }
@@ -281,8 +302,7 @@ fn prepare_puppets(
     image: &SaveImage,
     table: &cotoroid_save::PartyTable,
     git: &mut Gff,
-    player_at: Option<[f32; 3]>,
-    player_dir: Option<[f32; 2]>,
+    player: Standing,
     report: &mut SaveLoadReport,
 ) -> Vec<PreparedPuppet> {
     let mut out = Vec::new();
@@ -313,14 +333,8 @@ fn prepare_puppets(
             continue;
         }
         let mut s = c.creature.clone();
-        if !has_position(&s) {
-            let at = player_at.unwrap_or([0.0; 3]);
-            set_float(&mut s, "XPosition", at[0]);
-            set_float(&mut s, "YPosition", at[1]);
-            set_float(&mut s, "ZPosition", at[2]);
-            let dir = player_dir.unwrap_or([0.0, 1.0]);
-            set_float(&mut s, "XOrientation", dir[0]);
-            set_float(&mut s, "YOrientation", dir[1]);
+        if !player.keeps(&s) {
+            player.place(&mut s);
         }
         if s.get("TemplateResRef").is_none() {
             s.push("TemplateResRef", Value::ResRef(GffResRef::new("")));
@@ -414,8 +428,14 @@ pub(crate) fn apply_saved(
     r.party.solo = table.solo_mode;
     world.party.ai_style = table.ai_state.unwrap_or(0);
     world.party.follow_state = table.follow_state.unwrap_or(0);
-    // Members saved without a position stand next to the player.
+    // Members saved without a position, and a party that enters the module,
+    // stand next to the player.
     if !unplaced.is_empty() {
-        world.gather_members(&unplaced, false);
+        let how = if prepared.entering {
+            Gather::SavedEntry
+        } else {
+            Gather::Saved
+        };
+        world.gather_members(&unplaced, how);
     }
 }

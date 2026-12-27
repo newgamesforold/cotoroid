@@ -10,6 +10,7 @@
 - **Save:** the saved spec and sheet gain optional fields (ADR-0031 amendment 24); the content fingerprint prefix goes from `cotoroid-content-v18` to **`cotoroid-content-v19`**; the container (format version 1) is unchanged.
 - **Amends:** ADR-0019 (decision 3: the spec fields, the opt-in check, the `creation` field, the level-1 picks; decision 1: the name on the sheet), ADR-0031 (amendment 24), ADR-0017 decision 3 (header fields only when set). ADR-0026 amendment 1 (level-up) gains one rule: a creature with no level takes its first character level with four times the skill points.
 - **Spec:** `specs/creature.md` section 3.
+- **Amended 2026-12-27 by ADR-0021:** the name of a player from an original save is that of its creature.
 - **Builds on:** ADR-0019, ADR-0026 (amendment 9: the corrected skill-point rule), ADR-0027 amendment 4 (the recommended policies), ADR-0038 (the level-up options query).
 
 ## Context

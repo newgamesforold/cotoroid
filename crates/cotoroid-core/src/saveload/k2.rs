@@ -33,7 +33,8 @@
 //! less the bonus is the base.
 //!
 //! Counted, not carried over (`SaveLoadReport::not_applied`):
-//! `party.pc_name`, `party.disable_map`, `party.forfeit_fields`,
+//! `party.pc_name` (while a companion is in the main character's place),
+//! `party.disable_map`, `party.forfeit_fields`,
 //! `party.k2_warnings`, `party.influence_beyond_slots`,
 //! `party.puppet_ids_invalid`, `creature.k2_other`, `nfo.k2_fields`.
 
@@ -47,7 +48,7 @@ use cotoroid_save::labels as l;
 use cotoroid_save::{Part, PartyTable};
 
 use super::SaveLoadError;
-use super::report::SaveLoadReport;
+use super::report::{PlayerNameSource, SaveLoadReport};
 use crate::items::crafting::POOL_MAX;
 use crate::party::{INFLUENCE_RANGE, INFLUENCE_SLOTS, MAX_PUP_ID, NPC_PLAYER, SavedPuppet};
 use crate::world::World;
@@ -187,8 +188,13 @@ pub(crate) fn party_table(world: &mut World, image: &SaveImage, r: &mut SaveLoad
         s.rules.forfeit_flags = p.forfeit_conditions.unwrap_or(0);
     }
 
-    // No state for this in the core.
-    r.skip("party.pc_name", usize::from(p.player_name.is_some()));
+    // The name is the main character's. While a companion is in their place
+    // nothing in the core holds it.
+    let unused = r.player.name == PlayerNameSource::Companion;
+    r.skip(
+        "party.pc_name",
+        usize::from(unused && p.player_name.is_some()),
+    );
     r.skip(
         "party.k2_warnings",
         p.warnings

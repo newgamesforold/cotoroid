@@ -521,6 +521,25 @@ impl World {
         }
     }
 
+    /// The active puppets of a save whose party enters the module stand
+    /// beside their owners, as after a module change.
+    pub(crate) fn saved_puppets_enter(&mut self) {
+        let active: Vec<(i32, EntityId, i32)> = self
+            .party
+            .puppets
+            .iter()
+            .filter(|(_, p)| p.active)
+            .filter_map(|(id, p)| Some((*id, p.entity?, p.owner?)))
+            .collect();
+        for (pup, entity, owner) in active {
+            if let Some(owner) = self.owner_entity(owner)
+                && let Some((at, facing)) = self.puppet_spot_beside(owner, pup)
+            {
+                self.stand_idle(entity, at, facing);
+            }
+        }
+    }
+
     /// `owner` entered or left stealth mode: its active puppet does
     /// the same.
     pub(crate) fn puppet_mirror_stealth(

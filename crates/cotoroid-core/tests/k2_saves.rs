@@ -15,6 +15,7 @@ use crate::save_common;
 
 use std::path::Path;
 
+use cotoroid_core::saveload::PlayerNameSource;
 use cotoroid_core::script::{ScriptConfig, ScriptMode};
 use cotoroid_core::synthetic::SYNTHETIC_MODULE;
 use cotoroid_core::world_save::{RestoreContext, SaveInfo, restore_world, save_world};
@@ -265,7 +266,9 @@ fn a_kotor_ii_save_applies_every_addition() {
     let na = &r.not_applied;
     assert!(w.map_disabled());
     assert_eq!((w.forfeit_conditions(), w.last_forfeit_violation()), (0, 2));
-    assert_eq!(na.get("party.pc_name"), Some(&1));
+    // The table's name is the hero's, whose creature here has none.
+    assert_eq!(r.player.name, PlayerNameSource::PartyTable);
+    assert!(!na.contains_key("party.pc_name"));
     assert_eq!(na.get("creature.k2_other"), Some(&2));
     assert_eq!(na.get("creature.form_invalid"), Some(&1));
     assert_eq!(na.get("nfo.k2_fields"), Some(&15));

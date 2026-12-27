@@ -1303,6 +1303,32 @@ fn first_area(
     Ok(entry.clone())
 }
 
+/// Where a fresh entry into the current module stands, and how many creatures
+/// its area places: what a save start needs before the load to let the party
+/// enter with the player.
+pub(crate) struct EntryPoint {
+    pub(crate) position: [f32; 3],
+    pub(crate) direction: [f32; 2],
+    pub(crate) creatures: usize,
+}
+
+/// The [`EntryPoint`] of the module `manager` has current; `None` when the
+/// load would fail as well.
+pub(crate) fn entry_point(manager: &ResourceManager) -> Option<EntryPoint> {
+    let mut reader = Reader::new(manager);
+    let ifo = Ifo::from_gff(&reader.gff("module", ResourceType::Ifo).ok()?).ok()?;
+    let area = first_area(&mut reader, &ifo, &mut Vec::new()).ok()?;
+    let git = reader.gff(&area, ResourceType::Git).ok()?;
+    Some(EntryPoint {
+        position: ifo.entry_position,
+        direction: ifo.entry_direction,
+        creatures: git
+            .root
+            .get_list(GitKind::Creature.list_label())
+            .map_or(0, <[_]>::len),
+    })
+}
+
 fn load_module_inner(
     manager: &ResourceManager,
     module: &str,
@@ -1358,7 +1384,18 @@ fn load_module_inner(
             report.notes.push("the GIT came from the save".into());
             saved.clone()
         }
-        None => reader.gff(&area, ResourceType::Git)?,
+        None => {
+            let mut content = reader.gff(&area, ResourceType::Git)?;
+            // The party of a save with no state for this module enters it
+            // with the player (ADR-0021 amendment of 2026-12-27).
+            let entering = overlay.map_or(&[][..], |o| &o.entering);
+            if !entering.is_empty()
+                && let Some(list) = crate::party::creature_list(&mut content)
+            {
+                list.extend_from_slice(entering);
+            }
+            content
+        }
     };
     let git = Git::from_gff(&git_gff).map_err(|error| ModuleError::View {
         key: format!("{area}.git"),
@@ -1592,7 +1629,8 @@ fn load_module_inner(
         };
         // A saved GIT object carries its whole blueprint inline (ADR-0021).
         let template = match template {
-            None if saved_git.is_some()
+            // So does a companion who enters with the player of a save.
+            None if overlay.is_some_and(|o| o.git.is_some() || !o.entering.is_empty())
                 && object.template.is_none()
                 && blueprint_kind(object.kind).is_some() =>
             {
