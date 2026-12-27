@@ -228,6 +228,11 @@ fn emitter_tracks(target: &str, kind: &Kind, now: &Now<'_>) -> Vec<Track> {
     let is_on = |time: f32| {
         now.number("birthrate", 0, 1.0, time) > 0.0 && strongest(now, time) >= LEAST_ALPHA
     };
+    let sizes = ["sizestart", "sizemid", "sizeend"];
+    let largest = |now: &Now<'_>, time: f32| {
+        let all = sizes.map(|name| now.number(name, 0, 0.0, time));
+        all.into_iter().fold(0.0, f32::max)
+    };
     match kind {
         Kind::Particles { .. } => {
             // The particles have their own colours already, so this only says how much of them.
@@ -247,10 +252,17 @@ fn emitter_tracks(target: &str, kind: &Kind, now: &Now<'_>) -> Vec<Track> {
                     share(strongest(now, time), strength).clamp(0.0, 1.0),
                 ))
             };
-            vec![
+            let mut tracks = vec![
                 switch(target, "emitting", &times, is_on),
                 along("color", &tint),
-            ]
+            ];
+            // They grow and shrink over their life already, so this only says how large all of them are.
+            let size = largest(&still, 0.0);
+            if sizes.iter().any(|name| now.changes.contains_key(*name)) {
+                let size = |time: f32| Amount::One(share(largest(now, time), size));
+                tracks.push(along("size", &size));
+            }
+            tracks
         }
         Kind::Chunks { bursts: false, .. } => vec![switch(target, "emitting", &times, is_on)],
         Kind::Bolt(_) => vec![switch(target, "visible", &times, is_on)],
@@ -533,6 +545,7 @@ mod tests {
                         { "name": "smoke", "controller": "BirthRate", "columns": 1,
                           "times": [0.0, 1.0, 2.0], "values": [0.0, 0.0, 20.0] },
                         { "name": "smoke", "controller": "alphastart", "columns": 1, "times": [0.0, 2.0], "values": [1.0, 0.5] },
+                        { "name": "smoke", "controller": "sizestart", "columns": 1, "times": [0.0, 2.0], "values": [1.0, 3.0] },
                         { "name": "smoke", "controller": "broken", "columns": 3, "times": [0.0], "values": [1.0] },
                     ],
                 }),
@@ -577,6 +590,8 @@ mod tests {
         assert_eq!(switched, [0.0, 1.0, 1.0].map(Amount::One));
         let (_, tint) = values(on, "color");
         assert_eq!(tint[2], Amount::Four(Vec4::new(1.0, 1.0, 1.0, 0.5)));
+        let (_, sizes) = values(on, "size");
+        assert_eq!(sizes, [1.0, 2.0, 3.0].map(Amount::One));
         let moments: Vec<&str> = on.moments.iter().map(|own| own.name.as_str()).collect();
         assert_eq!(
             moments,
