@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cotoroid_assets::dds::{Dds, level_dims};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use siloxide::asset::{
     ImageData, ImageSource, Job, Loader, Model, ModelMaterial, Primitive, RayMesh, Swing, Transform,
 };
@@ -31,6 +31,7 @@ pub struct Lamp {
     pub radius: f32,
     pub multiplier: f32,
     pub priority: i32,
+    #[serde(deserialize_with = "switch")]
     pub ambient_only: bool,
     pub dynamic_type: i32,
     pub affect_dynamic: serde_json::Value,
@@ -80,6 +81,10 @@ pub fn is_set(value: &serde_json::Value) -> bool {
     value
         .as_bool()
         .unwrap_or_else(|| value.as_f64().is_some_and(|number| number != 0.0))
+}
+
+fn switch<'a, D: Deserializer<'a>>(from: D) -> Result<bool, D::Error> {
+    serde_json::Value::deserialize(from).map(|value| is_set(&value))
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -671,4 +676,24 @@ fn upload(
         own: read.own,
         swings: read.swings,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lamp_is_read_as_the_converter_writes_it() {
+        let read = |ambient_only: &str| {
+            let text = format!(
+                r#"{{"kotor":{{"light":{{"radius":7.0,"ambient_only":{ambient_only},"shadow":1}}}}}}"#
+            );
+            notes::<NodeNotes>(Some(&text)).light.expect("it is there")
+        };
+        for (written, ambient_only) in [("0", false), ("1", true), ("true", true)] {
+            let lamp = read(written);
+            assert_eq!(lamp.ambient_only, ambient_only, "{written}");
+            assert!(lamp.has_shadow() && lamp.radius == 7.0);
+        }
+    }
 }
