@@ -416,4 +416,30 @@ mod tests {
         assert_eq!(share(Level::Fast), 8);
         assert_eq!(share(Level::Full), 15);
     }
+    /// What cannot be made is left out while the game goes on, so nobody would hear of a mistake in a shader.
+    #[test]
+    fn every_shader_can_be_made() -> Result<(), BoxError> {
+        siloxide::testing::Robot::new(crate::config(), |tree, _| {
+            for level in [Level::Fast, Level::Full] {
+                let mut kit = Kit {
+                    level,
+                    ..Kit::default()
+                };
+                for paint in Paint::ALL {
+                    kit.paint(tree, paint)
+                        .map_err(|error| format!("{paint:?}: {error}"))?;
+                }
+            }
+            // Those that other files of the effects make for themselves.
+            for (name, source) in [
+                ("blade.wgsl", include_str!("shaders/blade.wgsl")),
+                ("body.wgsl", include_str!("shaders/body.wgsl")),
+                ("hex.wgsl", include_str!("shaders/hex.wgsl")),
+            ] {
+                shader(name, source, &[])?;
+            }
+            Ok(())
+        })?;
+        Ok(())
+    }
 }

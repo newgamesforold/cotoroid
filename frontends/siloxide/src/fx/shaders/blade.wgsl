@@ -18,7 +18,7 @@ param middle: vec4f;
 param way: vec4f;
 param side: vec4f;
 param across: vec4f;
-varying from: vec3f;
+varying start: vec3f;
 varying to: vec3f;
 varying radius: f32;
 
@@ -34,17 +34,17 @@ fn vertex(v: ptr<function, Vertex>) {
     let t = clamp(dot(p, params.way.xyz) / params.way.w, -1.0, 1.0);
     let s = clamp(dot(p, params.side.xyz) / params.side.w, -1.0, 1.0);
     let inner = max(params.way.w - params.side.w, 0.0);
-    let from = (view.view * v.model * vec4f(params.middle.xyz - params.way.xyz * inner, 1.0)).xyz;
+    let start = (view.view * v.model * vec4f(params.middle.xyz - params.way.xyz * inner, 1.0)).xyz;
     let to = (view.view * v.model * vec4f(params.middle.xyz + params.way.xyz * inner, 1.0)).xyz;
     let r = length((v.model * vec4f(params.side.xyz * params.side.w, 0.0)).xyz);
-    let d = to.xy - from.xy;
+    let d = to.xy - start.xy;
     let along = select(vec2f(0.0, 1.0), normalize(d + vec2f(1e-9, 0.0)), dot(d, d) > 1e-12);
     // Longer by its radius at both ends, for the round ends.
-    let place = mix(from, to, t * 0.5 + 0.5)
+    let place = mix(start, to, t * 0.5 + 0.5)
         + vec3f(vec2f(-along.y, along.x) * s * r + along * t * r, 0.0);
     v.position = (view.inverse_view * vec4f(place, 1.0)).xyz;
     v.model = no_turn();
-    v.from = from;
+    v.start = start;
     v.to = to;
     v.radius = r;
 }
@@ -67,7 +67,7 @@ fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
     var uv = in.uv;
     var inside = 1.0;
     if (params.middle.w > 0.5) {
-        let away = passes(normalize(in.position), in.from, in.to) / max(in.radius, 1e-6);
+        let away = passes(normalize(in.position), in.start, in.to) / max(in.radius, 1e-6);
         inside = 1.0 - smoothstep(0.92, 1.0, away);
         uv = params.across.xy + params.across.zw * min(away, 1.0);
     }

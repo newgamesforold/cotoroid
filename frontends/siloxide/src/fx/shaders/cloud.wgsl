@@ -85,8 +85,8 @@ fn heat_color(t: f32) -> vec3f {
 }
 
 // Where a line of sight goes into a ball and comes out. The other way round if it misses it.
-fn ball_span(from: vec3f, way: vec3f, middle: vec3f, radius: f32) -> vec2f {
-    let to = from - middle;
+fn ball_span(start: vec3f, way: vec3f, middle: vec3f, radius: f32) -> vec2f {
+    let to = start - middle;
     let b = dot(to, way);
     let h = b * b - (dot(to, to) - radius * radius);
     if (h < 0.0 || radius <= 0.0) {
@@ -119,8 +119,8 @@ fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
     let shake = fract(52.9829189 * fract(dot(in.pixel.xy, vec2f(0.06711056, 0.00583715))));
     var seen = Seen(vec3f(0.0), 1.0);
 #if DUST
-    let from = eye - in.middle;
-    let o = from / instance.fx_b.xyz;
+    let start = eye - in.middle;
+    let o = start / instance.fx_b.xyz;
     let d = way / instance.fx_b.xyz;
     let square = dot(d, d);
     let b = dot(o, d);
@@ -131,14 +131,14 @@ fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
     let near = max((-b - sqrt(max(h, 0.0))) / square, 0.0);
     let far = min((-b + sqrt(max(h, 0.0))) / square, wall);
 #else
-    let from = eye - in.middle + vec3f(0.0, instance.fx_c.z, 0.0);
+    let start = eye - in.middle + vec3f(0.0, instance.fx_c.z, 0.0);
     let fire = instance.fx_color;
     let smoke = instance.fx_other;
     let amount = instance.fx_a;
     let burns = amount.x > 0.001;
     let smokes = amount.y > 0.001 && smoke.w > 0.001;
-    let one = ball_span(from, way, fire.xyz, select(0.0, fire.w, burns));
-    let two = ball_span(from, way, smoke.xyz, select(0.0, smoke.w, smokes));
+    let one = ball_span(start, way, fire.xyz, select(0.0, fire.w, burns));
+    let two = ball_span(start, way, smoke.xyz, select(0.0, smoke.w, smokes));
     let near = max(min(one.x, two.x), 0.0);
     let far = min(max(one.y, two.y), wall);
 #endif
@@ -152,7 +152,7 @@ fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
             break;
         }
         let t = near + (f32(n) + shake) * step;
-        let p = from + way * t;
+        let p = start + way * t;
 #if DUST
         let radius = max(instance.fx_a.x, 0.05);
         let off = (length(p.xz) - radius) / max(instance.fx_a.y, 0.05);
