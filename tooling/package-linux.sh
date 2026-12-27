@@ -249,7 +249,7 @@ EOF
 chmod +x "$stage/install-desktop.sh"
 
 step "Checking staged files for game or save content (AGENTS.md rule 1)"
-offending="$(find "$stage" -type f -regextype posix-extended -iregex '.*\.(bif|key|tlk|rim|mod|erf|sav|tpc|ncs|mdl|mdx|wav|2da|gff|cotsav|txi|tga|nss)$' | head -n 5 || true)"
+offending="$(find "$stage" -type f -regextype posix-extended -iregex '.*\.(bif|key|tlk|rim|mod|erf|sav|tpc|ncs|mdl|mdx|wav|mp3|2da|gff|cotsav|txi|tga|nss)$' | head -n 5 || true)"
 if [ -n "$offending" ]; then
   echo "package-linux: game or save content found in stage:" >&2
   printf '%s\n' "$offending" >&2

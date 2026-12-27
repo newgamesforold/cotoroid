@@ -336,7 +336,7 @@ Copy-Item -LiteralPath $smokeOut -Destination (Join-Path $stage 'fx-smoke') -Rec
 
 # Refuse game, K1CP or save content in the stage (AGENTS.md hard rule 1).
 $bannedExtensions = @('.bif', '.key', '.tlk', '.rim', '.mod', '.erf', '.sav', '.tpc', '.ncs', '.mdl',
-    '.mdx', '.wav', '.2da', '.gff', '.cotsav', '.txi', '.tga', '.nss')
+    '.mdx', '.wav', '.mp3', '.2da', '.gff', '.cotsav', '.txi', '.tga', '.nss')
 $offending = Get-ChildItem -LiteralPath $stage -Recurse -File |
     Where-Object { $bannedExtensions -contains $_.Extension.ToLowerInvariant() }
 if ($offending) {
