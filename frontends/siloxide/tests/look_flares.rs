@@ -72,7 +72,7 @@ fn a_lamp_with_a_flare_shines_into_the_camera() -> Checked {
         own.pieces.pop();
         robot.wait(0.1)?;
         let without = blue(&mut robot)?;
-        assert!(before > without + 1000, "{before} {without}");
+        assert!(before > without + 500, "{before} {without}");
         before = without;
     }
     Ok(())

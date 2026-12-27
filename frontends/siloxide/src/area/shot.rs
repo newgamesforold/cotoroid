@@ -19,8 +19,9 @@ use super::Area;
 use super::models::{Asked, Models};
 use crate::play::{Play, metres};
 
-/// How near the camera shows things during a conversation. Faces come close to it.
-const NEAR: f32 = 0.05;
+/// How near the camera shows things while the content has it. A camera that was placed in an area can stand inside a
+/// console or a wall, and nearer than this the rim of that would hide the face it looks at.
+const NEAR: f32 = 0.25;
 /// From the axes of a camera's hook, as the converter leaves them, to those of a camera that looks along -Z.
 const HOOK_TURN: f32 = -std::f32::consts::FRAC_PI_2;
 

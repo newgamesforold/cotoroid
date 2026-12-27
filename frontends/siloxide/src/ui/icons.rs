@@ -89,7 +89,8 @@ pub fn update(tree: &mut Tree) {
     }
 }
 
-/// The name as the engine is asked for it, if the content has such a picture. This only looks into the lists of files.
+/// The name as the engine is asked for it, if the content has such a picture. This only looks into the lists of files, and
+/// does not need [`Play`]: whoever asks may have taken it out of the tree for the moment.
 #[must_use]
 pub fn known(tree: &Tree, name: Option<&str>) -> Option<String> {
     let name = name
@@ -99,8 +100,12 @@ pub fn known(tree: &Tree, name: Option<&str>) -> Option<String> {
     if let Some(is_there) = icons.known.borrow().get(&name) {
         return is_there.then_some(name);
     }
-    let play = tree.resource::<Play>()?;
-    let manager = &play.audio.manager;
+    let from = icons
+        .source
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let (manager, _) = from?;
     let found = ResRef::new(&name).ok().and_then(|name| {
         let candidates = manager.trace_texture(&name).ok()?;
         (!candidates.is_empty()).then_some(())

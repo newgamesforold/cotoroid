@@ -69,18 +69,12 @@ fn the_party_stands_there_and_each_of_them_has_a_stance() -> Checked {
     Ok(())
 }
 
-/// A picture in which every point has one colour, as the game's own files have it.
-fn plain_tga(side: u8, [red, green, blue]: [u8; 3]) -> Vec<u8> {
-    let mut file = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, side, 0, side, 0, 32, 8];
-    for _ in 0..usize::from(side) * usize::from(side) {
-        file.extend([blue, green, red, 255]);
-    }
-    file
-}
-
 #[test]
 fn pictures_of_the_game_are_read_in_the_background() -> Checked {
-    let files = vec![("syn_face.tga".to_owned(), plain_tga(16, [200, 40, 40]))];
+    let files = vec![(
+        "syn_face.tga".to_owned(),
+        common::plain_tga(16, [200, 40, 40]),
+    )];
     let content = common::Content::of_module_with(files)?;
     let mut robot = content.robot()?;
     assert!(icons::known(robot.tree(), Some("SYN_FACE")).is_some());

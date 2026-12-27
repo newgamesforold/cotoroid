@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What is said now, as the panel of a conversation and the screen of a computer show it.
 
-use cotoroid_frontend::camera::{ContentShot, resolve_shot};
+use cotoroid_frontend::camera::{ContentShot, panel_wanted, resolve_shot};
 use cotoroid_frontend::stepper::{
     CONTINUE_REPLY, Stepper, reply_display_text, spoken_line, subtitle_first_page,
     terminal_skill_of,
@@ -51,6 +51,8 @@ pub struct Line {
     /// All its pages, if it has more than the one that is shown.
     pub whole: String,
     pub replies: Vec<Reply>,
+    /// It or one of its answers says something. Silent shots do not, and have no panel.
+    pub has_words: bool,
     pub awaits_reply: bool,
     pub can_skip: bool,
     pub node: u64,
@@ -153,6 +155,13 @@ pub fn line(play: &Play) -> Option<Line> {
     let is_terminal = view.kind == DialogueKind::Computer;
     let texts = stepper.dialogue_text();
     let entry = texts.as_ref().and_then(|texts| texts.entry.clone());
+    let has_ref: Vec<bool> = view
+        .replies
+        .iter()
+        .map(|reply| !reply.text.is_empty())
+        .collect();
+    let answers = texts.as_ref().map(|texts| &texts.replies[..]);
+    let has_words = panel_wanted(entry.as_deref(), &has_ref, answers);
     let mut answers = texts
         .map(|texts| texts.replies)
         .unwrap_or_default()
@@ -183,7 +192,11 @@ pub fn line(play: &Play) -> Option<Line> {
         .and_then(|id| stepper.character_sheet(id))
         .and_then(|sheet| sheet.name);
     let whole = spoken_line(entry);
-    let said = subtitle_first_page(&whole);
+    let mut said = subtitle_first_page(&whole);
+    if said.trim().is_empty() {
+        // Some silent shots have a blank text instead of none.
+        said.clear();
+    }
     let (tag, text) = if is_terminal {
         (None, said.as_str())
     } else {
@@ -198,6 +211,7 @@ pub fn line(play: &Play) -> Option<Line> {
         text: text.to_owned(),
         whole,
         replies,
+        has_words,
         awaits_reply: stepper.dialogue_awaiting_reply(),
         can_skip: stepper.dialogue_can_skip(),
         node: view.node.0,

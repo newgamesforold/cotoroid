@@ -268,6 +268,10 @@ pub struct Lamps {
     until_choice: f32,
 }
 
+/// A lamp of a model that shines on people. None of these stays inside of someone: see [`clear_of`].
+#[derive(Debug, Clone, Copy)]
+struct ShinesOnPeople;
+
 /// What [`put_up`] did.
 #[derive(Debug, Default)]
 pub struct PutUp {
@@ -356,6 +360,7 @@ pub fn put_up(tree: &mut Tree, node: NodeId, model: &AreaModel, kind: LampKind) 
             )
         };
         tree.insert(node, Light3d(light));
+        tree.insert(node, ShinesOnPeople);
         if model.light_mapped && !lamp.ambient_only {
             let weight = LampWeight {
                 importance: 0.0,
@@ -438,21 +443,31 @@ impl Lamps {
                 .map(|middle| middle.distance(place))
                 .reduce(f32::min)
                 .unwrap_or(f32::INFINITY);
-            let clear = clear_of(place, actors);
-            let turned = tree.global_transform(*node).inverse();
-            match clear {
-                Some(clear) => {
-                    let offset = LightOffset3d(turned.transform_point3(clear));
-                    if tree.get::<LightOffset3d>(*node) != Some(&offset) {
-                        tree.insert(*node, offset);
-                    }
-                }
-                None => _ = tree.remove::<LightOffset3d>(*node),
-            }
             let importance = importance(lamp, nearest / lamp.radius.max(0.1));
             if let Some(weight) = tree.get_mut::<LampWeight>(*node) {
                 weight.importance = importance;
             }
+        }
+        keep_clear(tree, actors);
+    }
+}
+
+/// Move the lamps out of whoever stands in them, and those back that nobody stands in any more.
+fn keep_clear(tree: &mut Tree, actors: &[Vec3]) {
+    let lamps: Vec<NodeId> = tree
+        .iter::<ShinesOnPeople>()
+        .map(|(node, _)| node)
+        .collect();
+    for node in lamps {
+        let place = tree.global_transform(node);
+        match clear_of(Vec3::from(place.translation), actors) {
+            Some(clear) => {
+                let offset = LightOffset3d(place.inverse().transform_point3(clear));
+                if tree.get::<LightOffset3d>(node) != Some(&offset) {
+                    tree.insert(node, offset);
+                }
+            }
+            None => _ = tree.remove::<LightOffset3d>(node),
         }
     }
 }

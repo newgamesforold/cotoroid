@@ -947,6 +947,18 @@ pub fn creation_view(tables: &CreationTables<'_>, draft: &PlayerSpec) -> Creatio
         .map(|mut o| {
             o.classes
                 .retain(|c| tables.classes.is_creation_class_label(&c.class.label));
+            // A level grants what its class gives anyone. The main character
+            // begins with more in KotOR II.
+            for c in &mut o.classes {
+                let Ok(class) = u32::try_from(c.class.row) else {
+                    continue;
+                };
+                for feat in granted_at_level_one(rules, ClassId(class)) {
+                    if c.granted_feats.iter().all(|f| f.row != feat) {
+                        c.granted_feats.push(feat_row_text(Some(rules), talk, feat));
+                    }
+                }
+            }
             o
         });
 

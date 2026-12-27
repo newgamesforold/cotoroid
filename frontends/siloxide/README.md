@@ -37,3 +37,20 @@ COTOROID_FX_PICTURES=folder cargo test --test fx_powers                       # 
 ```
 
 The folder has to exist. Many other files in `tests` write pictures in one of these ways.
+
+## With an installed game
+
+Three tools play the real games without a window, and write down what went wrong. They need a configuration with an installed
+game and a filled asset cache (`--config`, see `config/local.paths.example.toml`). What they write comes from the game's
+content, so their folder has to be outside the repository.
+
+```sh
+uv run ../../tooling/siloxide-tour.py --config <file> --profile k1-patched --out <folder>    # every area, each in a process of its own
+cargo run --example tour -- --config <file> --profile k1-patched --module danm13 --pictures --out <folder>   # one area
+cargo run --example tour -- --config <file> --profile k1-patched --replay <run> --out <folder>   # a run of `cotoroid-cli playtest run`
+cargo run --example scenes -- --config <file> --profile k1-patched --scene begin --out <folder>  # one feature, with real keys
+```
+
+The scenes are `begin` (making a character and walking off), `pages`, `fight`, `minigame`, `save` and `travel`. Add
+`--shaders <file>` to keep prepared shaders between runs, which saves a minute each time. A run recorded with seed 0 can also
+be played by the Godot frontend (`smoke/run_replay.tscn`), to compare the pictures of both.

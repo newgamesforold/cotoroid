@@ -5,7 +5,9 @@ use std::path::Path;
 
 use clap::Parser;
 use cotoroid_siloxide::options::Options;
-use cotoroid_siloxide::{area::View, config, launch, menu::report::LogFile, menu::title::Title};
+use cotoroid_siloxide::{
+    area::View, config, launch, menu::report::LogFile, menu::title::Title, windowed,
+};
 use siloxide::app::{Folders, start_logging, write_png};
 use siloxide::prelude::*;
 
@@ -35,12 +37,12 @@ fn main() -> Result<(), BoxError> {
     };
     match options.picture.clone() {
         Some(path) => draw(options, &path),
-        None if options.mute => Ok(siloxide::app::run(config(), |context| {
+        None if options.mute => Ok(siloxide::app::run(windowed(), |context| {
             Game::new(context, Audio::silent(), |tree, fonts| {
                 launch(tree, fonts, options)
             })
         })?),
-        None => Ok(siloxide::run(config(), |tree, fonts| {
+        None => Ok(siloxide::run(windowed(), |tree, fonts| {
             launch(tree, fonts, options)
         })?),
     }

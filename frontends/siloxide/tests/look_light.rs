@@ -12,7 +12,7 @@ use serde_json::json;
 use siloxide::asset::{MeshData, RayMesh, Transform};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
-use siloxide::world::{Rig, Solid3d};
+use siloxide::world::{LightOffset3d, Rig, Solid3d};
 
 type Checked = Result<(), BoxError>;
 
@@ -111,5 +111,43 @@ fn a_shadow_falls_from_the_sun_but_not_under_a_roof() -> Checked {
     let (way, darkness) = shadow(&mut robot)?;
     assert!(-way.y > 0.99, "nothing else throws a shadow: {way}");
     assert!((darkness - 0.6).abs() < 0.01, "{darkness}");
+    Ok(())
+}
+
+#[test]
+fn a_lamp_of_a_thing_does_not_shine_from_inside_of_someone() -> Checked {
+    let content = common::Content::hall()?;
+    // What someone wears or stands at can have a lamp where their chest is, which would make them white.
+    edit(&content, "syn_mc", |document| {
+        let lamp = json!({ "color": [0.1, 0.3, 1.0], "radius": 1.5, "multiplier": 1.0 });
+        let node = json!({
+            "name": "screen", "translation": [0.1, 1.2, 0.0],
+            "extras": { "kotor": { "type": "light", "light": lamp } },
+        });
+        add_node(document, node);
+    })?;
+    let mut robot = content.robot()?;
+    robot.wait(0.3)?;
+    let members = cast(&mut robot).members;
+    let tree = robot.tree();
+    let mut found = 0;
+    for member in members {
+        let lamp = member
+            .body
+            .as_ref()
+            .and_then(|body| body.bone(tree, "screen"));
+        let Some(lamp) = lamp else { continue };
+        assert!(tree.get::<Light3d>(lamp).is_some(), "it does not shine");
+        let offset = tree
+            .get::<LightOffset3d>(lamp)
+            .map_or(Vec3::ZERO, |own| own.0);
+        let from = tree.global_transform(lamp).transform_point3(offset);
+        let feet = Vec3::from(tree.global_transform(member.holder).translation);
+        let away = Vec2::new(from.x - feet.x, from.z - feet.z).length();
+        assert!((away - 0.6).abs() < 0.01, "it shines from {away} m away");
+        assert!((from.y - feet.y - 1.2).abs() < 0.01, "it keeps its height");
+        found += 1;
+    }
+    assert!(found > 0, "nobody has the lamp");
     Ok(())
 }

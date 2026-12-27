@@ -37,3 +37,27 @@ fn a_blade_comes_out_and_leaves_a_streak() -> Checked {
     stage.picture("blade")?;
     Ok(())
 }
+
+#[test]
+fn a_blade_goes_with_the_body_that_held_it() -> Checked {
+    let mut stage = Stage::new()?;
+    let [_, other] = stage.pair();
+    assert!(stage.effects().blades.color(other, 0).is_some());
+    let entity = stage.id(other);
+    // Whoever was dead leaves a body behind that goes slowly.
+    let world = &mut stage.play_mut().stepper.world;
+    world.test_set_max_hit_points(entity, 10);
+    assert!(world.set_test_hit_points(entity, -20));
+    stage.robot.wait(0.2)?;
+    stage.play_mut().stepper.world.destroy_entity(entity);
+    let is_there = |stage: &mut Stage| {
+        let tree = stage.robot.tree();
+        tree.find_anywhere(tree.root(), "what is left").is_some()
+    };
+    stage.robot.wait(0.3)?;
+    assert!(is_there(&mut stage), "the body vanished at once");
+    stage.robot.wait(2.0)?;
+    assert!(!is_there(&mut stage), "the body is still there");
+    assert!(stage.effects().blades.color(other, 0).is_none());
+    Ok(())
+}

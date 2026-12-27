@@ -7,13 +7,13 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 27 December 2026, against Siloxide 0.4.0 (`530f437`). It is played and tested with synthetic modules only. **No real area has been shown with it yet**, so everything about real models, sounds and frame times is open.
+As of 27 December 2026, against Siloxide 0.4.0 (`530f437`). Its own tests play synthetic modules. Since that day it has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
 - The game can be played from the title to the credits: setup, character creation, areas, conversations, films, fights with their effects, all screens, races and turrets, saves, settings and gamepad.
-- **Nothing in the engine stops the port.** Three lists of wishes, W1 to W113, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. Four small wishes are left, W114 to W117. One of them is an error in the engine (W117).
-- What is left in Cotoroid is mostly detail in the looks, and the updater. The largest unknown is how it does with a real installation on a real graphics card.
+- **Nothing in the engine stops the port.** Three lists of wishes, W1 to W113, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. Six small wishes are left, W114 to W119. One of them is an error in the engine (W117), and one ended the program (W118).
+- With the real games every area shows, and recorded stretches of both stories play to their end. What is left in Cotoroid is mostly detail in the looks, and the updater. The largest unknowns are the sound by ear, a gamepad in the hand, and speed on other graphics cards.
 
 ## 1. State of the port
 
@@ -56,22 +56,46 @@ As of 27 December 2026, against Siloxide 0.4.0 (`530f437`). It is played and tes
 
 | Part | Godot | Siloxide | Still to do, or different |
 |---|---|---|---|
-| Party, target, action bar, order queue, pausing, health bars, small map | `combat_*.gd`, `hp_bars.gd`, `mini_map.gd` | yes | the small map and the marks over things have only unit tests |
+| Party, target, action bar, order queue, pausing, health bars, small map | `combat_*.gd`, `hp_bars.gd`, `mini_map.gd` | yes | |
 | Conversations and computers | `dialogue_panel.gd`, `terminal_panel.gd` | yes | |
 | Things, containers, store, character, powers, level up, journal, messages, map, party | `inventory_panel.gd`, `store_panel.gd`, `character_sheet.gd`, … | yes | a new class is not offered at a level |
 | Galaxy map | `galaxy_map_panel.gd` | yes | without the jump between the stars and the model of the Star Forge (`star_forge_model.gd`) |
 | Pazaak, workbench, swoop upgrades | `pazaak_panel.gd`, `upgrade_panel.gd`, `swoop_upgrade_panel.gd` | yes | |
 | Title with its backdrop, loading, end of the game | `title*.gd`, `start_veil.gd`, `death_screen.gd` | yes | the backdrop has no smoke, no motes and no chooser of shots |
 | First setup, character creation, mods, patches, reports | `first_run.gd`, `character_creation.gd`, `mods_page.gd`, `patch_page.gd`, `report_page.gd` | yes | applying a patch from its page has no test beyond choosing its files; started with `--config`, the page for the game's files says that no game is set up, because the shared setup does not know of that file |
-| Saves: pictures, deleting, automatic ones, bringing them forward, those of the original | `save_load.gd`, `save_forward.gd`, `autosave.gd`, … | yes | not tried with real saves |
+| Saves: pictures, deleting, automatic ones, bringing them forward, those of the original | `save_load.gd`, `save_forward.gd`, `autosave.gd`, … | yes | original saves were converted by the command line, not from the setup page |
 | Settings, keys, gamepad with wheel and hub | `settings*.gd`, `controls_page.gd`, `gamepad.gd`, `pad_*.gd`, `force_wheel.gd` | yes | chords on a gamepad were not tried by hand; no switch back to the original's effects |
 | Updates | `updater.gd` | no | releases hold only the Godot frontend, and the program has no HTTP client |
 
-### Not yet tried
+### Tried with the real games
 
-- **A real installation**, with either game. Conversions, original saves, menu scenes and films come from it.
-- **A window on a real graphics card**, a captured mouse, a gamepad, and the sound by ear. The tests draw without a window, with Mesa's software driver.
-- **Windows.**
+Both games, patched (`k1-patched`, `k2-patched`), on Windows 11 with an integrated Intel graphics card. The tools for it are in the frontend's [README](../frontends/siloxide/README.md#with-an-installed-game).
+
+| What | KotOR I | KotOR II |
+|---|---|---|
+| Every area loads and shows | 117 of 117 | 91 of 91 |
+| The opening, recorded by the playtest bot and played again, picture beside picture with the Godot frontend | the same shots, 133 of them | the same shots, 188 of them |
+| A longer recording across 11 stays in areas | plays to its end | not tried |
+| From the title through character creation into the game, and the first steps | yes | yes |
+| Saving and loading what Cotoroid saved | yes | not tried |
+| Going on with a save of the original, once converted | three of three | not tried |
+| All pages, and a fight | yes | yes |
+| A race, and a turret | yes | not tried |
+| Twelve areas one after another | memory levels off at 1.3 GB | not tried |
+| A frame at 1280 by 720, average of an area | 11 to 14 ms (five areas) | 11 to 13 ms (four areas) |
+
+The program also opens its window there, runs steadily and closes by itself. What the window showed was not captured, only what is drawn without one.
+
+This found eleven errors in this frontend and one in the shared character creation, which no synthetic module had shown. The worst: nobody could walk, pause or open a page while anyone said a line in passing; and the program ended when someone with a lightsaber disappeared. All are mended, and those that a synthetic module can show have a test.
+
+Open, and not matters of this frontend:
+
+- **Atton's first conversation (KotOR II) in both frontends.** A droid attacks the player some way off, Atton hears it and walks to the bars of the cage. The still cameras after that miss Atton's face. It is about how far a shout carries, or about whether someone who is shut in sets off at all.
+- **Saves of the original lose the hero's name**, which is then "Unnamed". An autosave written while an area was entered also loses the two companions: the party's list has them, but nobody builds them. Both are in the core's loading of such saves ([ADR-0021](adr/0021-loading-original-saves.md)).
+- **Music that is only there as `.mp3`** is not found, in either frontend: `mus_a_arriv` and `mus_a_visas` of KotOR II.
+- **The Godot frontend's screen of a computer** covers the picture behind it almost wholly, though its script asks for a tenth.
+
+Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, other graphics cards, Linux with a real installation, original saves of KotOR II, and patching an installation.
 
 ## 2. Work for Siloxide
 
@@ -80,7 +104,7 @@ Siloxide's page [What Cotoroid needs from Siloxide](https://github.com/newgamesf
 - The first, W1 to W62, is built, apart from the two that wait for hardware (W52, W53). The port uses it wherever it fits.
 - The second, W63 to W100, came from this port and is built since 0.3.0. [Below](#what-the-port-uses-of-the-second-list) is what the port does with it.
 - The third, W101 to W113, came from putting the second to use and is built since 0.4.0. [Below](#what-the-port-uses-of-the-third-list) is what the port does with it.
-- [The fourth](#the-fourth-list), W114 to W117, came from putting the third to use. It is on that page once its pull request is merged.
+- [The fourth](#the-fourth-list), W114 to W119, came from putting the third to use and from the real games. W114 to W117 are on that page once their pull request is merged; W118 and W119 are only here.
 
 Cotoroid is GPL: none of its code may be copied into Siloxide. The files named here are there to read the *behaviour* from. They are in `frontends/siloxide/src`.
 
@@ -143,7 +167,7 @@ These the port does not use, with the reason:
 
 ### The fourth list
 
-None of these blocks the port. They were found at 0.4.0.
+None of these blocks the port. They were found at 0.4.0, the last two with the real games.
 
 | # | What is missing | A way to do it | Where Cotoroid does it now |
 |---|---|---|---|
@@ -151,12 +175,14 @@ None of these blocks the port. They were found at 0.4.0.
 | W115 | **Hands that a scene leaves alone until they meet.** A `StandIn` leads its hands all the time, also in a `Meeting3d`. | a switch in `Meeting` that leads them only as much as they meet | `join_hands` in `people/scenes.rs` |
 | W116 | **A robot that keeps quiet but for what is expected.** `keep_quiet` knows no exceptions. | a list of lines that may come | tests with an installed game only watch for errors: `tests/common/install.rs` |
 | W117 | **A figure that does not blink when its page is built again.** An error: a `follow` hands the picture of the old `model_view` to the new one, although it is gone. | forget the picture with the view that made it, wherever it is shown | nowhere; one frame lacks the figure, such as when a level is chosen. Two tests with figures only watch for errors: in `tests/pages.rs` and `tests/panels_pages.rs` |
+| W118 | **A removed material that does not end the program.** Drawing something whose material is gone is an error that ends everything. A destroyed texture is only left out, with a warning. | the same for materials: leave it out and warn once | `left` in `fx/blades.rs` keeps the materials of blades until their bodies are gone |
+| W119 | **A place that is not taken silently.** `tree.insert(node, Transform)` compiles and does nothing: a node is where its `Spatial` says. | move the node, or say in the log that nothing reads it | nowhere; it had kept the ring below a target from following it |
 
 **Stays in Cotoroid:** everything that reads KotOR's files or follows its rules, the looks of its effects, the cameras its conversations ask for, setup, mods and saves.
 
 ## Suggested order
 
-1. **One real area with a real installation, on a real graphics card.** It answers more than anything else here, and may change what comes first below.
-2. What the real area shows to be missing, in Cotoroid or in Siloxide.
+1. By hand: the sound, a gamepad, a captured mouse, and an hour of play in a window. A program cannot judge these.
+2. The open points of [the trial](#tried-with-the-real-games), and longer recordings of KotOR II.
 3. The wishes that are left, W117 first, whenever Siloxide is worked on anyway.
 4. Packaging, then the updater, so that others can try it.

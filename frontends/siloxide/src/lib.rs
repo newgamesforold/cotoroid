@@ -37,6 +37,17 @@ pub fn config() -> Config {
     }
 }
 
+/// The same with a window. Prepared shaders are kept in a file: a graphics driver may forget its own with every new version
+/// of the program, and to make them all again takes many seconds.
+#[must_use]
+pub fn windowed() -> Config {
+    let folders = siloxide::app::Folders::of_user(&config().title);
+    Config {
+        pipeline_cache: folders.map(|folders| folders.cache.join("shaders.bin")),
+        ..config()
+    }
+}
+
 /// Prepare what every screen needs, once for as long as the program runs.
 fn prepare(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<(), BoxError> {
     if let Some(input) = tree.resource_mut::<Input>() {
@@ -127,5 +138,20 @@ pub(crate) fn leave_game(tree: &mut Tree) {
     story::forget(tree);
     if let Some(input) = tree.resource_mut::<Input>() {
         input.actions.use_sets(&[keys::WORLD]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_keeps_its_shaders_and_a_test_does_not() {
+        assert_eq!(config().pipeline_cache, None);
+        // A user without a home folder has nowhere to keep them.
+        let folders = siloxide::app::Folders::of_user("Cotoroid");
+        let kept = windowed().pipeline_cache;
+        assert_eq!(kept.is_some(), folders.is_some());
+        assert!(kept.is_none_or(|file| file.ends_with("cache/shaders.bin")));
     }
 }

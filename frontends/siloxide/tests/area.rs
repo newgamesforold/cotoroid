@@ -5,9 +5,11 @@ mod common;
 
 use std::time::Duration;
 
+use cotoroid_core::synthetic::ROOM_MODELS;
 use cotoroid_protocol::{Position, Tick};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::play::Play;
+use siloxide::app::{LogEar, LogLevel};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -120,5 +122,20 @@ fn picture() -> Checked {
     let path = std::env::var("COTOROID_PICTURE")?;
     let mut game = common::Content::hall()?.robot()?;
     game.wait(0.5)?.save_picture(path)?;
+    Ok(())
+}
+
+#[test]
+fn a_room_without_a_model_is_in_the_log() -> Checked {
+    let mut content = common::Content::new()?;
+    content.quiet = LogLevel::Error;
+    content.lose(ROOM_MODELS[0])?;
+    let ear = LogEar::new();
+    content.robot()?;
+    let wanted = format!("the room {} has no model", ROOM_MODELS[0]);
+    let heard: Vec<String> = ear.take().iter().map(ToString::to_string).collect();
+    assert!(heard.iter().any(|line| line.contains(&wanted)), "{heard:?}");
+    // One room is not to be seen, so it is not missing.
+    assert!(!heard.iter().any(|line| line.contains("****")), "{heard:?}");
     Ok(())
 }

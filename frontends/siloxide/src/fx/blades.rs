@@ -62,6 +62,8 @@ pub struct Blades {
     held: BTreeMap<(usize, usize), Option<Blade>>,
     /// The weapon of each that has been looked at.
     weapons: BTreeMap<(usize, usize), NodeId>,
+    /// The blades of those who are gone. Their bodies are still seen for a while, with the weapons in their hands.
+    left: Vec<Blade>,
     /// Whose blade a script switched without showing how it goes on or off.
     at_once: Vec<usize>,
 }
@@ -78,7 +80,8 @@ impl Blades {
 
     /// The weapons are gone already.
     pub fn forget(&mut self, tree: &mut Tree) {
-        for blade in std::mem::take(&mut self.held).into_values().flatten() {
+        let held = std::mem::take(&mut self.held).into_values().flatten();
+        for blade in held.chain(std::mem::take(&mut self.left)) {
             drop_materials(tree, &blade);
         }
         self.weapons.clear();
@@ -133,11 +136,18 @@ impl Blades {
         let tree = &mut *scene.tree;
         self.held.retain(|key, blade| {
             let stays = hands.get(key).map(|part| part.node) == self.weapons.get(key).copied();
-            if !stays && let Some(blade) = blade {
-                // The nodes went with the weapon.
-                drop_materials(tree, blade);
+            if !stays {
+                self.left.extend(blade.take());
             }
             stays
+        });
+        // What is drawn needs its materials for as long as it is there.
+        self.left.retain(|blade| {
+            let is_there = tree.contains(blade.weapon);
+            if !is_there {
+                drop_materials(tree, blade);
+            }
+            is_there
         });
         for (key, part) in hands {
             if !self.held.contains_key(&key) {

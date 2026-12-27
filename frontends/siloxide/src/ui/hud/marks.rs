@@ -339,7 +339,9 @@ impl Marks {
                 scale: Vec3::new(flat.radius, flatness, flat.radius),
                 ..Transform::at(flat.at)
             };
-            tree.insert(node, transform);
+            if let Some(spatial) = tree.get_mut::<Spatial>(node) {
+                spatial.local = transform;
+            }
         }
         for (node, ..) in self.nodes.drain(flats.len().min(self.nodes.len())..) {
             tree.free(node);
