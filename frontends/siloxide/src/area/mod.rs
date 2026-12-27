@@ -58,7 +58,7 @@ use models::{AreaModel, Asked, Models};
 use orbit::{DOOR, Orbit, ROOM, SWINGING, TARGET_HEIGHT};
 use room_light::{Around, Person, RoomLight};
 use rooms::Sights;
-use shadows::Shadows;
+use shadows::{Seen, Shadows};
 use shake::Shakes;
 use sky::Surroundings;
 use suns::Suns;
@@ -446,14 +446,18 @@ impl Area {
         let standing: Vec<Vec3> = people.iter().map(|person| person.at).collect();
         self.lamps.update(tree, &standing, delta);
         let camera = Vec3::from(tree.global_transform(self.camera).translation);
-        let away = |at: &Vec3| at.distance_squared(camera);
-        let nearest = standing
-            .into_iter()
-            .min_by(|a, b| away(a).total_cmp(&away(b)));
         let (fill, fill_from) = Fill::whole(share);
         let casters = self.lamps.casters(tree);
-        let seen = (casters.as_slice(), nearest, -fill_from);
-        self.shadows.update(tree, self.stage, seen, &tiers, delta);
+        let leader = play.focus().and_then(|index| self.actors.get(index)?.body);
+        let seen = Seen {
+            lamps: casters.as_deref(),
+            people: &people,
+            eye: camera,
+            is_scene: self.before_shot.is_some(),
+            leader,
+            usual: -fill_from,
+        };
+        self.shadows.update(tree, self.stage, &seen, &tiers, delta);
         if !tiers.lights_people() {
             self.room_light.put_out(tree);
             return;

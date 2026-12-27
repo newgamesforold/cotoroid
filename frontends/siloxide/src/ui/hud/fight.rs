@@ -195,9 +195,7 @@ impl Fight {
         );
         self.bars = bars_there
             .iter()
-            .filter(|bar| {
-                choices.shows_enemy_health && hp_bar_shows(bar, hovered == Some(bar.index))
-            })
+            .filter(|bar| hp_bar_shows(bar, hovered == Some(bar.index)))
             .map(|bar| (bar.index, bar.hp as f32 / bar.max_hp.max(1) as f32))
             .collect();
         self.age = self.age.wrapping_add(1);

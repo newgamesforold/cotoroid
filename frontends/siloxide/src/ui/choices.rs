@@ -12,7 +12,6 @@ pub struct Choices {
     pub shows_odds: bool,
     /// Whether an attack is wasted on the target.
     pub shows_hints: bool,
-    pub shows_enemy_health: bool,
     /// The effects on the party below their names.
     pub shows_party_effects: bool,
     pub shows_small_map: bool,
@@ -49,7 +48,6 @@ impl Choices {
         Self {
             shows_odds: is_on(tree, "combat.show_odds"),
             shows_hints: is_on(tree, "combat.hints"),
-            shows_enemy_health: is_on(tree, "display.enemy_hp_bars"),
             shows_party_effects: is_on(tree, "display.party_effects"),
             goes_on: is_on(tree, "combat.auto_next"),
             items_are_free: choice(tree, "combat.item_mode") == "free",
@@ -75,7 +73,6 @@ impl Default for Choices {
         Self {
             shows_odds: true,
             shows_hints: true,
-            shows_enemy_health: true,
             shows_party_effects: true,
             shows_small_map: true,
             goes_on: true,

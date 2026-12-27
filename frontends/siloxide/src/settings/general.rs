@@ -127,11 +127,6 @@ fn shown(list: SettingsList) -> SettingsList {
             ),
         )
         .add(
-            Setting::switch("display.enemy_hp_bars", "Show enemy health bars", true).help(
-                "A small bar over a hostile creature that is hurt, in combat or under the cursor.",
-            ),
-        )
-        .add(
             Setting::switch(
                 "display.status_looks",
                 "Show status effects on characters",

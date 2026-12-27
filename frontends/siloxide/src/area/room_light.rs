@@ -20,10 +20,10 @@ const AREA_SHARE: f32 = 0.25;
 /// Nobody is ever in darker light than this.
 const DARKEST: f32 = 0.16;
 /// Where the rays begin, above the feet.
-const CHEST: f32 = 1.0;
+pub const CHEST: f32 = 1.0;
 /// How far to look for the floor, the ceiling and the walls, and how much each of them counts.
 const FLOOR: (f32, f32) = (3.3, 0.2);
-const CEILING: (f32, f32) = (25.0, 0.2);
+pub const CEILING: (f32, f32) = (25.0, 0.2);
 const WALLS: (f32, f32) = (45.0, 0.6);
 const WALL_RAYS: usize = 8;
 /// How much brighter or darker one side can be than the mean.

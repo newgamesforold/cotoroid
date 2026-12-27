@@ -260,8 +260,8 @@ pub struct Lamps {
     placed: Vec<(NodeId, Lamp)>,
     /// Those that only make the ambient light around them brighter.
     ambient: Vec<(NodeId, Lamp)>,
-    /// Those that throw shadows, with how far they reach.
-    casters: Vec<(NodeId, f32)>,
+    /// Those that throw shadows.
+    casters: Vec<(NodeId, Lamp)>,
     until_choice: f32,
 }
 
@@ -272,7 +272,7 @@ pub struct PutUp {
     pub for_actors: Vec<(NodeId, Lamp)>,
     /// The places of lamps that only add to the ambient light of whoever is near.
     pub ambient: Vec<(NodeId, Lamp)>,
-    pub casters: Vec<(NodeId, f32)>,
+    pub casters: Vec<(NodeId, Lamp)>,
 }
 
 /// The original's light at a distance from a lamp.
@@ -319,7 +319,7 @@ pub fn put_up(tree: &mut Tree, node: NodeId, model: &AreaModel, kind: LampKind) 
             continue;
         }
         if lamp.has_shadow() {
-            out.casters.push((node, lamp.radius));
+            out.casters.push((node, lamp.clone()));
         }
         let (decay, specular) = match (lamp.ambient_only, model.light_mapped) {
             (true, _) => (0.8, 0.0),
@@ -381,19 +381,22 @@ impl Lamps {
         self.until_choice = 0.0;
     }
 
-    /// The lamps that can throw someone's shadow now.
+    /// The lamps that can throw someone's shadow now, or nothing in an area that has none, lit or not.
     #[must_use]
-    pub fn casters(&self, tree: &Tree) -> Vec<Caster> {
-        let shown = self
-            .casters
-            .iter()
-            .filter(|(node, _)| tree.contains(*node) && tree.is_shown(*node));
-        let casters = shown.map(|(node, range)| Caster {
+    pub fn casters(&self, tree: &Tree) -> Option<Vec<Caster>> {
+        let there = self.casters.iter().filter(|(node, _)| tree.contains(*node));
+        let there: Vec<_> = there.collect();
+        if there.is_empty() {
+            return None;
+        }
+        let shown = there.into_iter().filter(|(node, _)| tree.is_shown(*node));
+        let casters = shown.map(|(node, lamp)| Caster {
             node: *node,
             at: tree.global_transform(*node).translation.into(),
-            range: *range,
+            range: lamp.radius,
+            brightness: luminance(Vec3::from(lamp.color)) * lamp.multiplier.max(0.0),
         });
-        casters.collect()
+        Some(casters.collect())
     }
 
     /// What lamps add to the ambient light at a place, as it is stored.
