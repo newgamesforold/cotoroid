@@ -7,12 +7,12 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 27 December 2026, against Siloxide 0.4.1 (`8176cf4`). Its own tests play synthetic modules. Since that day it has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
+As of 27 December 2026, against Siloxide 0.4.2 (`1776438`). Its own tests play synthetic modules. Since that day it has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
 - The game can be played from the title to the credits: setup, character creation, areas, conversations, films, fights with their effects, all screens, races and turrets, saves, settings and gamepad.
-- **Nothing in the engine stops the port.** Four lists of wishes, W1 to W117, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. Two small wishes are left, W118 and W119, and the port has a way around both.
+- **Nothing in the engine stops the port.** Five lists of wishes, W1 to W119, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. There is no new wish at the moment.
 - With the real games every area shows, and recorded stretches of both stories play to their end. What is left in Cotoroid is mostly detail in the looks, and the updater. The largest unknowns are the sound by ear, a gamepad in the hand, and speed on other graphics cards.
 
 ## 1. State of the port
@@ -69,7 +69,7 @@ As of 27 December 2026, against Siloxide 0.4.1 (`8176cf4`). Its own tests play s
 
 ### Tried with the real games
 
-Both games, patched (`k1-patched`, `k2-patched`), on Windows 11 with an integrated Intel graphics card. It was still Siloxide 0.4.0; with 0.4.1 the real games have not been tried again. The tools for it are in the frontend's [README](../frontends/siloxide/README.md#with-an-installed-game).
+Both games, patched (`k1-patched`, `k2-patched`), on Windows 11 with an integrated Intel graphics card. It was still Siloxide 0.4.0; with 0.4.1 and 0.4.2 the real games have not been tried again. The tools for it are in the frontend's [README](../frontends/siloxide/README.md#with-an-installed-game).
 
 | What | KotOR I | KotOR II |
 |---|---|---|
@@ -105,7 +105,7 @@ Siloxide's page [What Cotoroid needs from Siloxide](https://github.com/newgamesf
 - The second, W63 to W100, came from this port and is built since 0.3.0. [Below](#what-the-port-uses-of-the-second-list) is what the port does with it.
 - The third, W101 to W113, came from putting the second to use and is built since 0.4.0. [Below](#what-the-port-uses-of-the-third-list) is what the port does with it.
 - The fourth, W114 to W117, came from putting the third to use and is built since 0.4.1. [Below](#what-the-port-uses-of-the-fourth-list) is what the port does with it.
-- [The fifth](#the-fifth-list), W118 and W119, came from the real games. It is on that page once its pull request is merged.
+- The fifth, W118 and W119, came from the real games and is built since 0.4.2. [Below](#what-the-port-uses-of-the-fifth-list) is what the port does with it.
 
 Cotoroid is GPL: none of its code may be copied into Siloxide. The files named here are there to read the *behaviour* from. They are in `frontends/siloxide/src`.
 
@@ -168,14 +168,14 @@ One the port does not use: the picture that the window showed last (W110) costs 
 | W116 | A robot that keeps quiet but for what is expected | all tests that play a game fail at the first warning, also those with an installed game. The few that cause one name it. `Robot::new_with` starts the game, so that no test hears the start of another's |
 | W117 | A figure that does not blink when its page is built again | nothing to do; the tests with figures watch for warnings like the others |
 
-### The fifth list
+### What the port uses of the fifth list
 
-Neither blocks the port. Both were found with the real games, and are still so in 0.4.1.
+Both are warnings now, so the port has no less code for them. All tests that play a game fail at a warning, and so they find both mistakes.
 
-| # | What is missing | A way to do it | Where Cotoroid does it now |
-|---|---|---|---|
-| W118 | **A removed material that does not end the program.** Drawing something whose material is gone is an error that ends everything. A destroyed texture is only left out, with a warning. | the same for materials: leave it out and warn once | `left` in `fx/blades.rs` keeps the materials of blades until their bodies are gone |
-| W119 | **A place that is not taken silently.** `tree.insert(node, Transform)` compiles and does nothing: a node is where its `Spatial` says. | move the node, or say in the log that nothing reads it | nowhere; it had kept the ring below a target from following it |
+| # | What | In the port |
+|---|---|---|
+| W118 | A material that is gone does not end the program | what is drawn with it is left out, and a warning names the node. `fx/blades.rs` still keeps the materials of a blade until its body is gone, or the blade would vanish before the body |
+| W119 | A `Transform` that is put on a node by itself is told of | it was there twice, and is not any more. It had kept the ring below a target from following it, and planets with a model of their own on the galaxy map from having the size of the others: `ui/galaxy/globe.rs` |
 
 **Stays in Cotoroid:** everything that reads KotOR's files or follows its rules, the looks of its effects, the cameras its conversations ask for, setup, mods and saves.
 
@@ -183,5 +183,4 @@ Neither blocks the port. Both were found with the real games, and are still so i
 
 1. By hand: the sound, a gamepad, a captured mouse, and an hour of play in a window. A program cannot judge these.
 2. The open points of [the trial](#tried-with-the-real-games), and longer recordings of KotOR II.
-3. The wishes that are left, W118 first, whenever Siloxide is worked on anyway.
-4. Packaging, then the updater, so that others can try it.
+3. Packaging, then the updater, so that others can try it.
