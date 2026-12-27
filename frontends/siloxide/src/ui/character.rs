@@ -96,8 +96,9 @@ fn identity(tree: &mut Tree, sheet: &CharacterSheetView) -> Child {
     let mut head = row().gap(u(0.8));
     for class in &sheet.classes {
         let icon = play.and_then(|play| play.stepper.class_icon_resref(class.class.row));
-        if icon.is_some() {
-            head = head.child(well(tree, icon.as_deref(), u(BADGE)));
+        // The content names pictures that it does not have.
+        if let Some(icon) = icons::known(tree, icon.as_deref()) {
+            head = head.child(well(tree, Some(&icon), u(BADGE)).name("class picture"));
         }
     }
     let class_line = label(&classes.join(" / ")).wrap(Wrap::WordSmart).expand_x();

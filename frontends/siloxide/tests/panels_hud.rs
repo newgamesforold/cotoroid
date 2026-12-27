@@ -123,6 +123,21 @@ fn doing(robot: &mut Robot) -> Result<Vec<String>, BoxError> {
     Ok(all.map(|action| action.kind.to_owned()).collect())
 }
 
+/// How far the ring on the floor is from the nearest enemy, and how high it is for its size.
+fn ring(robot: &mut Robot) -> Result<(f32, f32), BoxError> {
+    let tree = &*robot.tree();
+    let play = tree.resource::<Play>().ok_or("there is no game")?;
+    let mark = tree.find_anywhere(tree.root(), "mark").ok_or("no ring")?;
+    let (scale, _, at) = tree.global_transform(mark).to_scale_rotation_translation();
+    let enemies = play.stepper.hp_bars();
+    let flat = |one: Vec3| Vec2::new(one.x, one.z);
+    let off = enemies
+        .iter()
+        .map(|bar| flat(play.position(bar.index)).distance(flat(at)))
+        .fold(f32::INFINITY, f32::min);
+    Ok((off, scale.y / scale.x))
+}
+
 #[test]
 fn a_fight_is_fought_from_the_bar() -> Checked {
     let (_content, mut robot) = fighting(|_| ())?;
@@ -141,6 +156,9 @@ fn a_fight_is_fought_from_the_bar() -> Checked {
     // An attack at once, and a power after it.
     robot.press("Digit1")?.wait(0.5)?;
     assert_eq!(doing(&mut robot)?, ["attack"]);
+    let (off, height) = ring(&mut robot)?;
+    assert!(off < 0.1, "the ring is {off} m from the enemy");
+    assert!(height < 0.5, "the ring is not flat: {height}");
     robot.press("Shift+Digit2")?.wait(0.2)?;
     assert_eq!(doing(&mut robot)?, ["attack", "cast"]);
     robot.expect("#step 2")?;

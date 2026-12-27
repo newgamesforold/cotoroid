@@ -27,10 +27,12 @@ use cotoroid_formats::gff::{Struct, Value};
 use cotoroid_formats::twoda::TwoDa;
 use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::ui::chart::Chart;
 use cotoroid_siloxide::ui::{Page, Shown, member, shown};
 use k2_common::K2Module;
 use scripts_common::{E, St, TestModule, call, d, s, tag};
 use siloxide::app::LogLevel;
+use siloxide::canvas::TextureId;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -216,6 +218,40 @@ fn a_store_sells_and_buys() -> Checked {
     Ok(())
 }
 
+/// The table of classes names pictures that the content does not always have. An empty frame would be shown for them.
+#[test]
+fn a_class_shows_its_picture_if_there_is_one() -> Checked {
+    let mut module = screens_fixture::module(1000);
+    let files = module.files();
+    let table = files.iter().find(|(name, _)| name == "classes.2da");
+    let mut classes = TwoDa::parse(&table.ok_or("there are no classes")?.1)?;
+    let icon = classes.columns.iter().position(|name| name == "icon");
+    let icon = icon.unwrap_or_else(|| {
+        classes.columns.push("icon".to_owned());
+        classes.columns.len() - 1
+    });
+    let mut named = TwoDa::new(classes.columns.clone());
+    for row in 0..classes.row_count() {
+        let cells = (0..named.columns.len()).map(|column| match column == icon {
+            true => Some("syn_class".to_owned()),
+            false => classes.cell(row, column).map(str::to_owned),
+        });
+        named.push_row(cells.collect());
+    }
+    module.file("classes.2da", named.to_binary()?);
+
+    let (_content, mut robot) = self::robot(&module, Some("beta:1"))?;
+    robot
+        .press("KeyC")?
+        .expect("#character")?
+        .expect_gone("#class picture")?;
+
+    module.file("syn_class.tga", common::plain_tga(16, [200, 40, 40]));
+    let (_content, mut robot) = self::robot(&module, Some("beta:1"))?;
+    robot.press("KeyC")?.expect("#character > #class picture")?;
+    Ok(())
+}
+
 #[test]
 fn a_level_is_chosen_and_taken() -> Checked {
     let (_content, mut robot) = robot(&screens_fixture::module(1000), Some("beta:1"))?;
@@ -303,7 +339,15 @@ fn the_map_shows_the_notes_of_places_that_were_seen() -> Checked {
     map.push("MapZoom", Value::Int(1));
     map.push("MapResX", Value::Int(18));
     module.set("syn_area.are", "Map", Value::Struct(Box::new(map)));
+    // A picture of 16 by 16 points, all of one colour.
+    let mut picture = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 16, 0, 32, 8];
+    picture.extend([200, 160, 40, 255].repeat(16 * 16));
+    module.file("lbl_mapsyn_area.tga", picture);
     let (_content, mut robot) = robot(&module, None)?;
+    robot.wait_until("the picture of the map", |robot| {
+        let chart = robot.tree().resource::<Chart>().and_then(Chart::state);
+        chart.is_some_and(|(picture, _)| picture != TextureId::WHITE)
+    })?;
     robot.wait(0.3)?.press("KeyM")?.expect("#map > Notes")?;
     look(&mut robot, "map")?;
     Ok(())
