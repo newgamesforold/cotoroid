@@ -6,6 +6,8 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: indoor shadows at the High and Ultra graphics presets are steady. They are short and soft under the feet and shift gently as you pass a lamp, where they faded out and came back at another angle at every lamp. On streets with lamps the shadow stays with the sun, and turning the camera no longer moves it ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 9).
+
 ## 0.9.0
 
 The first public release. Everything before it is summarised in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) rather than listed here.

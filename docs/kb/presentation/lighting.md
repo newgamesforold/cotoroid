@@ -3,7 +3,7 @@
 # Lighting: lights, ambient, brightness, texture combining and room loops
 
 Area: presentation
-Games: KotOR I partial (two Confirmed, the rest Provisional), KotOR II partial (far lamps, the lightmap product and the area sun's fields Confirmed; the area sun's sum, brightness and room loops Provisional; lamp maths Unknown)
+Games: KotOR I partial (five Confirmed, the rest Provisional or Unknown), KotOR II partial (far lamps, the shadow flag and its limit, the lightmap product and the area sun's fields Confirmed; the area sun's sum, brightness and room loops Provisional; lamp maths Unknown)
 Last reviewed: 2026-12-24
 
 Rooms and creatures are lit by the lights placed in the area, by an area ambient colour and by what the surfaces glow themselves. The player's brightness setting works on the display, not on the lights. This page records how the original combines these. Culling by distance is in [../world-ai/modules-and-areas.md](../world-ai/modules-and-areas.md).
@@ -31,6 +31,10 @@ Each light has a position, radius, colour, intensity multiplier, an ambient-only
 5. a fixed identity tiebreak.
 
 A light is a candidate only within its radius (normalised distance at most 1). The fixed-function path starts with a limit of three lights; whether anything raises that limit is Unknown. The lights that cast the main shadow and the lights that light moving creatures are chosen separately.
+
+### Shadows of characters
+
+A light carries a flag that says whether it casts shadows (Confirmed). The game's video quality table allows more than one shadow-casting light at once only at the best quality (Confirmed). On screen, with soft shadows off, each character on one street of Taris has one hard-edged shadow, and all the shadows fall the same way (Provisional). In the council chamber of the enclave on Dantooine the shadows are short, faint and close under the feet, and those of two characters fall to different sides (Provisional). How the light is chosen, and what a shadow does when its light changes, is Unknown.
 
 ### Attenuation and fading
 
@@ -82,6 +86,7 @@ When a room is created with a resolved model, the loader queues the animations `
 - Brightness: same as KotOR I (Provisional): a default of 57, gamma bounds 0.23 and 2.0, and a slider that spans the range.
 - Room loops: same as KotOR I (Provisional): the three loops are queued in succession at rate 1 and offset 0.
 - Many outdoor areas hold their sun as a far lamp for moving things only, with radii of mostly 500 to 10,000 m. The look on screen is not checked.
+- Lights carry the shadow flag, and the video quality table allows more than one shadow-casting light at once only at the best quality (Confirmed). The look of shadows on screen is not checked. How the light is chosen, and what a shadow does when its light changes, is Unknown.
 - **Base texture and lightmap** are multiplied as they are stored, on display-encoded values. Pictures of the original fit this product with no further curve, in dark rooms too; a product of linear light is about half as bright in the shadows.
 - **The area sun.** An area file has a sun ambient colour and a sun diffuse colour. Fourteen areas set one of them, most of them outdoors. In pictures of the original the lightmapped surfaces there are brighter than their lightmap: the ambient colour is on every surface and the diffuse colour on those that face one side (Provisional). A sum of lightmap, sun ambient, and sun diffuse by the cosine to the sun, held to 1 before the texture multiplies it, fits these pictures. The file gives no direction for the sun; which one the game uses, and whether this sun lights characters, is Unknown.
 - The texture description files accept the mipmap and gamma keys, and the light description files accept the ambient-only, dynamic-affect and priority keys.
@@ -99,6 +104,9 @@ When a room is created with a resolved model, the loader queues the animations `
 | --- | --- | --- | --- |
 | Attenuation formula and fade rates | Provisional | Unknown | behaviour description |
 | Light choice order and limit of three | Provisional | not checked | behaviour description |
+| A light's flag says whether it casts shadows | Confirmed | Confirmed | content structure |
+| The quality table allows more than one shadow-casting light only at the best quality | Confirmed | Confirmed | content structure |
+| One hard shadow, all the same way, on a street; short, faint and to different sides in an interior | Provisional | not checked | original play |
 | Ambient, ambient-only and specular terms | Provisional | Unknown (ambient-only, specular); not checked (ordinary ambient) | behaviour description |
 | Dune Sea sand has no lightmap and is lit by far lamps | Confirmed | not checked | content structure |
 | Dune Sea sand looks a strong, even orange | Provisional | not checked | original play |
@@ -114,7 +122,7 @@ When a room is created with a resolved model, the loader queues the animations `
 
 ## In Cotoroid
 
-Cotoroid renders lighting with Godot's own modern pipeline and keeps the fade rates, the attenuation shape and the brightness curve as fitted values. Characters outdoors, and ground without lightmaps, are lit by the area's far lamps. That ground, unlike the original, also takes the area's ambient, so that no side is black: [ADR-0039](../../adr/0039-area-lighting-view.md), [specs/presentation.md](../../../specs/presentation.md).
+Cotoroid renders lighting with Godot's own modern pipeline and keeps the fade rates, the attenuation shape and the brightness curve as fitted values. Characters outdoors, and ground without lightmaps, are lit by the area's far lamps. That ground, unlike the original, also takes the area's ambient, so that no side is black. One light casts the shadows of all characters: the area's sun, or indoors a light overhead, tilted slightly by the nearby lamps: [ADR-0039](../../adr/0039-area-lighting-view.md), [specs/presentation.md](../../../specs/presentation.md).
 
 ## Open questions
 
@@ -122,4 +130,6 @@ Cotoroid renders lighting with Godot's own modern pipeline and keeps the fade ra
 - (KotOR I) Would an area file's sun colour have an effect if an area set one?
 - (KotOR I) Which display drivers accept the gamma ramp in a window, and what are the exact start-room pixel values?
 - (KotOR I) Does anything raise the limit of three lights?
+- (KotOR I) How is the light of a character's shadow chosen, and what does the shadow do when that light changes?
+- (KotOR II) How is the light of a character's shadow chosen, and what does the shadow do when that light changes?
 - (KotOR II) Which attenuation, fade rates, light tiebreaks, ambient-only and specular terms and post-process weights does it use?

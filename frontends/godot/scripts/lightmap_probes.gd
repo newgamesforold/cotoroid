@@ -610,6 +610,17 @@ func floor_light(at: Vector3) -> Variant:
 	return _ray_colour(space, at + Vector3(0.0, FLOOR_REACH, 0.0), at - Vector3(0.0, FLOOR_REACH, 0.0))
 
 
+## Whether a room's surface is within CEILING_LENGTH above `at` (the feet of an actor).
+func under_roof(at: Vector3) -> bool:
+	if not is_inside_tree():
+		return false
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return false
+	var chest := at + Vector3.UP * CHEST
+	return not space.intersect_ray(PhysicsRayQueryParameters3D.create(chest, chest + Vector3.UP * CEILING_LENGTH, _mask)).is_empty()
+
+
 # The lightmap colour (linear) at the point `world_pos` of triangle `face` of the
 # trimesh built from `mi.mesh` (the triangles of all its surfaces, in order), or
 # null when it has none there.
