@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The converted models of the asset cache, read on other threads when something needs them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -9,19 +10,20 @@ use std::time::{Duration, Instant};
 use cotoroid_assets::dds::{Dds, level_dims};
 use serde::{Deserialize, Deserializer};
 use siloxide::asset::{
-    ImageData, ImageSource, Job, Loader, Model, ModelMaterial, Primitive, RayMesh, Swing, Transform,
+    FlatOrder, ImageData, ImageSource, Job, Loader, Model, ModelMaterial, Primitive, Swing,
+    Transform,
 };
 use siloxide::prelude::*;
 use siloxide::render::RenderError;
 use siloxide::world::{
     Asked as Brought, LightMap3d, LoadedModel, ModelError, ModelFile, Models as Store,
-    PartMaterial, SharedMaterial, SharedPicture, Solid3d, Walls3d,
+    PartMaterial, SharedMaterial, SharedPicture, Walls3d,
 };
 
 use super::dangly;
 use super::materials::{self, Extra, is_glow, is_light_mapped, notes};
 use super::relief;
-use super::room_light::{BakedLight, readable};
+use super::room_light::readable;
 use super::sprites::{self, Effects, Sprites};
 use super::surfaces::{self, Around, Kind, Own, Seen};
 use super::tracks::{Changed, Parts, Rest};
@@ -102,39 +104,50 @@ struct ModelNotes {
     fogged: Option<bool>,
 }
 
-/// A model that is ready to be shown, with what the engine does not keep track of.
+/// Two flat meshes of a model that are no further apart than this are in one plane, in metres, such as a rug that a room has at just
+/// the height of its floor. Nothing says which of them is seen, so they would flicker. The later one in the file belongs on top.
+const FLAT: f32 = 0.0005;
+
+/// A model that is ready to be shown, with what is known about it.
 #[derive(Debug)]
 pub struct AreaModel {
     pub model: Arc<LoadedModel>,
+    notes: Arc<Notes>,
+    /// What its emitters show.
+    pub effects: Effects,
+}
+
+impl Deref for AreaModel {
+    type Target = Notes;
+
+    fn deref(&self) -> &Notes {
+        &self.notes
+    }
+}
+
+/// What is worked out about a model beside what the engine brings to the GPU. The engine keeps it with the model.
+#[derive(Debug)]
+pub struct Notes {
     /// How long it takes to blend into each clip, in seconds.
     transitions: BTreeMap<String, f32>,
     /// The nodes with a lamp.
     pub lamps: Vec<(String, Lamp)>,
     /// Whether it has surfaces with a light map.
     pub light_mapped: bool,
-    /// Its solid meshes with a light map. Rays that meet the others only need the engine's [`Walls3d`].
-    lit_walls: Vec<LitWall>,
+    /// The baked light on its solid meshes, by the place of the node and that of the part in the node's mesh.
+    light_on: BTreeMap<(usize, usize), LightMap3d>,
     /// The pictures of its solid surfaces, by their places among its textures: what another set of clothes replaces.
     pub cloth: Vec<usize>,
     /// The one of them that most of its meshes show, such as the face of a head.
     pub main_picture: Option<usize>,
-    /// What its emitters show.
-    pub effects: Effects,
+    /// Its emitters, until they are on the GPU. Their pictures need not stay any longer.
+    emitters: Mutex<sprites::Read>,
     /// How each of its meshes glows and moves its picture, by the place of its node.
     pub own: BTreeMap<usize, Own>,
     /// How each of its loose meshes swings, by the place of its node.
     swings: BTreeMap<usize, Swing>,
     /// When what `default` does to its lamps, surfaces and emitters goes on beside another clip.
     pub rest: Rest,
-}
-
-/// A solid mesh of a model that gives light back.
-#[derive(Debug, Clone)]
-struct LitWall {
-    /// The place of its node, and its own among the parts of that node's mesh.
-    place: (usize, usize),
-    mesh: Arc<RayMesh>,
-    light: BakedLight,
 }
 
 /// How long to blend into a clip that does not say.
@@ -189,15 +202,15 @@ impl AreaModel {
         }
     }
 
-    /// Let rays that share a bit with `mask` meet the solid meshes of a copy that is in the scene, and tell them the light that was
-    /// worked out for these.
+    /// Let rays that share a bit with `mask` meet the solid meshes of a copy that is in the scene, and tell them the light that is
+    /// baked on these.
     pub fn stand(&self, tree: &mut Tree, node: NodeId, mask: u32) {
         let own = tree.get::<Walls3d>(node).map_or(0, |walls| walls.mask);
         if own == mask {
             return;
         }
         tree.insert(node, Walls3d { mask });
-        if self.lit_walls.is_empty() {
+        if self.light_on.is_empty() {
             return;
         }
         let mut before = None;
@@ -205,11 +218,8 @@ impl AreaModel {
         for (part, index, _) in self.parts(tree, node) {
             number = if before == Some(index) { number + 1 } else { 0 };
             before = Some(index);
-            let own = |wall: &&LitWall| wall.place == (index, number);
-            if let Some(wall) = self.lit_walls.iter().find(own) {
-                let mesh = Arc::clone(&wall.mesh);
-                tree.insert(part, Solid3d { mesh, mask });
-                tree.insert(part, wall.light.clone());
+            if let Some(light) = self.light_on.get(&(index, number)) {
+                tree.insert(part, light.clone());
             }
         }
     }
@@ -221,22 +231,8 @@ impl AreaModel {
     }
 }
 
-/// What is worked out about a model beside what the engine brings to the GPU.
-struct Notes {
-    transitions: BTreeMap<String, f32>,
-    lamps: Vec<(String, Lamp)>,
-    light_mapped: bool,
-    lit_walls: Vec<LitWall>,
-    cloth: Vec<usize>,
-    main_picture: Option<usize>,
-    emitters: sprites::Read,
-    rest: Rest,
-    own: BTreeMap<usize, Own>,
-    swings: BTreeMap<usize, Swing>,
-}
-
 /// Read a model and work out everything that does not need the GPU.
-fn prepare(path: &Path) -> Result<(ModelFile, Notes), ModelError> {
+fn prepare(path: &Path) -> Result<ModelFile, ModelError> {
     let mut model = Model::open(path)?;
     let folder = path.parent().unwrap_or(Path::new(""));
     let changed = Changed::read(&model.clips);
@@ -280,10 +276,6 @@ fn prepare(path: &Path) -> Result<(ModelFile, Notes), ModelError> {
         .flatten()
         .map(|(name, _)| (name.clone(), None))
         .collect();
-    // The engine's store waits for good for a model without any material, such as one that is only there for its names.
-    if model.materials.is_empty() {
-        model.materials.push(ModelMaterial::default());
-    }
     let mut file = ModelFile::new(model, |name| {
         let bytes = std::fs::read(folder.join(name))?;
         if let Some(light) = lights.get_mut(name) {
@@ -317,7 +309,7 @@ fn prepare(path: &Path) -> Result<(ModelFile, Notes), ModelError> {
         }
     }
     let model = &file.model;
-    let mut lit_walls = Vec::new();
+    let mut light_on = BTreeMap::new();
     for (index, node) in model.nodes.iter().enumerate() {
         let parts = node.mesh.map(|mesh| &model.meshes[mesh].primitives);
         for (number, part) in parts.into_iter().flatten().enumerate() {
@@ -326,44 +318,42 @@ fn prepare(path: &Path) -> Result<(ModelFile, Notes), ModelError> {
                 .filter(|material| !model.materials.get(*material).is_some_and(is_glow))
                 .and_then(|material| light_maps_of.get(material)?.as_ref());
             let light = light.and_then(|(name, on_first)| {
-                let map = lights.get(name)?.clone()?;
-                Some(BakedLight {
-                    map,
+                Some(LightMap3d {
                     on_first: *on_first,
+                    ..lights.get(name)?.clone()?
                 })
             });
             if let Some(light) = light {
-                lit_walls.push(LitWall {
-                    place: (index, number),
-                    mesh: Arc::new(RayMesh::new(Arc::clone(&part.mesh))),
-                    light,
-                });
+                light_on.insert((index, number), light);
             }
         }
     }
     let fogged = notes::<ModelNotes>(model.extras.as_deref()).fogged;
-    let lit: BTreeSet<(usize, usize)> = lit_walls.iter().map(|wall| wall.place).collect();
     let file = file
         .with_walls(|part| {
-            let is_solid = !part.material().is_some_and(is_glow);
-            let is_lit = lit.contains(&(part.node, part.part));
-            if is_solid && !is_lit { !0 } else { 0 }
+            if part.material().is_some_and(is_glow) {
+                0
+            } else {
+                !0
+            }
         })
-        .prepare_walls();
+        .prepare_walls()
+        .raise_flat(FLAT, FlatOrder::LaterOnTop);
     let file = dressed(file, extras, fogged.unwrap_or(true));
     let notes = Notes {
         transitions: changed.transitions,
         lamps,
         light_mapped,
-        lit_walls,
+        light_on,
         cloth,
         main_picture,
-        emitters,
+        emitters: Mutex::new(emitters),
         rest,
         own,
         swings,
     };
-    Ok((file, notes))
+    // Those who have the model keep its notes with it.
+    Ok(file.with_data(Arc::new(notes)))
 }
 
 /// Give a model our materials. Each is made once for all meshes that have it.
@@ -492,26 +482,12 @@ pub enum AskedPicture {
 /// How much of a frame may go into bringing models to the GPU while the game goes on.
 const UPLOAD_TIME: Duration = Duration::from_millis(3);
 
-/// What was worked out about the models that the engine is bringing, by their files.
-type Known = Arc<Mutex<BTreeMap<String, Notes>>>;
-
-/// A resource with it. The engine's store of models is there with it, and is the same for all of our own.
-struct Reading(Known);
-
-/// Do something with the engine's store of models.
-fn with_store<R>(tree: &mut Tree, act: impl FnOnce(&mut Store, &Known) -> R) -> Option<R> {
-    if tree.resource::<Reading>().is_none() {
-        let known = Known::default();
-        let own = Arc::clone(&known);
-        tree.insert_resource(Store::new(move |name| {
-            let (file, notes) = prepare(Path::new(name))?;
-            lock(&own).insert(name.to_owned(), notes);
-            Ok(file)
-        }));
-        tree.insert_resource(Reading(known));
+/// The engine's store of models, which is the same for all of our own.
+fn store(tree: &mut Tree) -> Option<&mut Store> {
+    if tree.resource::<Store>().is_none() {
+        tree.insert_resource(Store::new(|name| prepare(Path::new(name))));
     }
-    let known = Arc::clone(&tree.resource::<Reading>()?.0);
-    Some(act(tree.resource_mut::<Store>()?, &known))
+    tree.resource_mut::<Store>()
 }
 
 enum State {
@@ -657,31 +633,28 @@ impl Models {
                 return Asked::Wait;
             }
             let time = self.time;
-            let asked = with_store(tree, |store, known| {
+            let asked = store(tree).map(|store| {
                 store.time = time;
                 let asked = store.ask(file);
-                if matches!(asked, Brought::Wait) {
-                    return (asked, None);
+                if !matches!(asked, Brought::Wait) {
+                    // From here on it is ours to keep.
+                    store.forget(file);
                 }
-                // From here on it is ours to keep.
-                store.forget(file);
-                (asked, lock(known).remove(file))
+                asked
             });
             let begin = Instant::now();
             let sprites = &mut self.sprites;
             *state = match asked {
-                Some((Brought::Wait, _)) => return Asked::Wait,
-                Some((Brought::Here(model), Some(notes))) => {
-                    match complete(tree, sprites, model, notes) {
-                        Ok(model) => State::Ready(Arc::new(model)),
-                        Err(error) => {
-                            log::warn!("could not load the model {name}: {error}");
-                            State::Missing
-                        }
+                Some(Brought::Wait) => return Asked::Wait,
+                Some(Brought::Here(model)) => match complete(tree, sprites, model) {
+                    Ok(model) => State::Ready(Arc::new(model)),
+                    Err(error) => {
+                        log::warn!("could not load the model {name}: {error}");
+                        State::Missing
                     }
-                }
+                },
                 // The engine has said why.
-                Some((Brought::Here(_) | Brought::Never(_), _)) | None => State::Missing,
+                Some(Brought::Never(_)) | None => State::Missing,
             };
             self.time = self.time.saturating_sub(begin.elapsed());
         }
@@ -728,25 +701,19 @@ impl Models {
     }
 }
 
-/// Put together what the engine has brought and what we know about it.
+/// Make what the emitters of a model need that the engine has brought.
 fn complete(
     tree: &mut Tree,
     sprites: &mut Sprites,
     model: Arc<LoadedModel>,
-    notes: Notes,
 ) -> Result<AreaModel, BoxError> {
+    let notes = model.data::<Arc<Notes>>();
+    let notes = Arc::clone(notes.ok_or("nothing is known about it")?);
+    let emitters = std::mem::take(&mut *lock(&notes.emitters));
     Ok(AreaModel {
+        notes,
+        effects: sprites.upload(tree, emitters)?,
         model,
-        transitions: notes.transitions,
-        lamps: notes.lamps,
-        light_mapped: notes.light_mapped,
-        lit_walls: notes.lit_walls,
-        cloth: notes.cloth,
-        main_picture: notes.main_picture,
-        effects: sprites.upload(tree, notes.emitters)?,
-        rest: notes.rest,
-        own: notes.own,
-        swings: notes.swings,
     })
 }
 

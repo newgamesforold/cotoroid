@@ -7,17 +7,16 @@ use std::path::Path;
 use cotoroid_frontend::session::texture_file;
 use cotoroid_protocol::{AreaGrassView, FaceClass, ModuleView};
 use glam::{Vec3A, Vec4};
-use siloxide::asset::{MeshData, Scatter, Transform, Tuft, scatter};
+use siloxide::asset::{MeshData, Ray, Scatter, Transform, Tuft, scatter};
 use siloxide::prelude::*;
 use siloxide::render::{
     CopiesId, Copy, Instance, Material, MaterialId, MeshId, PackedMesh, ShadowCasting,
     SurfaceShader,
 };
-use siloxide::world::SharedPicture;
+use siloxide::world::{LightMap3d, SharedPicture};
 
 use super::light::BAKED;
 use super::models::{AskedPicture, Models};
-use super::room_light::light_from;
 use super::tiers::Tiers;
 use crate::play::from_core;
 
@@ -36,6 +35,8 @@ const WALKER: f32 = 1.1;
 pub const WALKERS: usize = 4;
 /// The light of the floor where a light map says nothing.
 const UNKNOWN: Vec3 = Vec3::splat(0.2);
+/// How far below the middle of a tuft its floor is looked for, in metres.
+const DEEP: f32 = 1.5;
 /// How many squares take the light of their floor in one frame.
 const LIT_AT_ONCE: usize = 1;
 
@@ -336,9 +337,10 @@ impl Field {
         for copy in &mut copies {
             let at = Vec3::from(copy.transform.translation);
             let cell = at.to_array().map(|at| at.floor() as i32);
-            let light = self.floor.entry(cell).or_insert_with(|| {
-                light_from(tree, stage, walls, at + Vec3::Y * 0.5, Vec3::NEG_Y, 1.5)
-            });
+            let light = self
+                .floor
+                .entry(cell)
+                .or_insert_with(|| light_below(tree, stage, walls, at + Vec3::Y * 0.5));
             copy.color = light.map_or(Vec4::ZERO, |light| light.extend(1.0));
             sum += copy.color;
         }
@@ -378,6 +380,13 @@ impl Field {
         tree.insert(square, mesh);
         Ok(())
     }
+}
+
+/// The baked light of the floor below a place. Linear.
+fn light_below(tree: &Tree, stage: NodeId, mask: u32, from: Vec3) -> Option<Vec3> {
+    let met = tree.cast_ray(stage, &Ray::new(from, Vec3::NEG_Y), DEEP, mask)?;
+    let light = tree.get::<LightMap3d>(met.node)?;
+    light.on(tree.met_mesh(&met)?, &met.hit)
 }
 
 #[cfg(test)]

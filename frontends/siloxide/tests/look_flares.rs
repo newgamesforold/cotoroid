@@ -8,6 +8,7 @@ use look_support::{add_node, add_picture, cast, edit};
 use serde_json::json;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
+use siloxide::world::Flare3d;
 
 type Checked = Result<(), BoxError>;
 
@@ -44,10 +45,14 @@ fn blue(robot: &mut Robot) -> Result<u64, BoxError> {
     Ok(own.sum())
 }
 
-fn flares(robot: &mut Robot, stage: NodeId) -> Vec<NodeId> {
+/// The flare with three pictures, once they are all there. Other lamps have one each.
+fn flare(robot: &mut Robot, stage: NodeId) -> Option<NodeId> {
     let tree = robot.tree();
-    let all = tree.descendants(stage).into_iter();
-    all.filter(|node| tree.name(*node) == "flare").collect()
+    let mut all = tree.descendants(stage).into_iter();
+    all.find(|node| {
+        let own = tree.get::<Flare3d>(*node);
+        own.is_some_and(|own| own.pieces.len() == 3)
+    })
 }
 
 #[test]
@@ -55,14 +60,16 @@ fn a_lamp_with_a_flare_shines_into_the_camera() -> Checked {
     let content = content([4.0, 1.5, -2.0])?;
     let mut robot = content.robot()?;
     let stage = cast(&mut robot).stage;
-    robot.wait_until("the flares", |robot| flares(robot, stage).len() == 3)?;
+    robot.wait_until("the flare", |robot| flare(robot, stage).is_some())?;
+    let flare = flare(&mut robot, stage).ok_or("no flare")?;
     robot.wait(0.2)?;
     if let Ok(path) = std::env::var("COTOROID_PICTURE") {
         robot.save_picture(path)?;
     }
     let mut before = blue(&mut robot)?;
-    for flare in flares(&mut robot, stage) {
-        robot.tree().set_visible(flare, false);
+    for _ in 0..3 {
+        let own = robot.tree().get_mut::<Flare3d>(flare).ok_or("no flare")?;
+        own.pieces.pop();
         robot.wait(0.1)?;
         let without = blue(&mut robot)?;
         assert!(before > without + 1000, "{before} {without}");
