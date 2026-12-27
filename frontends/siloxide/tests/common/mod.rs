@@ -25,6 +25,7 @@ use cotoroid_siloxide::area::tiers::{Level, Tiers};
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::{Play, PlayConfig};
 use cotoroid_siloxide::{config, start};
+use siloxide::app::{LogEar, LogLevel};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 use tempfile::TempDir;
@@ -47,6 +48,8 @@ pub struct Content {
     pub powers: Vec<String>,
     /// How large the picture is. Drawn by the processor, a small one saves most of the time.
     pub size: Vec2,
+    /// A test fails at the first line in the log that is as bad as this.
+    pub quiet: LogLevel,
 }
 
 impl Content {
@@ -306,7 +309,9 @@ impl Content {
             fs::create_dir_all(folder)?;
         }
         let (mut known, mut seen) = (serde_json::Map::new(), serde_json::Map::new());
-        for (name, pixels) in pictures {
+        // The area of the core's tests asks for grass, but no floor has any.
+        let grass = ("syn_grass", vec![0; 32 * 32 * 4]);
+        for (name, pixels) in pictures.iter().chain([&grass]) {
             fs::write(
                 textures.join(format!("{name}.dds")),
                 rgba8_dds(32, 32, pixels)?,
@@ -348,6 +353,7 @@ impl Content {
             texts: vec!["one".to_owned()],
             powers: Vec::new(),
             size: Vec2::new(480.0, 270.0),
+            quiet: LogLevel::Warn,
         })
     }
 
@@ -418,8 +424,15 @@ impl Content {
             record: false,
         };
         let (audio, sound) = Audio::offline(RATE);
+        // The game starts before there is a robot that hears it. Without this, those of other tests would.
+        let start = LogEar::new();
         let mut robot = Robot::with_sound(self.game_with(play, audio)?, sound)?;
         robot.patience = std::time::Duration::from_secs(20);
+        // Much that goes wrong is only logged, such as a shader that the engine refuses.
+        if let Some(line) = start.take_first(self.quiet) {
+            return Err(line.to_string().into());
+        }
+        robot.keep_quiet(self.quiet)?;
         // The processor draws, and nobody looks at most of what it draws.
         robot.tree().insert_resource(Tiers {
             level: Level::Low,

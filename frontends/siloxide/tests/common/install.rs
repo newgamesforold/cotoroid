@@ -13,6 +13,7 @@ use cotoroid_formats::tlk::{Tlk, TlkRecord};
 use cotoroid_resources::ResourceType;
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::{config, launch};
+use siloxide::app::{LogEar, LogLevel};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -150,11 +151,18 @@ impl Install {
             ..config()
         };
         let (audio, sound) = Audio::offline(RATE);
+        // The game starts before there is a robot that hears it. Without this, those of other tests would.
+        let start = LogEar::new();
         let game = Headless::new(config, |context| {
             Game::new(context, audio, |tree, fonts| launch(tree, fonts, options))
         })?;
         let mut robot = Robot::with_sound(game, sound)?;
-        robot.patience = std::time::Duration::from_secs(8);
+        robot.patience = std::time::Duration::from_secs(20);
+        // Warnings are to be expected: there are no films and no music in this game.
+        if let Some(line) = start.take_first(LogLevel::Error) {
+            return Err(line.to_string().into());
+        }
+        robot.keep_quiet(LogLevel::Error)?;
         Ok(robot)
     }
 

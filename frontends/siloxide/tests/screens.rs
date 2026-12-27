@@ -8,6 +8,7 @@ use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::{Page, Shown, shown};
+use siloxide::app::LogLevel;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -143,6 +144,8 @@ fn something_that_hums_is_heard_and_waits_with_the_world() -> Checked {
 fn a_game_is_saved_listed_and_only_replaced_when_asked() -> Checked {
     let content = common::Content::new()?;
     let mut robot = content.robot()?;
+    // The names of the areas are only in an installed game, and there is none.
+    robot.keep_quiet(LogLevel::Error)?;
     let saved = |robot: &mut Robot| -> Result<Vec<(String, Option<String>)>, BoxError> {
         let config = cotoroid_siloxide::saving::place(robot.tree())?;
         let hash = |save: &SaveListing| Some(save.header.as_ref()?.payload_sha256.clone());

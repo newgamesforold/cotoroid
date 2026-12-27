@@ -12,6 +12,7 @@ use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::story::{self, Part, film, seen};
 use scripts_common::{E, St, TestModule, d, s};
+use siloxide::app::LogLevel;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -101,6 +102,8 @@ fn a_film_is_shown_before_what_comes_with_it_and_is_remembered() -> Checked {
     let content = content(&module)?;
     content.add_film("syn_film", &common::film::film(100))?;
     let mut robot = content.robot()?;
+    // One of the films is missing.
+    robot.keep_quiet(LogLevel::Error)?;
     wait_for(&mut robot, Part::Film)?;
     robot.wait(0.5)?;
     look(&mut robot, "film")?;
@@ -186,7 +189,9 @@ fn the_title_comes_after_its_films_and_shows_them_again() -> Checked {
 #[test]
 fn a_film_that_is_missing_does_not_hold_the_world_up() -> Checked {
     let module = module(vec![d("PlayMovie", vec![s("syn_gone")])], &[])?;
-    let content = content(&module)?;
+    let mut content = content(&module)?;
+    // That it is missing is a warning.
+    content.quiet = LogLevel::Error;
     let mut robot = content.robot()?;
     robot.wait(0.5)?;
     assert!(play(&mut robot)?.stepper.tick().0 > 10);
@@ -205,7 +210,9 @@ fn the_names_go_up_at_the_end_and_then_one_can_leave() -> Checked {
         table.push_row(vec![Some(row.into())]);
     }
     module.file("credits.2da", table.to_binary()?);
-    let content = content(&module)?;
+    let mut content = content(&module)?;
+    // The title lists the saves. The names of their areas are only in an installed game, and there is none.
+    content.quiet = LogLevel::Error;
     let mut robot = content.robot()?;
     wait_for(&mut robot, Part::Ending)?;
     robot.wait_until("the names", |robot| robot.sees("Someone else"))?;

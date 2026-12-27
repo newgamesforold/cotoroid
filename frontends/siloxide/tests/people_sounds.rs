@@ -22,6 +22,7 @@ use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::sound::{Hush, Spoken, Volumes};
 use people_stage::{RATE, beep, dress, table, unseen};
 use scripts_common::{E, TestModule, d, tag};
+use siloxide::app::LogLevel;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -236,6 +237,8 @@ fn pages_and_buttons_have_the_sounds_of_the_game() -> Checked {
     module.file("syn_open.wav", beep(30));
     let content = Content::of(module.files(), None)?;
     let mut robot = content.robot()?;
+    // The names of the areas are only in an installed game, and there is none.
+    robot.keep_quiet(LogLevel::Error)?;
     robot.record_sound().press("Escape")?.expect("#pause")?;
     robot.wait(0.3)?;
     let opened = robot

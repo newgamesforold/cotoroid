@@ -6,6 +6,7 @@ mod common;
 use cotoroid_protocol::PartyStance;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::{Page, Shown, icons, shown};
+use siloxide::app::LogLevel;
 use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
 use siloxide::testing::Robot;
@@ -33,6 +34,8 @@ fn look(robot: &mut Robot, name: &str) -> Checked {
 #[test]
 fn the_party_stands_there_and_each_of_them_has_a_stance() -> Checked {
     let (_content, mut robot) = hall()?;
+    // When a page with a figure is built again, the engine shows the figure's last picture once more, although it is gone, and says so.
+    robot.keep_quiet(LogLevel::Error)?;
     robot.press("KeyP")?.expect("#party")?.wait(0.5)?;
     look(&mut robot, "party now")?;
     let stance = |robot: &mut Robot| {
