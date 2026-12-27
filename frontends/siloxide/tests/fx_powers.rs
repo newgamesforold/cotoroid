@@ -99,7 +99,7 @@ fn use_all(names: &[&'static str], on_self: bool, kind: Option<EffectKind>) -> C
         };
         let shown = name.to_lowercase();
         begin(&mut stage, &own);
-        stage.robot.wait(0.42)?;
+        stage.robot.pass(0.42)?;
         assert!(stage.effects().count()[0] > 0, "{name} does not gather");
         stage.picture(&format!("{shown}_0"))?;
         stage.robot.wait(0.08)?;
@@ -109,10 +109,10 @@ fn use_all(names: &[&'static str], on_self: bool, kind: Option<EffectKind>) -> C
         }
         stage.robot.wait(0.13)?;
         stage.picture(&format!("{shown}_1"))?;
-        stage.robot.wait(0.45)?;
+        stage.robot.pass(0.45)?;
         stage.picture(&format!("{shown}_2"))?;
         if let Some(kind) = kind {
-            stage.robot.wait(1.2)?;
+            stage.robot.pass(1.2)?;
             stage.picture(&format!("{shown}_3"))?;
             assert_eq!(stage.effects().powers.count()[1], 1, "{name} does not last");
             end(&mut stage, &own, kind);
@@ -121,7 +121,7 @@ fn use_all(names: &[&'static str], on_self: bool, kind: Option<EffectKind>) -> C
         assert_eq!(stage.effects().powers.count()[1], 0, "{name} does not end");
         // Nobody looks at the rest, so it can go in larger steps.
         stage.robot.game().delta = 0.1;
-        stage.robot.wait(if kind.is_some() { 2.0 } else { 3.4 })?;
+        stage.robot.pass(if kind.is_some() { 2.0 } else { 3.4 })?;
         stage.robot.game().delta = 1.0 / 30.0;
         let [pieces, _] = stage.effects().count();
         assert_eq!(pieces, 0, "{name} leaves something");
@@ -239,7 +239,7 @@ fn a_power_that_is_broken_off_does_nothing() -> Checked {
     });
     stage.robot.wait(0.2)?;
     assert_eq!(stage.effects().powers.count(), [0, 0]);
-    stage.robot.wait(1.0)?;
+    stage.robot.pass(1.0)?;
     assert_eq!(stage.effects().count()[0], 0);
     Ok(())
 }
@@ -255,7 +255,7 @@ fn someone_who_withstands_it_is_not_held() -> Checked {
         action: 5,
     };
     begin(&mut stage, &own);
-    stage.robot.wait(0.5)?;
+    stage.robot.pass(0.5)?;
     land(&mut stage, &own);
     let creature = stage.id(player);
     stage.show(|now| CoreEvent::SavingThrowRolled {

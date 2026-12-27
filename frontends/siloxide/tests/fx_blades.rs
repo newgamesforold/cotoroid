@@ -31,7 +31,7 @@ fn a_blade_comes_out_and_leaves_a_streak() -> Checked {
     stage.play_mut().stepper.world.force_in_combat(entity);
     stage.robot.wait(0.2)?;
     stage.picture("blade_half")?;
-    stage.robot.wait(0.4)?;
+    stage.robot.pass(0.4)?;
     assert_eq!(stage.effects().blades.lit(), 1);
     assert_eq!(streaks(&mut stage), 1);
     stage.picture("blade")?;

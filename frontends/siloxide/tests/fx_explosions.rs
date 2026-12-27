@@ -31,12 +31,12 @@ fn explode(name: &str, moments: &[f32], marks: usize) -> Checked {
     throw(&mut stage, name, 3900);
     let mut now = 0.0;
     for (n, moment) in moments.iter().enumerate() {
-        stage.robot.wait(moment - now)?;
+        stage.robot.pass(moment - now)?;
         now = *moment;
         stage.picture(&format!("{}_{n}", name.to_lowercase()))?;
         assert!(stage.effects().count()[0] > 0, "{name} is over at {moment}");
     }
-    stage.robot.wait(6.2 - now)?;
+    stage.robot.pass(6.2 - now)?;
     assert_eq!(
         stage.effects().count(),
         [0, marks],

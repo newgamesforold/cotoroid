@@ -27,7 +27,7 @@ fn look(name: &str, kinds: &[EffectKind]) -> Checked {
     stage.robot.wait(0.8)?;
     stage.picture(name)?;
     assert_eq!(stage.effects().conditions.count(), 2, "{kinds:?}");
-    stage.robot.wait(1.6)?;
+    stage.robot.pass(1.6)?;
     assert_eq!(stage.effects().conditions.count(), 0, "{kinds:?} stays");
     assert_eq!(
         stage.effects().count(),

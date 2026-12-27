@@ -97,11 +97,11 @@ fn a_shot_flies_hits_and_is_over() -> Checked {
     }
     stage.picture("bolt")?;
     // The second one flies a little later.
-    stage.robot.wait(0.58 - 0.03 * frames as f32)?;
+    stage.robot.pass(0.58 - 0.03 * frames as f32)?;
     stage.picture("hit")?;
     let tally = stage.effects().fights.tally;
     assert_eq!((tally.bolts, tally.hits, tally.numbers), (2, 1, 1));
-    stage.robot.wait(1.5)?;
+    stage.robot.pass(1.5)?;
     assert_eq!(stage.effects().fights.bolts_flying(), 0);
     assert_eq!(stage.effects().count(), [0, 0]);
     Ok(())
@@ -111,7 +111,7 @@ fn a_shot_flies_hits_and_is_over() -> Checked {
 fn a_shot_that_misses_marks_the_wall() -> Checked {
     let mut stage = Stage::new()?;
     attack(&mut stage, &Shot { hit: false, ..HIT });
-    stage.robot.wait(0.8)?;
+    stage.robot.pass(0.8)?;
     stage.picture("miss")?;
     let tally = stage.effects().fights.tally;
     assert_eq!((tally.misses, tally.hits), (1, 0));
@@ -127,11 +127,11 @@ fn a_blade_sends_a_bolt_back() -> Checked {
         ..HIT
     };
     attack(&mut stage, &returned);
-    stage.robot.wait(0.53)?;
+    stage.robot.pass(0.53)?;
     stage.picture("returned")?;
     let tally = stage.effects().fights.tally;
     assert_eq!((tally.parries, tally.misses), (1, 0));
-    stage.robot.wait(0.5)?;
+    stage.robot.pass(0.5)?;
     assert_eq!(stage.effects().fights.tally.bolts, 2);
     Ok(())
 }
@@ -145,7 +145,7 @@ fn a_critical_blow_has_no_bolt() -> Checked {
         ..HIT
     };
     attack(&mut stage, &blow);
-    stage.robot.wait(0.56)?;
+    stage.robot.pass(0.56)?;
     stage.picture("critical")?;
     let tally = stage.effects().fights.tally;
     assert_eq!((tally.bolts, tally.criticals, tally.numbers), (0, 1, 1));
