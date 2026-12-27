@@ -126,7 +126,7 @@ fn party_save(mut sv: SyntheticSave) -> SyntheticSave {
         selectable: true,
     };
     let slots = &mut sv.party.available_npcs;
-    slots.resize(slots.len().max(3), joined.clone());
+    slots.resize(slots.len().max(3), joined);
     slots[..3].fill(joined);
     sv.party.members = [0, 1]
         .map(|id| cotoroid_save::party::PartyMember {
