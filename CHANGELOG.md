@@ -6,6 +6,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- For contributors: Cotoroid is built with Rust 1.101, the version pinned by `rust-toolchain.toml`. It was 1.98.
 - Both games: indoor shadows at the High and Ultra graphics presets are steady. They are short and soft under the feet and shift gently as you pass a lamp, where they faded out and came back at another angle at every lamp. On streets with lamps the shadow stays with the sun, and turning the camera no longer moves it ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 9).
 - Both games: the health bars over hostile creatures are always on. The setting "Show enemy health bars" is gone, and a settings file that turned them off no longer does.
 

@@ -214,7 +214,7 @@ impl BikMovie {
             return Err(BikError::BadMagic(magic));
         }
         let revision = magic[3];
-        if !matches!(revision, b'f' | b'g' | b'h' | b'i') {
+        if !matches!(revision, b'f'..=b'i') {
             return Err(BikError::UnsupportedRevision(char::from(revision)));
         }
         if d.len() < FIXED_HEADER_LEN {

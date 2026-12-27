@@ -401,8 +401,8 @@ impl Sim {
             dt,
         )
         .into_iter();
-        for c in 0..3 {
-            self.vel[c] = adv.next().unwrap_or_default();
+        for vel in &mut self.vel {
+            *vel = adv.next().unwrap_or_default();
         }
         self.density = adv.next().unwrap_or_default();
         self.heat = adv.next().unwrap_or_default();
@@ -441,8 +441,8 @@ impl Sim {
             }
         });
         let mut it = out.into_iter();
-        for c in 0..3 {
-            self.vel[c] = it.next().unwrap_or_default();
+        for vel in &mut self.vel {
+            *vel = it.next().unwrap_or_default();
         }
     }
 
@@ -509,8 +509,8 @@ impl Sim {
             }
         });
         let mut it = out.into_iter();
-        for c in 0..3 {
-            self.vel[c] = it.next().unwrap_or_default();
+        for vel in &mut self.vel {
+            *vel = it.next().unwrap_or_default();
         }
     }
 
@@ -599,8 +599,8 @@ impl Sim {
             }
         });
         let mut it = out.into_iter();
-        for c in 0..3 {
-            self.vel[c] = it.next().unwrap_or_default();
+        for vel in &mut self.vel {
+            *vel = it.next().unwrap_or_default();
         }
     }
 
