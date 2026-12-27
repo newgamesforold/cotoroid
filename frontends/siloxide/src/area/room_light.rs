@@ -89,6 +89,7 @@ pub fn readable(bytes: &[u8]) -> Option<LightMap3d> {
         image: image.into(),
         energy: 1.0,
         numbers: true,
+        on_first: false,
     })
 }
 
