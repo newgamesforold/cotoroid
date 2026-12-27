@@ -223,7 +223,7 @@ impl Desk {
         if let Some(known) = self.files.get(&name) {
             return known.clone();
         }
-        let mut read = || -> Result<Sound, BoxError> {
+        let read = || -> Result<Sound, BoxError> {
             let (provider, bytes) = play.audio.resolve(&name)?.ok_or("there is no such file")?;
             let asset = play.audio_cache.prepare(&name, &provider, &bytes)?;
             Ok(Sound::from_bytes(std::fs::read(asset.path)?)?)
