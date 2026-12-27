@@ -8,6 +8,8 @@ use std::fs;
 use common::install::Install;
 use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::settings;
+use siloxide::app::Request;
+use siloxide::input::{PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -30,6 +32,29 @@ fn height_of(robot: &mut Robot, name: &str) -> Result<f32, BoxError> {
     let node = robot.node(name)?;
     let rect = robot.tree().rect(node).ok_or("it is not shown")?;
     Ok(rect.min.y)
+}
+
+#[test]
+fn a_gamepad_chooses_the_folder_of_the_mods_in_a_window_of_the_game() -> Checked {
+    let install = Install::new()?;
+    let mut robot = install.robot()?;
+    robot.click("Mods")?.expect("CHOOSE YOUR MODS FOLDER")?;
+    robot.wait(0.3)?;
+    let choose = robot.node("Choose another folder...")?;
+    robot.tree().grab_focus(choose);
+    for pressed in [true, false] {
+        robot.game().event(InputEvent::PadButton {
+            pad: PadId(0),
+            button: PadButton::South,
+            pressed,
+        });
+        robot.frame()?.frame()?;
+    }
+    robot.expect("Choose the mods folder")?;
+    let system = robot.game().system();
+    let is_window = |request: &Request| matches!(request, Request::PickFolder(_));
+    assert!(!system.requests().iter().any(is_window));
+    Ok(())
 }
 
 #[test]

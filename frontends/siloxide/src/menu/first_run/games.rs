@@ -4,12 +4,13 @@
 use std::path::{Path, PathBuf};
 use std::task::Poll;
 
-use siloxide::app::{Answer, FileDialog, System};
+use siloxide::app::{Answer, FileDialog};
 use siloxide::prelude::*;
 use siloxide::ui::Style;
 
 use super::pages::{buttons, first, frame, go_button, item, lines};
 use super::{FirstRun, Step, change, finish, go, installed, say, second, small};
+use crate::menu::folder;
 use crate::menu::setup::model::{self, Candidate, Scan};
 use crate::menu::setup::{self, words};
 use crate::ui::theme::{CYAN, ERROR, GOOD, SIZE, WARN};
@@ -62,8 +63,10 @@ fn ask_for_folder(tree: &mut Tree, is_second: bool) {
         title: format!("Choose the Knights of the Old Republic{game} folder"),
         ..FileDialog::default()
     };
-    if let Some(system) = tree.resource_mut::<System>() {
-        let answer = system.pick_folder(&dialog);
+    let answer = folder::ask(tree, &dialog, move |tree, path| {
+        take_folder(tree, path, is_second);
+    });
+    if let Some(answer) = answer {
         tree.insert_resource(Folder { answer, is_second });
     }
 }

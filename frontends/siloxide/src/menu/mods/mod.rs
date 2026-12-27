@@ -16,6 +16,7 @@ use siloxide::app::{Answer, FileDialog, System};
 use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
 
+use super::folder;
 use super::setup;
 use super::setup::model::read;
 use super::setup::words::Line;
@@ -522,9 +523,9 @@ fn ask_for_folder(tree: &mut Tree) {
         folder,
         ..FileDialog::default()
     };
-    let answer = tree
-        .resource_mut::<System>()
-        .map(|system| system.pick_folder(&dialog));
+    let answer = folder::ask(tree, &dialog, |tree, folder| {
+        act(tree, |mods| mods.choose_folder(folder));
+    });
     act(tree, |mods| mods.asked = answer);
 }
 
