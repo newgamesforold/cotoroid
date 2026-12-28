@@ -207,6 +207,11 @@ fn visit(
                 "gpu": measured.gpu,
             }),
         );
+        // Where that time went: the passes on the graphics card, and the work of the processor, of which one part can hold others.
+        let parts = |all: &[(String, f64)]| all.iter().cloned().collect::<BTreeMap<_, _>>();
+        report.insert("gpu_parts_ms", json!(parts(&measured.gpu_parts)));
+        report.insert("work_ms", json!(parts(&measured.work)));
+        report.insert("counts", json!(parts(&measured.counts)));
     }
     Ok(())
 }

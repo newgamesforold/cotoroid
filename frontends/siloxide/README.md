@@ -54,3 +54,18 @@ cargo run --example scenes -- --config <file> --profile k1-patched --scene begin
 The scenes are `begin` (making a character and walking off), `pages`, `fight`, `minigame`, `save` and `travel`. Add
 `--shaders <file>` to keep prepared shaders between runs, which saves a minute each time. A run recorded with seed 0 can also
 be played by the Godot frontend (`smoke/run_replay.tscn`), to compare the pictures of both.
+
+## Speed next to the Godot frontend
+
+```sh
+cargo build --release -p cotoroid-godot && (cd frontends/siloxide && cargo build --release)   # from the repository's folder
+uv run tooling/frontend-bench.py --config <file> --out <folder>
+```
+
+This shows the same areas in both frontends in turn, with the same preset, window and camera and without waiting for the
+display, and compares the frames, the graphics card, the processor and the loading. It leaves out runs that measured something
+else than they were asked for. `summary.md` in the folder also says where the time went. The settings of the player are not
+touched. The beginning of [the script](../../tooling/frontend-bench.py) has the rest.
+
+What it runs here is `cotoroid --bench-out <file>` (`src/bench.rs`). In a profile, the parts of the area's own work are called
+`area: rules`, which is the core, `area: actors` and so on.

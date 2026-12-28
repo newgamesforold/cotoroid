@@ -39,6 +39,7 @@ use cotoroid_protocol::{CameraOwner, EntityId, EntityKind};
 use siloxide::asset::{LoopMode, Transform};
 use siloxide::input::MouseButton;
 use siloxide::prelude::*;
+use siloxide::profile::span;
 use siloxide::render::{Camera, Projection};
 use siloxide::world::{Director3d, Framing, Pick, Rig, SharedPicture, Shot};
 
@@ -276,7 +277,10 @@ impl Area {
         models.begin_frame(self.is_ready);
         if self.is_ready {
             self.steer(tree, play, delta);
-            play.advance(f64::from(delta));
+            {
+                let _span = span("area: rules");
+                play.advance(f64::from(delta));
+            }
             self.leaving.listen(&play.stepper, &play.events);
             self.shakes.listen(tree, self.camera, play, delta);
         } else {
@@ -298,22 +302,41 @@ impl Area {
         }
         // While something is loading, no time goes by.
         let delta = if self.is_ready { delta } else { 0.0 };
-        self.show_rooms(tree, play, models);
+        {
+            let _span = span("area: rooms");
+            self.show_rooms(tree, play, models);
+        }
         let is_scene =
             play.stepper.minigame_open() || play.stepper.control().camera == CameraOwner::Content;
         let camera = tree.global_transform(self.camera).translation.into();
-        self.sights.update(tree, self.stage, play, camera, is_scene);
-        self.show_actors(tree, play, models, delta);
-        self.tell_cast(tree, play);
-        self.move_camera(tree, play, models);
-        self.light(tree, play, delta);
-        self.show_grass(tree, play, models);
+        {
+            let _span = span("area: sights");
+            self.sights.update(tree, self.stage, play, camera, is_scene);
+        }
+        {
+            let _span = span("area: actors");
+            self.show_actors(tree, play, models, delta);
+            self.tell_cast(tree, play);
+        }
+        {
+            let _span = span("area: camera");
+            self.move_camera(tree, play, models);
+        }
+        {
+            let _span = span("area: light");
+            self.light(tree, play, delta);
+        }
+        {
+            let _span = span("area: grass");
+            self.show_grass(tree, play, models);
+        }
         if self.is_ready {
             self.flares.update(tree, models, &play.cache_dir, camera);
         }
         if !self.is_ready {
             self.finish_loading(tree, models);
         }
+        let _span = span("area: what is meant");
         self.tell(tree, play, models);
     }
 
@@ -459,7 +482,10 @@ impl Area {
             leader,
             usual: -fill_from,
         };
-        self.shadows.update(tree, self.stage, &seen, &tiers, delta);
+        {
+            let _span = span("area: shadows");
+            self.shadows.update(tree, self.stage, &seen, &tiers, delta);
+        }
         if !tiers.lights_people() {
             self.room_light.put_out(tree);
             return;
@@ -474,6 +500,7 @@ impl Area {
             fill_from,
             gain: light::GAIN,
         };
+        let _span = span("area: room light");
         self.room_light.update(tree, ROOM, camera, people, around);
     }
 

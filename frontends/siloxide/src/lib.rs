@@ -5,6 +5,7 @@
 //! see ADR-0070, and `docs/SILOXIDE_PORT.md` for how far it has come.
 
 pub mod area;
+pub mod bench;
 pub mod fx;
 pub mod keys;
 pub mod menu;
@@ -76,7 +77,9 @@ fn prepare(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<(), B
 pub fn launch(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<(), BoxError> {
     let begins_at_once = options.begins_at_once();
     let save = options.load.clone();
+    let own = options.clone();
     prepare(tree, fonts, options)?;
+    bench::spawn(tree, &own)?;
     match save {
         Some(save) => menu::loading::load(tree, &save),
         None if begins_at_once => menu::new_game(tree, None),

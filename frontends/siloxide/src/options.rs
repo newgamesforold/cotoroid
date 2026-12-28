@@ -55,6 +55,24 @@ pub struct Options {
     /// Whether the game saves by itself, whatever the settings say.
     #[arg(long)]
     pub autosave: Option<bool>,
+    /// Measure how long frames take in the window, write that into this JSON file, and end (`bench.rs`).
+    #[arg(long, conflicts_with = "picture")]
+    pub bench_out: Option<PathBuf>,
+    /// How large the measured window is, such as `1280x720`. Without it, the game covers the screen.
+    #[arg(long, value_parser = crate::bench::size, requires = "bench_out")]
+    pub bench_size: Option<[u32; 2]>,
+    /// The graphics preset to measure, such as `High`. It stays in the settings afterwards.
+    #[arg(long, requires = "bench_out")]
+    pub bench_preset: Option<String>,
+    /// How many seconds the area is shown before the measurement.
+    #[arg(long, default_value_t = 4.0)]
+    pub bench_warm: f32,
+    /// How many seconds are measured.
+    #[arg(long, default_value_t = 6.0)]
+    pub bench_span: f32,
+    /// How many seconds the area may take to load before there is no measurement.
+    #[arg(long, default_value_t = 90.0)]
+    pub bench_load_timeout: f32,
     /// Another table of the views behind the menu.
     #[arg(long, hide = true)]
     pub title_shots: Option<PathBuf>,
