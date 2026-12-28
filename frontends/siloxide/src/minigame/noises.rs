@@ -39,7 +39,7 @@ impl Noises {
 }
 
 fn read(play: &mut Play, name: &str) -> Option<Sound> {
-    let mut read = || -> Result<Sound, BoxError> {
+    let read = || -> Result<Sound, BoxError> {
         let found = play.audio.resolve(name)?;
         let (provider, bytes) = found.ok_or("there is no such file")?;
         let asset = play.audio_cache.prepare(name, &provider, &bytes)?;
