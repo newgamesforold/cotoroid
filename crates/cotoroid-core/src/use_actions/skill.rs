@@ -462,6 +462,7 @@ impl World {
             return;
         }
         let goal = ApproachGoal {
+            target: Some(target),
             there,
             range: SKILL_RANGE_MM,
             stop: SteerStopReason::Interaction,

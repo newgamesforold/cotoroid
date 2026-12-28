@@ -354,7 +354,18 @@ impl World {
         entity: EntityId,
         target: Position,
     ) -> Result<PlannedMove, RejectReason> {
-        let planned = self.plan_move(entity, target)?;
+        self.plan_move_party_for(entity, target, None)
+    }
+
+    /// [`World::plan_move_party`] with the `errand` of
+    /// [`World::plan_move_for`].
+    pub(crate) fn plan_move_party_for(
+        &mut self,
+        entity: EntityId,
+        target: Position,
+        errand: Option<crate::interact::Errand>,
+    ) -> Result<PlannedMove, RejectReason> {
+        let planned = self.plan_move_for(entity, target, errand)?;
         if !planned.on_mesh || self.traps.traps.is_empty() || !moves_for(self, entity) {
             return Ok(planned);
         }

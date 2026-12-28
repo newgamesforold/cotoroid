@@ -1002,10 +1002,31 @@ impl World {
 
     /// Plans moving `entity` towards `target` without changing state: on a
     /// walkmesh world a path through the walkmesh, otherwise a straight line.
+    /// `Unreachable` also for one that placeables shut in and that is sent
+    /// out of them (ADR-0015 amendment 38).
     pub(crate) fn plan_move(
         &self,
         entity: EntityId,
         target: Position,
+    ) -> Result<PlannedMove, RejectReason> {
+        self.plan_move_for(entity, target, None)
+    }
+
+    /// Whether `entity` is a companion of the party and not its leader. It wants
+    /// to its leader, or into the leader's fight, in every tick, so that a
+    /// refused walk would be planned again in each (ADR-0015 amendment 38).
+    fn follows_the_leader(&self, entity: EntityId) -> bool {
+        self.control.leader() != Some(entity) && self.control.party().contains(&entity)
+    }
+
+    /// [`World::plan_move`] on an errand. What the walker goes to does not shut
+    /// it in, and with a `reach` one that is shut in still walks when it gets to
+    /// a place from which that is in reach ([`World::in_reach_from`]).
+    pub(crate) fn plan_move_for(
+        &self,
+        entity: EntityId,
+        target: Position,
+        errand: Option<crate::interact::Errand>,
     ) -> Result<PlannedMove, RejectReason> {
         if !in_bounds(&target) {
             return Err(RejectReason::TargetOutOfBounds);
@@ -1047,6 +1068,23 @@ impl World {
         }
         if let Some(way) = crate::detour::detour(&module.walkmesh, &gate, e.position, &corners) {
             corners = way;
+        } else if !self.follows_the_leader(entity)
+            && crate::detour::shut_in(
+                &module.walkmesh,
+                &gate,
+                e.position,
+                &corners,
+                errand.and_then(|x| x.target),
+                |here| {
+                    errand.is_some_and(|x| {
+                        x.target
+                            .zip(x.reach)
+                            .is_some_and(|(t, r)| self.in_reach_from(here, entity, t, r))
+                    })
+                },
+            )
+        {
+            return Err(RejectReason::Unreachable);
         }
         // Then round the creatures on it, standing or walking (amendment 32).
         if let Some(way) = crate::detour::round_bodies(

@@ -241,7 +241,7 @@ A steered walk is stopped at the least distance and does none of the rest. Count
 
 ## 12. The room a body keeps from walls, placeables and closed doors
 
-Decision: ADR-0015 amendments 24 (walls) and 26 (placeables and closed doors). Code: `crates/cotoroid-core/src/walkmesh/walls.rs` (the edges, `wall_gap`, `clear_of_walls`, `keep_clear`), `blocking.rs` (`Blockers::with_room`, `hit_toward`, `squeezing`, `clear_point`, `World::in_reach_of`), `detour.rs`, `locomotion.rs` (`steer_clear`), `placement.rs` (`walking_room_mm`) and `world.rs` (`plan_move`, `movement_phase`).
+Decision: ADR-0015 amendments 24 (walls), 26 (placeables and closed doors) and 38 (walkers that are shut in). Code: `crates/cotoroid-core/src/walkmesh/walls.rs` (the edges, `wall_gap`, `clear_of_walls`, `keep_clear`), `blocking.rs` (`Blockers::with_room`, `hit_toward`, `squeezing`, `clear_point`, `World::in_reach_of`), `detour.rs`, `locomotion.rs` (`steer_clear`), `placement.rs` (`walking_room_mm`) and `world.rs` (`plan_move`, `movement_phase`).
 
 | Rule | Value | Source |
 |---|---|---|
@@ -256,6 +256,7 @@ Decision: ADR-0015 amendments 24 (walls) and 26 (placeables and closed doors). C
 | On a path | as above, but a footprint the straight way to the next corner passes without touching is only kept as far off as that way leads | ours |
 | Squeezing | after 30 ticks without progress, or when the way leads into a placeable from a place nearer than `r` (20 mm slack) to one, placeables stop the centre only | ours |
 | Planning | corners and end pushed clear of walls and footprints (at most 8 rounds; an end at most 1 m, else with 750 mm); a path nearer than `r` to a placeable gets a detour: `r` + 150 mm from footprints and `r` from walls, else `r` from both, else `r` from footprints, else, when the path runs into one, 150 mm | behaviour description; the fallbacks are ours |
+| Shut in | no detour, the path runs into a placeable, and past the placeables the walker's middle gets neither to the goal nor 5 m away (on either axis), and to less than half of the ground there is without them (grid of 125 mm): the walk is refused as `Unreachable`. Not for a talk or a use that comes into range from inside, not by the object an act is done to, nor for a companion that follows the leader (`detour::shut_in`, amendment 38) | one observed case in KotOR I, against a reading of the behaviour description (amendment 38); the numbers are ours |
 | Opening a door | a hit opens it when the way leads into it within `3 r` | behaviour description; the distance is ours |
 | Gap beside a closed door | up to 200 mm shut to everyone, up to `2 r` (700 mm at most) shut to the body | behaviour description |
 | In reach of a door or placeable | within the act's range; or within `r` + 100 mm of its footprint (or of the one its position lies in), with the centres within the range + 2 `r` + 200 mm | ours |

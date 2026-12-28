@@ -56,6 +56,13 @@
 //! is no obstacle at the last step. Closed doors the path does not lead into
 //! are obstacles as well, so the way round a crate does not lead through one.
 //!
+//! # Walkers that are shut in (ADR-0015 amendment 38)
+//!
+//! When no detour is found and the path runs into a placeable, [`shut_in`]
+//! looks at the walker's own side: if not even its middle gets away from where
+//! it stands, the walk is not begun. Whoever is outside and walks to someone
+//! shut in is not affected, unless the cage takes up most of the room.
+//!
 //! # Areas to keep out of (ADR-0056 phase 4)
 //!
 //! [`detour_round`] plans the same grid with **avoid zones** as well: ground
@@ -67,9 +74,9 @@
 //! are deterministic (ADR-0006).
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
 
-use cotoroid_protocol::Position;
+use cotoroid_protocol::{EntityId, Position};
 
 use crate::blocking::{
     BlockerKind, Blockers, Footprint, P2, on_segment, point_near_segment, segments_touch,
@@ -130,6 +137,14 @@ const ROUND_MARGIN_MM: i64 = 3_000;
 /// The disc [`ROUND_MARGIN_MM`] has room round on both sides (mm). A way round
 /// a larger one is looked for that much farther out (ADR-0015 amendment 33).
 const ROUND_COMMON_MM: i64 = 1_500;
+
+/// Spacing of the grid on which a walker looks for a way out of what shuts it
+/// in (mm). Ours: finer than [`DETOUR_CELL_MM`], as only its middle must pass.
+const SHUT_IN_CELL_MM: i64 = 125;
+
+/// A walker that gets this far from where it stands on either axis, in cells
+/// (5 m), is not shut in. Ours: wider than any cage, and it bounds the cost.
+const SHUT_IN_CELLS: i64 = 40;
 
 /// How far from a goal inside a footprint its last step may start, in cells.
 const MAX_REACH_CELLS: i64 = 16;
@@ -569,6 +584,112 @@ pub fn detour(
     way(DETOUR_MARGIN_MM).or_else(|| way(wide_margin(gate, start, corners)?))
 }
 
+/// Whether placeables shut the walker at `start` in, so that it does not set
+/// off along `corners` (ADR-0015 amendment 38): the path runs into one, and
+/// past them the walker's middle gets neither to the goal nor
+/// [`SHUT_IN_CELLS`] away, but only to less than half of the ground that there
+/// is round it without them. The half tells the one in a cage from the one who
+/// stands in the same small room outside of it. Asked when there is no
+/// [`detour`]. Doors and creatures do not shut anybody in, and neither does a
+/// placeable that holds the walker or the goal, or that is the `target` it
+/// walks to. A walker that gets to a place that is `near_enough` is not shut in
+/// either: it can do from there what it walks for.
+pub(crate) fn shut_in(
+    mesh: &AreaWalkmesh,
+    gate: &Blockers<'_>,
+    start: Position,
+    corners: &[Position],
+    target: Option<EntityId>,
+    near_enough: impl Fn(Position) -> bool,
+) -> bool {
+    let fences: Vec<&Footprint> = gate
+        .obstacles(start, corners)
+        .into_iter()
+        .map(|(f, _)| f)
+        .filter(|f| f.kind == BlockerKind::Placeable && Some(f.entity) != target)
+        .collect();
+    let mut from = [start.x_mm, start.y_mm];
+    let blocked = corners.iter().any(|c| {
+        let to = [c.x_mm, c.y_mm];
+        let hit = fences.iter().any(|f| f.stops(from, to));
+        from = to;
+        hit
+    });
+    let Some(&goal) = corners.last().filter(|_| blocked) else {
+        return false;
+    };
+    let out = |(i, j): (i64, i64), here: Position| {
+        i.abs() >= SHUT_IN_CELLS
+            || j.abs() >= SHUT_IN_CELLS
+            || near_enough(here)
+            || crate::interact::within(here, goal, 2 * SHUT_IN_CELL_MM)
+                && middle_step(mesh, &fences, here, (goal.x_mm, goal.y_mm)).is_some()
+    };
+    let Some(cells) = ground_round(mesh, &fences, start, usize::MAX, out) else {
+        return false;
+    };
+    ground_round(mesh, &[], start, 2 * cells, |_, _| false).is_none()
+}
+
+/// The end of a straight step of a walker's middle from `a` to `b` over the
+/// floor and past `fences`, by the rule of a real step ([`Footprint::stops`]);
+/// `None` when there is none.
+fn middle_step(
+    mesh: &AreaWalkmesh,
+    fences: &[&Footprint],
+    a: Position,
+    b: (i64, i64),
+) -> Option<Position> {
+    let clear = fences
+        .iter()
+        .all(|f| !f.stops([a.x_mm, a.y_mm], [b.0, b.1]));
+    clear.then(|| straight(mesh, a, b)).flatten()
+}
+
+/// How many cells of [`SHUT_IN_CELL_MM`] the middle of a walker at `start`
+/// gets to past `fences`, up to [`SHUT_IN_CELLS`] away (see [`shut_in`]);
+/// `None` as soon as it comes to a cell that is `out` or to more than `most`.
+fn ground_round(
+    mesh: &AreaWalkmesh,
+    fences: &[&Footprint],
+    start: Position,
+    most: usize,
+    out: impl Fn((i64, i64), Position) -> bool,
+) -> Option<usize> {
+    let mut seen = BTreeSet::from([(0_i64, 0_i64)]);
+    let mut queue = VecDeque::from([((0_i64, 0_i64), start)]);
+    while let Some((at, here)) = queue.pop_front() {
+        if out(at, here) || seen.len() > most {
+            return None;
+        }
+        for (di, dj) in [
+            (1, 0),
+            (0, 1),
+            (-1, 0),
+            (0, -1),
+            (1, 1),
+            (-1, 1),
+            (-1, -1),
+            (1, -1),
+        ] {
+            let cell = (at.0 + di, at.1 + dj);
+            if cell.0.abs() > SHUT_IN_CELLS || cell.1.abs() > SHUT_IN_CELLS || seen.contains(&cell)
+            {
+                continue;
+            }
+            let to = (
+                start.x_mm + cell.0 * SHUT_IN_CELL_MM,
+                start.y_mm + cell.1 * SHUT_IN_CELL_MM,
+            );
+            if let Some(there) = middle_step(mesh, fences, here, to) {
+                seen.insert(cell);
+                queue.push_back((cell, there));
+            }
+        }
+    }
+    Some(seen.len())
+}
+
 /// The margin that reaches past the widest placeable `corners` runs into;
 /// `None` when it runs into none.
 fn wide_margin(gate: &Blockers<'_>, start: Position, corners: &[Position]) -> Option<i64> {
@@ -935,7 +1056,6 @@ mod tests {
     use super::*;
     use crate::blocking::{BlockerKind, BlockingIndex, Body, Footprint};
     use cotoroid_formats::surfacemat::SurfaceTable;
-    use cotoroid_protocol::EntityId;
 
     /// A flat room `length` by `width` mm from the origin, in 200 mm cells.
     fn room(length: i32, width: i32) -> AreaWalkmesh {
@@ -1211,6 +1331,69 @@ mod tests {
         assert!((3_500..4_100).contains(&y), "{y}");
         // The bars of a cage are no way out.
         assert_eq!(with_room_past(&[(0, 3_900), (4_100, 8_000)], 2_000), None);
+    }
+
+    /// Whether a mover sent from `start` to `goal` in a closed room of 6 by 6 m
+    /// is shut in by a cage of thin bars, 1.2 m wide round (4, 4) m.
+    fn shut_in_beside_a_cage(start: Position, goal: Position, target: Option<u32>) -> bool {
+        let mesh = room(6_000, 6_000);
+        let (a, b) = (3_400, 4_600);
+        let mut t = Vec::new();
+        for [x0, y0, x1, y1] in [
+            [a, a, b, a + 50],
+            [a, b - 50, b, b],
+            [a, a, a + 50, b],
+            [b - 50, a, b, b],
+        ] {
+            t.push([[x0, y0, 0], [x1, y0, 0], [x1, y1, 0]]);
+            t.push([[x0, y0, 0], [x1, y1, 0], [x0, y1, 0]]);
+        }
+        let mut index = BlockingIndex::new();
+        index.add(Footprint::new(EntityId::new(10, 0), BlockerKind::Placeable, &t).unwrap());
+        let bodies = mover_body(start);
+        let gate = Blockers::new(&index, &[true], &bodies, EntityId::new(MOVER, 0)).with_room(350);
+        assert_eq!(detour(&mesh, &gate, start, &[goal]), None, "no way");
+        let target = target.map(|id| EntityId::new(id, 0));
+        shut_in(&mesh, &gate, start, &[goal], target, |_| false)
+    }
+
+    #[test]
+    fn only_the_one_in_the_cage_is_shut_in() {
+        let (caged, free) = (pos(4_000, 4_000), pos(3_000, 2_800));
+        assert!(shut_in_beside_a_cage(caged, free, None));
+        // Nowhere in the room is 5 m from here, and the goal is out of reach.
+        assert!(!shut_in_beside_a_cage(free, caged, None));
+    }
+
+    #[test]
+    fn the_cage_does_not_shut_in_the_one_who_goes_to_break_it() {
+        let (caged, free) = (pos(4_000, 4_000), pos(3_000, 2_800));
+        assert!(!shut_in_beside_a_cage(caged, free, Some(10)));
+        assert!(shut_in_beside_a_cage(caged, free, Some(11)), "another one");
+    }
+
+    #[test]
+    fn one_who_touches_a_slanted_side_is_not_shut_in_by_it() {
+        let mesh = room(12_000, 8_000);
+        // The side runs from (4, 2) to (7, 6) m; the mover stands less than a
+        // millimetre off it and is sent to the other side.
+        let t = vec![[[4_000, 2_000, 0], [7_000, 6_000, 0], [7_000, 2_000, 0]]];
+        let mut index = BlockingIndex::new();
+        index.add(Footprint::new(EntityId::new(10, 0), BlockerKind::Placeable, &t).unwrap());
+        let start = pos(5_501, 4_002);
+        let bodies = mover_body(start);
+        let gate = Blockers::new(&index, &[true], &bodies, EntityId::new(MOVER, 0));
+        let f = &index.footprints()[0];
+        let p = [start.x_mm, start.y_mm];
+        assert!(!f.contains(p) && f.gap(p, p) == 0);
+        assert!(!shut_in(
+            &mesh,
+            &gate,
+            start,
+            &[pos(9_000, 4_000)],
+            None,
+            |_| false
+        ));
     }
 
     #[test]
