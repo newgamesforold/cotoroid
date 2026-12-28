@@ -256,6 +256,8 @@ func _plan() -> void:
 			and GRAPHICS.engine_flag_given("vsync", PackedStringArray(["--disable-vsync"]))
 			and GRAPHICS.engine_flag_given("fps", PackedStringArray(["--max-fps", "30"]))
 			and not GRAPHICS.engine_flag_given("window", PackedStringArray(["--headless"])), "the engines own flags are recognised")
+	# The test starts Godot with --fixed-fps. The engine takes that flag out of its own list, and a setting must not win over it.
+	_say("started_with", "fps=%s vsync=%s window=%s" % [GRAPHICS.engine_flag_given("fps"), GRAPHICS.engine_flag_given("vsync"), GRAPHICS.engine_flag_given("window")])
 	_say("plan_ok", _failures == 0)
 
 
