@@ -404,9 +404,11 @@ if ($Upload) {
     $assets = @($setupExe, $sourceZip)
     if ($LinuxPackage) { $assets += (Resolve-Path -LiteralPath $LinuxPackage).Path }
     $sums = Join-Path $outAbs 'SHA256SUMS.txt'
-    $assets | ForEach-Object {
-        '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 -LiteralPath $_).Hash.ToLowerInvariant(), (Split-Path -Leaf $_)
-    } | Set-Content -LiteralPath $sums -Encoding ascii
+    # LF line ends: `sha256sum -c` on Linux takes a CR for part of the file name.
+    $lines = $assets | ForEach-Object {
+        "{0}  {1}`n" -f (Get-FileHash -Algorithm SHA256 -LiteralPath $_).Hash.ToLowerInvariant(), (Split-Path -Leaf $_)
+    }
+    [System.IO.File]::WriteAllText($sums, -join $lines)
     $assets += $sums
 
     Write-Step 'Signing SHA256SUMS.txt with the release key'
