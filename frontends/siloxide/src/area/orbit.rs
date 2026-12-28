@@ -3,8 +3,11 @@
 
 use std::f32::consts::{PI, TAU};
 
+use cotoroid_frontend::stepper::Stepper;
 use cotoroid_protocol::AreaCameraStyleView;
 use glam::{Vec2, Vec3};
+use siloxide::asset::Ray;
+use siloxide::prelude::*;
 use siloxide::world::{KeepClear, Orbit as Shot};
 
 /// Walls of rooms.
@@ -13,6 +16,8 @@ pub const ROOM: u32 = 1;
 pub const DOOR: u32 = 2;
 /// Doors that swing open, which hide things but do not push the camera.
 pub const SWINGING: u32 = 4;
+/// What glows in rooms, and the glass of windows, which is drawn the same way. See [`stops`].
+pub const GLOW: u32 = 8;
 
 /// How high above the feet the camera looks, in metres.
 pub const TARGET_HEIGHT: f32 = 1.2;
@@ -29,6 +34,27 @@ const NEAREST_DEFAULT: f32 = 1.2;
 const MARGIN: f32 = 0.2;
 /// How long the camera takes to go out again when the way is free, in seconds.
 const EASE_OUT: f32 = 0.3;
+
+/// What stops the player's camera on its way between two places: walls and closed doors, and what glows too when a wall of the core
+/// is between the leader's head and where the drawn ones would let it go. The wall then has a window there, and one of those is its
+/// glass. `area` is a node of the world.
+#[must_use]
+pub fn stops(
+    tree: &Tree,
+    area: NodeId,
+    stepper: &Stepper,
+    head: Vec3,
+    [from, to]: [Vec3; 2],
+) -> u32 {
+    let (ray, distance) = Ray::between(from, to);
+    let met = tree.cast_ray(area, &ray, distance, ROOM | DOOR);
+    let free = met.map_or(to, |met| met.point);
+    if stepper.camera_leaves_room(head.as_dvec3().into(), free.as_dvec3().into()) {
+        ROOM | DOOR | GLOW
+    } else {
+        ROOM | DOOR
+    }
+}
 
 /// Where the camera is around its target.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -103,9 +129,10 @@ impl Orbit {
         )
     }
 
-    /// The same for the engine, which brings the camera in at once if a wall is in the way, and lets it out again slowly.
+    /// The same for the engine, which brings the camera in at once if one of the things that [`stops`] says is in the way, and lets
+    /// it out again slowly.
     #[must_use]
-    pub fn shot(&self, target: Vec3, fov_y: f32) -> Shot {
+    pub fn shot(&self, target: Vec3, fov_y: f32, stops: u32) -> Shot {
         Shot {
             height: 0.0,
             yaw: self.yaw,
@@ -113,7 +140,7 @@ impl Orbit {
             walls: Some(KeepClear {
                 room: MARGIN,
                 seconds: EASE_OUT,
-                ..KeepClear::new(ROOM | DOOR)
+                ..KeepClear::new(stops)
             }),
             seconds: 0.0,
             fov_y: Some(fov_y),

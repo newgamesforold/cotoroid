@@ -290,6 +290,16 @@ impl CotoroidWorld {
         blocked(frontend_to_game(vec3(from)), frontend_to_game(vec3(to)))
     }
 
+    /// Whether the orbit camera at `camera` would be behind a wall of the
+    /// core for the leader, whose head is at `head` (Godot metres)
+    /// ([`Stepper::camera_leaves_room`](crate::stepper::Stepper::camera_leaves_room)).
+    #[func]
+    fn camera_leaves_room(&self, head: Vector3, camera: Vector3) -> bool {
+        self.stepper
+            .as_ref()
+            .is_some_and(|stepper| stepper.camera_leaves_room(vec3(head), vec3(camera)))
+    }
+
     /// `[eye, target, up]` of a `static` or `speakers` shot (Godot metres).
     /// `speaker` and `listener` are the participants' anchors, each `[root]`
     /// or `[root, camerahook]` (a static camera ignores them); `camera_eye`

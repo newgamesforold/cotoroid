@@ -414,9 +414,12 @@ const CAMERA_LAYER_DOOR := 1 << 20
 # A door still swinging open: it no longer blocks the camera, but it still hides what is
 # behind it from the hit-point bars. About the length of a door's open clip.
 const CAMERA_LAYER_SWINGING := 1 << 21
+# The additive surfaces of rooms: glows, and the glass of windows, which is drawn the same way. Only
+# the orbit camera stops at them, and only where it would go through a wall (_camera_mask).
+const CAMERA_LAYER_GLOW := 1 << 22
 const DOOR_SWING_MSEC := 1000
 # Metres kept between the camera and the surface that pulled it in, and the
-# nearest it comes to its target.
+# nearest it comes to its target (nearer still when the surface itself is).
 const CAMERA_MARGIN := 0.2
 const CAMERA_MIN_DISTANCE := 0.4
 # Seconds the camera takes to come back out after the obstruction cleared.
@@ -1437,6 +1440,7 @@ func _build_rooms(sliced := false) -> void:
 			lighting.settle_room_casters(room)
 			var t_c := LOAD_PROFILE.begin()
 			_add_camera_collision(room, CAMERA_LAYER_ROOM)
+			_add_camera_collision(room, CAMERA_LAYER_GLOW)
 			LOAD_PROFILE.end("room_collision", t_c)
 			_start_room_loops(room)
 	lighting.settle_sunlit_rooms(_room_nodes)
@@ -1512,14 +1516,15 @@ func _play_room_script_loop(room: Node3D, animation: int) -> void:
 # Adds a StaticBody3D to `root` (a model instance) with one trimesh per mesh
 # it draws, on physics layer `layer` and with no mask. Models hold only the
 # meshes the game draws (the converter drops render-off and walkmesh meshes);
-# additive glows and dust are skipped here. Returns the body, or null when the
-# model has no solid mesh. Presentation only.
+# additive glows and dust are skipped here, and are all there is on
+# CAMERA_LAYER_GLOW. Returns the body, or null when the model has no such mesh.
+# Presentation only.
 func _add_camera_collision(root: Node3D, layer: int) -> StaticBody3D:
 	var body: StaticBody3D = null
 	for found in root.find_children("*", "MeshInstance3D", true, false):
 		var mesh_instance := found as MeshInstance3D
 		var mesh := mesh_instance.mesh
-		if mesh == null or not mesh_instance.visible or _is_additive(mesh):
+		if mesh == null or not mesh_instance.visible or _is_additive(mesh) != (layer == CAMERA_LAYER_GLOW):
 			continue
 		var shape: ConcavePolygonShape3D = _shape_cache.get(mesh)
 		if shape == null:
@@ -1534,7 +1539,7 @@ func _add_camera_collision(root: Node3D, layer: int) -> StaticBody3D:
 			lighting.learn_mesh(mesh)
 		if body == null:
 			body = StaticBody3D.new()
-			body.name = "CameraCollision"
+			body.name = "CameraGlows" if layer == CAMERA_LAYER_GLOW else "CameraCollision"
 			body.collision_layer = layer
 			body.collision_mask = 0
 			root.add_child(body)
@@ -1601,11 +1606,22 @@ func _camera_sees(point: Vector3) -> bool:
 	return space.intersect_ray(PhysicsRayQueryParameters3D.create(camera.global_position, point, mask)).is_empty()
 
 
+# What stops the orbit camera on its way from `from` to `to`: room walls and closed doors, and the
+# additive surfaces too when a wall of the core is between the leader's head and where the drawn
+# ones would let it go. The wall then has a window there, and one of them is its glass.
+func _camera_mask(space: PhysicsDirectSpaceState3D, head: Vector3, from: Vector3, to: Vector3) -> int:
+	var mask := CAMERA_LAYER_ROOM | CAMERA_LAYER_DOOR
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, mask))
+	var free: Vector3 = to if hit.is_empty() else hit["position"]
+	return mask | CAMERA_LAYER_GLOW if world.camera_leaves_room(head, free) else mask
+
+
 # The distance from `target` along `dir` (a unit vector toward the camera)
-# the camera may keep, given what stands in the line of sight: the wanted
+# the camera may keep, given what stands in the line of sight (`head` is the
+# leader's, which `target` may be beside, see _camera_mask): the wanted
 # distance when nothing does. Pulls in at once and comes back out over
 # CAMERA_EASE_OUT seconds.
-func _camera_clearance(target: Vector3, dir: Vector3, wanted: float) -> float:
+func _camera_clearance(head: Vector3, target: Vector3, dir: Vector3, wanted: float) -> float:
 	var blocked := INF
 	var space := get_world_3d().direct_space_state
 	if space != null:
@@ -1613,15 +1629,17 @@ func _camera_clearance(target: Vector3, dir: Vector3, wanted: float) -> float:
 		var right := (-dir).cross(Vector3.UP).normalized()
 		var up := right.cross(-dir)
 		var end := target + dir * wanted
+		var mask := _camera_mask(space, head, target, end)
 		for k in CAMERA_RAY_OFFSETS:
 			var query := PhysicsRayQueryParameters3D.create(
-				target, end + right * k.x + up * k.y, CAMERA_LAYER_ROOM | CAMERA_LAYER_DOOR
+				target, end + right * k.x + up * k.y, mask
 			)
 			var hit := space.intersect_ray(query)
 			if not hit.is_empty():
 				blocked = minf(blocked, ((hit["position"] as Vector3) - target).dot(dir))
 	if blocked != INF:
-		blocked = maxf(blocked - CAMERA_MARGIN, minf(CAMERA_MIN_DISTANCE, wanted))
+		# In a tight place it comes nearer than CAMERA_MIN_DISTANCE: never past what is in the way.
+		blocked = maxf(blocked - CAMERA_MARGIN, minf(minf(CAMERA_MIN_DISTANCE, wanted), maxf(blocked * 0.5, 0.01)))
 	if blocked <= _camera_limit:
 		_camera_limit = blocked
 	else:
@@ -3029,7 +3047,8 @@ func _camera_behind(i: int) -> void:
 
 
 func _update_camera() -> void:
-	var target := world.interpolated_position(_focus()) + Vector3(0.0, 1.2, 0.0)
+	var head: Vector3 = world.interpolated_position(_focus()) + Vector3(0.0, 1.2, 0.0)
+	var target := head
 	var shoulder: float = _control.shoulder if _control != null else 0.0
 	if shoulder > 0.0:
 		var right := Vector3(cos(_yaw), 0.0, -sin(_yaw))
@@ -3039,7 +3058,7 @@ func _update_camera() -> void:
 		# Back from the Action tilt to the Classic range.
 		_pitch = move_toward(_pitch, -0.1, get_process_delta_time())
 	var dir := Vector3(cos(_pitch) * sin(_yaw), -sin(_pitch), cos(_pitch) * cos(_yaw))
-	var used := _camera_clearance(target, dir, _distance)
+	var used := _camera_clearance(head, target, dir, _distance)
 	camera.look_at_from_position(target + dir * used, target, Vector3.UP)
 
 
@@ -3050,7 +3069,8 @@ func _shoulder_room(head: Vector3, offset: Vector3) -> float:
 	var length := offset.length()
 	if space == null or length <= 0.0:
 		return 1.0
-	var query := PhysicsRayQueryParameters3D.create(head, head + offset * 1.4, CAMERA_LAYER_ROOM | CAMERA_LAYER_DOOR)
+	var end := head + offset * 1.4
+	var query := PhysicsRayQueryParameters3D.create(head, end, _camera_mask(space, head, head, end))
 	var hit := space.intersect_ray(query)
 	if hit.is_empty():
 		return 1.0
