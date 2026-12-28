@@ -374,6 +374,8 @@ pub fn quality(tree: &Tree) -> Quality {
             "high" => 16,
             _ => 32,
         },
+        // Nothing here looks at the depth of a finished picture.
+        whole_depth: false,
         ..Quality::default()
     }
 }

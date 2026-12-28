@@ -302,8 +302,9 @@ static func _args_have(args: PackedStringArray, flags: Array, prefixes: Array) -
 	return false
 
 
-## Whether the engine was started with a flag that fixes `what`: "vsync", "fps" or "window".
-static func engine_flag_given(what: String, args := OS.get_cmdline_args()) -> bool:
+## Whether the engine was started with a flag that fixes `what`: "vsync", "fps" or "window". Godot leaves the
+## flags it used itself out of OS.get_cmdline_args(), so the extension reads them.
+static func engine_flag_given(what: String, args := CotoroidSetup.engine_args()) -> bool:
 	match what:
 		"vsync":
 			return _args_have(args, ["--disable-vsync"], [])

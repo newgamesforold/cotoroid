@@ -120,7 +120,7 @@ const LIT_META := &"cot_ambient_dir"
 # Plain lit StandardMaterial3D -> its model_fx.gdshader twin with AMBIENT_DIR (or null: none).
 static var _lit := {}
 
-var stats := {"probes": 0, "samples": 0, "misses": 0}
+var stats := {"probes": 0, "samples": 0, "misses": 0, "late_reads": 0}
 var enabled := true
 var _actors: Callable
 var _camera: Camera3D
@@ -128,6 +128,8 @@ var _lighting: Node3D
 var _mask := 0
 var _tracked := {}
 var _meshes := {}
+# Lightmap -> its Image, null for one that cannot be read.
+var _images := {}
 var _timer := 0.0
 var _clock := 0.0
 var _rays: Array = rays()
@@ -158,8 +160,21 @@ func apply_mode(on: bool) -> void:
 
 func reset() -> void:
 	_release_all()
-	_meshes.clear()
+	forget_meshes()
 	_lit.clear()
+
+
+## Reads what the rays need to know of a room's mesh, its triangles and its lightmap, while the area loads. Both come back
+## from the graphics card, which has to finish its frame first: read when a ray first met the mesh, as someone walked
+## past it, that held up a frame by 20 to 40 ms.
+func learn(mesh: Mesh) -> void:
+	_mesh_data(mesh)
+
+
+## Another area: its rooms are learnt as they are built.
+func forget_meshes() -> void:
+	_meshes.clear()
+	_images.clear()
 
 
 func _release_all() -> void:
@@ -625,6 +640,8 @@ func under_roof(at: Vector3) -> bool:
 # trimesh built from `mi.mesh` (the triangles of all its surfaces, in order), or
 # null when it has none there.
 func _sample(mi: MeshInstance3D, face: int, world_pos: Vector3) -> Variant:
+	if not _meshes.has(mi.mesh):
+		stats.late_reads += 1
 	var data := _mesh_data(mi.mesh)
 	var tri := face
 	for surface in data:
@@ -639,7 +656,8 @@ func _mesh_data(mesh: Mesh) -> Array:
 	if _meshes.has(mesh):
 		return _meshes[mesh]
 	var out := []
-	for s in mesh.get_surface_count():
+	# A sprite's quad and the like (PrimitiveMesh) have no lightmap.
+	for s in mesh.get_surface_count() if mesh is ArrayMesh else 0:
 		var arrays := mesh.surface_get_arrays(s)
 		var entry := {"triangles": 0, "image": null}
 		if mesh.surface_get_primitive_type(s) == Mesh.PRIMITIVE_TRIANGLES and arrays.size() > Mesh.ARRAY_INDEX:
@@ -666,10 +684,15 @@ func _lightmap_image(material: Material) -> Image:
 		texture = material.ao_texture
 	if texture == null:
 		return null
-	var image := texture.get_image()
-	if image != null and image.is_compressed():
-		image.decompress()
-	return image
+	# The surfaces of a room share their lightmaps.
+	if not _images.has(texture):
+		var image := texture.get_image()
+		if image != null:
+			image.clear_mipmaps()
+			if image.is_compressed():
+				image.decompress()
+		_images[texture] = image
+	return _images[texture]
 
 
 func _surface_colour(surface: Dictionary, tri: int, local: Vector3) -> Variant:

@@ -2924,7 +2924,9 @@ fn godot_headless_graphics_settings_table_presets_apply_and_flags() {
         common::godot_command(&godot)
             .args(["--headless", "--fixed-fps", "60", "--path"])
             .arg(project_dir())
-            .arg("res://smoke/graphics_settings.tscn"),
+            .arg("res://smoke/graphics_settings.tscn")
+            // After `--` it is no flag of the engine.
+            .args(["--", "--disable-vsync"]),
         Duration::from_secs(120),
     );
     println!("{}", out.text);
@@ -2947,6 +2949,8 @@ fn godot_headless_graphics_settings_table_presets_apply_and_flags() {
         out.text
     );
     let value = |name: &str| smoke_value(&out, "graphics_settings", name);
+    // As this test started it.
+    assert_eq!(value("started_with"), "fps=true vsync=false window=false");
     assert_eq!(
         value("table"),
         "graphics=20 choices=13 bools=6 sliders=1 total=62" // + automatic updates and test versions (self-update), + companions' healing and buff items, + Interface scale (ui-scaling), + Autosave, + party effects, + Controls, mouse and stick sensitivity, invert look (action-camera), + Pause when a wheel opens (controller), + Show reticle (controls)

@@ -4,7 +4,7 @@
 # come from the editor binary (smoke/frame_bench.gd adds one and drives the scene) and from an export:
 #
 #   Cotoroid.console.exe --resolution 1920x1080 --disable-vsync -- --bench-out=<json> \
-#       [--bench-warm=<s>] [--bench-span=<s>] [--bench-load-timeout=<s>] --load=<save name>
+#       [--bench-warm=<s>] [--bench-span=<s>] [--bench-load-timeout=<s>] [--bench-preset=<name>] --load=<save name>
 #
 # Waits for the module scene to load and for --bench-warm seconds (default 12), then samples for
 # --bench-span seconds (default 20): frame time, GPU time, render CPU time, the main thread's process
@@ -13,6 +13,10 @@
 # FRAME_PHASES and FRAME_SECTIONS, and quits. A load that fails or takes longer than
 # --bench-load-timeout (default 150 s) ends the run at once (FRAME_BENCH_FAILED <reason>, exit 3).
 #
+# --bench-preset sets a graphics preset (low, medium, high, ultra), which stays in the settings afterwards.
+# The Siloxide frontend has the same options and result (frontends/siloxide/src/bench.rs), and
+# tooling/frontend-bench.py compares the two.
+#
 # In a game start, `ensure(tree)` (title.gd calls it) adds the one probe when --bench-out= is given.
 # A second call, or a smoke script that made its own probe, adds nothing: `active` is set by the
 # first. A smoke script sets `begin_hook` (scene, now) and `frame_hook` (scene, now) -> bool and may add
@@ -20,6 +24,8 @@
 extends Node
 
 const FRAME_SECTIONS := preload("res://scripts/frame_sections.gd")
+const SETTINGS := preload("res://scripts/settings.gd")
+const GRAPHICS := preload("res://scripts/settings_graphics.gd")
 
 ## True once a probe exists (made by `ensure` or by a smoke script): the next one is refused.
 static var active := false
@@ -35,10 +41,14 @@ var _warm := 12.0
 var _span := 20.0
 var _out := ""
 var _load_timeout := 150.0
+var _preset := ""
 var _started := -1.0
 var _load_s := 0.0
 var _sampling := false
 var _last := 0
+# When counting begins: saving the picture stalls the game, which then catches up with several physics steps a frame.
+const SETTLE := 0.5
+var _count_from := 0.0
 var _frame: Array = []
 var _gpu: Array = []
 var _gpu_live: Array = []
@@ -112,11 +122,21 @@ func _ready() -> void:
 			_out = arg.trim_prefix("--bench-out=")
 		elif arg.begins_with("--bench-load-timeout="):
 			_load_timeout = maxf(arg.get_slice("=", 1).to_float(), 5.0)
+		elif arg.begins_with("--bench-preset="):
+			_preset = arg.get_slice("=", 1)
 	if _out.is_empty():
 		push_error("frame_bench: --bench-out=<json> is required")
 		_quitting = true
 		get_tree().quit(2)
 		return
+	if _preset != "":
+		var refused: String = SETTINGS.set_value(GRAPHICS.PRESET, _preset)
+		if refused != "":
+			push_error("frame_bench: " + refused)
+			_quitting = true
+			get_tree().quit(2)
+			return
+		SETTINGS.apply_graphics()
 	RenderingServer.viewport_set_measure_render_time(get_tree().root.get_viewport_rid(), true)
 
 
@@ -137,6 +157,11 @@ func _process(_delta: float) -> void:
 			_begin_sampling(scene, now)
 		return
 	var usec := Time.get_ticks_usec()
+	if now < _count_from:
+		_last = usec
+		FRAME_SECTIONS.take()
+		_closed = []
+		return
 	_frame.append((usec - _last) / 1000.0)
 	_last = usec
 	var viewport := get_tree().root.get_viewport_rid()
@@ -148,7 +173,7 @@ func _process(_delta: float) -> void:
 	_process_ms.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
 	_draws.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 	_take_phases()
-	if now - _started >= _span:
+	if now - _count_from >= _span:
 		_finish()
 
 
@@ -245,6 +270,12 @@ func _begin_sampling(scene: Node, now: float) -> void:
 		"size": [root.size.x, root.size.y],
 		"scale": root.scaling_3d_scale,
 		"msaa": root.msaa_3d,
+		"vsync": DisplayServer.window_get_vsync_mode(),
+		"mode": DisplayServer.window_get_mode(),
+		"max_fps": Engine.max_fps,
+		"preset": str(SETTINGS.get_value(GRAPHICS.PRESET)),
+		"adapter": RenderingServer.get_video_adapter_name(),
+		"tick": scene.world.tick() if scene.get("world") != null else -1,
 		"nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
 		"gpu_particles": _visible(scene, "GPUParticles3D"),
 		"cpu_particles": _visible(scene, "CPUParticles3D"),
@@ -257,11 +288,12 @@ func _begin_sampling(scene: Node, now: float) -> void:
 	}
 	if begin_hook.is_valid():
 		begin_hook.call(scene, now)
-	_last = Time.get_ticks_usec()
 	if DisplayServer.get_name() != "headless":
 		var image := root.get_texture().get_image()
 		image.resize(1280, maxi(1280 * root.size.y / maxi(root.size.x, 1), 1))
 		image.save_png(_out.get_basename() + ".png")
+	_last = Time.get_ticks_usec()
+	_count_from = _last / 1000000.0 + SETTLE
 
 
 func _visible(scene: Node, type: String) -> int:
@@ -284,6 +316,15 @@ func _smoke_views(scene: Node) -> Dictionary:
 	return out
 
 
+# Which frames were the slowest ten, in order. Those of the game are spread out; many at the start are the probe's.
+func _slowest_at() -> Array:
+	var order := range(_frame.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return _frame[a] > _frame[b])
+	var slowest := order.slice(0, 10)
+	slowest.sort()
+	return slowest
+
+
 func _finish() -> void:
 	_quitting = true
 	var tree := get_tree()
@@ -295,7 +336,7 @@ func _finish() -> void:
 	var gpu := stats(_gpu)
 	var gpu_live := stats(_gpu_live)
 	var result := {"count": _frame.size(), "live_frames": _gpu_live.size(), "gpu_live_ms": gpu_live, "frame_ms": frame, "gpu_ms": gpu, "render_cpu_ms": stats(_render_cpu),
-		"process_ms": stats(_process_ms), "draws": stats(_draws), "info": info}
+		"process_ms": stats(_process_ms), "draws": stats(_draws), "slowest_at": _slowest_at(), "info": info}
 	var phases := {}
 	for key in _phase:
 		phases[key] = stats(_phase[key])

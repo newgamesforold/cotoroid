@@ -7,7 +7,7 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 27 December 2026, against Siloxide 0.4.2 (`1776438`). Its own tests play synthetic modules. Since that day it has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
+As of 28 December 2026, against Siloxide 0.4.3 (`a062d01`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
@@ -69,7 +69,7 @@ As of 27 December 2026, against Siloxide 0.4.2 (`1776438`). Its own tests play s
 
 ### Tried with the real games
 
-Both games, patched (`k1-patched`, `k2-patched`), on Windows 11 with an integrated Intel graphics card. It was still Siloxide 0.4.0; with 0.4.1 and 0.4.2 the real games have not been tried again. The tools for it are in the frontend's [README](../frontends/siloxide/README.md#with-an-installed-game).
+Both games, patched (`k1-patched`, `k2-patched`), on Windows 11 with an integrated Intel graphics card. It was still Siloxide 0.4.0; since then only the areas in the comparison of speed below were shown again. The tools for it are in the frontend's [README](../frontends/siloxide/README.md#with-an-installed-game).
 
 | What | KotOR I | KotOR II |
 |---|---|---|
@@ -83,6 +83,16 @@ Both games, patched (`k1-patched`, `k2-patched`), on Windows 11 with an integrat
 | A race, and a turret | yes | not tried |
 | Twelve areas one after another | memory levels off at 1.3 GB | not tried |
 | A frame at 1280 by 720, average of an area | 11 to 14 ms (five areas) | 11 to 13 ms (four areas) |
+
+Next to the Godot frontend, measured on 28 December 2026 with the engine as it is in Siloxide 0.4.3 and [`frontend-bench.py`](../frontends/siloxide/README.md#speed-next-to-the-godot-frontend): KotOR I, 1920 by 1080, the preset High, the middle of three runs each.
+
+| Area | A frame here | With Godot | The slowest 1 % here | With Godot |
+|---|---|---|---|---|
+| `danm13` | 21.9 ms | 23.8 ms | 25.5 ms | 30.1 ms |
+| `tar_m02ab` | 20.4 ms | 24.6 ms | 23.4 ms | 32.2 ms |
+| `manm26ac` | 25.7 ms | 29.2 ms | 29.5 ms | 37.0 ms |
+
+Other presets, sizes and graphics cards, and KotOR II, have not been compared.
 
 The program also opens its window there, runs steadily and closes by itself. What the window showed was not captured, only what is drawn without one.
 

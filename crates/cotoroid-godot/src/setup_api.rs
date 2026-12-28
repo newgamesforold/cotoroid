@@ -168,6 +168,19 @@ impl CotoroidSetup {
 
 #[godot_api]
 impl CotoroidSetup {
+    /// The arguments before `--` as the program was started with them. Godot's
+    /// `OS.get_cmdline_args()` leaves out those that the engine used itself,
+    /// such as `--resolution` and `--disable-vsync`.
+    #[func]
+    fn engine_args() -> PackedStringArray {
+        std::env::args_os()
+            .skip(1)
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .take_while(|arg| arg != "--" && arg != "++")
+            .map(|arg| GString::from(&arg))
+            .collect()
+    }
+
     /// Whether the first-run screen must open: false in a developer checkout
     /// (one with `config/local.paths.toml`) and when an installed configuration's game folder still checks out
     /// (found again, and re-recorded, if it moved).
