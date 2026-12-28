@@ -2008,6 +2008,7 @@ impl World {
             }
         }
         let goal = ApproachGoal {
+            target: Some(a.target),
             there,
             range,
             stop: SteerStopReason::Attack,

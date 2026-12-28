@@ -88,10 +88,6 @@ The program also opens its window there, runs steadily and closes by itself. Wha
 
 This found eleven errors in this frontend and one in the shared character creation, which no synthetic module had shown. The worst: nobody could walk, pause or open a page while anyone said a line in passing; and the program ended when someone with a lightsaber disappeared. All are mended, and those that a synthetic module can show have a test.
 
-Open, and not matters of this frontend:
-
-- **Atton's first conversation (KotOR II) in both frontends.** A droid attacks the player some way off, Atton hears it and walks to the bars of the cage. The still cameras after that miss Atton's face. The content asks for the walk: the droid stands within hearing, and Atton's own script sends a companion who is not in the party yet to the attacker ([engine actions](kb/scripts-dialogue/engine-actions.md)). So neither the reach of a shout nor hearing is shown to be wrong. What is open is what a creature does that is shut in on all sides. Ours sets off, and after half a second against the bars is stopped by them with its middle only ([ADR-0015](adr/0015-locomotion-and-steering.md) amendment 26, "Where the body does not fit"), which takes Atton 1.1 m off. By the only description there is, a body never comes nearer than its own room, which would leave at most 0.7 m, or it does not set off at all ([walkmesh and pathing](kb/world-ai/walkmesh-and-pathing.md)). A look at the original game would settle it.
-
 Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, other graphics cards, Linux with a real installation, original saves of KotOR II, and patching an installation.
 
 ## 2. Work for Siloxide

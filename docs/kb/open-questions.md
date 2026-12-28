@@ -2,7 +2,7 @@
 
 # Open questions
 
-Last reviewed: 2026-12-24
+Last reviewed: 2026-12-28
 
 The open questions of the knowledge base pages (behaviour marked Unknown), listed per game and grouped by area. It is a to-do list for contributors who can check the original game: play it, compare saves it wrote, or read its data files. Each line is short and links the page section that holds the question and the context for it. Read [README.md](README.md) before turning an answer into a claim, and name the kind of evidence you used.
 
@@ -246,6 +246,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): What are the steady walk and run speeds in metres and seconds, and how do speed effects meet the clamp?
 - [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): What turn time and clip apply, and does movement follow the turning facing?
 - [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): How is a creature off the walkmesh treated?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): Does a creature that placeables shut in on all sides set off at all when it is sent somewhere outside, and how near to them does it come?
 
 ### Presentation
 

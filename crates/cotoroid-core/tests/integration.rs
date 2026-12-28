@@ -73,6 +73,7 @@ pub mod effects_speed;
 pub mod effects_states;
 pub mod effects_transitions;
 pub mod effects_visual_kept;
+pub mod enclosed_walkers;
 pub mod encounters;
 pub mod equip_queue;
 pub mod execute_script;
