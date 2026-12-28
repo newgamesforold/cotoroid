@@ -3,8 +3,8 @@
 # Engine actions: what routines do beyond their declaration
 
 Area: scripts and dialogue
-Games: KotOR I partial (a few rules Confirmed, the rest Provisional), KotOR II partial (one rule Confirmed, the rest Provisional)
-Last reviewed: 2026-12-24
+Games: KotOR I partial (a few rules Confirmed, the rest Provisional), KotOR II partial (a few rules Confirmed, the rest Provisional)
+Last reviewed: 2026-12-27
 
 A script calls the world through engine routines. A declaration gives a name, argument types and a return type, but not which arguments matter, what a bad target does, or what survives a save. This page lists those facts where they are known. The VM is in [script-vm.md](script-vm.md); queued "action" routines are in [action-queue.md](action-queue.md). Routine names are the public scripting interface and are used freely.
 
@@ -159,7 +159,13 @@ KotOR II: items taken off by a script or the equipment screen are put away by na
 
 ## KotOR II
 
-The table of hearing ranges and the listen-pattern language above are described for KotOR II as well (Provisional). Who is notified, text delivery and pattern storage are Not checked there. Everything else below was checked on KotOR II with its community patches and is Provisional.
+The table of hearing ranges and the listen-pattern language above are described for KotOR II as well (Provisional). Who is notified, text delivery and pattern storage are Not checked there. Everything else below was checked on KotOR II with its community patches and is Provisional, unless marked.
+
+### Who uses speech and listening (KotOR II)
+
+The stock creature scripts do. A creature is set to listen for a few fixed texts when it is created. One that is attacked speaks such a text at silent talk, and a party member at silent shout as well.
+
+What a listener makes of it depends on its script. The ordinary one leaves the call alone while the speaker can see a living, hostile attacker, and a listener of the neutral faction never answers. The scripts of the companions have no such first test: one who is not in the party yet, is friendly to the speaker and does not see the attacker can be sent to it. So a companion who has not joined, and only hears a fight of the party, can leave their place. Status: Confirmed that the content asks for this (content structure). Whether it comes to that in play hangs on the listener conditions above, which are Not checked for this game. The order of a creature's own choices: [../world-ai/creature-ai.md](../world-ai/creature-ai.md).
 
 ### Placement and overlap (KotOR II)
 
@@ -290,6 +296,7 @@ Whether a tag that matches nothing really skips its link, as steps 1 to 4 say, i
 | Speech ranges of talk, shout and whisper | Confirmed | Provisional | original play (KotOR I); behaviour description (KotOR II) |
 | Speech ranges of the silent volumes | Provisional | Provisional | behaviour description |
 | Listener conditions, text shown to players, other volume values | Provisional | Not checked | behaviour description |
+| Stock creature scripts call out silently when attacked and listen for it; the script of a companion not yet in the party can send them to the attacker | Not checked | Confirmed for the content; the effect in play is Unknown | content structure |
 | Listen patterns: syntax, classes, whole-text and case-blind matching | Provisional | Provisional | behaviour description |
 | Placement search, radii, fallback | Provisional | Provisional | behaviour description |
 | Flags, AI level, stances, heal target, mines | Not checked | Provisional | behaviour description; synthetic tests in `tests/k2_batch_routines.rs`, `tests/k2_ai_routines.rs` |
@@ -318,7 +325,7 @@ Whether a tag that matches nothing really skips its link, as steps 1 to 4 say, i
 - (KotOR I) Which appear effect is applied?
 - (KotOR I) What is the pattern number's initial value, when is it written, which event script runs, and what do last-speaker queries return? Does stock AI use shouts and patterns?
 - (KotOR I) Do the ranges of the silent volumes and the placement rule hold in live play?
-- (KotOR II) Do the speech ranges hold in live play?
+- (KotOR II) Do the speech ranges hold in live play, those of the silent volumes included, and does a listener outside the party really leave its place for a fight it only hears?
 - (KotOR II) Are the rest of the KotOR I rules above the same, listener conditions and pattern storage included? What is the party-member snap radius on arrival, and do creatures that overlap at rest drift apart?
 - (KotOR I, KotOR II) Where does the walk of a container item start, and does a script's walk behave in play as described?
 - (KotOR II) Which checks record a forfeit violation, and how is it encoded?

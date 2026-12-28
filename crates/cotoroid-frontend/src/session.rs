@@ -70,14 +70,12 @@ impl AudioResources {
         })
     }
 
-    /// Resolve one audio resref using the normal resource precedence.
-    pub fn resolve(&mut self, resref: &str) -> Result<Option<(String, Vec<u8>)>, SessionError> {
+    /// Resolve one audio resref using the normal resource precedence, as the
+    /// first of the [`cotoroid_resources::ResourceType::AUDIO`] types it has.
+    pub fn resolve(&self, resref: &str) -> Result<Option<(String, Vec<u8>)>, SessionError> {
         let name = ResRef::new(resref).map_err(|e| err("audio resref", e))?;
         let mut found = None;
-        for restype in [
-            cotoroid_resources::ResourceType::Wav,
-            cotoroid_resources::ResourceType::Bmu,
-        ] {
+        for restype in cotoroid_resources::ResourceType::AUDIO {
             if let Some(resource) = self
                 .manager
                 .resolve(&cotoroid_resources::ResourceKey::new(name, restype))
@@ -1258,6 +1256,44 @@ mod tests {
         assert_eq!(resources.template_body("syn_c"), Some((0, None)));
         assert_eq!(resources.template_body("no_such"), None);
     }
+
+    #[test]
+    fn a_sound_is_found_as_wav_then_bmu_then_mp3() {
+        use cotoroid_resources::{LayerStackBuilder, MemoryProvider, ProviderKind};
+        // The layer above holds the types that are looked up later.
+        let mut above = MemoryProvider::new("above", ProviderKind::Override);
+        let mut below = MemoryProvider::new("below", ProviderKind::Stream);
+        for (provider, names) in [
+            (&mut above, ["only.mp3", "music.mp3", "all.mp3", "all.bmu"]),
+            (
+                &mut below,
+                ["music.bmu", "all.wav", "other.wav", "else.ncs"],
+            ),
+        ] {
+            for name in names {
+                let key = cotoroid_resources::ResourceKey::parse(name).unwrap();
+                provider.push(key, name.as_bytes());
+            }
+        }
+        let mut stack = LayerStackBuilder::new();
+        stack.add(std::sync::Arc::new(above));
+        stack.add(std::sync::Arc::new(below));
+        let audio = AudioResources {
+            manager: stack.build().unwrap(),
+            loose: false,
+            dark_looks: std::sync::OnceLock::new(),
+        };
+        let found = |name: &str| {
+            let (_, bytes) = audio.resolve(name).unwrap()?;
+            Some(String::from_utf8(bytes).unwrap())
+        };
+        assert_eq!(found("only").as_deref(), Some("only.mp3"));
+        assert_eq!(found("music").as_deref(), Some("music.bmu"));
+        assert_eq!(found("all").as_deref(), Some("all.wav"));
+        assert_eq!(found("OTHER").as_deref(), Some("other.wav"));
+        assert_eq!(found("else"), None);
+    }
+
     #[test]
     fn the_default_spec_gives_the_unchanged_default_run() {
         let dir = tempfile::tempdir().unwrap();

@@ -54,7 +54,9 @@ pub use influence::{
 pub use ops::PartyRefusal;
 pub(crate) use puppets::SavedPuppet;
 pub use puppets::{DEFAULT_PUPPET_RANGE_MM, MAX_PUP_ID, Puppet};
-pub(crate) use saved::{PreparedParty, PreparedPuppet, apply_saved, bench_saved, prepare_saved};
+pub(crate) use saved::{
+    PreparedParty, PreparedPuppet, Standing, apply_saved, bench_saved, creature_list, prepare_saved,
+};
 pub(crate) use selection::is_screen_command;
 pub use selection::{MAX_PICKS, PartyScreen, choice_refusal_name};
 pub use spawn::{SpawnRefusal, spawn_refusal_name};

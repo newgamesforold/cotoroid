@@ -15,6 +15,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
 
 [[package]]
+name = "autocfg"
+version = "1.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -78,10 +84,11 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "cotoroid-assets"
-version = "0.1.0"
+version = "0.9.0"
 dependencies = [
  "block_compression",
  "cotoroid-formats",
+ "cotoroid-hack",
  "cotoroid-resources",
  "png",
  "rayon",
@@ -93,9 +100,10 @@ dependencies = [
 
 [[package]]
 name = "cotoroid-core"
-version = "0.1.0"
+version = "0.9.0"
 dependencies = [
  "cotoroid-formats",
+ "cotoroid-hack",
  "cotoroid-ncs",
  "cotoroid-protocol",
  "cotoroid-resources",
@@ -110,8 +118,9 @@ dependencies = [
 
 [[package]]
 name = "cotoroid-formats"
-version = "0.1.0"
+version = "0.9.0"
 dependencies = [
+ "cotoroid-hack",
  "thiserror",
 ]
 
@@ -131,37 +140,82 @@ dependencies = [
 ]
 
 [[package]]
+name = "cotoroid-hack"
+version = "0.9.0"
+dependencies = [
+ "bitflags",
+ "bytemuck",
+ "crc32fast",
+ "flate2",
+ "getrandom 0.4.3",
+ "hashbrown",
+ "indexmap",
+ "libc",
+ "memchr",
+ "num-traits",
+ "proc-macro2",
+ "quote",
+ "serde_core",
+ "serde_json",
+ "simd-adler32",
+ "smallvec",
+ "syn 2.0.119",
+ "syn 3.0.9",
+ "thiserror",
+ "windows-sys",
+ "zerocopy",
+]
+
+[[package]]
 name = "cotoroid-ncs"
-version = "0.1.0"
+version = "0.9.0"
 dependencies = [
  "cotoroid-formats",
+ "cotoroid-hack",
  "serde",
  "sha2",
  "thiserror",
 ]
 
 [[package]]
-name = "cotoroid-protocol"
-version = "0.1.0"
+name = "cotoroid-nsc"
+version = "0.9.0"
 dependencies = [
+ "cotoroid-formats",
+ "cotoroid-hack",
+ "cotoroid-ncs",
+ "thiserror",
+]
+
+[[package]]
+name = "cotoroid-protocol"
+version = "0.9.0"
+dependencies = [
+ "cotoroid-hack",
  "serde",
 ]
 
 [[package]]
 name = "cotoroid-resources"
-version = "0.1.0"
+version = "0.9.0"
 dependencies = [
  "cotoroid-formats",
+ "cotoroid-hack",
+ "cotoroid-ncs",
+ "cotoroid-nsc",
  "serde",
+ "serde_json",
+ "sha2",
  "thiserror",
  "toml",
 ]
 
 [[package]]
 name = "cotoroid-rules"
-version = "0.1.0"
+version = "0.9.0"
 dependencies = [
  "cotoroid-formats",
+ "cotoroid-hack",
  "cotoroid-resources",
  "rand_chacha",
  "serde",
@@ -170,14 +224,16 @@ dependencies = [
 
 [[package]]
 name = "cotoroid-save"
-version = "0.1.0"
+version = "0.9.0"
 dependencies = [
  "cotoroid-formats",
+ "cotoroid-hack",
  "cotoroid-resources",
  "serde",
  "serde_json",
  "sha2",
  "thiserror",
+ "zstd",
 ]
 
 [[package]]
@@ -282,6 +338,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "foldhash"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -312,6 +374,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "r-efi 6.0.0",
+ "rand_core 0.10.1",
 ]
 
 [[package]]
@@ -319,6 +382,9 @@ name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
+dependencies = [
+ "foldhash",
+]
 
 [[package]]
 name = "indexmap"
@@ -363,6 +429,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -387,6 +459,22 @@ dependencies = [
  "adler2",
  "simd-adler32",
 ]
+
+[[package]]
+name = "num-traits"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
+dependencies = [
+ "autocfg",
+ "libm",
+]
+
+[[package]]
+name = "pkg-config"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "png"
@@ -447,7 +535,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3022b5f1df60f26e1ffddd6c66e8aa15de382ae63b3a0c1bfc0e4d3e3f325cb"
 dependencies = [
  "ppv-lite86",
- "rand_core",
+ "rand_core 0.9.5",
 ]
 
 [[package]]
@@ -458,6 +546,12 @@ checksum = "76afc826de14238e6e8c374ddcc1fa19e374fd8dd986b0d2af0d02377261d83c"
 dependencies = [
  "getrandom 0.3.4",
 ]
+
+[[package]]
+name = "rand_core"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "rayon"
@@ -553,6 +647,12 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "smallvec"
+version = "1.16.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
 name = "syn"
@@ -663,6 +763,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "windows-link"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-sys"
+version = "0.61.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
+dependencies = [
+ "windows-link",
+]
+
+[[package]]
 name = "winnow"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -705,3 +820,31 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zstd"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b04655dc7bf4abd8ebe23dac6bef20fceea52a29ad19e37a4101b3951d7e8b45"
+dependencies = [
+ "zstd-safe",
+]
+
+[[package]]
+name = "zstd-safe"
+version = "7.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df2575690b2a3eccad509fe7898cdde32a5afca06a06449ff4dcfb318c7b7281"
+dependencies = [
+ "zstd-sys",
+]
+
+[[package]]
+name = "zstd-sys"
+version = "2.2.1+zstd.1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f2942abde77c8e89708627091e1001f664c8f50e4979ca99d0d30a4ee5f40127"
+dependencies = [
+ "cc",
+ "pkg-config",
+]

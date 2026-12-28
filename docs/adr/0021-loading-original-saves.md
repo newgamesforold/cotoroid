@@ -92,3 +92,14 @@ KotOR.js loads an original save into a running module (`src/engine/SaveGame.ts` 
 - **Starts anew.** The save holds the length of an animation or a wait, not what is left, so each starts from its beginning.
 - **Left out, and counted:** the queues of party members, of the dead and of companions off the map, fights and casts (the creatures' scripts start them again), commands with an effect on their stack, and the few kinds with no action of ours.
 - **Tests.** `saved_queues`.
+
+## Amendment (2026-12-27): the hero's name, and the party of a save with no state for its module
+
+- **Status:** Accepted, both games. No protocol or save-schema change: the name uses the sheet's existing field (ADR-0044), which a Cotoroid save has had since then. What a KotOR II save looks like here is from the behaviour description and synthetic tests; no original one was tried.
+- **What was wrong.** The name of the main character was only ever set by character creation, so whoever came from an original save was "Unnamed" on every page and in every line that uses the name. And the companions were only built when the save had a state for its last module. An autosave written on the way into a module has none: the party's table listed them, and nobody stood there.
+- **The name.** It is the text of `FirstName` and `LastName` of the player's creature, from whichever file the player comes (the module's info or `pifo.ifo`). The page, `GetName` and the name tokens read it from the sheet. In KotOR II, where that creature has no name, `PT_PCNAME` is used.
+- **A companion in the hero's place (KotOR II).** `PlayerCreated` 0, or in either game a `FirstName` that is a line of the talk table, says the creature is not one the player made. It is named as any other creature is, `PT_PCNAME` is not given to it, and the name tokens stay unresolved while it is there.
+- **The party enters with the player.** With no state for the module, the members' creatures are appended to the content's creatures and stand beside the player at the entry point, where a module change puts followers; whoever leads stands at the entry point itself, and an active puppet beside its owner. Where their structs say they stood is a place in the module they left. Those who wait go to the table as with any save. The content's own creatures are untouched and run their creation scripts.
+- **Left as it was.** An autosave that also has an older state for the module still prefers the player of that state over `pifo.ifo`: which of the two the original trusts is unknown.
+- **Report.** `PlayerReport::name` says where the name came from, never the name. `party.members`, `savegame.companions` and `party.pc_name` count only what was left out.
+- **Tests.** `save_party_entry`.

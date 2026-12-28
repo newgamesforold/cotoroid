@@ -141,6 +141,9 @@ resource_types! {
     Erf = 9997, "erf";
     Bif = 9998, "bif";
     Key = 9999, "key";
+    // No archive holds this type: KotOR II's music and voices have some loose
+    // files of it (ADR-0007 amendment 7). The id is the one xoreos gives it.
+    Mp3 = 25014, "mp3";
 }
 
 // TODO(specs/resources.md section 2): the spec table lists no ids beyond the
@@ -148,6 +151,11 @@ resource_types! {
 // until probe P-TYPES shows them in a KotOR I install.
 
 impl ResourceType {
+    /// The types a sound, a voice or a piece of music may have, in the order
+    /// they are looked up: a name that exists as more than one type is the
+    /// first of them, in whatever layer it is (ADR-0007 amendment 7).
+    pub const AUDIO: [Self; 3] = [Self::Wav, Self::Bmu, Self::Mp3];
+
     /// Parses a file extension (without the dot), ASCII case-insensitively.
     /// Accepts the alias `dtf` for [`ResourceType::Dft`] (section 2 notes).
     /// Returns `None` for an extension that is not registered (T3: such a
@@ -261,7 +269,7 @@ mod tests {
             }
             prev = Some(t.id());
         }
-        assert_eq!(ResourceType::KNOWN.len(), 62);
+        assert_eq!(ResourceType::KNOWN.len(), 63);
     }
 
     #[test]
@@ -274,6 +282,7 @@ mod tests {
         assert_eq!(ResourceType::Tpc.id(), 3007);
         assert_eq!(ResourceType::Tga.id(), 3);
         assert_eq!(ResourceType::Bik.id(), 2063);
+        assert_eq!(ResourceType::from_extension("MP3"), Some(ResourceType::Mp3));
         assert_eq!(ResourceType::from_extension("dtf"), Some(ResourceType::Dft));
         assert_eq!(ResourceType::from_extension("docx"), None);
         assert_eq!(ResourceType::from_extension(""), None);

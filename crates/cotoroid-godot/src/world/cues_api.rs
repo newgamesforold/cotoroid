@@ -61,8 +61,8 @@ impl CotoroidWorld {
     }
 
     /// The voice-over of string reference `strref` as `{resref, seconds}`: the talk table's sound
-    /// resref (lowercase) and the length of that WAV from its header. `resref` is empty when the
-    /// string has no sound; `seconds` is 0.0 when the WAV is missing or unreadable (barks).
+    /// resref (lowercase) and the length of that file from its header. `resref` is empty when the
+    /// string has no sound; `seconds` is 0.0 when the file is missing or unreadable (barks).
     #[func]
     fn bark_voice(&self, strref: i64) -> VarDictionary {
         let mut out = VarDictionary::new();
@@ -75,12 +75,8 @@ impl CotoroidWorld {
         } else {
             self.audio_resources
                 .as_ref()
-                .and_then(|r| {
-                    r.read(&resref, cotoroid_resources::ResourceType::Wav)
-                        .ok()
-                        .flatten()
-                })
-                .map_or(0.0, |bytes| crate::cues::wav_seconds(&bytes))
+                .and_then(|r| r.resolve(&resref).ok().flatten())
+                .map_or(0.0, |(_, bytes)| crate::cues::wav_seconds(&bytes))
         };
         out.set("resref", &GString::from(resref.as_str()));
         out.set("seconds", seconds);

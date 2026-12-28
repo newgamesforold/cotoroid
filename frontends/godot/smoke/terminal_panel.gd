@@ -9,6 +9,7 @@
 # entry 1 which offers "Back" (to entry 0 again) and "Done"; "No" and "Done" end it.
 # Prints one `term_smoke: name=value` line per observation; all must be true:
 #   term_shown, term_no_letterbox, term_kind, term_heading_terminal,
+#   term_backdrop_strength (0.1), term_backdrop_takes_strength (the shader has that uniform),
 #   term_reveal_completes_on_key (a key during the typing finishes it and nothing else
 #   happens: same node, still shown), term_rows_after_reveal (two rows once the core awaits),
 #   term_rows_are_buttons, term_lock_holds (an answer inside the safety delay is ignored),
@@ -83,6 +84,11 @@ func _run() -> void:
 	_say("term_kind", _world.dialogue_kind() == "computer")
 	_say("term_shown", _panel.is_showing() and _panel.panel.visible)
 	_say("term_no_letterbox", not _world.content_letterbox())
+	# The scene shows behind the grid: the shader ignores `modulate`, so its own strength counts.
+	var grid: ShaderMaterial = _panel._backdrop.material
+	_say("term_backdrop_strength", grid.get_shader_parameter("strength"))
+	_say("term_backdrop_takes_strength", grid.shader.get_shader_uniform_list().any(
+		func(u: Dictionary) -> bool: return u.name == "strength"))
 	_say("term_heading_terminal", _panel.title_text() == "TERMINAL")
 	_say("term_no_feed_at_first", not _panel.feed_showing())
 	# The colour follows the conversation's ComputerType (the Rust test passes the type).

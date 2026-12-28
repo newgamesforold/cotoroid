@@ -5522,12 +5522,15 @@ fn godot_headless_synthetic_terminal_panel() {
         "term_shown",
         "term_no_letterbox",
         "term_heading_terminal",
+        "term_backdrop_takes_strength",
         "term_rows_are_buttons",
         "term_lock_holds",
         "term_hidden_after",
     ] {
         assert_eq!(v(n), "true", "{n}");
     }
+    // The scene behind the screen stays visible under the grid.
+    assert_eq!(v("term_backdrop_strength"), "0.1");
     assert_eq!(
         v("term_reveal_completes_on_key"),
         "typing=true used=true done=true node_same=true shown=true"

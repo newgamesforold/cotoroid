@@ -428,7 +428,9 @@ impl<'a> Checker<'a> {
     ) {
         for s in dlg.sound_refs() {
             let wav = s.resref.as_str();
-            let located = Self::resolves(manager, key_of(wav, ResourceType::Wav));
+            let located = ResourceType::AUDIO
+                .into_iter()
+                .find_map(|ty| Self::resolves(manager, key_of(wav, ty)));
             let (id, word) = match s.role {
                 SoundRole::VoiceOver => (DLG_VO_RESOLVE, "voice-over"),
                 _ => (DLG_SOUND_RESOLVE, "sound"),
@@ -501,7 +503,8 @@ impl<'a> Checker<'a> {
                 continue;
             }
             rep.count("dlg.voice.entries_sound_and_vo_differ", 1);
-            if !has(&sound, ResourceType::Wav) && has(&vo, ResourceType::Wav) {
+            let voiced = |name: &str| ResourceType::AUDIO.into_iter().any(|ty| has(name, ty));
+            if !voiced(&sound) && voiced(&vo) {
                 rep.count("dlg.voice.sound_without_wav_vo_has", 1);
             }
             if !has(&sound, ResourceType::Lip) && has(&vo, ResourceType::Lip) {

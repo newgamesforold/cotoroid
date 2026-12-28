@@ -73,6 +73,17 @@ pub(crate) struct MemberCarry {
     pub(crate) last_feat: Option<i32>,
 }
 
+/// Why members are gathered around the player ([`World::gather_members`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gather {
+    /// A transition into the same module.
+    Arrival,
+    /// A save start: members the save gives no position.
+    Saved,
+    /// A save start with no state for its module: the party enters it.
+    SavedEntry,
+}
+
 impl MemberCarry {
     /// (ADR-0027 amendments 46 and 47) One who lies fallen is put aside, or
     /// comes back, as they get up after a fight.
@@ -600,7 +611,7 @@ impl World {
                     .copied()
                     .filter(|m| *m != player)
                     .collect();
-                self.gather_members(&members, true);
+                self.gather_members(&members, Gather::Arrival);
                 self.pool_party_packs();
             }
         }
@@ -672,10 +683,10 @@ impl World {
 
     /// Stands `members` at the formation points behind the player, facing
     /// its way, idle (a transition into the same module, a save start).
-    /// After an `arrival` each is placed as a follower
+    /// After an arrival each is placed as a follower
     /// (`follower_arrives_in_polygons`); members of a save stand where they
     /// are inside.
-    pub(crate) fn gather_members(&mut self, members: &[EntityId], arrival: bool) {
+    pub(crate) fn gather_members(&mut self, members: &[EntityId], how: Gather) {
         let Some(player) = self.player() else {
             return;
         };
@@ -684,20 +695,37 @@ impl World {
         };
         let mut used: Vec<Position> = Vec::new();
         for (k, m) in members.iter().copied().enumerate() {
-            let at = self.formation_spot(anchor, facing, k, &used, false);
+            let reachable = how == Gather::SavedEntry;
+            let at = self.formation_spot(anchor, facing, k, &used, reachable);
             used.push(at);
             self.stop_follow(m);
-            if let Some(e) = self.entities.get_mut(&m) {
-                e.position = at;
-                e.facing = facing;
-                e.locomotion = crate::locomotion::Locomotion::Idle;
-                e.arrived = None;
-            }
-            if arrival {
+            self.stand_idle(m, at, facing);
+            if how == Gather::Arrival {
                 self.follower_arrives_in_polygons(m, at);
             } else {
                 self.settle_member_in_polygons(m, at);
             }
+        }
+        // Whoever leads stands at the entry point, as after a module change
+        // (amendment 31).
+        if how == Gather::SavedEntry
+            && let Some(leader) = self.control.leader().filter(|l| members.contains(l))
+            && let Some((place, _)) = self.placement(leader)
+        {
+            for (who, at) in [(leader, anchor), (player, place)] {
+                self.stand_idle(who, at, facing);
+                self.settle_member_in_polygons(who, at);
+            }
+        }
+    }
+
+    /// `id` stands idle at `at`, with no walk and no event.
+    pub(super) fn stand_idle(&mut self, id: EntityId, at: Position, facing: Facing) {
+        if let Some(e) = self.entities.get_mut(&id) {
+            e.position = at;
+            e.facing = facing;
+            e.locomotion = crate::locomotion::Locomotion::Idle;
+            e.arrived = None;
         }
     }
 

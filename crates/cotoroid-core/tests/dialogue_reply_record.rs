@@ -283,7 +283,7 @@ fn save(world: &World) -> NativeSave {
     save_world(world, &info).expect("saves")
 }
 
-fn save_and_restore(module: &TestModule, world: &World) -> World {
+pub(crate) fn save_and_restore(module: &TestModule, world: &World) -> World {
     restore(module, save(world))
 }
 

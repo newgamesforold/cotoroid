@@ -300,12 +300,13 @@ pub fn render_report(started: &SaveLoaded) -> String {
         .join(",");
     let _ = writeln!(
         out,
-        "player: from {}, list {}, position from save {}, facing from save {}, appearance from save {}, classes [{}], class list differs {}, pifo differs {}",
+        "player: from {}, list {}, position from save {}, facing from save {}, appearance from save {}, name from {}, classes [{}], class list differs {}, pifo differs {}",
         p.source,
         p.players_in_list,
         yes(p.position_from_save),
         yes(p.facing_from_save),
         yes(p.appearance_from_save),
+        p.name.name(),
         classes,
         yes(p.class_list_differs),
         p.pifo_differs.map_or("-", yes),

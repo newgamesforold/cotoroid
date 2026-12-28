@@ -289,6 +289,7 @@ A question that covers one game is not answered for the other: check each game o
 - [2DA and TLK](formats-saves/2da-tlk.md#open-questions): Does the loader still ignore the data-size field in the released game, and what do consumers do with a zero-length table in play?
 - [Audio](formats-saves/audio.md#open-questions): Are the WAV shapes, the decoy frame offset and the stub size the same as in KotOR I?
 - [Audio](formats-saves/audio.md#open-questions): Is the LIP layout identical on stock KotOR II files, and how does the original engine treat a zero-byte one?
+- [Audio](formats-saves/audio.md#open-questions): Does the original play a loose `.mp3` file, and which file does it take when a `.wav` of the same name exists?
 - [Audio](formats-saves/audio.md#open-questions): Does KotOR II's talk table (`dialog.tlk`) also store zero for every sound length?
 - [Dialogue files](formats-saves/dialogue-files.md#open-questions): What happens when a condition script errors, or changes the active conversation while a link is being checked?
 - [Dialogue files](formats-saves/dialogue-files.md#open-questions): Does `Script2` run successfully after the conversation has ended or been replaced by `Script`?
@@ -309,6 +310,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Saves](formats-saves/saves.md#open-questions): Which actions do the remaining `ActionId` numbers stand for, what do the trailing values of a move and a range check mean, and what are the other move flag bits?
 - [Saves](formats-saves/saves.md#open-questions): What is the third integer of a saved beam (zero in every save checked): the miss flag of the script call?
 - [Saves](formats-saves/saves.md#open-questions): What does the first `ObjectList` entry of a saved beam name when no object of the module has that id, and is the second integer the body part?
+- [Saves](formats-saves/saves.md#open-questions): Is the main character's name text in the player list's creature, as in KotOR I, and does it always agree with `PT_PCNAME`?
 - [Saves](formats-saves/saves.md#open-questions): Does a live save and load round trip match this layout, and when does cloud sync run?
 - [Saves](formats-saves/saves.md#open-questions): What does `PT_PUP_SELECT` mean, and does anything ever clear it?
 - [Saves](formats-saves/saves.md#open-questions): How is the companion rebuilt when `-1` is used, and what does the pack hold afterwards?
@@ -421,7 +423,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Conversations](scripts-dialogue/conversations.md#open-questions): Are party members shielded during a conversation as in KotOR I?
 - [Conversations](scripts-dialogue/conversations.md#open-questions): The rest of facing, speaker and listener poses, reply wait, barks and aborting are not checked.
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): In a listen pattern, is an empty last alternative (`a|`) valid, and what does it match?
-- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Do the speech ranges hold in live play?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Do the speech ranges hold in live play, those of the silent volumes included, and does a listener outside the party really leave its place for a fight it only hears?
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Are the rest of the KotOR I rules above the same, listener conditions and pattern storage included? What is the party-member snap radius on arrival, and do creatures that overlap at rest drift apart?
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Where does the walk of a container item start, and does a script's walk behave in play as described?
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Which checks record a forfeit violation, and how is it encoded?
@@ -481,6 +483,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): Is the kept distance observed in play?
 - [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): Do the reference speeds, the tilt blend and the full-turn times match KotOR I, and which modifiers do the two extra speed rules name?
 - [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): Does a bumped creature move only to a safe-searched point?
+- [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): Does a creature that placeables shut in on all sides set off at all when it is sent somewhere outside, and how near to them does it come?
 - [Walkmesh and pathing](world-ai/walkmesh-and-pathing.md#open-questions): Do room links and door states behave at run time as in KotOR I?
 
 ### Presentation

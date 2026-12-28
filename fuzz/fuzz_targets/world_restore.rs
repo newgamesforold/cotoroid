@@ -38,8 +38,7 @@ fn base() -> &'static Vec<u8> {
         }
         let info = SaveInfo {
             profile: PROFILE.into(),
-            start: String::new(),
-            driver: None,
+            ..SaveInfo::default()
         };
         save_world(&world, &info).expect("saves").payload
     })
