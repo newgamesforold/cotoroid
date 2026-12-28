@@ -233,6 +233,19 @@ if [ -f "$logs/side.failed" ]; then
     failed=1
 fi
 
+# Whether the tests find Godot (find_godot in the tests' common/mod.rs). Without it
+# the tests that start it skip themselves and count as passed.
+godot_found() {
+    if [ -n "${GODOT_BIN:-}" ]; then
+        [ -f "$GODOT_BIN" ] || command -v "$GODOT_BIN" > /dev/null
+        return
+    fi
+    if [ -n "${lab:-}" ] && [ -n "$(find "$lab/tools/godot" -type f -iname 'godot*' -print -quit 2>/dev/null)" ]; then
+        return 0
+    fi
+    command -v godot4 > /dev/null || command -v godot > /dev/null
+}
+
 # Builds and tests, for every type but text. (The text type's leak check uses the
 # optimised CLI, which the pre-commit hook has built already.)
 run_tests() {
@@ -281,6 +294,9 @@ if [ "$type" != text ]; then
 fi
 step leak cargo run -q -p cotoroid-cli -- leak-check || failed=1
 
+if [ "$type" != text ] && ! godot_found; then
+    echo "merge gate: NOT RUN: the tests that start Godot skipped themselves, for Godot was not found (set GODOT_BIN)"
+fi
 if [ "$failed" -eq 0 ]; then
     echo "merge gate: PASS (type $type)"
 else
