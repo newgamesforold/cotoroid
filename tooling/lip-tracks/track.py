@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""From the times of a line's sounds to a lip track: (time, shape) keys as in a LIP.
+
+The shapes were measured from both games (docs/adr/0071, `measure.py`).
+"""
+
+from __future__ import annotations
+
+SHAPE = {
+    "IY": 1,
+    "IH": 2, "EH": 2, "AE": 2, "AH": 2,
+    "AA": 3, "AO": 3,
+    "UW": 4, "UH": 4,
+    "W": 5, "Y": 5,
+    "S": 6, "Z": 6,
+    "SH": 7, "ZH": 7, "CH": 7, "JH": 7,
+    "F": 8, "V": 8,
+    "TH": 9, "DH": 9,
+    "T": 10, "D": 10, "L": 10,
+    "M": 11, "P": 11, "B": 11,
+    "N": 12, "NG": 12,
+    "R": 13,
+    "K": 14, "G": 14,
+    "ER": 15,
+}  # fmt: skip
+GLIDE = {"AY": (3, 1), "AW": (3, 4), "OW": (3, 4), "EY": (2, 1), "OY": (4, 1)}
+VOWELS = {"IY", "IH", "EH", "AE", "AH", "AA", "AO", "UW", "UH", "ER"}
+# Sounds the lips make: seen on every face, so their keys go first.
+LIPS = {5, 7, 8, 11}
+# Shape 0 shows the teeth on some heads; 11 is the shape with the lips shut.
+CLOSED = 11
+LEAD = 0.075  # a key comes this long before its sound, as in the games' own tracks
+PAUSE = 0.25  # the mouth shuts in a silence of at least this
+CLOSE, OPEN = 0.08, 0.10  # shut this long after the voice stops, until this long before it goes on
+APART = 0.05
+
+Key = tuple[float, int]
+
+
+def _wishes(sounds: list[tuple[str, float, float]]) -> list[tuple[int, list[Key]]]:
+    """Keys each sound asks for, with its rank: 0 goes first."""
+    wishes = []
+    for sound, start, end in sounds:
+        held, at, until = end - start, start - LEAD, end - LEAD
+        if sound in GLIDE:
+            first, second = GLIDE[sound]
+            keys = [(at + 0.02, first), (max(until - 0.02, at + 0.06), second)]
+            wishes.append((1 if held >= 0.09 else 2, keys))
+        elif sound in SHAPE:
+            shape = SHAPE[sound]
+            if shape in LIPS:
+                rank, keys, hold = 0, [(at, shape)], held >= 0.07
+            elif sound in VOWELS:
+                rank, keys, hold = 3 if held < 0.06 else 1, [(at + 0.02, shape)], held >= 0.13
+            else:
+                rank, keys, hold = 2 if held >= 0.05 else 4, [(at, shape)], held >= 0.11
+            if hold:
+                keys.append((until - (0.04 if sound in VOWELS else 0.03), shape))
+            wishes.append((rank, keys))
+    return wishes
+
+
+def make_track(sounds: list[tuple[str, float, float]], length: float) -> list[Key]:
+    """``sounds``: (sound, start, end), with ``sil`` for silence. The first key is at 0
+    and the last at ``length``, which a LIP needs to be played (ADR-0034 amendment 3)."""
+    spoken = [one for one in sounds if one[0] != "sil"]
+    if not spoken:
+        return [(0.0, CLOSED), (length, CLOSED)]
+    begin, end = spoken[0][1], spoken[-1][2]
+    keys: list[Key] = []
+    for _, wished in sorted(_wishes(sounds), key=lambda wish: wish[0]):
+        if all(abs(time - other) >= APART for time, _ in wished for other, _ in keys):
+            keys += wished
+        elif all(abs(wished[0][0] - other) >= 0.8 * APART for other, _ in keys):
+            keys.append(wished[0])
+    for sound, start, stop in sounds:
+        if sound == "sil" and stop - start >= PAUSE and begin < start and stop < end:
+            keys = [key for key in keys if not start + 0.03 < key[0] < stop - OPEN]
+            keys += [(start + CLOSE, CLOSED), (stop - OPEN, CLOSED)]
+    if begin > 0.2:
+        keys.append((begin - 0.16, CLOSED))
+    keys.append((end + 0.10, CLOSED))
+    # What should be up before the line starts is up at its start.
+    early = [shape for time, shape in sorted(keys) if time < 0.01]
+    track: list[Key] = [(0.0, early[-1] if early else CLOSED)]
+    for time, shape in sorted(keys):
+        if track[-1][0] + 0.01 <= time <= length - 0.01:
+            track.append((round(time, 3), shape))
+    return [*track, (length, CLOSED)]

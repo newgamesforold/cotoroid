@@ -1,0 +1,141 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy>=2"]
+# ///
+"""Tests of the lip track tools, on made-up words and sounds. No game is needed.
+
+    uv run tooling/lip-tracks/test_lip_tracks.py
+"""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+import acoustic
+from acoustic import Aligned, Model
+from lexicon import Lexicon, number, spell
+from track import CLOSED, LEAD, make_track
+
+DICTIONARY = """\
+cat K AE1 T
+box B AA1 K S
+read R EH1 D
+read(2) R IY1 D
+sun S AH1 N # a comment
+light L AY1 T
+taris T AA1 R
+h. EY1 CH
+k. K EY1
+"""
+# Not the pronunciations of any list; only the tools' own behaviour is tested.
+NAMES = "# a comment\ntaris T EH R IH S\n"
+
+
+class LexiconTest(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for name, text in (("dict", DICTIONARY), ("names", NAMES)):
+            (Path(folder.name) / name).write_text(text, encoding="utf-8")
+        self.lexicon = Lexicon(Path(folder.name) / "dict", Path(folder.name) / "names")
+
+    def test_a_word_keeps_all_its_pronunciations_without_stress(self) -> None:
+        self.assertEqual(self.lexicon.look_up("Read"), ([("R", "EH", "D"), ("R", "IY", "D")], "cmudict"))
+
+    def test_the_list_of_names_wins_over_the_dictionary(self) -> None:
+        self.assertEqual(self.lexicon.look_up("Taris"), ([("T", "EH", "R", "IH", "S")], "names"))
+
+    def test_an_ending_is_added_to_a_known_word(self) -> None:
+        self.assertEqual(self.lexicon.look_up("cats")[0], [("K", "AE", "T", "S")])
+        self.assertEqual(self.lexicon.look_up("boxes")[0], [("B", "AA", "K", "S", "IH", "Z")])
+
+    def test_two_known_words_make_a_compound_but_never_a_name(self) -> None:
+        self.assertEqual(self.lexicon.look_up("sunlight")[1], "compound")
+        self.assertEqual(self.lexicon.look_up("Sunlight", is_name=True)[1], "spelled")
+
+    def test_what_is_in_brackets_is_not_spoken(self) -> None:
+        self.assertEqual([word for word, _ in self.lexicon.words("[sigh] A <FullName> cat {note} read")], ["A", "cat", "read"])
+
+    def test_a_droids_name_is_said_by_letters_and_a_number(self) -> None:
+        self.assertEqual([word for word, _ in self.lexicon.words("HK-47")], ["h.", "k.", "forty", "seven"])
+
+    def test_numbers(self) -> None:
+        self.assertEqual(number(0), ["zero"])
+        self.assertEqual(" ".join(number(1250)), "one thousand two hundred fifty")
+
+    def test_any_letters_spell_some_sound(self) -> None:
+        self.assertEqual(spell("mical"), ("M", "IH", "K", "AE", "L"))
+        for word in ("", "'", "zzz", "é"):
+            self.assertTrue(spell(word))
+
+
+class AcousticTest(unittest.TestCase):
+    def model(self) -> Model:
+        """Three sounds whose states lie far apart."""
+        mean = np.arange(9)[:, None] * np.full((9, 39), 5.0)
+        return Model(["sil", "A", "B"], 1, mean, np.ones((9, 39)), np.ones(9))
+
+    def test_sounds_are_found_where_they_are_with_an_optional_silence(self) -> None:
+        model = self.model()
+        states = [0] * 5 + [3] * 4 + [4] * 4 + [5] * 4 + [0] * 6 + [6] * 3 + [7] * 3 + [8] * 3
+        frames = np.repeat(np.array(states)[:, None] * 5.0, 39, 1).astype(np.float32)
+        aligned, scores = acoustic.align_choosing(model, [frames], [[[("B",), ("A",)], [("B",)]]])
+        found = [(sound, round(start, 2), round(end, 2)) for sound, start, end in aligned[0].sounds(model)]
+        self.assertEqual(found, [("sil", 0, 0.05), ("A", 0.05, 0.17), ("sil", 0.17, 0.23), ("B", 0.23, 0.32)])
+        self.assertAlmostEqual(acoustic.fit(aligned[0], scores[0]), 0, places=3)
+
+    def test_the_same_sound_twice_is_two_sounds(self) -> None:
+        aligned = Aligned(np.array([1, 2, 3, 4, 5, 6]), np.array([3, 4, 5, 3, 4, 5]), np.array([0] * 6))
+        self.assertEqual(len(aligned.sounds(self.model())), 2)
+
+    def test_a_model_is_read_back_as_it_was_saved(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            self.model().save(Path(folder) / "model.npz")
+            again = Model.load(Path(folder) / "model.npz")
+        self.assertEqual(again.sounds, ["sil", "A", "B"])
+        np.testing.assert_array_equal(again.mean, self.model().mean)
+
+    def test_a_line_gives_a_row_of_39_numbers_every_10_ms(self) -> None:
+        self.assertEqual(acoustic.features(np.random.default_rng(1).normal(0, 1000, 16_000)).shape, (98, 39))
+
+
+class TrackTest(unittest.TestCase):
+    SOUNDS = [
+        ("sil", 0.0, 0.5), ("M", 0.5, 0.6), ("AY", 0.6, 0.8), ("sil", 0.8, 1.4),
+        ("S", 1.4, 1.5), ("AH", 1.5, 1.53), ("B", 1.53, 1.6), ("sil", 1.6, 2.0),
+    ]  # fmt: skip
+
+    def shape_at(self, track: list[tuple[float, int]], time: float) -> tuple[int, int]:
+        after = next(index for index, key in enumerate(track) if key[0] >= time)
+        return track[after - 1][1], track[after][1]
+
+    def test_a_track_can_be_played(self) -> None:
+        track = make_track(self.SOUNDS, 2.0)
+        times = [time for time, _ in track]
+        self.assertEqual((times[0], times[-1]), (0.0, 2.0))
+        self.assertEqual(times, sorted(set(times)))
+        self.assertTrue(all(0 <= shape < 16 for _, shape in track))
+
+    def test_the_mouth_is_shut_in_a_silence(self) -> None:
+        self.assertEqual(self.shape_at(make_track(self.SOUNDS, 2.0), 1.1), (CLOSED, CLOSED))
+
+    def test_lips_shut_before_their_sound_and_stay_shut(self) -> None:
+        track = make_track(self.SOUNDS, 2.0)
+        self.assertIn((round(0.5 - LEAD, 3), CLOSED), track)
+        self.assertIn((round(1.53 - LEAD, 3), CLOSED), track)
+
+    def test_a_line_that_starts_at_once_starts_on_its_first_shape(self) -> None:
+        track = make_track([("W", 0.0, 0.1), ("IY", 0.1, 0.2), ("sil", 0.2, 0.5)], 0.5)
+        self.assertEqual(track[0], (0.0, 5))
+
+    def test_a_line_with_no_sound_keeps_the_mouth_shut(self) -> None:
+        self.assertEqual(make_track([("sil", 0.0, 1.0)], 1.0), [(0.0, CLOSED), (1.0, CLOSED)])
+
+
+if __name__ == "__main__":
+    unittest.main()
