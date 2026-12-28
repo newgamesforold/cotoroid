@@ -130,6 +130,34 @@ pub fn room_walkmeshes() -> [Walkmesh; 3] {
     [r0, r1, r2]
 }
 
+/// Files that replace those of the module: the first room with an upright wall
+/// in its walkmesh and nothing drawn there, from (3.5, 0) to (3.5, 3) and 3 m
+/// high, and a `surfacemat.2da` where [`WALL_MATERIAL`] blocks sight.
+#[must_use]
+pub fn undrawn_wall() -> Vec<(String, Vec<u8>)> {
+    let [mut room, ..] = room_walkmeshes();
+    let first = u32::try_from(room.vertices.len()).unwrap_or(0);
+    let corners = [
+        [3.5, 0.0, 0.0],
+        [3.5, 3.0, 0.0],
+        [3.5, 3.0, 3.0],
+        [3.5, 0.0, 3.0],
+    ];
+    room.vertices.extend(corners);
+    room.push_face([first, first + 1, first + 2], WALL_MATERIAL);
+    room.push_face([first, first + 2, first + 3], WALL_MATERIAL);
+    let is = |yes: bool| if yes { "1" } else { "0" };
+    let rows: Vec<[&str; 3]> = (0..=WALL_MATERIAL)
+        .map(|id| ["m", is(id == WALKABLE_MATERIAL), is(id == WALL_MATERIAL)])
+        .collect();
+    let rows: Vec<&[&str]> = rows.iter().map(<[&str; 3]>::as_slice).collect();
+    let table = twoda(&["label", "walk", "lineofsight"], &rows);
+    vec![
+        ("syn_r0.wok".to_owned(), room.to_bytes().unwrap_or_default()),
+        ("surfacemat.2da".to_owned(), table),
+    ]
+}
+
 fn resref(s: &str) -> Value {
     Value::ResRef(GffResRef::new(s))
 }
@@ -551,8 +579,19 @@ pub fn module_files() -> Vec<(String, Vec<u8>)> {
 /// Only if the resource stack rejects the layer (it does not for a
 /// provider of the right kind).
 pub fn manager() -> Result<ResourceManager, ResourceError> {
+    manager_with(Vec::new())
+}
+
+/// [`manager`] with files that replace those of the module or come on top.
+///
+/// # Errors
+///
+/// A name that is no resource name.
+pub fn manager_with(more: Vec<(String, Vec<u8>)>) -> Result<ResourceManager, ResourceError> {
     let mut provider = MemoryProvider::new("synthetic", ProviderKind::Override);
-    for (name, bytes) in module_files() {
+    let mut files: BTreeMap<String, Vec<u8>> = module_files().into_iter().collect();
+    files.extend(more);
+    for (name, bytes) in files {
         provider.push(ResourceKey::parse(&name)?, bytes);
     }
     let mut layers: BTreeMap<ProviderKind, Vec<SharedProvider>> = BTreeMap::new();

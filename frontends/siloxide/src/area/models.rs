@@ -22,6 +22,7 @@ use siloxide::world::{
 
 use super::dangly;
 use super::materials::{self, Extra, is_glow, is_light_mapped, notes};
+use super::orbit::GLOW;
 use super::relief;
 use super::room_light::readable;
 use super::sprites::{self, Effects, Sprites};
@@ -332,9 +333,9 @@ fn prepare(path: &Path) -> Result<ModelFile, ModelError> {
     let file = file
         .with_walls(|part| {
             if part.material().is_some_and(is_glow) {
-                0
+                GLOW
             } else {
-                !0
+                !GLOW
             }
         })
         .prepare_walls()

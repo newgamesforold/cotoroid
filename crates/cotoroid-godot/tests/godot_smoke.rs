@@ -1724,7 +1724,7 @@ fn write_drawn_door_module(dir: &Path) -> (PathBuf, PathBuf) {
     use cotoroid_formats::gff::{Gff, Value};
     use cotoroid_formats::mdl::Mdl;
     use cotoroid_formats::mdl::synthetic::{SynKind, SynMesh, SynNode, SyntheticModel};
-
+    use cotoroid_formats::twoda::TwoDa;
     let (content, cache) = write_synthetic_module(dir);
     let path = content.join("syn_p.utp");
     let bytes = std::fs::read(&path).expect("read synthetic placeable");
@@ -1763,13 +1763,19 @@ fn write_drawn_door_module(dir: &Path) -> (PathBuf, PathBuf) {
         include_bytes!("../../cotoroid-core/tests/fixtures/synthetic_world.nss"),
     )
     .expect("write nwscript");
+    // A wall of the core that is not drawn, as where a window is.
+    for (name, bytes) in cotoroid_core::synthetic::undrawn_wall() {
+        std::fs::write(content.join(name), bytes).expect("write the undrawn wall");
+    }
     (content, cache)
 }
 
 /// The orbit camera's collision (provisional): a wall between
 /// the target and the camera pulls the camera in at once and in front of the
 /// wall, it eases back out when the wall is gone, the wanted distance is
-/// untouched, and a closed door blocks while an open one does not.
+/// untouched, and a closed door blocks while an open one does not. It never
+/// goes past a wall right behind its target, and stops at the glass of a
+/// window, which is drawn like a glow, but not at a glow.
 #[test]
 fn godot_headless_module_script_camera_collides_with_walls_and_closed_doors() {
     use cotoroid_core::synthetic::SYNTHETIC_MODULE;
@@ -1814,6 +1820,26 @@ fn godot_headless_module_script_camera_collides_with_walls_and_closed_doors() {
         "just short of the wall face at 1.95 m: {wall}"
     );
     assert_eq!(value("wall_in_front"), "true");
+    let tight = number("tight_distance");
+    assert!(
+        tight > 0.0 && tight < 0.25,
+        "in front of a wall whose face is at 0.25 m: {tight}"
+    );
+    let window = number("window_distance");
+    assert!(
+        (1.1..1.3).contains(&window),
+        "just short of the glass at 1.4 m: {window}"
+    );
+    assert!(
+        (number("glow_distance") - 3.0).abs() < 0.01,
+        "through a glow"
+    );
+    let beside = number("beside_window");
+    assert!(
+        beside < 0.3,
+        "the glass is 0.3 m from where it looks: {beside}"
+    );
+    assert_eq!(value("glass_hides_bar"), "false");
     assert_eq!(value("pulled_in_at_once"), "true");
     assert_eq!(value("eased_out"), "true", "no pop when the wall clears");
     assert!(number("back_gap") < 0.05, "back at the wanted distance");
