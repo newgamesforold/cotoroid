@@ -61,7 +61,12 @@ fn draw(options: Options, path: &Path) -> Result<(), BoxError> {
     while is_game && !is_ready(&game.app().tree) {
         // What cannot be read leads to the title, which says why.
         if let Some(title) = game.app().tree.resource::<Title>() {
-            return Err(title.notice().to_owned().into());
+            return Err(match title.notice() {
+                "" => {
+                    "the title asks something first, such as whether to bring a save forward".into()
+                }
+                why => why.to_owned().into(),
+            });
         }
         game.step()?;
         frames += 1;
