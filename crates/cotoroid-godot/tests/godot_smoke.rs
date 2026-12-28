@@ -1724,7 +1724,6 @@ fn write_drawn_door_module(dir: &Path) -> (PathBuf, PathBuf) {
     use cotoroid_formats::gff::{Gff, Value};
     use cotoroid_formats::mdl::Mdl;
     use cotoroid_formats::mdl::synthetic::{SynKind, SynMesh, SynNode, SyntheticModel};
-    use cotoroid_formats::twoda::TwoDa;
     let (content, cache) = write_synthetic_module(dir);
     let path = content.join("syn_p.utp");
     let bytes = std::fs::read(&path).expect("read synthetic placeable");
