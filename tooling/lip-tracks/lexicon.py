@@ -32,6 +32,13 @@ _SPELLINGS = {
 }  # fmt: skip
 _BY_LENGTH = sorted(_SPELLINGS.items(), key=lambda pair: -len(pair[0]))
 
+# Words that are seldom stressed in a sentence.
+SMALL_WORDS = frozenset(
+    "a an the of and or but to for from in on at by with as if than that is are was were be been am "
+    "i'm it's it he she we you they him her them his my your our their its me us do does did has have had "
+    "can could will would should shall must some there so".split()
+)
+
 _ONES = (
     "zero one two three four five six seven eight nine ten eleven twelve thirteen "
     "fourteen fifteen sixteen seventeen eighteen nineteen"
@@ -119,6 +126,7 @@ class Lexicon:
 
     def __init__(self, cmudict: Path, names: Path = HERE / "names.txt") -> None:
         self.said: dict[str, list[Sounds]] = defaultdict(list)
+        self._weak: dict[Sounds, tuple[bool, ...]] = {}
         self._read(names)
         self.names = frozenset(self.said)
         self._read(cmudict)
@@ -130,8 +138,21 @@ class Lexicon:
             word, *said = line.split("#")[0].split() or [""]
             word = re.sub(r"\(\d+\)$", "", word)
             entry = tuple(re.sub(r"\d", "", sound) for sound in said)
+            if entry and any(sound[-1].isdigit() for sound in said):
+                self._weak.setdefault(entry, tuple(sound.endswith("0") for sound in said))
             if word and entry and word not in own and entry not in self.said[word]:
                 self.said[word].append(entry)
+
+    def weak(self, word: str, sounds: Sounds) -> list[bool]:
+        """Which sounds of a word are said weakly: all of them in a small word such as
+        "of", else the vowels without stress. A word that is not in CMUdict goes by the
+        longest beginning that is; failing that, only its "uh" is weak."""
+        if word.lower() in SMALL_WORDS:
+            return [True] * len(sounds)
+        for known in range(len(sounds), 1, -1):
+            if sounds[:known] in self._weak:
+                return [*self._weak[sounds[:known]], *[True] * (len(sounds) - known)]
+        return [sound == "AH" for sound in sounds]
 
     def look_up(self, word: str, is_name: bool = False) -> tuple[list[Sounds], str]:
         """The ways to say a word, and how they were found: ``names``, ``cmudict``,

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A throwaway demo for ADR-0071, outside the workspace: `../README.md` tells how to run it.
+[package]
+name = "lipdemo"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[dependencies]
+# The same revision as in frontends/siloxide/Cargo.toml.
+siloxide = { git = "https://github.com/newgamesforold/Siloxide", rev = "a062d0127aaf3d34cc2fe8332d84462a477c658f" }
+cotoroid-siloxide = { path = "../../../frontends/siloxide" }
+cotoroid-formats = { path = "../../../crates/cotoroid-formats" }
+cotoroid-frontend = { path = "../../../crates/cotoroid-frontend" }

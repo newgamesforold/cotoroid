@@ -61,18 +61,56 @@ def _wishes(sounds: list[tuple[str, float, float]]) -> list[tuple[int, list[Key]
 
 
 def make_track(sounds: list[tuple[str, float, float]], length: float) -> list[Key]:
-    """``sounds``: (sound, start, end), with ``sil`` for silence. The first key is at 0
-    and the last at ``length``, which a LIP needs to be played (ADR-0034 amendment 3)."""
-    spoken = [one for one in sounds if one[0] != "sil"]
-    if not spoken:
-        return [(0.0, CLOSED), (length, CLOSED)]
-    begin, end = spoken[0][1], spoken[-1][2]
+    """Every sound that there is room for. ``sounds``: (sound, start, end), with ``sil``
+    for silence. The first key is at 0 and the last at ``length``, which a LIP needs to
+    be played (ADR-0034 amendment 3)."""
+    return _finish(_place(sounds), sounds, length)
+
+
+def _place(sounds: list[tuple[str, float, float]]) -> list[Key]:
     keys: list[Key] = []
     for _, wished in sorted(_wishes(sounds), key=lambda wish: wish[0]):
         if all(abs(time - other) >= APART for time, _ in wished for other, _ in keys):
             keys += wished
         elif all(abs(wished[0][0] - other) >= 0.8 * APART for other, _ in keys):
             keys.append(wished[0])
+    return keys
+
+
+# Made by the tongue behind the teeth: the lips keep the shape of what is around them.
+TONGUE = {"T", "D", "L", "N", "NG", "K", "G", "Y", "TH", "DH"}
+SLIGHT = 0.07  # such a sound, or a weak vowel, is left out when shorter than this
+
+
+def make_calm_track(sounds: list[tuple[str, float, float]], weak: list[bool], length: float) -> list[Key]:
+    """`make_track` without its slightest sounds: short ones of the tongue alone and short
+    weak vowels, which the lips pass over in speech (Edwards et al., JALI, 2016). One
+    between two like shapes stays, or the mouth would stand still. ``weak``: per sound."""
+    kept: list[tuple[str, float, float]] = []
+    for index, (one, is_weak) in enumerate(zip(sounds, weak)):
+        sound, start, end = one
+        is_slight = (sound in TONGUE or (sound in VOWELS and is_weak)) and end - start < SLIGHT
+        before = _last_shape(kept[-1][0]) if kept else None
+        after = _first_shape(sounds[index + 1][0]) if index + 1 < len(sounds) else None
+        if not is_slight or before == after:
+            kept.append(one)
+    return _finish(_place(kept), sounds, length)
+
+
+def _first_shape(sound: str) -> int | None:
+    return GLIDE[sound][0] if sound in GLIDE else SHAPE.get(sound)
+
+
+def _last_shape(sound: str) -> int | None:
+    return GLIDE[sound][1] if sound in GLIDE else SHAPE.get(sound)
+
+
+def _finish(keys: list[Key], sounds: list[tuple[str, float, float]], length: float) -> list[Key]:
+    """Shuts the mouth in the silences and before and after the line."""
+    spoken = [one for one in sounds if one[0] != "sil"]
+    if not spoken:
+        return [(0.0, CLOSED), (length, CLOSED)]
+    begin, end = spoken[0][1], spoken[-1][2]
     for sound, start, stop in sounds:
         if sound == "sil" and stop - start >= PAUSE and begin < start and stop < end:
             keys = [key for key in keys if not start + 0.03 < key[0] < stop - OPEN]

@@ -2,7 +2,7 @@
 
 # Lip tracks from a voice and its words
 
-A prototype for [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md). It finds when each sound of a voiced line is said and turns that into (time, shape) keys, the content of a LIP file. Nothing here is part of the game.
+A prototype for [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md). It finds when each sound of a voiced line is said and turns that into (time, shape) keys, the content of a LIP file. Nothing here is part of the game. [FINDINGS.md](FINDINGS.md) has what was measured, what is next, and how to go on from another PC.
 
 | File | What it does |
 |---|---|
@@ -13,7 +13,10 @@ A prototype for [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md). It find
 | `gamevoice.py` | Reads voices, subtitles and LIPs of an install; writes nothing |
 | `train.py` | Learns the sounds from the voices of installed games |
 | `measure.py` | Measures a game's own LIPs: what shapes mean, how early keys are, what silences show |
-| `make_tracks.py` | Makes tracks for some voices |
+| `make_tracks.py` | Makes tracks for some voices; `--calm` for the version in between |
+| `timing.py` | Measures how long before the voice the mouth moves, from lip closures heard in the sound |
+| `mouth.py` | Measures the 16 mouth poses of a head, and makes 16 of our own |
+| `demo/` | One speaker three times, with one voice and three sets of poses, on the Siloxide engine |
 | `test_lip_tracks.py` | Tests on synthetic data; needs no game |
 
 ## Running it
@@ -24,7 +27,25 @@ It needs [`uv`](https://docs.astral.sh/uv/), an installed game and CMUdict, whic
 uv run tooling/lip-tracks/test_lip_tracks.py
 uv run tooling/lip-tracks/train.py --game <KotOR I> --game <KotOR II> --cmudict <cmudict.dict> --work <folder>
 uv run tooling/lip-tracks/measure.py --game <install> --cmudict <cmudict.dict> --model <folder>/model.npz
-uv run tooling/lip-tracks/make_tracks.py --game <install> --cmudict <cmudict.dict> --model <folder>/model.npz --voices <start of the names> --work <folder>
+uv run tooling/lip-tracks/make_tracks.py --game <install> --cmudict <cmudict.dict> --model <folder>/model.npz --voices <start of the names> [--calm] --work <folder>
+uv run tooling/lip-tracks/timing.py --game <install> --cmudict <cmudict.dict> --model <folder>/model.npz --head <head.glb>
+uv run tooling/lip-tracks/mouth.py --head k1=<p_carthh.glb> --head k2=<p_attonh.glb> --work <folder>
 ```
 
-The trained model, the lines it was trained on and the tracks are made from game content. They go to `--work`, which must be outside the repository, and are never committed (AGENTS.md rule 1). ADR-0071 leaves open whether the model may be.
+A head is a converted model of the asset cache: `<cache>/<profile>/assets/<LATEST>/models/<head>.glb`.
+
+## The demo
+
+It needs `poses.tsv` in the work folder and a `tracks.tsv` for each game: Carth's voices for `k1` and Atton's for `k2`.
+
+```
+uv run tooling/lip-tracks/make_tracks.py --game <KotOR I> ... --calm --voices nm13aacart --work <folder>/k1
+uv run tooling/lip-tracks/make_tracks.py --game <KotOR II> ... --calm --voices 101101atton --work <folder>/k2
+cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- k1 <folder> [config]
+```
+
+The faces show the poses as Cotoroid reads them now, the poses where the artists keyed them, and our own. T switches between our track and the game's, Left and Right move the mouth earlier and later; the other keys are on the screen. It starts with the mouth 50 ms earlier, on both tracks. `LIPCHART=1` shows the sixteen shapes one after another.
+
+The first starts after a change of the engine or the converter may show no faces for some seconds.
+
+The trained model, the lines it was trained on, the tracks and the poses are made from game content. They go to `--work`, which must be outside the repository, and are never committed (AGENTS.md rule 1). ADR-0071 leaves open whether the model may be.

@@ -19,7 +19,7 @@ import numpy as np
 import acoustic
 from acoustic import Aligned, Model
 from lexicon import Lexicon, number, spell
-from track import CLOSED, LEAD, make_track
+from track import CLOSED, LEAD, SHAPE, make_calm_track, make_track
 
 DICTIONARY = """\
 cat K AE1 T
@@ -28,6 +28,7 @@ read R EH1 D
 read(2) R IY1 D
 sun S AH1 N # a comment
 light L AY1 T
+paper P EY1 P ER0
 taris T AA1 R
 h. EY1 CH
 k. K EY1
@@ -63,6 +64,12 @@ class LexiconTest(unittest.TestCase):
 
     def test_a_droids_name_is_said_by_letters_and_a_number(self) -> None:
         self.assertEqual([word for word, _ in self.lexicon.words("HK-47")], ["h.", "k.", "forty", "seven"])
+
+    def test_small_words_and_vowels_without_stress_are_weak(self) -> None:
+        said = self.lexicon.look_up("paper")[0][0]
+        self.assertEqual(self.lexicon.weak("paper", said), [False, False, False, True])
+        self.assertEqual(self.lexicon.weak("papers", (*said, "Z")), [False, False, False, True, True])
+        self.assertEqual(self.lexicon.weak("of", ("AH", "V")), [True, True])
 
     def test_numbers(self) -> None:
         self.assertEqual(number(0), ["zero"])
@@ -132,6 +139,20 @@ class TrackTest(unittest.TestCase):
     def test_a_line_that_starts_at_once_starts_on_its_first_shape(self) -> None:
         track = make_track([("W", 0.0, 0.1), ("IY", 0.1, 0.2), ("sil", 0.2, 0.5)], 0.5)
         self.assertEqual(track[0], (0.0, 5))
+
+    def test_a_calm_track_can_be_played_and_has_fewer_keys(self) -> None:
+        track = make_calm_track(self.SOUNDS, [False] * len(self.SOUNDS), 2.0)
+        times = [time for time, _ in track]
+        self.assertEqual((times[0], times[-1]), (0.0, 2.0))
+        self.assertEqual(times, sorted(set(times)))
+        self.assertLessEqual(len(track), len(make_track(self.SOUNDS, 2.0)))
+
+    def test_a_calm_track_leaves_out_the_tongue_but_never_shut_lips(self) -> None:
+        sounds = [("AA", 0.2, 0.32), ("T", 0.32, 0.37), ("M", 0.37, 0.41), ("AH", 0.41, 0.45), ("P", 0.45, 0.5), ("IY", 0.5, 0.7)]
+        track = make_calm_track(sounds, [False, False, False, True, False, False], 1.0)
+        self.assertNotIn(SHAPE["T"], [shape for _, shape in track])
+        for start in (0.37, 0.45):
+            self.assertIn((round(start - LEAD, 3), CLOSED), track)
 
     def test_a_line_with_no_sound_keeps_the_mouth_shut(self) -> None:
         self.assertEqual(make_track([("sil", 0.0, 1.0)], 1.0), [(0.0, CLOSED), (1.0, CLOSED)])

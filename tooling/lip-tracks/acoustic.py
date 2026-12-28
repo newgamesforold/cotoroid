@@ -155,15 +155,19 @@ class Aligned:
 
     def sounds(self, model: Model) -> list[tuple[str, float, float]]:
         """(sound, start, end) in seconds; silences are among them."""
-        found: list[tuple[str, float, float]] = []
+        return [one[:3] for one in self.sounds_of_words(model)]
+
+    def sounds_of_words(self, model: Model) -> list[tuple[str, float, float, int]]:
+        """As `sounds`, with the index of the word (-1: silence)."""
+        found: list[tuple[str, float, float, int]] = []
         previous = None
         for frame, (step, state, word) in enumerate(zip(self.path, self.state, self.word)):
             # A sound's three states follow each other: the first one's step names the sound.
             own = (int(word), int(step - state % 3) if word >= 0 else int(step))
             if own == previous:
-                found[-1] = (*found[-1][:2], (frame + 1) * FRAME)
+                found[-1] = (*found[-1][:2], (frame + 1) * FRAME, int(word))
             else:
-                found.append((model.sounds[state // 3], frame * FRAME, (frame + 1) * FRAME))
+                found.append((model.sounds[state // 3], frame * FRAME, (frame + 1) * FRAME, int(word)))
             previous = own
         return found
 
