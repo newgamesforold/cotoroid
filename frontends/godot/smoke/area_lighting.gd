@@ -899,8 +899,15 @@ func _run_probes(lighting: Node3D) -> void:
 	probes.setup(func(): return [left, right, off], _camera, lighting, LAYER)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
+	lighting.learn_mesh(floor_mi.mesh)
 	lighting.update(0.3)
 	_check(probes.stats.probes == 3, "a probe for each actor (%d)" % probes.stats.probes)
+	_check(probes.stats.late_reads == 0, "a mesh learnt while loading is not read again in play")
+	lighting.forget_meshes()
+	_check(probes.floor_light(Vector3(0.25, 0.0, 0.5)) != null and probes.stats.late_reads == 1, "a mesh nobody told of is read when it is needed (%d)" % probes.stats.late_reads)
+	probes.floor_light(Vector3(0.75, 0.0, 0.5))
+	_check(probes.stats.late_reads == 1, "and only once")
+	lighting.learn_mesh(QuadMesh.new())
 	var pl := left.get_node("AmbientProbe") as ReflectionProbe
 	var pr := right.get_node("AmbientProbe") as ReflectionProbe
 	var po := off.get_node("AmbientProbe") as ReflectionProbe

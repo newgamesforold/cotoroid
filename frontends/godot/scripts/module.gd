@@ -1530,6 +1530,8 @@ func _add_camera_collision(root: Node3D, layer: int) -> StaticBody3D:
 			_shape_cache[mesh] = shape
 		if shape == null or shape.get_faces().is_empty():
 			continue
+		if layer == CAMERA_LAYER_ROOM:
+			lighting.learn_mesh(mesh)
 		if body == null:
 			body = StaticBody3D.new()
 			body.name = "CameraCollision"
@@ -4272,6 +4274,7 @@ func _follow_module_change(veiled := false, extra_doomed: Array = [], restored :
 	_door_bodies.clear()
 	_door_opened_at.clear()
 	_shape_cache.clear()
+	lighting.forget_meshes()
 	_emitter_roots.clear()
 	_room_loops.clear()
 	_rooms_by_model.clear()

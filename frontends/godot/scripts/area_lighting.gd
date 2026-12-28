@@ -1778,6 +1778,18 @@ func attach_probes(probes: Node) -> void:
 	_probes.apply_mode(is_modern() and _fx_rank() >= 1)
 
 
+## A mesh that the light around the actors is read from, told while its room is built (lightmap_probes.gd `learn`).
+func learn_mesh(mesh: Mesh) -> void:
+	if _probes != null and probes_on:
+		_probes.learn(mesh)
+
+
+## The rooms are about to be replaced.
+func forget_meshes() -> void:
+	if _probes != null:
+		_probes.forget_meshes()
+
+
 # One line for the HUD and the log.
 func text() -> String:
 	return "lighting %s/%s: lit materials %d (baked meshes %d, fog off %d), lights %d (shadow-capable %d; active %d, shadowed %d; skipped: no values %d, baked %d), probes %d, fog %s" % [
