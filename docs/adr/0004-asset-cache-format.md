@@ -523,6 +523,16 @@ The reference engines agree on the source: all three put the table's texture on 
 
 `CONVERTER_VERSION` 32 -> 33: every cache directory changes, so the caches reconvert on next use. Test: `build_cache.rs`, `a_body_that_names_no_texture_is_drawn_with_the_one_its_appearance_row_gives`.
 
+### 45. The tidying after a build is seen, can be cancelled, and reads one file (2026-12-27)
+
+After a build, the superseded cache directories are removed and `prune` releases the store entries no cache refers to (section 29 items 5 and 6). `prune` read the sidecar of every entry, one after another: with 24,244 entries on a machine where the first read of a small file took 23 to 33 ms, that was many minutes in which the build still showed its last texture and did not answer Cancel.
+
+1. **Progress and cancel.** `store::prune_with_progress` and `cache::remove_superseded_with_progress` count through the build's `Progress`, in steps of their own (`Progress::is_tidying`), and stop when it is cancelled. The index is saved by then, so a build cancelled while it tidies has succeeded; the next build goes on with the tidying.
+2. **One summary.** `<cache_root>/store-facts.json` (`cotoroid-store-facts/1`) holds, for each key of both stores, what `prune` compares: the converter version, the source's SHA-256 and, for a texture, the quality and the BC7 preset. All of them are inputs of the key, so what is recorded for a key never goes out of date. `prune` lists the stores, reads the sidecars of the keys it does not know yet, and writes the summary again when it changed (not in a dry run). An entry without a sidecar is still an orphan. The summary is only a shortcut: missing or damaged, it is made again from the sidecars.
+3. **In parallel.** Sidecars are read and files removed on worker threads that end with the work.
+
+A database (SQLite) was considered for item 2 and not taken: one small table, read whole and written whole by one job, needs no new dependency. No cache or store byte changes, so `CONVERTER_VERSION` stays.
+
 ### 12. Never committed
 
 The cache is in the private cache folder, outside the repository tree, and the leak check refuses every path in the private tree. Converted assets are never added to the repository, to docs, to test fixtures or to an agent's context; tests use synthetic models built in code.

@@ -57,15 +57,17 @@
 //!   SHA-256 of the data. Any mismatch discards the entry (counted) and the
 //!   caller re-encodes; a damaged entry is never served.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::AssetError;
 use crate::cache::Index;
+use crate::convert::{Progress, STEP_CHECK_STORES, STEP_REMOVE_OLD};
 use crate::dds::StoredFormat;
 use crate::sha256_hex;
 use crate::texture::{ColourSpace, TextureKind, TextureOutput};
@@ -483,6 +485,160 @@ struct IndexHeader {
     converter_version: u32,
 }
 
+/// What `prune` needs to know of one store entry. Every field is an input of
+/// the entry's key, so what is recorded for a key never goes out of date.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct EntryFacts {
+    converter_version: u32,
+    source_sha256: String,
+    /// Textures only.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    quality: String,
+    /// Textures only.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    bc7_large: String,
+}
+
+type FactsByKey = BTreeMap<String, EntryFacts>;
+
+const FACTS_FORMAT: &str = "cotoroid-store-facts/1";
+
+/// `<cache_root>/store-facts.json`: the facts of the store entries seen by
+/// earlier prunes, so that a prune reads one file instead of one sidecar per
+/// entry (ADR-0004 section 45). Only a shortcut: an entry it lacks is read from
+/// its sidecar, and a missing or damaged file costs one slow prune.
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct StoreFacts {
+    format: String,
+    textures: FactsByKey,
+    models: FactsByKey,
+}
+
+impl StoreFacts {
+    fn path(cache_root: &Path) -> PathBuf {
+        cache_root.join("store-facts.json")
+    }
+
+    fn load(cache_root: &Path) -> Self {
+        std::fs::read(Self::path(cache_root))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
+            .filter(|f| f.format == FACTS_FORMAT)
+            .unwrap_or_default()
+    }
+
+    /// Best effort: without it the next prune reads the sidecars again.
+    fn save(&self, cache_root: &Path) {
+        if let Ok(json) = serde_json::to_vec(self) {
+            let _ = write_unique(&Self::path(cache_root), &json);
+        }
+    }
+}
+
+/// One entry of a store directory: its files, which share the key as stem.
+struct StoreEntry {
+    key: String,
+    sidecar: Option<PathBuf>,
+    files: Vec<PathBuf>,
+    bytes: u64,
+}
+
+/// Lists the entries of the store directory `root` (`<bucket>/<key>.<ext>`
+/// files), sorted by key.
+fn list_store(root: &Path) -> Vec<StoreEntry> {
+    let Ok(buckets) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let buckets: Vec<PathBuf> = buckets
+        .filter_map(Result::ok)
+        .map(|b| b.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    let mut entries: Vec<StoreEntry> = buckets
+        .par_iter()
+        .flat_map_iter(|bucket| {
+            let mut by_key: BTreeMap<String, StoreEntry> = BTreeMap::new();
+            for f in std::fs::read_dir(bucket)
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+            {
+                let name = f.file_name().to_string_lossy().into_owned();
+                let key = name.split('.').next().unwrap_or("").to_owned();
+                let entry = by_key.entry(key.clone()).or_insert_with(|| StoreEntry {
+                    key: key.clone(),
+                    sidecar: None,
+                    files: Vec::new(),
+                    bytes: 0,
+                });
+                if name.strip_prefix(&key) == Some(".json") {
+                    entry.sidecar = Some(f.path());
+                }
+                entry.bytes += f.metadata().map_or(0, |m| m.len());
+                entry.files.push(f.path());
+            }
+            by_key.into_values()
+        })
+        .collect();
+    entries.sort_by(|a, b| a.key.cmp(&b.key));
+    entries
+}
+
+/// The facts of each of `entries`, in order: from `known`, else from the
+/// sidecar through `read`. `None` for an entry without a usable sidecar, and
+/// for one not reached before `progress` was cancelled.
+fn facts_of(
+    entries: &[StoreEntry],
+    known: &FactsByKey,
+    read: impl Fn(&str, &[u8]) -> Option<EntryFacts> + Sync,
+    progress: &Progress,
+) -> Vec<Option<EntryFacts>> {
+    entries
+        .par_iter()
+        .map(|e| {
+            if progress.is_cancelled() {
+                return None;
+            }
+            let facts = e.sidecar.as_ref().and_then(|side| {
+                known
+                    .get(&e.key)
+                    .cloned()
+                    .or_else(|| read(&e.key, &std::fs::read(side).ok()?))
+            });
+            progress.tick();
+            facts
+        })
+        .collect()
+}
+
+fn texture_facts(key: &str, sidecar: &[u8]) -> Option<EntryFacts> {
+    let s: Sidecar = serde_json::from_slice(sidecar).ok()?;
+    (s.key == key).then_some(EntryFacts {
+        converter_version: s.converter_version,
+        source_sha256: s.source_sha256,
+        quality: s.quality,
+        bc7_large: s.bc7_large,
+    })
+}
+
+fn model_facts(key: &str, sidecar: &[u8]) -> Option<EntryFacts> {
+    let s: crate::model_store::ModelSidecar = serde_json::from_slice(sidecar).ok()?;
+    (s.key == key).then_some(EntryFacts {
+        converter_version: s.converter_version,
+        source_sha256: s.source_sha256,
+        quality: String::new(),
+        bc7_large: String::new(),
+    })
+}
+
+fn by_key(entries: &[StoreEntry], facts: &[Option<EntryFacts>]) -> FactsByKey {
+    entries
+        .iter()
+        .zip(facts)
+        .filter_map(|(e, f)| Some((e.key.clone(), f.clone()?)))
+        .collect()
+}
+
 /// What one store directory held, sorted by the caller's keep rule.
 #[derive(Default)]
 struct Scan {
@@ -490,46 +646,28 @@ struct Scan {
     kept_bytes: u64,
     orphans: usize,
     orphan_bytes: u64,
-    doomed: Vec<(PathBuf, u64)>,
+    doomed: Vec<PathBuf>,
 }
 
-/// Scans the store directory `root` (`<bucket>/<key>.<ext>` files). `keep`
-/// gets the key and the bytes of its sidecar (`None` when unreadable) and
-/// decides whether the entry is still referenced.
-fn scan_store(root: &Path, keep: impl Fn(&str, Option<Vec<u8>>) -> bool) -> Scan {
-    let mut scan = Scan::default();
-    let Ok(buckets) = std::fs::read_dir(root) else {
-        return scan;
-    };
-    for b in buckets.filter_map(Result::ok) {
-        if !b.path().is_dir() {
-            continue;
-        }
-        let Ok(files) = std::fs::read_dir(b.path()) else {
-            continue;
-        };
-        let mut by_key: std::collections::BTreeMap<String, Vec<(PathBuf, u64)>> =
-            std::collections::BTreeMap::new();
-        for f in files.filter_map(Result::ok) {
-            let name = f.file_name().to_string_lossy().into_owned();
-            let stem = name.split('.').next().unwrap_or("").to_owned();
-            let len = f.metadata().map_or(0, |m| m.len());
-            by_key.entry(stem).or_default().push((f.path(), len));
-        }
-        for (key, files) in by_key {
-            let side = std::fs::read(b.path().join(format!("{key}.json"))).ok();
-            let total: u64 = files.iter().map(|f| f.1).sum();
-            if keep(&key, side) {
+impl Scan {
+    fn sort(
+        entries: Vec<StoreEntry>,
+        facts: &[Option<EntryFacts>],
+        keep: impl Fn(&EntryFacts) -> bool,
+    ) -> Self {
+        let mut scan = Self::default();
+        for (e, f) in entries.into_iter().zip(facts) {
+            if f.as_ref().is_some_and(&keep) {
                 scan.kept += 1;
-                scan.kept_bytes += total;
+                scan.kept_bytes += e.bytes;
             } else {
                 scan.orphans += 1;
-                scan.orphan_bytes += total;
-                scan.doomed.extend(files);
+                scan.orphan_bytes += e.bytes;
+                scan.doomed.extend(e.files);
             }
         }
+        scan
     }
-    scan
 }
 
 /// Removes (with `apply`) the store entries that no cache index under
@@ -550,10 +688,38 @@ fn scan_store(root: &Path, keep: impl Fn(&str, Option<Vec<u8>>) -> bool) -> Scan
 /// If an index cannot be read even so, nothing is removed: its references are
 /// unknown.
 ///
+/// What the sidecars say is remembered in `<cache_root>/store-facts.json`
+/// (written with `apply` only), so the next prune reads only new entries.
+///
 /// # Errors
 ///
-/// I/O errors reading the store.
+/// I/O errors removing an entry.
 pub fn prune(cache_root: &Path, apply: bool) -> Result<PruneReport, AssetError> {
+    prune_with_progress(cache_root, apply, &Progress::new())
+}
+
+/// As [`prune`], reporting through `progress` and stopping early when it is
+/// cancelled. Runs on worker threads of its own, which have all ended when it
+/// returns.
+///
+/// # Errors
+///
+/// As [`prune`]; [`AssetError::Cancelled`] after [`Progress::cancel`]. The
+/// stores are sound then, and the next prune goes on from there.
+pub fn prune_with_progress(
+    cache_root: &Path,
+    apply: bool,
+    progress: &Progress,
+) -> Result<PruneReport, AssetError> {
+    crate::workers::on_own_workers(|| prune_on_workers(cache_root, apply, progress))?
+}
+
+fn prune_on_workers(
+    cache_root: &Path,
+    apply: bool,
+    progress: &Progress,
+) -> Result<PruneReport, AssetError> {
+    progress.begin_step(STEP_CHECK_STORES, 0);
     let mut report = PruneReport::default();
     let mut refs: BTreeSet<(u32, String, String, String)> = BTreeSet::new();
     let mut model_refs: BTreeSet<(u32, String)> = BTreeSet::new();
@@ -609,28 +775,47 @@ pub fn prune(cache_root: &Path, apply: bool) -> Result<PruneReport, AssetError> 
             }
         }
     }
-    let store = TextureStore::new(cache_root);
-    let tex = scan_store(store.root(), |key, side| {
-        side.and_then(|b| serde_json::from_slice::<Sidecar>(&b).ok())
-            .is_some_and(|s| {
-                s.key == key
-                    && (protected_versions.contains(&s.converter_version)
-                        || refs.contains(&(
-                            s.converter_version,
-                            s.quality,
-                            s.source_sha256,
-                            s.bc7_large,
-                        )))
-            })
+    let textures = list_store(TextureStore::new(cache_root).root());
+    let models = list_store(crate::model_store::ModelStore::new(cache_root).root());
+    progress.begin_step(STEP_CHECK_STORES, textures.len() + models.len());
+    let known = StoreFacts::load(cache_root);
+    let texture_facts = facts_of(&textures, &known.textures, texture_facts, progress);
+    let model_facts = facts_of(&models, &known.models, model_facts, progress);
+    let cancelled = progress.is_cancelled();
+    if apply {
+        let mut seen = StoreFacts {
+            format: FACTS_FORMAT.to_owned(),
+            textures: by_key(&textures, &texture_facts),
+            models: by_key(&models, &model_facts),
+        };
+        if cancelled {
+            // Not every entry was reached: what was known stays known.
+            for (k, f) in &known.textures {
+                seen.textures.entry(k.clone()).or_insert_with(|| f.clone());
+            }
+            for (k, f) in &known.models {
+                seen.models.entry(k.clone()).or_insert_with(|| f.clone());
+            }
+        }
+        if (&seen.textures, &seen.models) != (&known.textures, &known.models) {
+            seen.save(cache_root);
+        }
+    }
+    if cancelled {
+        return Err(AssetError::Cancelled);
+    }
+    let tex = Scan::sort(textures, &texture_facts, |f| {
+        protected_versions.contains(&f.converter_version)
+            || refs.contains(&(
+                f.converter_version,
+                f.quality.clone(),
+                f.source_sha256.clone(),
+                f.bc7_large.clone(),
+            ))
     });
-    let models = crate::model_store::ModelStore::new(cache_root);
-    let mdl = scan_store(models.root(), |key, side| {
-        side.and_then(|b| serde_json::from_slice::<crate::model_store::ModelSidecar>(&b).ok())
-            .is_some_and(|s| {
-                s.key == key
-                    && (protected_versions.contains(&s.converter_version)
-                        || model_refs.contains(&(s.converter_version, s.source_sha256)))
-            })
+    let mdl = Scan::sort(models, &model_facts, |f| {
+        protected_versions.contains(&f.converter_version)
+            || model_refs.contains(&(f.converter_version, f.source_sha256.clone()))
     });
     report.kept = tex.kept;
     report.kept_bytes = tex.kept_bytes;
@@ -641,9 +826,18 @@ pub fn prune(cache_root: &Path, apply: bool) -> Result<PruneReport, AssetError> 
     report.model_orphans = mdl.orphans;
     report.model_orphan_bytes = mdl.orphan_bytes;
     if apply && report.unreadable_indexes == 0 {
-        for (p, _) in tex.doomed.into_iter().chain(mdl.doomed) {
-            std::fs::remove_file(&p).map_err(|e| AssetError::io("remove", &p, &e))?;
+        let doomed: Vec<PathBuf> = tex.doomed.into_iter().chain(mdl.doomed).collect();
+        if !doomed.is_empty() {
+            progress.begin_step(STEP_REMOVE_OLD, doomed.len());
         }
+        doomed.par_iter().try_for_each(|p| {
+            if progress.is_cancelled() {
+                return Err(AssetError::Cancelled);
+            }
+            std::fs::remove_file(p).map_err(|e| AssetError::io("remove", p, &e))?;
+            progress.tick();
+            Ok(())
+        })?;
         report.applied = true;
     }
     Ok(report)

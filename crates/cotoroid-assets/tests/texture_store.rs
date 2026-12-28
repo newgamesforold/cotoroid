@@ -9,9 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use cotoroid_assets::convert::{BuildRequest, BuildSummary, Converter};
+use cotoroid_assets::AssetError;
+use cotoroid_assets::convert::{BuildRequest, BuildSummary, Converter, Progress};
 use cotoroid_assets::fixture::{test_image, tga_bytes};
-use cotoroid_assets::store::{TextureStore, prune};
+use cotoroid_assets::store::{TextureStore, prune, prune_with_progress};
 use cotoroid_formats::mdl::synthetic::{SynKind, SynMesh, SynNode, SyntheticModel};
 use cotoroid_resources::{
     ContentProfile, MemoryProvider, ProfileId, ProviderKind, ResourceKey, ResourceManager,
@@ -294,6 +295,58 @@ fn concurrent_builds_sharing_a_store_both_succeed() {
         6,
         "a data file and a sidecar per texture"
     );
+}
+
+#[test]
+fn prune_reads_the_sidecar_of_an_entry_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("c");
+    build(&root, &install(dir.path(), "a"), false, true);
+    let facts = root.join("store-facts.json");
+    assert_eq!(prune(&root, false).unwrap().kept, 3);
+    assert!(!facts.exists(), "a dry run writes nothing");
+    let progress = Progress::new();
+    let first = prune_with_progress(&root, true, &progress).unwrap();
+    assert_eq!((first.kept, first.orphans), (3, 0));
+    assert_eq!(progress.total(), first.kept + first.model_kept);
+    assert_eq!(progress.done(), progress.total(), "every entry was counted");
+    assert!(progress.is_tidying());
+
+    // A sidecar that can no longer be read shows whether it is looked at.
+    let sidecar = tree(&root.join("textures"))
+        .into_keys()
+        .find(|p| p.ends_with(".json"))
+        .unwrap();
+    std::fs::write(root.join("textures").join(sidecar), b"{ no").unwrap();
+    assert_eq!(prune(&root, false).unwrap().orphans, 0, "not read again");
+
+    // The summary is only a shortcut: damaged, the sidecars decide again.
+    std::fs::write(&facts, b"{ no").unwrap();
+    assert_eq!(prune(&root, true).unwrap().orphans, 1);
+    assert_eq!(
+        prune(&root, true).unwrap().kept,
+        2,
+        "and it was written anew"
+    );
+}
+
+#[test]
+fn a_cancelled_prune_removes_nothing_and_keeps_what_was_learned() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("c");
+    let built = build(&root, &install(dir.path(), "a"), false, true);
+    prune(&root, true).unwrap();
+    let facts = std::fs::read(root.join("store-facts.json")).unwrap();
+    // Every entry is an orphan now.
+    std::fs::remove_dir_all(&built.dir).unwrap();
+    let progress = Progress::new();
+    progress.cancel();
+    let ended = prune_with_progress(&root, true, &progress);
+    assert!(matches!(ended, Err(AssetError::Cancelled)), "{ended:?}");
+    assert_eq!(store_files(&root), 6);
+    assert_eq!(std::fs::read(root.join("store-facts.json")).unwrap(), facts);
+    assert_eq!(prune(&root, true).unwrap().orphans, 3);
+    assert_eq!(store_files(&root), 0);
 }
 
 #[test]
