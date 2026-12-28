@@ -92,13 +92,34 @@ Next to the Godot frontend, measured on 28 December 2026 with the engine as it i
 | `tar_m02ab` | 20.4 ms | 24.6 ms | 23.4 ms | 32.2 ms |
 | `manm26ac` | 25.7 ms | 29.2 ms | 29.5 ms | 37.0 ms |
 
-Other presets, sizes and graphics cards, and KotOR II, have not been compared.
+Other presets, sizes and graphics cards, and KotOR II, have not been compared. [What is left to do for the speed](#what-is-left-to-do-for-the-speed) has the rest.
 
 The program also opens its window there, runs steadily and closes by itself. What the window showed was not captured, only what is drawn without one.
 
 This found eleven errors in this frontend and one in the shared character creation, which no synthetic module had shown. The worst: nobody could walk, pause or open a page while anyone said a line in passing; and the program ended when someone with a lightsaber disappeared. All are mended, and those that a synthetic module can show have a test.
 
 Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, other graphics cards, Linux with a real installation, original saves of KotOR II, and patching an installation.
+
+### What is left to do for the speed
+
+As of 28 December 2026. All numbers are from the comparison above: one computer with an integrated Intel graphics card, which is what limits both frontends there.
+
+| What | What is known | Next step |
+|---|---|---|
+| The first loading after a change to the engine or its shaders is slow | up to 35 s in place of 2 to 4 s. The second time is as fast as ever. The graphics driver writes many files with compiled shaders meanwhile, so that is the likely cause. An update of the program would do the same to a player | measure how much of it is compiling, and whether the file for it (`pipeline_cache` in `src/lib.rs`) helps at the first start. Then compile ahead, say so on the loading screen, or need fewer shaders |
+| The tests here fail at the first run after such a change | dozens end with `NotTrue("the area")` or `NotTrue("the game")`, the limit of 20 s for loading. All 361 pass at the second run | goes away with the row above; until then, run them twice before believing them |
+| Depth, still 5 ms of the graphics card in each area | with several samples per pixel. Siloxide 0.4.3 takes it from the samples only as often as something reads it, so what is left is mostly the drawing itself | see what ambient occlusion needs of it: without that and what it needs, a frame took 9 ms less |
+| Solid surfaces in `manm26ac` | 9.5 ms, against about 6 ms in the other two. Before 0.4.3 the materials of this frontend (`area/materials.rs`) were 4.4 ms of a frame there, and nearly nothing in `danm13` | measure again with `--bench-without`, then look at what the water and the shiny surfaces do for each pixel |
+| Characters on the processor | `area: actors` is 2.7 to 3.6 ms, most of the area's own work; the rules of the game are under 1 ms | matters where the graphics card is faster, or the picture smaller |
+| Not compared | KotOR II, the other presets and sizes, other graphics cards, Linux | `tooling/frontend-bench.py` does it |
+
+Found in Siloxide on the way, and open there:
+
+- Two of its tests fail on that graphics card, before 0.4.3 as well: `a_coarse_light_map_is_read_without_corners` (`siloxide-render`, `tests/looks.rs`) and `a_room_from_an_old_game_does_not_flicker` (`siloxide`, `tests/flat.rs`). Nobody has looked for the reason. The second is about flat meshes that this port uses.
+- The tests of `siloxide-gpu` crashed seven times within half an hour, also without the changes of 0.4.3, and not once in more than 50 runs since. There is no trace of where. It may be the driver, while several devices start and stop at once.
+- 0.4.3 was not tried on Linux or with the Vulkan validation layer before its release. The result of its automatic checks was not looked at.
+
+In the Godot frontend, `godot_headless_synthetic_terminal_panel` failed once while the computer was busy: it waits 8 s at most for a conversation to end. If it does so again, give it longer.
 
 ## 2. Work for Siloxide
 
@@ -186,4 +207,5 @@ Both are warnings now, so the port has no less code for them. All tests that pla
 
 1. By hand: the sound, a gamepad, a captured mouse, and an hour of play in a window. A program cannot judge these.
 2. The open points of [the trial](#tried-with-the-real-games), and longer recordings of KotOR II.
-3. Packaging, then the updater, so that others can try it.
+3. The slow first loading, and the rest of [what is left for the speed](#what-is-left-to-do-for-the-speed).
+4. Packaging, then the updater, so that others can try it.
