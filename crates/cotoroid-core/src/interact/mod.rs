@@ -522,9 +522,22 @@ pub(crate) enum ApproachStep {
     Unreachable,
 }
 
+/// What a walk is for, where that says whether placeables shut the walker in
+/// (ADR-0015 amendment 38).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Errand {
+    /// What it leads to, which itself shuts nobody in (`None` for a place on
+    /// the ground).
+    pub(crate) target: Option<EntityId>,
+    /// The range of an act that reaches through bars, millimetres.
+    pub(crate) reach: Option<i64>,
+}
+
 /// Where an approach goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ApproachGoal {
+    /// What the act is done to (`None` for a place on the ground).
+    pub(crate) target: Option<EntityId>,
     /// The target's position.
     pub(crate) there: Position,
     /// The act's range (ground distance, millimetres).
@@ -1153,6 +1166,7 @@ impl World {
             return;
         }
         let goal = ApproachGoal {
+            target: Some(target),
             there,
             range: reach,
             stop: SteerStopReason::Interaction,
@@ -1256,7 +1270,12 @@ impl World {
         };
         // A target on walkable ground the actor cannot walk to: go to the
         // reachable point nearest to it (a talk across a counter).
-        let point = if goal.reach_across && self.plan_move(actor, point).is_err() {
+        // Bars do not keep a hand or a voice in (ADR-0015 amendment 38).
+        let errand = Some(Errand {
+            target: goal.target,
+            reach: goal.reach_across.then_some(goal.range),
+        });
+        let point = if goal.reach_across && self.plan_move_for(actor, point, errand).is_err() {
             self.walkmesh()
                 .and_then(|mesh| {
                     approach::nearest_reachable_point(mesh, to_mm3(here), to_mm3(there))
@@ -1273,7 +1292,7 @@ impl World {
             && goal.chase
             && *approach == Some(point)
             && *plans < MAX_APPROACH_PLANS
-            && let Ok(planned) = self.plan_move_party(actor, point)
+            && let Ok(planned) = self.plan_move_party_for(actor, point, errand)
             && !self.path_meets_shut_door(actor, here, &planned.corners, there)
         {
             *plans = MAX_APPROACH_PLANS;
@@ -1293,7 +1312,7 @@ impl World {
         {
             return ApproachStep::Unreachable;
         }
-        let Ok(planned) = self.plan_move_party(actor, point) else {
+        let Ok(planned) = self.plan_move_party_for(actor, point, errand) else {
             return ApproachStep::Unreachable;
         };
         // An attack or a power does not walk up to a shut door that stands
@@ -1334,7 +1353,11 @@ impl World {
         let Some(point) = point.filter(|p| !within(*p, old, slack)) else {
             return;
         };
-        if let Ok(planned) = self.plan_move_party(actor, point) {
+        let errand = Some(Errand {
+            target: goal.target,
+            reach: goal.reach_across.then_some(goal.range),
+        });
+        if let Ok(planned) = self.plan_move_party_for(actor, point, errand) {
             let goal_now = planned.goal;
             self.begin_move(actor, planned, MoveCause::Action(id), goal.stop);
             // A walk that creatures hold is still held: the target's shuffling

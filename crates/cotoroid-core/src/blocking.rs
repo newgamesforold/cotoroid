@@ -2321,11 +2321,24 @@ impl World {
     /// ([`Self::past_bodies_mm`]).
     #[must_use]
     pub fn in_reach_of(&self, actor: EntityId, target: EntityId, range: i64) -> bool {
-        let (Some(a), Some(t)) = (self.entities.get(&actor), self.entities.get(&target)) else {
+        self.entities
+            .get(&actor)
+            .is_some_and(|a| self.in_reach_from(a.position, actor, target, range))
+    }
+
+    /// [`World::in_reach_of`] for an `actor` that stood at `here`.
+    pub(crate) fn in_reach_from(
+        &self,
+        here: Position,
+        actor: EntityId,
+        target: EntityId,
+        range: i64,
+    ) -> bool {
+        let Some(t) = self.entities.get(&target) else {
             return false;
         };
         let range = self.past_bodies_mm(actor, target, range);
-        if crate::interact::within(a.position, t.position, range) {
+        if crate::interact::within(here, t.position, range) {
             return true;
         }
         let room = self.walking_room_of(actor);
@@ -2333,8 +2346,8 @@ impl World {
             return false;
         }
         let side = room + SIDE_REACH_MM;
-        let at = [a.position.x_mm, a.position.y_mm];
-        crate::interact::within(a.position, t.position, range.saturating_add(2 * side))
+        let at = [here.x_mm, here.y_mm];
+        crate::interact::within(here, t.position, range.saturating_add(2 * side))
             && self.blocking.index.as_deref().is_some_and(|index| {
                 let there = [t.position.x_mm, t.position.y_mm];
                 index.footprints().iter().any(|f| {

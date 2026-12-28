@@ -1238,6 +1238,7 @@ impl World {
             return;
         };
         let goal = ApproachGoal {
+            target: a.target.object(),
             there,
             range,
             stop: SteerStopReason::Cast,

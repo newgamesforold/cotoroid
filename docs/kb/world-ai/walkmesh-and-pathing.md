@@ -4,7 +4,7 @@
 
 Area: world and AI
 Games: KotOR I partial (walkmesh data Confirmed; spacing, doors, speeds and turning Provisional), KotOR II partial (spacing and doors Provisional; rate rules, phase rule and turn step Provisional; tilt, full turns and steady speeds not checked)
-Last reviewed: 2026-12-27
+Last reviewed: 2026-12-28
 
 A walking creature stays on walkable floor, keeps clear of walls and other bodies, and moves at a rate while its facing turns. This page covers how the original games use the walkmesh while running, how a route is planned round walls, creatures and closed doors, and what is known about speeds and turning. The walkmesh file layout is in [../formats-saves/models.md](../formats-saves/models.md).
 
@@ -249,6 +249,7 @@ Not checked on KotOR II: the tilt blend, a full-turn time, steady speeds, run to
 - A creature walks and runs at the rates of its movement-rate row (rounded to whole millimetres a tick), with a short start-up ramp that is Cotoroid's own; constants stand in only when the content is missing. The simulation turns a steered body at a fixed rate and a facing command at once; the drawn body turns by the step formula above and plays a turning clip while more than 15 degrees remain: [specs/movement.md](../../../specs/movement.md) sections 3 and 6, [specs/presentation.md](../../../specs/presentation.md) rules A2, A5, A9 to A11, [ADR-0015](../../adr/0015-locomotion-and-steering.md) amendment 6.
 - Wall distance, creature spacing, pushes and the room-link repairs are Cotoroid's own rules over the observed distances: [ADR-0015](../../adr/0015-locomotion-and-steering.md) amendments 24, 26, 32, 33 and [ADR-0010](../../adr/0010-module-world-protocol.md) amendments 6 to 9.
 - A step that ends head-on toward the inside of a placeable or closed-door side, at least the radius from the side's ends, is not blocked by its distance to the plane (only by touching); alongside a side, or near its end, the radius holds. In KotOR I the range of using a placeable is the body's personal space plus 0.75 m; Cotoroid leaves out the tighter 0.1 m at a safe use point described above. For KotOR II it keeps a fixed 1.5 m (KotOR II not checked): [ADR-0015](../../adr/0015-locomotion-and-steering.md) amendment 34.
+- (Both games, Provisional) A creature that placeables shut in a small space, alone or together with walls, so that not even its middle gets out, does not set off to a place outside, as the body in the slot above (KotOR I) did not; KotOR II is not checked. The cut to the furthest reachable spot, which the planner section describes for failures at anything but a floor edge, would bring it up to its own room before the bars instead, or nearer straight before a wide side; which of the two holds for a cage is open. It still steps nearer to talk or to use something in reach through the bars, or to break or open the bars themselves, and a companion in the party still goes up to them: [ADR-0015](../../adr/0015-locomotion-and-steering.md) amendment 38.
 - KotOR II: the free-spot search of a jump or a made creature steps outward by the creature's personal space (never under 0.5 m, ours); KotOR I steps 1.0 m ([ADR-0015](../../adr/0015-locomotion-and-steering.md) amendment 35).
 - (Both games, Provisional) A following party member opens a closed door it walks into only with Intelligence 7 or more; below that the door stays shut for it. A bash on contact, which the original tries for a follower of Intelligence 5 or more, is not built, and Cotoroid plans round every closed door, so the original's exception for connection-graph links is moot ([ADR-0015](../../adr/0015-locomotion-and-steering.md) amendment 36).
 - A door destroyed by bashing keeps its lock; one that leads somewhere stays open and cannot be closed or locked again, one that leads nowhere is removed: [ADR-0030](../../adr/0030-player-actions.md) amendment 28.
@@ -265,6 +266,7 @@ Not checked on KotOR II: the tilt blend, a full-turn time, steady speeds, run to
 - (KotOR I) What are the steady walk and run speeds in metres and seconds, and how do speed effects meet the clamp?
 - (KotOR I) What turn time and clip apply, and does movement follow the turning facing?
 - (KotOR I) How is a creature off the walkmesh treated?
+- (KotOR I) Does a creature that placeables shut in on all sides set off at all when it is sent somewhere outside, and how near to them does it come?
 - (KotOR II) Is the kept distance observed in play?
 - (KotOR II) Do the reference speeds, the tilt blend and the full-turn times match KotOR I, and which modifiers do the two extra speed rules name?
 - (KotOR II) Does a bumped creature move only to a safe-searched point?
