@@ -58,6 +58,10 @@ pub fn is_light_mapped(material: &ModelMaterial) -> bool {
         && (material.occlusion_texture.is_some() || notes.lightmap_missing)
 }
 
+/// While this is a resource, every surface has the engine's standard material, to compare what each costs.
+#[derive(Debug)]
+pub struct PlainMaterials;
+
 /// What a surface is made of beside the pictures that its model names.
 #[derive(Debug, Clone, Default)]
 pub struct Extra {
@@ -85,7 +89,8 @@ pub fn make(
     let has_picture = material.base_color_texture.is_some();
     let ready = Ready::bring(tree, extra)?;
     let mut made = None;
-    if is_light_mapped(material) || has_picture && extra.features.any() {
+    let is_own = is_light_mapped(material) || has_picture && extra.features.any();
+    if is_own && tree.resource::<PlainMaterials>().is_none() {
         match surface(material, textures, &extra.features, &ready, fogged) {
             Ok(own) => made = Some(own),
             Err(error) => log::warn!(

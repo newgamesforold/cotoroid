@@ -64,6 +64,9 @@ pub struct Options {
     /// The graphics preset to measure, such as `High`. It stays in the settings afterwards.
     #[arg(long, requires = "bench_out")]
     pub bench_preset: Option<String>,
+    /// Leave these out of the picture, to see what each costs.
+    #[arg(long, value_delimiter = ',', value_parser = crate::bench::PARTS, requires = "bench_out")]
+    pub bench_without: Vec<String>,
     /// How many seconds the area is shown before the measurement.
     #[arg(long, default_value_t = 4.0)]
     pub bench_warm: f32,

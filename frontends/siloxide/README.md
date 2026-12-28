@@ -67,5 +67,6 @@ display, and compares the frames, the graphics card, the processor and the loadi
 else than they were asked for. `summary.md` in the folder also says where the time went. The settings of the player are not
 touched. The beginning of [the script](../../tooling/frontend-bench.py) has the rest.
 
-What it runs here is `cotoroid --bench-out <file>` (`src/bench.rs`). In a profile, the parts of the area's own work are called
+What it runs here is `cotoroid --bench-out <file>` (`src/bench.rs`). With `--bench-without ssao,msaa` and the like, that leaves parts out
+of the picture, to see what each costs. In a profile, the parts of the area's own work are called
 `area: rules`, which is the core, `area: actors` and so on.

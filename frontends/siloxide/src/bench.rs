@@ -18,8 +18,10 @@ use siloxide::gpu::{Gpu, PresentMode};
 use siloxide::prelude::*;
 use siloxide::profile::{self, Frame};
 use siloxide::settings::SettingsTree;
+use siloxide::world::LampLimits;
 
 use crate::area::View;
+use crate::area::materials::PlainMaterials;
 use crate::menu::title::Title;
 use crate::options::Options;
 use crate::play::Play;
@@ -30,6 +32,19 @@ const WAITS: [&str; 3] = [
     "wait for the GPU",
     "wait for the display",
     "wait for the frame limit",
+];
+/// What a measurement can leave out.
+pub const PARTS: [&str; 10] = [
+    "ssao",
+    "glow",
+    "msaa",
+    "depth-first",
+    "shadows",
+    "lamps",
+    "surfaces",
+    "grass",
+    "sprites",
+    "own-materials",
 ];
 /// The first frames of a measurement still have what came before it.
 const LEFT_OUT: usize = 2;
@@ -44,6 +59,13 @@ pub fn spawn(tree: &mut Tree, options: &Options) -> Result<(), BoxError> {
     {
         return Err(format!("there is no preset “{preset}”").into());
     }
+    if options
+        .bench_without
+        .iter()
+        .any(|part| part == "own-materials")
+    {
+        tree.insert_resource(PlainMaterials);
+    }
     let root = tree.root();
     let node = tree.spawn(root, "bench");
     tree.attach(
@@ -52,6 +74,7 @@ pub fn spawn(tree: &mut Tree, options: &Options) -> Result<(), BoxError> {
             out,
             size: options.bench_size,
             preset: options.bench_preset.clone(),
+            without: options.bench_without.clone(),
             warm: options.bench_warm,
             span: options.bench_span,
             patience: options.bench_load_timeout,
@@ -76,6 +99,7 @@ struct Bench {
     /// The window's contents, or `None` for the whole screen.
     size: Option<[u32; 2]>,
     preset: Option<String>,
+    without: Vec<String>,
     warm: f32,
     span: f32,
     patience: f32,
@@ -176,6 +200,9 @@ impl Bench {
     fn load(&self, tree: &mut Tree) -> Stage {
         let load = self.began.elapsed().as_secs_f32();
         if tree.resource::<View>().is_some_and(|view| view.ready) {
+            if let Err(error) = leave_out(tree, &self.without) {
+                return self.fail(tree, &format!("a part cannot be left out: {error}"));
+            }
             return Stage::Warming {
                 since: Instant::now(),
                 load,
@@ -214,6 +241,7 @@ impl Bench {
             "scale": quality.scale,
             "samples": quality.samples,
             "preset": self.preset,
+            "without": self.without,
             "tick": tree.resource::<Play>().map(|play| play.stepper.tick().0),
             "adapter": adapter,
             "load_s": load,
@@ -263,6 +291,47 @@ impl Bench {
         tree.exit();
         Stage::Done
     }
+}
+
+fn leave_out(tree: &mut Tree, parts: &[String]) -> Result<(), BoxError> {
+    let has = |part: &str| parts.iter().any(|own| own == part);
+    if has("surfaces") {
+        tree.renderer()?.set_global("surface_level", 0.0_f32)?;
+    }
+    if has("lamps") {
+        tree.insert_resource(LampLimits {
+            lit: 0,
+            ..LampLimits::default()
+        });
+    }
+    let root = tree.root();
+    for node in tree.descendants(root) {
+        let name = tree.name(node).to_owned();
+        if matches!(&*name, "grass" | "sprites") && has(&name) {
+            tree.set_visible(node, false);
+        }
+        let Some(screen) = tree.get_mut::<Screen3d>(node) else {
+            continue;
+        };
+        if has("ssao") {
+            screen.environment.ssao = None;
+        }
+        if has("glow") {
+            screen.environment.glow = None;
+        }
+        if has("msaa") {
+            screen.quality.samples = 1;
+        }
+        if has("depth-first") {
+            screen.quality.depth_first = false;
+        }
+        if has("shadows") {
+            // The smallest that is of any use: the passes stay, their pixels do not.
+            screen.quality.lamp_shadows = 256;
+            screen.quality.sun_shadows = 256;
+        }
+    }
+    Ok(())
 }
 
 /// What the measured frames say, in milliseconds.
