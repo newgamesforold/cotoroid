@@ -162,6 +162,35 @@ fn things_are_taken_out_of_a_box_and_worn() -> Checked {
 }
 
 #[test]
+fn one_of_two_of_a_kind_is_worn_and_joins_the_other_again() -> Checked {
+    let mut module = items_common::items_module();
+    let mut kinds = items_common::baseitems_table();
+    let stacking = kinds.column_index("stacking").ok_or("no such column")?;
+    kinds.rows[items_common::BLASTER as usize].cells[stacking] = Some("20".to_owned());
+    module.file("baseitems.2da", kinds.to_binary()?);
+    let (_content, mut robot) = robot(&module, None)?;
+    let stepper = &mut play(&mut robot)?.stepper;
+    let leader = stepper.leader_id().ok_or("nobody leads")?;
+    let given = stepper.world.create_item_on("syn_blaster", leader, 2);
+    given.map_err(|error| format!("{error:?}"))?;
+    robot
+        .wait(0.2)?
+        .press("KeyI")?
+        .click("#to the pack")?
+        .click("#pack > SYN_BLASTER")?
+        .click("#Equip")?
+        .expect("Equipped SYN_BLASTER.")?;
+    assert_eq!(worn(&mut robot)?.len(), 1);
+    robot
+        .press("Escape")?
+        .click("#Right hand")?
+        .click("Unequip")?
+        .expect("SYN_BLASTER is back in the pack.")?;
+    assert_eq!(worn(&mut robot)?, []);
+    Ok(())
+}
+
+#[test]
 fn a_store_sells_and_buys() -> Checked {
     let mut module = items_common::items_module();
     for (file, cost) in [
