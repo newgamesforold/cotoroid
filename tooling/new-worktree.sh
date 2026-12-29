@@ -9,8 +9,9 @@
 #    folder is <lab>/worktrees when a lab is configured (tooling/lab-root.sh),
 #    else <checkout>-worktrees beside the main checkout; never inside it, where
 #    the leak check would scan it.
-# 2. Copies the main checkout's third-party build output into the new target/
-#    (tooling/seed-target.py; our own crates are never copied) and Godot's
+# 2. Copies third-party build output into the new target/ and into that of the
+#    Siloxide frontend (tooling/seed-target.py; our own crates are never copied),
+#    from the main checkout or, where it has none, from another worktree. Then Godot's
 #    import folder frontends/godot/.godot, so neither starts from nothing.
 # 3. Starts `cargo nextest run --workspace --no-run` in the background, which
 #    builds our crates, every test binary and the Godot DLL in about three
@@ -80,11 +81,31 @@ fi
 git -C "$main_root" worktree add -q -b "$name" "$path" "$base"
 echo "new-worktree: $path on branch $name from $base"
 
-if [ -d "$main_root/target/debug/.fingerprint" ]; then
+# seed <project folder>: from the main checkout's build of it, or else from the
+# worktree that built it last (the main checkout seldom builds the Siloxide tests).
+# Without a seed the first build only takes longer.
+seed() {
+    local project="$1" from="" root build
+    while IFS= read -r root; do
+        build="$root/$project/target/debug/build"
+        [ "$root" != "$path" ] && [ -d "$build" ] || continue
+        if [ "$root" = "$main_root" ]; then
+            from="$build"
+            break
+        fi
+        if [ -z "$from" ] || [ "$build" -nt "$from" ]; then from="$build"; fi
+    done < <(git -C "$main_root" worktree list --porcelain | sed -n 's/^worktree //p')
+    if [ -z "$from" ]; then
+        echo "new-worktree: no checkout has a build of $project to seed from"
+        return
+    fi
     uv run --quiet "$tools/seed-target.py" \
-        "$main_root/target/debug" "$path/target/debug" "$path"
-else
-    echo "new-worktree: the main checkout has no build to seed from"
+        "${from%/build}" "$path/$project/target/debug" "$path/$project" ||
+        echo "new-worktree: seeding $project FAILED; its first build starts from nothing" >&2
+}
+seed .
+if [ -f "$path/frontends/siloxide/Cargo.toml" ]; then
+    seed frontends/siloxide
 fi
 
 godot_import="frontends/godot/.godot"

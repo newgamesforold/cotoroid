@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Grenades of every kind, and what runs between two people.
 
-mod common;
-mod fx_stage;
-
+use crate::fx_stage::{Stage, effect};
 use cotoroid_protocol::{Position, PresentationChange};
-use fx_stage::{Stage, effect};
 use siloxide::prelude::*;
 
 type Checked = Result<(), BoxError>;

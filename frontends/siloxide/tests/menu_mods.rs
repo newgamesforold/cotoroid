@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The page of the mods and the page about the installed game, with a mod and a game that these tests write.
 
-mod common;
-
 use std::fs;
 
-use common::install::Install;
+use crate::common::install::Install;
 use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::settings;
 use siloxide::app::Request;

@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! How much is shown, by the player's setting, and that nothing holds the game up when it is first needed.
 
-mod common;
-mod fx_stage;
-
+use crate::fx_stage::{Stage, effect, power};
 use cotoroid_protocol::{ActionId, CoreEvent, Position, PresentationChange, Tick};
 use cotoroid_siloxide::area::tiers::{Level, Tiers};
-use fx_stage::{Stage, effect, power};
 use siloxide::prelude::*;
 use siloxide::world::{Particles3d, Trail3d};
 

@@ -27,7 +27,7 @@ use cotoroid_siloxide::area::tiers::{Level, Tiers};
 use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::{Play, PlayConfig};
-use cotoroid_siloxide::{config, start};
+use cotoroid_siloxide::start;
 use siloxide::app::{Context, LogLevel};
 use siloxide::prelude::*;
 use siloxide::testing::{Robot, RobotError};
@@ -93,6 +93,18 @@ impl Loads for Robot {
             title.is_some_and(Title::can_be_used)
         })?;
         Ok(self)
+    }
+}
+
+/// The program's own configuration, with a file of prepared shaders that all tests share, also those of the next run. Without it
+/// each test has every shader made again. A file by another version or driver is ignored and written anew.
+/// `COTOROID_TEST_SHADERS=none` goes without, as at the first start of the game.
+pub fn config() -> Config {
+    let without = std::env::var("COTOROID_TEST_SHADERS").is_ok_and(|kept| kept == "none");
+    let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("shaders.bin");
+    Config {
+        pipeline_cache: (!without).then_some(file),
+        ..cotoroid_siloxide::config()
     }
 }
 

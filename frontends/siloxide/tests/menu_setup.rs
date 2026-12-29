@@ -2,10 +2,8 @@
 //! The first setup, on a computer that the program was just put on: the game is found, its files are converted, and it
 //! can be played. The game is one that these tests write.
 
-mod common;
-
-use common::Loads;
-use common::install::Install;
+use crate::common::Loads;
+use crate::common::install::Install;
 use cotoroid_siloxide::menu::setup;
 use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::options::Options;

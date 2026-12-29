@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What is drawn over the world, used the way a player does.
 
-mod common;
-
-use common::Loads;
+use crate::common;
+use crate::common::Loads;
 use cotoroid_frontend::session_save::{SaveListing, list_saves};
 use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::area::View;
@@ -263,7 +262,7 @@ fn a_game_that_was_loaded_takes_the_place_of_the_other() -> Checked {
     Ok(())
 }
 
-/// Not a check, but a way to look at the pages: `COTOROID_PICTURES=folder cargo test --test screens -- --ignored pictures`.
+/// Not a check, but a way to look at the pages: `COTOROID_PICTURES=folder cargo test --test integration screens::pictures -- --ignored`.
 #[test]
 #[ignore = "it writes files for someone to look at"]
 fn pictures() -> Checked {

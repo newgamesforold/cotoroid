@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What marks the thing under the mouse, bodies that go, and what hangs loose.
 
-mod common;
-mod look_support;
-
+use crate::common;
+use crate::look_support::{add_file, cast, edit, mesh, show_all};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::area::leaving::Leaving;
-use look_support::{add_file, cast, edit, mesh, show_all};
 use serde_json::json;
 use siloxide::asset::Transform;
 use siloxide::prelude::*;

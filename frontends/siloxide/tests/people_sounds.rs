@@ -1,18 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What people are heard to do: steps, blows, cries, and what they say in passing. All sounds are made here.
 
-#[path = "../../../crates/cotoroid-core/tests/combat_common/mod.rs"]
-mod combat_common;
-mod common;
-#[path = "../../../crates/cotoroid-core/tests/dialogue_common/mod.rs"]
-mod dialogue_common;
-#[path = "../../../crates/cotoroid-core/tests/interact_common/mod.rs"]
-mod interact_common;
-mod people_stage;
-#[path = "../../../crates/cotoroid-core/tests/scripts_common/mod.rs"]
-mod scripts_common;
-
-use common::{Content, NO_NAMES};
+use crate::combat_common;
+use crate::common::{Content, NO_NAMES};
+use crate::interact_common;
+use crate::people_stage::{RATE, beep, dress, table, unseen};
+use crate::scripts_common;
+use crate::scripts_common::{E, TestModule, act, call, d, tag};
 use cotoroid_formats::gff::{Gff, Struct, Value};
 use cotoroid_formats::resref::ResRef16;
 use cotoroid_formats::ssf::Ssf;
@@ -20,8 +14,6 @@ use cotoroid_formats::tlk::{Tlk, TlkRecord};
 use cotoroid_protocol::QueueMode;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::sound::{Hush, Spoken, Volumes};
-use people_stage::{RATE, beep, dress, table, unseen};
-use scripts_common::{E, TestModule, act, call, d, tag};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 

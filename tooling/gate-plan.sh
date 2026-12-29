@@ -7,7 +7,8 @@
 #
 # Prints one line, `<type> [crate...]`:
 #
-#   text                 documentation, prompts and scripts no test reads
+#   text                 documentation, prompts and scripts no test reads, and the
+#                        Siloxide frontend, whose own tests the gate does not run
 #   frontend             Godot project files as well, but no Rust
 #   crates <crate>...    Rust sources of these crates (and maybe the above)
 #   full                 anything else, or nothing changed (a gate on main)
@@ -33,6 +34,9 @@ crates=""
 while IFS= read -r file; do
     case "$file" in
         "") ;;
+        # Outside the workspace, with tests of its own that the gate does not run
+        # (ADR-0070), and no test of the workspace reads it. The gate says so.
+        frontends/siloxide/*) ;;
         Cargo.toml | */Cargo.toml | */build.rs) full=1 ;;
         crates/*/* | apps/*/*)
             crate="${file#*/}"

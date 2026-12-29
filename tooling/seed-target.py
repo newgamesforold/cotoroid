@@ -8,10 +8,17 @@
     uv run tooling/seed-target.py <from-target/debug> <to-target/debug> <workspace-root>
 
 Only third-party crates are copied: their artifacts are keyed by version and
-features and never change, so cargo reuses them as they are. Our own crates are
-skipped. Their copies would carry the other checkout's timestamps, and an
-artifact newer than this checkout's sources would look fresh even when it was
-built from different code. `incremental/` holds only our crates and is skipped.
+features and never change, so cargo reuses them as they are. Our own crates (all
+that cargo builds from a path, also those of another workspace, as the Siloxide
+frontend uses them) are skipped. Their copies would carry the other checkout's
+timestamps, and an artifact newer than this checkout's sources would look fresh
+even when it was built from different code. `incremental/` holds only our crates
+and is skipped.
+
+Cargo 1.101 keeps each unit in build/<package>/<16 hex>/, with its fingerprint
+inside. A source without such folders is an error, so that a new layout is
+noticed: it was not when 1.101 left deps/ and .fingerprint/, and every new
+worktree compiled everything again.
 
 Run by tooling/new-worktree.sh; nothing else needs it.
 """
@@ -25,34 +32,35 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-# `<name>-<16 hex>` with an optional `lib` prefix and extension, as cargo names
-# the entries of deps/, .fingerprint/ and build/.
-ENTRY = re.compile(r"^(?:lib)?(.+?)-[0-9a-f]{16}(?:\..*)?$")
+UNIT = re.compile(r"^[0-9a-f]{16}$")
 
 
 def our_names(workspace_root: str) -> set[str]:
-    """Package and target names of the workspace, with `-` written as `_`."""
+    """Names of the packages that come from a path, not a registry or git."""
     out = subprocess.run(
-        ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+        ["cargo", "metadata", "--locked", "--format-version", "1"],
         cwd=workspace_root,
         check=True,
         capture_output=True,
         text=True,
     ).stdout
-    names: set[str] = set()
-    for package in json.loads(out)["packages"]:
-        names.add(package["name"])
-        names.update(target["name"] for target in package["targets"])
-    return {name.replace("-", "_") for name in names}
+    return {p["name"] for p in json.loads(out)["packages"] if p["source"] is None}
 
 
-def is_ours(entry: str, ours: set[str]) -> bool:
-    match = ENTRY.match(entry)
-    if not match:
-        # Not a cargo unit (a lock file, a stray file): leave it behind.
-        return True
-    stem = match.group(1).replace("-", "_")
-    return stem in ours or (stem.startswith("lib") and stem[3:] in ours)
+def units(base: str) -> list[tuple[str, str]]:
+    """Every `(package, hash)` folder under build/ that has a fingerprint."""
+    found = []
+    if os.path.isdir(base):
+        for package in sorted(os.listdir(base)):
+            folder = os.path.join(base, package)
+            if os.path.isdir(folder):
+                found += [
+                    (package, unit)
+                    for unit in sorted(os.listdir(folder))
+                    if UNIT.match(unit)
+                    and os.path.isdir(os.path.join(folder, unit, "fingerprint"))
+                ]
+    return found
 
 
 def main() -> int:
@@ -61,27 +69,22 @@ def main() -> int:
         return 2
     src, dst, workspace_root = sys.argv[1:]
     ours = our_names(workspace_root)
-    jobs = []
-    skipped = 0
-    for sub in ("deps", ".fingerprint", "build"):
-        base = os.path.join(src, sub)
-        if not os.path.isdir(base):
-            continue
-        for entry in os.listdir(base):
-            if is_ours(entry, ours):
-                skipped += 1
-            else:
-                jobs.append((os.path.join(base, entry), os.path.join(dst, sub, entry)))
+    base = os.path.join(src, "build")
+    found = units(base)
+    if not found:
+        print(f"seed-target: no build/<package>/<hash> folders in {src}", file=sys.stderr)
+        return 1
+    jobs = [
+        (os.path.join(base, package, unit), os.path.join(dst, "build", package, unit))
+        for package, unit in found
+        if package not in ours
+    ]
+    skipped = len(found) - len(jobs)
 
     def copy(job: tuple[str, str]) -> None:
         source, target = job
-        if os.path.exists(target):
-            return
-        if os.path.isdir(source):
+        if not os.path.exists(target):
             shutil.copytree(source, target)
-        else:
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            shutil.copy2(source, target)
 
     started = time.monotonic()
     failed = 0
@@ -89,18 +92,20 @@ def main() -> int:
         for result in pool.map(lambda job: _try(copy, job), jobs):
             failed += result
     print(
-        f"seed-target: copied {len(jobs) - failed} third-party entries, "
+        f"seed-target: copied {len(jobs) - failed} third-party units, "
         f"skipped {skipped} of ours, {failed} failed, {time.monotonic() - started:.0f} s"
     )
     return 0
 
 
 def _try(copy, job) -> int:
-    # A file another build is rewriting may vanish under us; cargo rebuilds it.
+    # A file another build is rewriting may vanish under us; cargo rebuilds a
+    # unit that is not there, so no half of one may stay.
     try:
         copy(job)
         return 0
     except OSError:
+        shutil.rmtree(job[1], ignore_errors=True)
         return 1
 
 

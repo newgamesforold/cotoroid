@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Making a character before a game begins, and what the game makes of it.
 
-mod common;
+use std::time::Duration;
 
-use common::Content;
-use common::Loads;
-use common::install::Install;
+use crate::common::Content;
+use crate::common::Loads;
+use crate::common::install::Install;
 use cotoroid_protocol::CharacterSheetView;
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::Play;
@@ -91,7 +91,10 @@ fn a_character_without_a_name_cannot_be_played() -> Checked {
     robot.click("Customise")?.click("Name")?;
     robot.fill("First name", "")?.fill("Last name", "")?;
     robot.expect("(no name yet)")?;
+    // It would try for as long as it is patient, and nothing is on its way that could change this.
+    let patience = std::mem::replace(&mut robot.patience, Duration::from_secs(1));
     assert!(robot.click("#play").is_err());
+    robot.patience = patience;
     // The recommended name comes back with a key, once no field has the keyboard.
     robot.click("Recommended")?.expect_gone("(no name yet)")?;
     Ok(())
@@ -133,7 +136,7 @@ fn a_code_brings_a_character_back() -> Checked {
     Ok(())
 }
 
-/// Not a check, but a way to look at the pages: `COTOROID_PICTURES=folder cargo test --test menu_creation -- --ignored`.
+/// Not a check, but a way to look at the pages: `COTOROID_PICTURES=folder cargo test --test integration menu_creation:: -- --ignored`.
 #[test]
 #[ignore = "it writes files for someone to look at"]
 fn pictures() -> Checked {

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The title, the way into a game and back, played by a robot.
 
-mod common;
-
-use common::Loads;
+use crate::common;
+use crate::common::Loads;
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::options::Options;
@@ -11,7 +10,7 @@ use cotoroid_siloxide::play::Play;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
-use common::install::Install;
+use crate::common::install::Install;
 
 type Checked = Result<(), BoxError>;
 
@@ -144,7 +143,7 @@ fn a_save_can_be_named_on_the_command_line() -> Checked {
     Ok(())
 }
 
-/// Not a check, but a way to look at the pages: `COTOROID_PICTURES=folder cargo test --test menu_title -- --ignored`.
+/// Not a check, but a way to look at the pages: `COTOROID_PICTURES=folder cargo test --test integration menu_title:: -- --ignored`.
 #[test]
 #[ignore = "it writes files for someone to look at"]
 fn pictures() -> Checked {

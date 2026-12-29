@@ -2,14 +2,12 @@
 //! Reporting a problem from the menu of the game. Nothing leaves the computer: the browser only gets an address, which the
 //! tests look at.
 
-mod common;
-
-use common::Loads;
+use crate::common::Loads;
 use std::fs;
 use std::path::PathBuf;
 
-use common::Content;
-use common::install::Install;
+use crate::common::Content;
+use crate::common::install::Install;
 use cotoroid_siloxide::menu::loading;
 use cotoroid_siloxide::play::Play;
 use siloxide::app::Request;

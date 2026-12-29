@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Playing with a gamepad: its events come in as those of a real one do.
 
-mod common;
-
-use common::Content;
-use common::Loads;
-use common::install::Install;
+use crate::common::Content;
+use crate::common::Loads;
+use crate::common::install::Install;
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::loading;
 use cotoroid_siloxide::options::Options;
