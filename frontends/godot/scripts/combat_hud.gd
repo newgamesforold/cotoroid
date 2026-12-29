@@ -43,6 +43,7 @@ const BAR_ORDERS := 4
 ## The group of the party frames' box, so a panel at the top left (bark_bubble.gd) can stand clear.
 const PARTY_FRAMES_GROUP := &"hud_party_frames"
 const KEYMAP := preload("res://scripts/keymap.gd")
+const PAD_GLYPHS := preload("res://scripts/pad_glyphs.gd")
 const SETTINGS := preload("res://scripts/settings.gd")
 const EFFECT_STRIP := preload("res://scripts/effect_icon_strip.gd")
 const COMMANDS := preload("res://scripts/combat_commands.gd")
@@ -149,6 +150,7 @@ var _quick_buttons: Array = []
 ## The Stealth toggle at the left end of the quick items (shown while the leader wears a stealth field
 ## generator or is stealthed), its last state ({stealthed, generator, refusal}) and the scale it was built at.
 var _stealth_button: TIP_BUTTON = null
+var _stealth_pad := false
 var _stealth_state := {}
 var _stealth_u := 0.0
 # The hover row of a group's items (built on first use): its panel, box, buttons, the slot it is for, the grace left.
@@ -1256,7 +1258,7 @@ func _refresh_bar() -> void:
 		return
 	var leader := int(_leader_row["entity"])
 	var slots: Array = bar.slots(world, leader, _in_combat, BAR.character_key(_leader_row))
-	var sig := "%d|" % int(_u)
+	var sig := "%d|%s|" % [int(_u), _on_pad()]
 	for s in slots:
 		sig += "%s%s;" % ["c" if s.get("custom", false) else "", s["id"]]
 	if sig != _bar_sig:
@@ -1279,6 +1281,7 @@ func _build_bar(slots: Array) -> void:
 		c.queue_free()
 	_slot_buttons = []
 	var prev_kind := ""
+	var pad_texts := chord_texts(slots)
 	for i in slots.size():
 		var s: Dictionary = slots[i]
 		if prev_kind != "" and prev_kind != s["kind"] and not s.get("custom", false):
@@ -1287,7 +1290,7 @@ func _build_bar(slots: Array) -> void:
 			gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_bar_box.add_child(gap)
 		prev_kind = s["kind"]
-		var b := _slot_button(str(s["label"]), int(s["key_index"]), KEYMAP.ACTION_BAR[int(s["key_index"]) - 1] if int(s["key_index"]) > 0 else &"")
+		var b := _slot_button(str(s["label"]), int(s["key_index"]), KEYMAP.ACTION_BAR[int(s["key_index"]) - 1] if int(s["key_index"]) > 0 else &"", pad_texts[i])
 		b.name = "slot_%d" % (i + 1)
 		b.pressed.connect(_on_slot_pressed.bind(i))
 		if s["kind"] != "empty":
@@ -1309,7 +1312,7 @@ func _build_bar(slots: Array) -> void:
 	edit.name = "slot_edit"
 	edit.focus_mode = Control.FOCUS_NONE
 	edit.text = "Edit"
-	if InputMap.has_action(KEYMAP.OPEN_BAR_PICKER) and KEYMAP.label(KEYMAP.OPEN_BAR_PICKER) != "(unbound)":
+	if not _on_pad() and InputMap.has_action(KEYMAP.OPEN_BAR_PICKER) and KEYMAP.label(KEYMAP.OPEN_BAR_PICKER) != "(unbound)":
 		edit.add_child(UI.key_cap(KEYMAP.label(KEYMAP.OPEN_BAR_PICKER), _u))
 	edit.add_theme_font_size_override("font_size", maxi(int(_u * 0.65), UI.MIN_TEXT))
 	edit.custom_minimum_size = Vector2(_u * 4.4, _u * SLOT_HEIGHT)
@@ -1462,8 +1465,28 @@ func icon_texture(path: String) -> Texture2D:
 	return _icon(path)
 
 
-# A slot or quick button: a picture with small text below, a key badge top left.
-func _slot_button(text: String, _key_index: int, action: StringName) -> TIP_BUTTON:
+# Whether the last input came from a gamepad: the badges name its buttons then.
+static func _on_pad() -> bool:
+	var pad: Node = UI.pad_node()
+	return pad != null and bool(pad.call("is_pad"))
+
+
+## What reaches each of `slots` on a gamepad ("RT+A", or "" for none): the slots of `chord_slots`.
+static func chord_texts(slots: Array) -> Array:
+	var counts := {"RT": 0, "LT": 0}
+	return slots.map(func(s: Dictionary) -> String:
+		var kind := str(s["kind"])
+		if not kind in ["attack", "mode", "power"]:
+			return ""
+		var trigger := "LT" if kind == "power" else "RT"
+		var n: int = counts[trigger]
+		counts[trigger] = n + 1
+		return "%s+%s" % [trigger, CHORD_GLYPHS[n]] if n < CHORD_GLYPHS.size() else "")
+
+
+# A slot or quick button: a picture with small text below, a badge top left with the key, or with
+# `pad_text` while a gamepad is used (nothing where the pad has no button for it).
+func _slot_button(text: String, _key_index: int, action: StringName, pad_text := "") -> TIP_BUTTON:
 	var b := TIP_BUTTON.new()
 	# A HUD button never takes keyboard focus: a focused button would turn Tab into focus
 	# navigation and Space into "press it", stealing the party swap and the pause.
@@ -1494,7 +1517,13 @@ func _slot_button(text: String, _key_index: int, action: StringName) -> TIP_BUTT
 	caption.add_theme_constant_override("line_spacing", -int(_u * 0.12))
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(caption)
-	if action != &"":
+	if _on_pad():
+		if pad_text != "":
+			var cap := UI.pad_cap(pad_text, _u)
+			cap.name = "Key"
+			cap.position = Vector2(_u * 0.15, _u * 0.15)
+			b.add_child(cap)
+	elif action != &"":
 		var key: String = KEYMAP.label(action) if InputMap.has_action(action) else ""
 		if key != "" and key != "(unbound)":
 			b.add_child(UI.key_cap(key, _u))
@@ -1552,12 +1581,12 @@ func _press_slot(slot: Dictionary, shift: bool, by_key := false) -> void:
 # group's default item. While the pointer is on a slot with two or more items, a row of them
 # opens above it; a click on one makes it the default and does not use it.
 func _refresh_quick() -> void:
-	var seen := "%d|%d" % [world.item_serial(), world.leader_index()]
+	var seen := "%d|%d|%s" % [world.item_serial(), world.leader_index(), _on_pad()]
 	if seen == _quick_seen:
 		return
 	_quick_seen = seen
 	var items: Array = bar.quick_items(world)
-	var sig := "%d|%d" % [int(_u), items.size()]
+	var sig := "%d|%d|%s" % [int(_u), items.size(), _on_pad()]
 	for q in items:
 		sig += "|%d:%s:%s" % [q["key_index"], q["group"], q["key"]]
 	if sig != _quick_sig:
@@ -1572,7 +1601,8 @@ func _refresh_quick() -> void:
 		for i in items.size():
 			var q: Dictionary = items[i]
 			var key_index := int(q["key_index"])
-			var b := _slot_button("", key_index, actions_by_key.get(key_index, &""))
+			var action: StringName = actions_by_key.get(key_index, &"")
+			var b := _slot_button("", key_index, action, PAD_GLYPHS.input_label(KEYMAP.pad_input(action)))
 			b.name = "quick_%d" % i
 			b.size_flags_vertical = Control.SIZE_SHRINK_END
 			var count := UI.styled(Label.new(), int(_u * 0.7), 600.0, UI.GOLD)
@@ -1663,14 +1693,15 @@ func _refresh_stealth() -> void:
 			_stealth_button = null
 		_stealth_state = {}
 		return
-	if _stealth_button != null and not is_equal_approx(_stealth_u, _u):
+	if _stealth_button != null and (not is_equal_approx(_stealth_u, _u) or _stealth_pad != _on_pad()):
 		_quick_box.remove_child(_stealth_button)
 		_stealth_button.queue_free()
 		_stealth_button = null
 	if _stealth_button == null:
 		_stealth_u = _u
+		_stealth_pad = _on_pad()
 		_stealth_state = {}
-		_stealth_button = _slot_button("Stealth", 0, KEYMAP.TOGGLE_STEALTH)
+		_stealth_button = _slot_button("Stealth", 0, KEYMAP.TOGGLE_STEALTH, "LT")   # on the wheel
 		_stealth_button.name = "stealth"
 		_stealth_button.size_flags_vertical = Control.SIZE_SHRINK_END
 		_stealth_button.pressed.connect(toggle_stealth)

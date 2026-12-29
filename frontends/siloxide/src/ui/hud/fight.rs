@@ -204,10 +204,12 @@ impl Fight {
             .map(|bar| (bar.index, bar.hp as f32 / bar.max_hp.max(1) as f32))
             .collect();
         self.age = self.age.wrapping_add(1);
-        if self.age % SLOW == 1 || self.who.is_empty() {
+        let who = self.leader.as_ref().map(key_of).unwrap_or_default();
+        // Whoever takes the lead does not stand there with what another one knows.
+        if self.age % SLOW == 1 || self.who.is_empty() || self.who != who {
             self.known = Known::of(&play.stepper);
         }
-        self.who = self.leader.as_ref().map(key_of).unwrap_or_default();
+        self.who = who;
         let is_fighting = self.leader.as_ref().is_some_and(|row| row.in_combat);
         self.slots = bars.slots(&self.who, &self.known, is_fighting, false);
         self.kinds = self.hand.update(&play.stepper, bars);

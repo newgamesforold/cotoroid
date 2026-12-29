@@ -1162,6 +1162,15 @@ func _check_markers() -> void:
 	_check(not marks._marks[3]["ring"].visible, "hidden with the HUD")
 
 
+## The gamepad buttons that the badge of a slot shows, none for a key.
+func _glyphs(b: Control) -> Array:
+	var cap := b.get_node_or_null("Key") if b != null else null
+	if cap == null:
+		return []
+	var chips: Array = [cap] + cap.get_children()
+	return chips.filter(func(c: Node) -> bool: return c.has_meta("pad_glyph")).map(func(c: Node) -> String: return c.get_meta("pad_glyph"))
+
+
 # ---- quick items by group ----
 
 const GROUP_PATH := "user://combat_hud_smoke_quick_groups.cfg"
@@ -1385,6 +1394,15 @@ func _check_stealth() -> void:
 	_check(b != null and b.get_parent() == hud._quick_box and b.get_index() == 0, "a generator shows the button first in the quick dock")
 	_check(b != null and not b.disabled, "and it can be pressed")
 	_check(b != null and b.find_child("Key", false, false) != null, "it carries its key cap")
+	_check(_glyphs(b) == [], "a key, with the keyboard")
+	PadInput.force_pad(true)
+	hud.update(0.3)
+	b = hud._stealth_button
+	_check(_glyphs(b) == ["LT"], "with a gamepad the trigger of its wheel: %s" % [_glyphs(b)])
+	PadInput.force_pad(false)
+	hud.update(0.3)
+	b = hud._stealth_button
+	_check(_glyphs(b) == [] and b.has_node("Key"), "and the key again")
 	var before := world.calls.size()
 	b.pressed.emit()
 	_check(world.calls.size() == before + 1 and world.calls.back() == ["use_skill", 2, -1], "a press sends the Stealth skill on the leader: %s" % [world.calls.back()])
