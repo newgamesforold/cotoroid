@@ -4,6 +4,7 @@
 mod common;
 
 use common::Content;
+use common::Loads;
 use common::install::Install;
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::loading;
@@ -84,10 +85,10 @@ fn picture(robot: &mut Robot, name: &str) -> Checked {
 /// Someone who has begun a game with the gamepad.
 fn robot(install: &Install) -> Result<Robot, BoxError> {
     let mut robot = install.robot()?;
-    robot.expect("New Game")?.wait(0.5)?;
+    robot.expect("New Game")?.wait_for_title()?;
     connect(&mut robot)?;
     tap(&mut robot, PadButton::South)?;
-    robot.wait_until("the game", |robot| {
+    robot.wait_for_load("the game", |robot| {
         let tree = robot.tree();
         tree.resource::<Play>().is_some() && !loading::is_covering(tree)
     })?;
@@ -127,7 +128,7 @@ fn the_mouse_turns_the_camera_while_it_is_not_shown() -> Checked {
     })?;
     robot.click("New Game")?;
     let mode = |robot: &mut Robot| robot.game().window().mouse_mode();
-    robot.wait_until("the game", |robot| mode(robot) == MouseMode::Captured)?;
+    robot.wait_for_load("the game", |robot| mode(robot) == MouseMode::Captured)?;
     robot.hover_at(Vec2::new(500.0, 300.0))?.wait(0.6)?;
     let ahead = sight(&mut robot)?;
     picture(&mut robot, "aim.png")?;
@@ -188,7 +189,7 @@ fn start_opens_the_pages_and_the_shoulders_turn_them() -> Checked {
 fn the_title_is_left_and_entered_with_buttons() -> Checked {
     let install = Install::new()?;
     let mut robot = install.robot()?;
-    robot.expect("New Game")?.wait(0.5)?;
+    robot.expect("New Game")?.wait_for_title()?;
     connect(&mut robot)?;
     robot
         .click("Settings")?

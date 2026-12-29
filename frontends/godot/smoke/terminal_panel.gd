@@ -52,10 +52,11 @@ func _key(code: Key) -> bool:
 
 
 # Frames run faster than the wall clock under --fixed-fps and the typing is wall-clock, so the
-# wait is bounded by 8 s as well as by `limit` frames.
+# wait is bounded by a minute as well as by `limit` frames. Every caller waits for something that
+# has to happen, so a long limit costs time only where the test fails; 8 s was too short on a busy machine.
 func _until(cond: Callable, limit: int) -> bool:
 	var n := 0
-	var end := Time.get_ticks_msec() + 8000
+	var end := Time.get_ticks_msec() + 60000
 	while not cond.call() and n < limit and Time.get_ticks_msec() < end:
 		await _frames(1)
 		n += 1

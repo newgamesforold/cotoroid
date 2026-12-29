@@ -3,12 +3,14 @@
 
 mod common;
 
+use common::Loads;
 use std::time::Duration;
 
 use cotoroid_core::synthetic::ROOM_MODELS;
 use cotoroid_protocol::{Position, Tick};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::shaders::ShaderFile;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -70,7 +72,7 @@ fn nothing_happens_while_the_area_loads() -> Checked {
             .tick(),
         Tick(0)
     );
-    robot.wait_until("the area", |robot| {
+    robot.wait_for_load("the area", |robot| {
         robot
             .tree()
             .resource::<View>()
@@ -89,6 +91,19 @@ fn nothing_happens_while_the_area_loads() -> Checked {
     Ok(())
 }
 
+/// A program that is ended from outside does not have to prepare them all again.
+#[test]
+fn shaders_are_kept_as_soon_as_the_area_is_there() -> Checked {
+    let content = common::Content::new()?;
+    let folder = tempfile::tempdir()?;
+    let file = folder.path().join("cache/shaders.bin");
+    let kept = ShaderFile(file.clone());
+    let mut robot = content.robot_covered(|tree| _ = tree.insert_resource(kept))?;
+    robot.wait_until("the file", |_| file.exists())?;
+    assert!(file.metadata()?.len() > 1000);
+    Ok(())
+}
+
 #[test]
 fn the_world_does_not_depend_on_how_it_is_shown() -> Checked {
     let content = common::Content::new()?;
@@ -97,7 +112,7 @@ fn the_world_does_not_depend_on_how_it_is_shown() -> Checked {
         game.delta = if slow { 1.0 / 30.0 } else { 1.0 / 60.0 };
         let mut robot = Robot::with(game)?;
         robot.patience = Duration::from_secs(20);
-        robot.wait_until("the area", |robot| {
+        robot.wait_for_load("the area", |robot| {
             robot
                 .tree()
                 .resource::<Play>()

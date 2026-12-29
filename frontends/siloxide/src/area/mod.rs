@@ -33,6 +33,7 @@ pub mod tracks;
 
 use std::collections::BTreeMap;
 
+use crate::shaders::Compiling;
 use cotoroid_frontend::input::click_command;
 use cotoroid_frontend::stepper::Stepper;
 use cotoroid_protocol::{CameraOwner, EntityId, EntityKind};
@@ -85,6 +86,8 @@ pub struct View {
     pub ready: bool,
     /// How many models are still being read.
     pub waiting: usize,
+    /// How many shaders are still being prepared, which begins when all models are there.
+    pub compiling: usize,
     /// Where the picture is taken from.
     pub camera: Camera,
     /// What the mouse is on, of what one can do something with.
@@ -152,6 +155,7 @@ pub struct Area {
     /// Which game this is, and which of its modules.
     module_serial: Option<(u64, u64)>,
     is_ready: bool,
+    compiling: Compiling,
 }
 
 /// Add the area of the game that is being played under `parent`. Needs the resource [`Play`].
@@ -206,6 +210,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
         facing_serial: 0,
         module_serial: None,
         is_ready: false,
+        compiling: Compiling::default(),
     };
     tree.attach(node, area);
     Ok(node)
@@ -818,11 +823,15 @@ impl Area {
             return;
         }
         match tree.prepare_screen(self.screen) {
-            Ok(0) => self.is_ready = true,
-            Ok(_) => {}
+            Ok(0) => {
+                self.is_ready = true;
+                self.compiling.finish(tree);
+            }
+            Ok(left) => self.compiling.go_on(left),
             Err(error) => {
                 log::error!("could not prepare the picture: {error}");
                 self.is_ready = true;
+                self.compiling = Compiling::default();
             }
         }
     }
@@ -878,6 +887,7 @@ impl Area {
         };
         view.ready = self.is_ready;
         view.waiting = models.waiting();
+        view.compiling = self.compiling.left;
         view.camera = camera;
         view.hovered = hovered;
         view.selected = view.selected.filter(|id| {

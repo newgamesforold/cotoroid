@@ -21,6 +21,8 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - For contributors: Cotoroid is built with Rust 1.101, the version pinned by `rust-toolchain.toml`. It was 1.98.
 - Both games: indoor shadows at the High and Ultra graphics presets are steady. They are short and soft under the feet and shift gently as you pass a lamp, where they faded out and came back at another angle at every lamp. On streets with lamps the shadow stays with the sun, and turning the camera no longer moves it ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 9).
 - Both games: the health bars over hostile creatures are always on. The setting "Show enemy health bars" is gone, and a settings file that turned them off no longer does.
+- Siloxide frontend: the loading screen says how many shaders are prepared when that takes longer than a second, as it does at the first start and after an update. Prepared shaders are kept as soon as an area is there, also if the program is ended from outside.
+- For contributors: the tests of the Siloxide frontend pass at the first run after a change to a shader or the engine, when the graphics driver has none of the shaders yet. On a busy computer, the test of the Godot frontend's computer screen no longer gives up after 8 seconds.
 
 ## 0.9.0
 

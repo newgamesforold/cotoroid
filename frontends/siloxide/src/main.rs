@@ -6,7 +6,8 @@ use std::path::Path;
 use clap::Parser;
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::{
-    area::View, config, launch, menu::report::LogFile, menu::title::Title, windowed,
+    area::View, config, launch, menu::report::LogFile, menu::title::Title, shaders::ShaderFile,
+    windowed,
 };
 use siloxide::app::{Folders, start_logging, write_png};
 use siloxide::prelude::*;
@@ -29,9 +30,18 @@ fn start_log() -> Option<LogFile> {
 fn main() -> Result<(), BoxError> {
     let options = Options::parse();
     let log = start_log();
+    // A picture is drawn without a window, and leaves the player's files alone.
+    let kept = options
+        .picture
+        .is_none()
+        .then(ShaderFile::of_user)
+        .flatten();
     let launch = move |tree: &mut Tree, fonts: &mut Fonts, options| {
         if let Some(log) = log {
             tree.insert_resource(log);
+        }
+        if let Some(file) = kept.clone() {
+            tree.insert_resource(file);
         }
         launch(tree, fonts, options)
     };
