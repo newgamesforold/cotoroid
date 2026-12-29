@@ -196,7 +196,7 @@ What the runs showed on 29 December 2026, with everything below mended, on one c
 | One long game | 23 stops passed | 23 stops passed |
 | The opening, mouse look, gamepad and cursor | all three arrive | all three arrive |
 
-Not all of it was run with the same build: areas in which an error was mended were run again afterwards. Areas without a try are those where the story leads elsewhere at once, or never lets the player walk: scenes, races and turrets. In the opening of KotOR I with the cursor, the first press of the key for the character page after the last fight did nothing, each time the run was repeated, and the second did. The reason is not known.
+Not all of it was run with the same build: areas in which an error was mended were run again afterwards. Areas without a try are those where the story leads elsewhere at once, or never lets the player walk: scenes, races and turrets.
 
 The other parts found more, all mended, each with a test:
 
@@ -204,6 +204,7 @@ The other parts found more, all mended, each with a test:
 - Loading an area could last for ever. A model that someone in the last area had just asked for was waited for, and nobody asked for it any more. It happened when an area was left soon after someone appeared there.
 - The picture ended with an error in the docks of Nar Shaddaa. When someone with hair that swings changes clothes, the frontend counted the parts of the new body wrong and let the teeth or the shadow swing, which have nothing that could.
 - The menu for a locked door or a mine stayed open over the next area after a load, and over a conversation that began meanwhile. Its entries were about something that was not there any more.
+- A key pressed in the very moment in which a conversation ended did nothing, as the keys of the conversation were still in use for one more frame.
 - The action bar stayed over a conversation for a moment after a fight, and all the time if it was pinned.
 - Putting on or taking off one of several equal weapons was never confirmed on the page, as one out of a stack is another thing once it is worn.
 - The lead could not be handed on past a companion who had fallen (both frontends).

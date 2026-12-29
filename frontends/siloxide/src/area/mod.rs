@@ -280,6 +280,23 @@ impl Behavior for Area {
     }
 }
 
+/// Have the keys do what they do in the world, in a conversation or in a race.
+fn choose_keys(tree: &mut Tree, play: &Play) {
+    let Some(input) = tree.resource_mut::<Input>() else {
+        return;
+    };
+    let set = if play.stepper.minigame_open() {
+        keys::MINIGAME
+    } else if play.stepper.dialogue_active() {
+        keys::TALK
+    } else {
+        keys::WORLD
+    };
+    if !input.actions.uses_set(set) || input.actions.uses_set("") {
+        input.actions.use_sets(&[set]);
+    }
+}
+
 impl Area {
     fn show(&mut self, tree: &mut Tree, play: &mut Play, models: &mut Models, delta: f32) {
         models.begin_frame(self.is_ready);
@@ -289,6 +306,8 @@ impl Area {
                 let _span = span("area: rules");
                 play.advance(f64::from(delta));
             }
+            // A conversation may just have ended. What is pressed until the next frame already means the world.
+            choose_keys(tree, play);
             self.leaving.listen(&play.stepper, &play.events);
             self.shakes.listen(tree, self.camera, play, delta);
         } else {
@@ -676,19 +695,10 @@ impl Area {
     /// Hand the keys that are held to the core.
     fn steer(&mut self, tree: &mut Tree, play: &mut Play, delta: f32) {
         let takes_input = play.takes_world_input();
+        choose_keys(tree, play);
         let Some(input) = tree.resource_mut::<Input>() else {
             return;
         };
-        let set = if play.stepper.minigame_open() {
-            keys::MINIGAME
-        } else if play.stepper.dialogue_active() {
-            keys::TALK
-        } else {
-            keys::WORLD
-        };
-        if !input.actions.uses_set(set) || input.actions.uses_set("") {
-            input.actions.use_sets(&[set]);
-        }
         let held = keys::MOVES.map(|name| (name, input.actions.down(name)));
         for (name, is_down) in held {
             let is_down = is_down || pad::holds(tree, name);

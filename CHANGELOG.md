@@ -37,6 +37,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - For contributors: `--part pages` of the same program plays items, levels, shops, the workbench, the party, orders, mines, stealth, the galaxy map, Pazaak, races and turrets.
 - For contributors: in the Siloxide frontend, the menu for a locked door or a mine closes when another area is loaded or someone begins to speak, and the action bar no longer covers a conversation.
 - For contributors: `--part session` of the same program plays one long game with several areas, saves and loads, and checks after each change that nothing is left over: a target, an aimed grenade, a menu, orders or a held key.
+- For contributors: in the Siloxide frontend, a key for a page works at once when a conversation has ended.
 - For contributors: `--part opening` of the same program makes a character and plays the first area of each game with clicks, keys and buttons only. The playtest bot decides what to do next.
 - For contributors: in the Siloxide frontend, closed doors at the edge of a room are always drawn. Some were missing, and the doorway led into nothing.
 - For contributors: `--part settings` of the same program plays its six steps with other keys, inverted look, the smallest and the largest interface, and a change between mouse and gamepad in the middle of each step.
