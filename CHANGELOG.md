@@ -6,6 +6,10 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+### For contributors
+
+- For contributors: in the Siloxide frontend, icons and the logo of the title are clear where the game's pictures are. Many items, powers and feats had a coloured square behind them, and soft edges were too bright.
+
 ## 0.9.1
 
 Fixes and better gamepad support. Saves from 0.9.0 load without conversion.
