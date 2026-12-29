@@ -6,11 +6,20 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: the trail of a moving lightsaber no longer sticks out of the tip of the blade like a second, pale point. It was as long as the blade with its glow.
+
+### For contributors
+
+- In the Siloxide frontend, the Mods screen has a Back button; only Esc closed it. Applying mods leads back to the main menu, which says how it went. It stays on the screen while "Play with mods" is off, and says so, since the mods would not be used.
+- The main menu always has the game's own menu scene behind it. The area of the latest save, which the Siloxide frontend showed there and the Godot frontend kept switched off, is gone from both, with its setting "Evolving menu backdrop", its table of views and the scenes for choosing and checking them.
+- In the Siloxide frontend, icons and the logo of the title are clear where the game's pictures are. Many items, powers and feats had a coloured square behind them, and soft edges were too bright.
+
 ## 0.9.1
 
 Fixes and better gamepad support. Saves from 0.9.0 load without conversion.
 
 - Both games: the camera no longer leaves the room through a window, as it did at the first locker of the Endar Spire when you turned to the door, and with your back to a wall it no longer ends up behind that wall.
+- Both games: the camera sees as narrowly as the original's, so the view no longer looks further away than it is. It took the distance of an area from the game's own table, but not the angle of view, 75 degrees in place of 55. The mouse wheel and looking down stay near the area's usual view, so that indoors the camera seldom meets the ceiling ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 10).
 - Both games: a playthrough started from a save of the original game keeps the name of your character, which was "Unnamed" in the party frame, on the character sheet and in conversations. Started from an autosave made on the way into an area, it has your companions beside you; they were missing ([ADR-0021](docs/adr/0021-loading-original-saves.md)).
 - Both games: disarming or recovering a mine no longer sets it off by walking onto it. Your character now stops just outside it ([ADR-0030](docs/adr/0030-player-actions.md) amendment 32).
 - Both games: whoever you tell to disarm a mine, attack someone or use something walks round the other mines you have found, if there is a way. They walked straight over them. Where you steer or click on the floor, you still have to watch out yourself ([ADR-0056](docs/adr/0056-party-tactics.md) amendment 4).
@@ -24,6 +33,7 @@ Fixes and better gamepad support. Saves from 0.9.0 load without conversion.
 - Both games: someone in a cage or behind bars stays put when a fight breaks out nearby, and no longer walks up to the bars. In the first conversation with Atton the camera missed him because of it ([ADR-0015](docs/adr/0015-locomotion-and-steering.md) amendment 38).
 - Both games: the scene stays visible, dimmed, behind the screen of a computer. An almost solid backdrop covered it.
 - Both games: building the game data no longer seems to hang at the last texture. What went on there was the removal of files no longer needed, which could take many minutes without a word and did not answer Cancel. It now shows how far it is, can be cancelled without losing the build, and after its first run takes far less time ([ADR-0004](docs/adr/0004-asset-cache-format.md) section 45).
+- Both games: applying mods converts textures on the graphics card when that is quicker than the processor, as first-run setup already did. With many large textures it takes about half as long. It also takes over what setup has converted, where it converted the game's own textures a second time. The first time you apply mods after this update, textures converted on the processor before are converted once more ([ADR-0004](docs/adr/0004-asset-cache-format.md) section 39).
 - Both games: a community patch in your game folder is no longer taken for removed when Cotoroid's list of known versions (`config/install-identities.toml`) cannot be found or read. The list is now part of the program too, and without it what is stored about your patches stays as it is ([ADR-0061](docs/adr/0061-windows-installer.md)).
 - Both games: the key and the button for the next party member pass over someone who has fallen. The lead could not be handed on past them.
 - Both games: the start arguments `--resolution`, `-w`, `-f`, `--position`, `--disable-vsync` and `--max-fps` win over the settings, as documented. The settings undid them, so the game went to full screen with VSync.

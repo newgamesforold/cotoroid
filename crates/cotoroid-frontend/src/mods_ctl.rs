@@ -629,12 +629,14 @@ fn run_apply(
     };
     let fingerprint = applied.resolved.fingerprint.sha256.clone();
     let mut notes = Vec::new();
+    let mut encoder = None;
     if build_assets {
         ctx.step("Preparing the asset build");
         ctx.assets_stage();
         match build_modded_assets(ctx, config_file, search_from) {
-            Ok((note, cache_root, built)) => {
+            Ok((note, cache_root, built, report)) => {
                 notes.push(note);
+                encoder = report;
                 notes.extend(release_superseded(
                     &cache_root,
                     &[ProfileId::modded_of(p.game)],
@@ -665,14 +667,18 @@ fn run_apply(
     }
     let mut result = plan_value(&applied.resolved.plan, &fingerprint);
     result["applied"] = json!(fingerprint);
+    result["encoder"] = json!(encoder);
     ctx.finish_done(result, notes);
 }
 
+/// The converter build of the modded profile. Returns the note for the player,
+/// the cache root, the fingerprint built and, when any texture was encoded, the
+/// line on which BC7 encoder the build chose (ADR-0004 section 39).
 fn build_modded_assets(
     ctx: &JobCtx,
     config_file: Option<&Path>,
     search_from: &Path,
-) -> Result<(String, PathBuf, String), AssetError> {
+) -> Result<(String, PathBuf, String, Option<String>), AssetError> {
     // A fresh configuration, so the profile reads the APPLIED just written.
     let cfg =
         resolve_config(config_file, search_from, "").map_err(|e| AssetError::Resource(e.0))?;
@@ -695,7 +701,8 @@ fn build_modded_assets(
         &cfg.cache_root,
         Some(&cfg.manifest_root),
         quality,
-    )?;
+    )?
+    .with_gpu_bc7();
     let summary = converter.build_with_progress(&request, &ctx.progress)?;
     converter.save_index()?;
     let failed = summary.models.failed + summary.textures.failed;
@@ -711,7 +718,8 @@ fn build_modded_assets(
             + summary.texture_store.from_store,
         failed
     );
-    Ok((note, cfg.cache_root.clone(), built))
+    let encoder = converter.bc7_report();
+    Ok((note, cfg.cache_root.clone(), built, encoder))
 }
 
 /// The second line of a job's progress while [`release_superseded`] runs.
@@ -1408,6 +1416,28 @@ mod tests {
         assert!(v["mods"][0]["badges"].as_array().unwrap().is_empty());
         let v = fx.ctl.set_enabled("001 a", false).unwrap();
         assert_eq!(v["stale"], true);
+    }
+
+    #[test]
+    fn an_apply_chooses_the_quicker_encoder_and_says_which() {
+        let fx = fx();
+        fs::write(fx._dir.path().join("base").join("chitin.key"), empty_key()).unwrap();
+        // 8x8, 24 bits, so its blocks have to be encoded.
+        let mut tga = vec![0u8, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 8, 0, 24, 0x20];
+        tga.extend((0..8 * 8 * 3).map(|n: u8| n));
+        put(&fx, "001 a/Override/a.tga", "");
+        fs::write(fx.mods.join("001 a/Override/a.tga"), tga).unwrap();
+        fx.ctl.set_folder(&fx.mods).unwrap();
+        fx.ctl.start_apply(true).unwrap();
+        let done = wait(&fx.ctl);
+        assert_eq!(done["state"], "done", "{done}");
+        let encoder = done["result"]["encoder"].as_str().unwrap_or_default();
+        assert!(encoder.starts_with("BC7 on the "), "{done}");
+        // Nothing is left to encode, so nothing is chosen.
+        fx.ctl.start_apply(true).unwrap();
+        let again = wait(&fx.ctl);
+        assert_eq!(again["state"], "done", "{again}");
+        assert!(again["result"]["encoder"].is_null(), "{again}");
     }
 
     #[test]

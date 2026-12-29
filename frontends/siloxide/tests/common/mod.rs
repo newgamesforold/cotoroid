@@ -574,10 +574,15 @@ fn field<'a>(of: &'a mut Struct, name: &str) -> Option<&'a mut Value> {
 }
 
 /// A picture in which every point has one colour, as the game's own files have it.
-pub fn plain_tga(side: u8, [red, green, blue]: [u8; 3]) -> Vec<u8> {
+pub fn plain_tga(side: u8, color: [u8; 3]) -> Vec<u8> {
+    plain_tga_with(side, color, 255)
+}
+
+/// The same with this alpha.
+pub fn plain_tga_with(side: u8, [red, green, blue]: [u8; 3], alpha: u8) -> Vec<u8> {
     let mut file = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, side, 0, side, 0, 32, 8];
     for _ in 0..usize::from(side) * usize::from(side) {
-        file.extend([blue, green, red, 255]);
+        file.extend([blue, green, red, alpha]);
     }
     file
 }
