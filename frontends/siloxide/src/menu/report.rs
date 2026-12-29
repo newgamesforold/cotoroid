@@ -259,8 +259,9 @@ fn form(tree: &mut Tree) -> Element<Column> {
         .style("Primary")
         .expand_x()
         .on_press(|tree, _| make(tree, true));
-    column()
+    let fields = column()
         .gap(0.5 * SIZE)
+        .expand_x()
         .child(note(
             "Opens an issue on the project's GitHub page in your browser, filled in with what you write here and details of \
              your game and computer. You need a GitHub account to send it.",
@@ -273,7 +274,11 @@ fn form(tree: &mut Tree) -> Element<Column> {
         .child(note(
             "The developers can load the game where you are. It holds your character, party and progress.",
         ))
-        .child(row().gap(0.5 * SIZE).child(shot).child(mark))
+        .child(row().gap(0.5 * SIZE).child(shot).child(mark));
+    // In a small window the fields scroll, and the buttons stay in sight.
+    column()
+        .gap(0.5 * SIZE)
+        .child(scroll_down().fit().expand_x().child(fields))
         .child(
             row()
                 .gap(0.5 * SIZE)

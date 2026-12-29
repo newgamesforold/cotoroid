@@ -13,12 +13,27 @@ use crate::saving::{self, Change};
 use crate::ui::theme::SIZE;
 
 /// How wide the page is, and how high its list.
-pub const WIDTH: f32 = 44.0 * SIZE;
-pub const LIST_HEIGHT: f32 = 24.0 * SIZE;
+const WIDTH: f32 = 44.0 * SIZE;
+const LIST_HEIGHT: f32 = 24.0 * SIZE;
+/// How much is above and below the list, and beside the page.
+const AROUND: f32 = 17.0 * SIZE;
+const BESIDE: f32 = 4.0 * SIZE;
 /// How high a row of it is.
 const ROW: f32 = 3.4 * SIZE;
 /// How large the picture of a save is at most.
 const PICTURE: Vec2 = Vec2::new(320.0, 180.0);
+
+/// How high the list is where the window has not room for all of it, so that the buttons below it are still seen.
+#[must_use]
+pub fn list_height(tree: &Tree) -> f32 {
+    (tree.ui_size().y - AROUND).clamp(ROW * 2.0, LIST_HEIGHT)
+}
+
+/// How wide the page is with this beside the list, or as wide as the window lets it be.
+#[must_use]
+pub fn width(tree: &Tree, more: f32) -> f32 {
+    (WIDTH + more).min(tree.ui_size().x - BESIDE)
+}
 
 /// What the page shows. A resource, so that it is where it was when a save has been renamed.
 #[derive(Debug, Default)]
@@ -134,7 +149,7 @@ pub fn page(tree: &mut Tree) -> Element<Center> {
         .child(news)
         .child(super::message())
         .behavior(Keys);
-    modal("Frame", WIDTH + PICTURE.x + 16.0, content).name("load page")
+    modal("Frame", width(tree, PICTURE.x + 16.0), content).name("load page")
 }
 
 fn note(text: &str) -> Element<Label> {
@@ -180,7 +195,7 @@ fn all_runs(tree: &mut Tree) -> Element<Column> {
         ))
         .child(
             scroll_down()
-                .min_height(LIST_HEIGHT)
+                .min_height(list_height(tree))
                 .child(column().gap(4.0).expand_x().children(rows)),
         )
         .child(choice("Back", step_back))
@@ -295,7 +310,7 @@ fn saves_of(tree: &mut Tree, run: &str) -> Element<Column> {
         .child(
             row()
                 .gap(16.0)
-                .min_height(LIST_HEIGHT)
+                .min_height(list_height(tree))
                 .child(list)
                 .child(details()),
         )
