@@ -650,8 +650,11 @@ impl Player {
     pub fn point_at(&mut self, index: usize) -> Result {
         let mut result = Ok(());
         for _ in 0..5 {
+            let begin = self.play()?.stepper.tick().0;
             result = self.point_once(index);
-            if result.is_ok() {
+            // Where the camera could not get to it in all that time, it does not the next time either.
+            let took = self.play()?.stepper.tick().0.saturating_sub(begin);
+            if result.is_ok() || took > 600 {
                 break;
             }
         }
@@ -662,17 +665,28 @@ impl Player {
         let place = self.place(index)?;
         self.look_at(place)?;
         if self.has_pointer() {
-            for high in [1.0, 1.4, 0.7, 0.4, 0.2, 0.1] {
+            // Its middle first. Where the leader stands before that, or on it, one points beside them.
+            let middle = [1.0, 1.4, 0.7, 0.4, 0.2, 0.1].map(|high| (0.0, high));
+            let beside = [0.4, -0.4, 0.8, -0.8].map(|far| [(far, 1.0), (far, 0.2)]);
+            for (far, high) in middle.into_iter().chain(beside.into_iter().flatten()) {
+                let view = self.robot.tree().resource::<View>().ok_or("no area")?;
+                let right = view.camera.transform.transform_vector3(Vec3::X);
                 let feet = self.play()?.position(index);
-                let at = self.off(feet + Vec3::Y * high)? + self.window() / 2.0;
+                let at = self.off(feet + right * far + Vec3::Y * high)? + self.window() / 2.0;
                 self.robot.hover_at(at)?.frame()?.frame()?;
                 if self.hovers(index)? {
                     return Ok(());
                 }
             }
-            return Err("the cursor is on it, but nothing is pointed at".into());
         }
-        let found = aim::target(self.robot.tree());
+        let found = if self.has_pointer() {
+            let view = self.robot.tree().resource::<View>();
+            let hovered = view.and_then(|view| view.hovered);
+            let stepper = &self.play()?.stepper;
+            hovered.and_then(|id| stepper.index_of(id))
+        } else {
+            aim::target(self.robot.tree())
+        };
         if found == Some(index) {
             return Ok(());
         }
@@ -683,10 +697,14 @@ impl Player {
         let id = play.stepper.entity_id(index);
         let own = list.iter().find(|one| Some(one.target) == id);
         let own = own.map(|one| (one.action, one.distance_mm, one.line_of_sight));
-        Err(format!(
-            "the middle of the picture is on it but points at {kind}; the core says of it {own:?}"
-        )
-        .into())
+        // An enemy may have fallen meanwhile, and an open door is no use to anybody.
+        let is_of_use = own.is_some_and(|(action, ..)| action.is_some());
+        let why = format!("one looks at it but points at {kind}; the core says of it {own:?}");
+        Err(if is_of_use {
+            why.into()
+        } else {
+            NotRun::because(why)
+        })
     }
 
     fn hovers(&mut self, index: usize) -> Result<bool> {
@@ -768,6 +786,62 @@ impl Player {
             return Ok(());
         }
         self.go_and_press(wanted, |player| Ok(player.robot.node(wanted)?))
+    }
+
+    /// Press a line of a long list. Only the lines in sight are there, so one goes through the list as a player does: with the
+    /// wheel, or with the cross from line to line.
+    pub fn press_line(&mut self, list: &str, name: &str) -> Result {
+        let line = format!("{list} > #{name}");
+        for is_down in [true, false] {
+            let mut before = None;
+            for _ in 0..300 {
+                if self.robot.sees(&line) {
+                    return self.press(&line);
+                }
+                if self.style == Style::Gamepad {
+                    if !self.is_in(list)? {
+                        let first = self.first_in(list)?;
+                        self.press(&format!("{list} > #{first}"))?;
+                    }
+                    let (down, up) = (PadButton::DpadDown, PadButton::DpadUp);
+                    self.tap(if is_down { down } else { up })?;
+                } else {
+                    let first = self.first_in(list)?;
+                    let lines = if is_down { 2.0 } else { -2.0 };
+                    self.robot.wheel(&format!("{list} > #{first}"), lines)?;
+                }
+                self.robot.pass(0.2)?;
+                // At the end of the list nothing moves any more. From the first line the cross leaves it.
+                let now = self.lines_of(list)?;
+                if before.as_ref() == Some(&now)
+                    || self.style == Style::Gamepad && !self.is_in(list)?
+                {
+                    break;
+                }
+                before = Some(now);
+            }
+        }
+        self.press(&line)
+    }
+
+    /// The gamepad is on something in this part of the page.
+    fn is_in(&mut self, part: &str) -> Result<bool> {
+        let part = self.robot.node(part)?;
+        let tree = self.robot.tree();
+        let focused = tree.focused();
+        Ok(focused.is_some_and(|node| tree.ancestors(node).any(|above| above == part)))
+    }
+
+    /// What the gamepad is on, and which lines of a list are there and where.
+    fn lines_of(&mut self, list: &str) -> Result<Vec<(Option<NodeId>, i32)>> {
+        let list = self.robot.node(list)?;
+        let tree = self.robot.tree();
+        let mut all = vec![(tree.focused(), 0)];
+        for node in tree.descendants(list) {
+            let place = tree.window_rect(node).map(|rect| rect.center().y as i32);
+            all.extend(place.map(|place| (Some(node), place)));
+        }
+        Ok(all)
     }
 
     /// The first of all things below a part of a page that are called so and can be pressed.

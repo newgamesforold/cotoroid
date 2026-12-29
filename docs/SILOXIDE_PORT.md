@@ -141,7 +141,7 @@ Only the way to where a step begins is not played: `examples/playtest/setup.rs` 
 
 | Step | What has to come of it |
 |---|---|
-| Things | a weapon is taken into the hand and put back, and nothing else is taken off; a medpac heals and is used up |
+| Things | a weapon is taken into the hand and put back, and nothing else is taken off; a medpac heals and is used up. Both are looked for in a pack that is longer than the page |
 | A level | each page is gone through, one point is given by hand, and the level and the point are there afterwards |
 | A shop | something is bought and sold, and the page shows the credits that the core has |
 | The workbench | a part goes into a weapon and out again |
@@ -189,25 +189,28 @@ What the runs showed on 29 December 2026, with everything below mended, on one c
 
 | Part | KotOR I | KotOR II |
 |---|---|---|
-| Aim sweep, areas | 94 tried, 23 without a try | 75 tried, 16 without a try |
-| Aim sweep, mouse look | 10,344 passed, 0 failed, 201 hidden, 258 not run | 12,434 passed, 0 failed, 249 hidden, 423 not run |
-| Aim sweep, gamepad | 10,341 passed, 0 failed, 188 hidden, 274 not run | 12,358 passed, 0 failed, 260 hidden, 488 not run |
-| Aim sweep, cursor | 10,338 passed, 0 failed, 226 hidden, 239 not run | 12,425 passed, 0 failed, 316 hidden, 365 not run |
+| Aim sweep, areas | 92 tried, 25 without a try | 74 tried, 17 without a try |
+| Aim sweep, mouse look | 10,287 passed, 0 failed, 200 hidden, 264 not run | 12,434 passed, 0 failed, 255 hidden, 475 not run |
+| Aim sweep, gamepad | 10,282 passed, 0 failed, 189 hidden, 280 not run | 12,368 passed, 0 failed, 258 hidden, 538 not run |
+| Aim sweep, cursor | 10,282 passed, 0 failed, 224 hidden, 245 not run | 12,439 passed, 0 failed, 311 hidden, 414 not run |
+| The six steps, and with changed settings | 18 and 72 passed | 18 and 72 passed |
+| Pages and actions | 42 passed, 3 not run (no page for swoop parts) | 42 passed, 3 not run (the map of the galaxy) |
 | One long game | 23 stops passed | 23 stops passed |
-| The opening, mouse look, gamepad and cursor | all three arrive | all three arrive |
+| The opening, mouse look, gamepad and cursor, with the seeds 1 and 2 | all six arrive | all six arrive |
 
-Not all of it was run with the same build: areas in which an error was mended were run again afterwards. Areas without a try are those where the story leads elsewhere at once, or never lets the player walk: scenes, races and turrets. In the opening of KotOR I with the cursor, the first press of the key for the character page after the last fight did nothing, each time the run was repeated, and the second did. The reason is not known.
+Most of what was not run is a place at which someone begins to speak as soon as the leader stands there. Areas without a try are those where the story leads elsewhere at once, or never lets the player walk: scenes, races and turrets.
 
 The other parts found more, all mended, each with a test:
 
-- A closed door at the edge of a room was not drawn, so that its doorway led into nothing, if the bounds of a room far off were around it as well. The Godot frontend chooses in the same way and is not changed. Other doors came late, up to four seconds after the leader entered the next room.
+- A closed door at the edge of a room was not drawn, so that its doorway led into nothing, if the bounds of a room far off were around it as well. Other doors came late, up to four seconds after the leader entered the next room.
 - Loading an area could last for ever. A model that someone in the last area had just asked for was waited for, and nobody asked for it any more. It happened when an area was left soon after someone appeared there.
 - The picture ended with an error in the docks of Nar Shaddaa. When someone with hair that swings changes clothes, the frontend counted the parts of the new body wrong and let the teeth or the shadow swing, which have nothing that could.
 - The menu for a locked door or a mine stayed open over the next area after a load, and over a conversation that began meanwhile. Its entries were about something that was not there any more.
+- A key pressed in the very moment in which a conversation ended did nothing, as the keys of the conversation were still in use for one more frame.
 - The action bar stayed over a conversation for a moment after a fight, and all the time if it was pinned.
 - Putting on or taking off one of several equal weapons was never confirmed on the page, as one out of a stack is another thing once it is worn.
 - The lead could not be handed on past a companion who had fallen (both frontends).
-- A gamepad could not aim the guns of a turret (the Godot frontend cannot either, and that is still so), and could neither use nor close the page for swoop parts.
+- A gamepad could not aim the guns of a turret, and could neither use nor close the page for swoop parts.
 - Whoever was clicked stayed the target after the player looked at something else. A field beside the leader took clicks. A mine or a grenade went to a floor that nobody sees. A box that can only be forced was not selected with mouse look and a gamepad. At 150 % the buttons of four pages were below the window.
 
 What it left open was mended afterwards, in both frontends where both had it, each with a test:

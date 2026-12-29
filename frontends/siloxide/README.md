@@ -129,7 +129,8 @@ cargo run --example playtest -- --part opening --profile k1-patched
 ```
 
 **The opening** plays a new game, from the title and the making of a character until the party leaves the first area. See below for how it finds
-its way. It takes three to eleven minutes for each way of playing, so `--style mouse-look` is a good start. The results are in `opening.json`,
+its way. It plays with mouse look, and with the others if they are asked for (`--style gamepad,cursor`), as each takes two to fifteen minutes. The
+results are in `opening.json`,
 with how often each kind of deed went well, went wrong, or had no way there. A kind that only ever went wrong is a failure.
 
 #### How the opening is kept from breaking
@@ -148,6 +149,8 @@ A list of clicks for the first quarter of an hour would break with every change 
 5. **The bot plays the same opening alone first**, without a picture, in less than a minute. If it does not arrive, the interface is not to blame: the opening is
    `not run`, and says so.
 6. **A lost fight is no failure.** The player loads the last save with the button for it, up to three times.
+7. **It ends early when it is stuck.** Eight things that went wrong in a row, five minutes of the game without anything to notice, or an hour and a
+   quarter of it in all are a failure that says what was tried last.
 
 What may still break it is a change to the names on the buttons, as in every other part, and one to the bot's list of decisions.
 

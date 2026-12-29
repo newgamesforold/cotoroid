@@ -6,7 +6,7 @@ use crate::common;
 use cotoroid_formats::dlg::Dlg;
 use cotoroid_protocol::{DialogueKind, EntityKind};
 use cotoroid_siloxide::play::Play;
-use cotoroid_siloxide::ui::{Shown, shown};
+use cotoroid_siloxide::ui::{Page, Shown, shown};
 use siloxide::input::{PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
@@ -203,6 +203,28 @@ fn one_walks_on_while_someone_says_a_line_in_passing() -> Checked {
     assert_eq!(kind, Some(DialogueKind::Bark), "nobody speaks any more");
     assert_eq!(shown(robot.tree()), Shown::World);
     assert!(before.distance(after) > 0.5, "from {before} to {after}");
+    Ok(())
+}
+
+#[test]
+fn a_page_opens_at_once_when_a_conversation_has_ended() -> Checked {
+    let (_content, mut robot) = talk(&common::conversation())?;
+    wait_for_answers(&mut robot)?;
+    robot.press("1")?;
+    for _ in 0..2000 {
+        if shown(robot.tree()) == Shown::World {
+            break;
+        }
+        if play(&mut robot)?.stepper.dialogue_awaiting_reply() {
+            robot.press("1")?;
+        } else {
+            robot.frame()?;
+        }
+    }
+    assert_eq!(shown(robot.tree()), Shown::World);
+    // In the very next frame.
+    robot.press("KeyC")?;
+    assert_eq!(shown(robot.tree()), Shown::Page(Page::Character));
     Ok(())
 }
 

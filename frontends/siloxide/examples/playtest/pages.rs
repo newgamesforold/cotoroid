@@ -95,6 +95,10 @@ fn items(player: &mut Player, places: &Places) -> Result {
     setup::enter(player, places.market)?;
     let weapon = setup::give(player, places.weapon, 1)?;
     let medpac = setup::give(player, plan::MEDPAC, 2)?;
+    // More than fits on the page at once.
+    for thing in plan::MORE {
+        setup::give(player, thing, 1)?;
+    }
     setup::hurt(player, 5)?;
     let (weapon_name, medpac_name) = {
         let play = player.play()?;
@@ -106,7 +110,7 @@ fn items(player: &mut Player, places: &Places) -> Result {
     player.whole("worn")?;
     player.press("#to the pack")?;
     player.whole("pack")?;
-    player.press(&format!("#pack > {weapon_name}"))?;
+    player.press_line("#pack", &weapon_name)?;
     player.press("#Equip")?;
     player.until("the weapon is in the hand", 5.0, |player| {
         let worn = worn(player.play()?);
@@ -135,7 +139,7 @@ fn items(player: &mut Player, places: &Places) -> Result {
     let (hurt, most) = leaders_health(player)?;
     let had = count_of(player.play()?, medpac);
     player.press("#All")?;
-    player.press(&format!("#pack > {medpac_name}"))?;
+    player.press_line("#pack", &medpac_name)?;
     player.press("Use")?;
     player.until("the page has closed", 3.0, |player| {
         Ok(player.shown() == Shown::World)
@@ -173,7 +177,7 @@ fn open_pack(player: &mut Player) -> Result {
 pub fn wear(player: &mut Player, item: ItemId, slot: u8) -> Result {
     let name = called(player.play()?, item)?;
     open_pack(player)?;
-    player.press(&format!("#pack > #{name}"))?;
+    player.press_line("#pack", &name)?;
     if player.robot.sees("cannot equip this") {
         player.close()?;
         return Err(NotRun::because(format!("{name} cannot be worn")));
@@ -190,7 +194,7 @@ pub fn use_up(player: &mut Player, item: ItemId) -> Result {
     let name = called(player.play()?, item)?;
     let had = count_of(player.play()?, item);
     open_pack(player)?;
-    player.press(&format!("#pack > #{name}"))?;
+    player.press_line("#pack", &name)?;
     player.press("Use")?;
     player.until("it is used", 15.0, |player| {
         Ok(count_of(player.play()?, item) < had)
@@ -634,7 +638,7 @@ fn lay(player: &mut Player, places: &Places) -> Result {
     let had = steps::count_of(player.play()?, mine);
     player.open(Page::Inventory)?;
     player.press("#to the pack")?;
-    player.press(&format!("#pack > {name}"))?;
+    player.press_line("#pack", &name)?;
     player.whole("card")?;
     player.press("Lay it here")?;
     player.until("the page makes way for it", 3.0, |player| {
@@ -683,7 +687,7 @@ fn stealth(player: &mut Player, places: &Places) -> Result {
     let name = called(player.play()?, belt)?;
     player.open(Page::Inventory)?;
     player.press("#Belt")?;
-    player.press(&format!("#pack > {name}"))?;
+    player.press_line("#pack", &name)?;
     player.press("#Equip")?;
     player.until("the belt is worn", 5.0, |player| {
         Ok(worn(player.play()?).contains(&(slots::BELT, name.clone())))

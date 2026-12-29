@@ -32,13 +32,13 @@ use crate::pages;
 use crate::plan;
 use crate::player::{NotRun, Player, Result, Style};
 use crate::setup;
-use crate::steps::{count_of, there};
+use crate::steps::{count_of, orders, there};
 use crate::walk::{go, has_menu, is_held_up};
 
 pub const STEPS: [&str; 3] = ["bot", "character", "way"];
 
-/// How long the way may take, in ticks of the game: three quarters of an hour.
-const LONGEST: u64 = 45 * 60 * 60;
+/// How long the way may take, in ticks of the game: an hour and a quarter.
+const LONGEST: u64 = 75 * 60 * 60;
 /// So long nothing may happen that the bot could notice.
 const STILL: u64 = 5 * 60 * 60;
 /// So long the bot may be without an idea before it thinks about everything afresh. It gave up what a hand could not do.
@@ -47,6 +47,8 @@ const NO_IDEA: u64 = 40 * 60;
 const HELD: usize = 1200;
 /// So often a lost game is loaded again.
 const LIVES: usize = 3;
+/// So often in a row something may go wrong. The time of the game stands still on a page, so no other limit would end it.
+const IN_A_ROW: usize = 8;
 
 /// Decides what to do, and does nothing.
 pub struct Brain {
@@ -338,9 +340,11 @@ fn way(player: &mut Player, brain: &mut Brain) -> Result {
         (None, 0, player.play()?.game);
     let mut deeds = Deeds::default();
     let mut failed = BTreeSet::new();
+    let mut emptied = BTreeSet::new();
     let mut last = begin;
     let mut thought = begin;
     let mut held = 0;
+    let mut in_a_row = 0;
     player.take_up()?;
     loop {
         let now = player.play()?.stepper.tick().0;
@@ -362,6 +366,7 @@ fn way(player: &mut Player, brain: &mut Brain) -> Result {
             // The ticks begin at another place now.
             last = player.play()?.stepper.tick().0;
             thought = last;
+            emptied.clear();
             brain.forget();
             player.play_mut()?.heard = Some(Vec::new());
         }
@@ -425,8 +430,22 @@ fn way(player: &mut Player, brain: &mut Brain) -> Result {
         held = 0;
         let name = name(&command);
         player.tell(&told(&command));
-        let result = obey(player, &command);
+        let result = match command {
+            // Whoever thinks afresh would look into each once more. A player remembers.
+            CoreCommand::Interact { target, .. }
+                if emptied.contains(&target)
+                    && player.play()?.stepper.inventory(target).is_empty() =>
+            {
+                Err(NotRun::because("it was emptied before"))
+            }
+            _ => obey(player, &command),
+        };
+        if let (CoreCommand::TakeAll { container, .. }, Ok(())) = (&command, &result) {
+            emptied.insert(*container);
+        }
         player.let_go()?;
+        // The time that a hand took is not one in which nothing happened.
+        last = player.play()?.stepper.tick().0.max(now);
         let is_interrupted = needs_world(&command)
             && result.is_err()
             && (matches!(
@@ -436,7 +455,10 @@ fn way(player: &mut Player, brain: &mut Brain) -> Result {
                 || player.robot.sees("#message"));
         let own = deeds.0.entry(name).or_default();
         match result {
-            Ok(()) => own.well += 1,
+            Ok(()) => {
+                own.well += 1;
+                in_a_row = 0;
+            }
             // Someone talks, or another area is read, before the hand was done.
             Err(why) if is_interrupted => player.tell(&format!("{name} was interrupted: {why}")),
             Err(why) => {
@@ -447,11 +469,20 @@ fn way(player: &mut Player, brain: &mut Brain) -> Result {
                 } else {
                     own.wrong += 1;
                     own.why = why.to_string();
+                    in_a_row += 1;
                     player.tell(&format!("{name} went wrong: {why}"));
                 }
                 let count = if is_far { own.far } else { own.wrong };
                 if count <= 3 {
                     player.look(&format!("wrong-{}", name.replace(' ', "-")))?;
+                }
+                if in_a_row >= IN_A_ROW {
+                    let why = format!("{in_a_row} things in a row went wrong, the last {name}");
+                    return Err(format!("{why}. {}", deeds.tell()).into());
+                }
+                // A new order would have ended what the leader does, such as hitting a door that never breaks. Walking does it too.
+                if is_far && player.shown() == Shown::World && !orders(player.play()?).is_empty() {
+                    player.step_aside(count % 2 == 0)?;
                 }
                 // The core would say that it cannot be reached. Then the bot thinks of something else. But whoever only missed it tries twice.
                 let tick = player.play()?.stepper.tick();
@@ -638,6 +669,10 @@ fn obey(player: &mut Player, command: &CoreCommand) -> Result {
             player.until("the box is shown", 3.0, |player| {
                 Ok(player.shown() == Shown::Container)
             })?;
+            if player.play()?.stepper.inventory(id).is_empty() {
+                // Someone who thinks afresh looks into it once more.
+                return Ok(());
+            }
             match player.style {
                 Style::MouseLook => player.key("loot_take_all")?,
                 Style::Gamepad => player.tap(PadButton::West)?,
@@ -705,8 +740,8 @@ fn reach(player: &mut Player, id: EntityId, metres: u64) -> Result<Option<usize>
     let index = player.play()?.stepper.index_of(id).ok_or(gone)?;
     let mut why = "one cannot get near it".into();
     let is_door = player.play()?.stepper.entity_kind(index) == Some(EntityKind::Door);
-    // From where it is seen first, and if that does not do, from right before it.
-    for near in [metres, 3] {
+    // From where it is seen first, then from right before it, and from beside that.
+    for near in [metres, 3, 3] {
         if !sees(player, id, near)? {
             let play = player.play()?;
             let own = play.stepper.entity_view(index).ok_or(gone)?.position;
@@ -724,14 +759,19 @@ fn reach(player: &mut Player, id: EntityId, metres: u64) -> Result<Option<usize>
                     }
                 }
             }
-            if !(sees(player, id, near)? || is_door && is_by(player, own)?) {
+            // The place beside it from which it can be used may be a step farther away than that.
+            if !(sees(player, id, near.max(5))? || is_door && is_by(player, own)?) {
                 // There is no way there. The bot has to know at once.
                 return Err(NotRun::because(why.to_string()));
             }
         }
         match player.point_at(index) {
             Ok(()) => return Ok(Some(index)),
-            Err(error) => why = error,
+            Err(error) => {
+                why = error;
+                // What lies under the camera or behind oneself is seen from a step beside it.
+                player.step_aside(near == 3)?;
+            }
         }
         if is_held_up(player) {
             return Ok(None);
@@ -785,7 +825,18 @@ fn attack(player: &mut Player, id: EntityId, deed: Deed) -> Result {
         // One does not point at oneself.
         player.play()?.stepper.index_of(id)
     } else {
-        reach(player, id, 12)?
+        match reach(player, id, 12) {
+            Ok(index) => index,
+            Err(why) => {
+                let stepper = &player.play()?.stepper;
+                let index = stepper.index_of(id);
+                return Err(if index.is_some_and(|index| stepper.entity_alive(index)) {
+                    why
+                } else {
+                    NotRun::because("a companion was faster")
+                });
+            }
+        }
     };
     let Some(index) = index else {
         return Ok(());

@@ -188,6 +188,26 @@ impl Places {
     }
 }
 
+/// Different things for a pack that is longer than the page. The areas in [`Places::market`] know them in both games.
+pub const MORE: [&str; 16] = [
+    "g_i_adrnaline001",
+    "g_i_adrnaline002",
+    "g_i_adrnaline003",
+    "g_i_cmbtshot001",
+    "g_i_medeqpmnt02",
+    "g_i_medeqpmnt03",
+    "g_i_medeqpmnt04",
+    "g_i_progspike01",
+    "g_i_parts01",
+    "g_i_drdrepeqp001",
+    "g_w_stungren01",
+    "g_w_cryobgren001",
+    "g_w_poisngren01",
+    "g_w_adhsvgren001",
+    "g_w_sonicgren01",
+    "g_w_iongren01",
+];
+
 /// What heals, and a card for Pazaak, in both games.
 pub const MEDPAC: &str = "g_i_medeqpmnt01";
 pub const CARD: &str = "g_i_pazcard_001";
