@@ -21,6 +21,7 @@ use siloxide::render::{
 
 use crate::area::View;
 use crate::area::cast::Cast;
+use crate::menu::aim;
 use crate::play::{Play, metres};
 use crate::story;
 use crate::ui::theme::{ERROR, SIZE};
@@ -206,10 +207,12 @@ impl Traps {
     /// The trap that the mouse is on, if it is on nothing else.
     fn hovered(&self, tree: &Tree) -> Option<&Mark> {
         let view = tree.resource::<View>()?;
-        if view.hovered.is_some() || self.marks.is_empty() || tree.hovered().is_some() {
+        // A mouse that cannot be seen is on no part of the interface.
+        let is_covered = !aim::is_soft(tree) && tree.hovered().is_some();
+        if view.hovered.is_some() || self.marks.is_empty() || is_covered {
             return None;
         }
-        let mouse = tree.resource::<Input>()?.pointer()?;
+        let mouse = aim::pointer(tree)?;
         let size = tree.resource::<Window>()?.size();
         let (from, way) = view.camera.ray(mouse, size);
         let numbers = |place: Vec3| place.to_array().map(f64::from);
