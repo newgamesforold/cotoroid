@@ -121,7 +121,7 @@ It found six errors in this frontend, all mended, each with a test except the la
 
 It also shows something in the core, so in both frontends, that is not mended: disarming a mine often sets it off. The leader stops 1.5 m from its middle, and a mine reaches 1.5 m to each side and further at its corners. In 12 of the 19 mines tried without a frontend, the walk there set it off. The step therefore comes from where a mine reaches less far, tries up to four, and says how many went off.
 
-One more thing in this frontend is open: a force field lets the camera through. When the leader stands right before one, with the camera on its other side, a click meets the field and not the enemy whom one sees behind the leader. The run only keeps away from it.
+One more thing in this frontend is open: a force field lets the camera through. When the leader stands right before one, with the camera on its other side, a click meets the field and not the enemy whom one sees behind the leader. The run only keeps away from it. A field has to stay something one can click, as some are opened or broken that way: only one between the camera and the leader should be passed over.
 
 Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, other graphics cards, Linux with a real installation, original saves of KotOR II, and patching an installation.
 
