@@ -6,8 +6,8 @@ use siloxide::settings::SettingsTree;
 use siloxide::ui::Style;
 
 use super::{
-    Check, Doing, Mods, USE, act, ask_for_folder, detail, list, open_folder, suggested_folder,
-    use_suggested,
+    Check, Doing, Mods, USE, act, ask_for_folder, detail, leave, list, open_folder,
+    suggested_folder, use_suggested,
 };
 use crate::settings;
 use crate::ui::theme::{CYAN, DIM, GOOD, SIZE, WARN};
@@ -296,6 +296,11 @@ fn foot(tree: &Tree) -> Element<Column> {
     column().gap(0.4 * SIZE).children(note).child(
         row()
             .gap(0.8 * SIZE)
+            .child(
+                button("Back")
+                    .style("Choice")
+                    .on_press(|tree, _| leave(tree)),
+            )
             .child(use_them)
             .child(small(&text, color).expand_x().align_y(Align::Center))
             .child(

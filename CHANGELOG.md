@@ -6,9 +6,13 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: the trail of a moving lightsaber no longer sticks out of the tip of the blade like a second, pale point. It was as long as the blade with its glow.
+
 ### For contributors
 
-- For contributors: in the Siloxide frontend, icons and the logo of the title are clear where the game's pictures are. Many items, powers and feats had a coloured square behind them, and soft edges were too bright.
+- In the Siloxide frontend, the Mods screen has a Back button; only Esc closed it. Applying mods leads back to the main menu, which says how it went. It stays on the screen while "Play with mods" is off, and says so, since the mods would not be used.
+- The main menu always has the game's own menu scene behind it. The area of the latest save, which the Siloxide frontend showed there and the Godot frontend kept switched off, is gone from both, with its setting "Evolving menu backdrop", its table of views and the scenes for choosing and checking them.
+- In the Siloxide frontend, icons and the logo of the title are clear where the game's pictures are. Many items, powers and feats had a coloured square behind them, and soft edges were too bright.
 
 ## 0.9.1
 
