@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The converted models of the asset cache, read on other threads when something needs them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -23,6 +23,7 @@ use super::dangly::{self, Loose};
 use super::materials::{self, Extra, is_glow, is_light_mapped, notes};
 use super::orbit::GLOW;
 use super::relief;
+use super::ripples::{self, Field};
 use super::room_light::readable;
 use super::sprites::{self, Effects, Sprites};
 use super::surfaces::{self, Around, Kind, Own, Seen};
@@ -146,6 +147,8 @@ pub struct Notes {
     pub own: BTreeMap<usize, Own>,
     /// How each of its loose meshes swings, by the place of its node.
     swings: BTreeMap<usize, Loose>,
+    /// The places of its materials that a shot ripples.
+    fields: BTreeSet<usize>,
     /// When what `default` does to its lamps, surfaces and emitters goes on beside another clip.
     pub rest: Rest,
 }
@@ -199,10 +202,23 @@ impl AreaModel {
 
     /// Tell a copy that has just been put into the scene how its meshes glow, swing and move their pictures.
     pub fn dress(&self, tree: &mut Tree, node: NodeId) {
-        if self.own.is_empty() && self.swings.is_empty() {
+        if self.own.is_empty() && self.swings.is_empty() && self.fields.is_empty() {
             return;
         }
-        for (part, index, _) in self.parts(tree, node) {
+        for (part, index, primitive) in self.parts(tree, node) {
+            if primitive
+                .material
+                .is_some_and(|one| self.fields.contains(&one))
+            {
+                let points = primitive
+                    .mesh
+                    .positions
+                    .iter()
+                    .map(|point| Vec3::from(*point));
+                if let Some(around) = siloxide::asset::Aabb::around(points) {
+                    tree.insert(part, Field(around));
+                }
+            }
             let own = self.own.get(&index);
             if let (Some(own), Some(mesh)) = (own, tree.get_mut::<Mesh3d>(part)) {
                 mesh.set_value("illum", own.illum);
@@ -351,6 +367,9 @@ fn prepare(path: &Path) -> Result<ModelFile, ModelError> {
         })
         .prepare_walls()
         .raise_flat(FLAT, FlatOrder::LaterOnTop);
+    let fields = extras.iter().enumerate();
+    let fields = fields.filter(|(_, extra)| ripples::is_field(&extra.features));
+    let fields = fields.map(|(place, _)| place).collect();
     let file = dressed(file, extras, fogged.unwrap_or(true));
     let notes = Notes {
         transitions: changed.transitions,
@@ -363,6 +382,7 @@ fn prepare(path: &Path) -> Result<ModelFile, ModelError> {
         rest,
         own,
         swings,
+        fields,
     };
     // Those who have the model keep its notes with it.
     Ok(file.with_data(Arc::new(notes)))

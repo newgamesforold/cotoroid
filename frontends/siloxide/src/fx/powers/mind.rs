@@ -103,9 +103,10 @@ pub fn release(scene: &mut Scene<'_>, power: &Power) {
         grows: seconds,
         seconds: seconds + 0.4,
         fades: 0.25,
+        paint: Paint::LaidRing,
         ..Ring::default()
     };
-    scene.ring(ring, at + Vec3::Y * 0.1);
+    scene.ring(ring, at);
     if !power.is_dark() {
         return;
     }
@@ -115,12 +116,12 @@ pub fn release(scene: &mut Scene<'_>, power: &Power) {
         width: 1.6,
         seconds: seconds + 1.2,
         fades: 0.4,
-        paint: Paint::DustRing,
+        paint: Paint::LaidDustRing,
         fill: 0.45,
         broken: 0.7,
         ..ring
     };
-    scene.ring(fog, at + Vec3::Y * 0.12);
+    scene.ring(fog, at);
     for n in 1_u8..=6 {
         let share = f32::from(n) / 6.0;
         // The ring slows down towards its edge.

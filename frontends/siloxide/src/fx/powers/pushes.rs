@@ -5,7 +5,7 @@ use siloxide::prelude::*;
 
 use super::Power;
 use super::designs::Look;
-use super::parts::{Spot, dust, ink, round, specks};
+use super::parts::{Spot, dust, flakes, ink, round, specks};
 use crate::fx::bursts::{Ring, Spray};
 use crate::fx::kit::Paint;
 use crate::fx::marks::{Mark, Stain};
@@ -78,7 +78,7 @@ pub fn release(scene: &mut Scene<'_>, power: &Power) {
                 grows: seconds,
                 seconds: seconds + 0.6,
                 fades: 0.25,
-                paint: Paint::DustRing,
+                paint: Paint::LaidDustRing,
                 fill: 0.1,
                 broken: 0.7,
             };
@@ -95,6 +95,9 @@ pub fn release(scene: &mut Scene<'_>, power: &Power) {
                     scene.throw(&spray, at);
                 });
             }
+            if scene.is_ultra() {
+                wave_extras(scene, power, at, radius, seconds);
+            }
             flash(scene, at + Vec3::Y);
         }
         Look::Whirlwind => {
@@ -108,9 +111,70 @@ pub fn release(scene: &mut Scene<'_>, power: &Power) {
             let over = ends.clone();
             scene.after(0.6, move |_| over.end());
             column(scene, power, at, &ends, 0.6);
+            if scene.is_ultra() {
+                let burst = Spray {
+                    spread: 40.0,
+                    speed: [0.8, 1.8],
+                    lift: -1.5,
+                    seconds: 1.2,
+                    size: [0.08, 0.18],
+                    shape: round(LOW),
+                    streams: 1.0,
+                    ..dust(40)
+                };
+                scene.throw(&burst, at);
+            }
         }
         _ => flash(scene, goal),
     }
+}
+
+/// A second, fainter wall of bent air behind the first, a ring of it from the caster, and splinters.
+fn wave_extras(scene: &mut Scene<'_>, power: &Power, at: Vec3, radius: f32, seconds: f32) {
+    scene.after(0.1, move |scene| {
+        let across = [0.3, radius.min(5.0)];
+        scene.bend_behind(at + Vec3::Y * 0.9, across, seconds, 0.012);
+    });
+    let chest = power
+        .caster
+        .map_or(at + Vec3::Y, |caster| scene.chest(caster));
+    scene.screen_pulse(power, chest, 3.0, 0.2, 0.015);
+    let splinters = Spray {
+        shape: round(1.0),
+        ..flakes(10)
+    };
+    scene.throw(&splinters, at + Vec3::Y * 0.3);
+}
+
+/// What a thrown body takes with it: dust at the feet while it flies, and splinters.
+fn flight_extras(scene: &mut Scene<'_>, index: usize, away: Vec3) {
+    let mut next = 0.0;
+    scene.drive(None, move |scene, age| {
+        if !scene.is_here(index) || age >= 0.5 {
+            return false;
+        }
+        if scene.seconds > 0.0 && age >= next {
+            next = age + 0.1;
+            let puff = Spray {
+                spread: 120.0,
+                speed: [0.1, 0.4],
+                lift: -0.5,
+                seconds: 0.6,
+                ..dust(3)
+            };
+            let at = scene.feet(index);
+            scene.throw(&puff, at);
+        }
+        true
+    });
+    let splinters = Spray {
+        way: away + Vec3::Y * 0.5,
+        spread: 80.0,
+        speed: [2.0, 4.5],
+        ..flakes(6)
+    };
+    let chest = scene.chest(index);
+    scene.throw(&splinters, chest);
 }
 
 /// A whirl of air, dust and, on the dark side, smoke.
@@ -170,7 +234,7 @@ fn column(scene: &mut Scene<'_>, power: &Power, at: Vec3, ends: &Ends, share: f3
         grows: 0.01,
         seconds: 600.0,
         fades: 600.0,
-        paint: Paint::DustRing,
+        paint: Paint::LaidDustRing,
         fill: 0.15,
         broken: 0.6,
     };
@@ -240,6 +304,9 @@ pub fn reach(scene: &mut Scene<'_>, power: &Power, index: usize, weaker: bool) {
         };
         let feet = scene.feet(index);
         scene.mark_turned(sweep, feet + away, Vec3::Y, away.x.atan2(away.z));
+        if scene.is_ultra() {
+            flight_extras(scene, index, away);
+        }
     });
 }
 
@@ -270,7 +337,7 @@ pub fn jump(scene: &mut Scene<'_>, at: Vec3) {
         grows: 0.35,
         seconds: 0.9,
         fades: 0.3,
-        paint: Paint::DustRing,
+        paint: Paint::LaidDustRing,
         fill: 0.2,
         broken: 0.7,
     };

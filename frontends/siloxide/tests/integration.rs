@@ -39,6 +39,7 @@ pub mod fx_blades;
 pub mod fx_conditions;
 pub mod fx_explosions;
 pub mod fx_fights;
+pub mod fx_ground;
 pub mod fx_levels;
 pub mod fx_powers;
 pub mod fx_visuals;
