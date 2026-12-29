@@ -172,7 +172,7 @@ pub fn party_is_down(
 /// before the run or the visit began, as a frontend that loads a save draws
 /// them: a run from a save knew no name for the creatures of its module that
 /// a script had made, and a plan that named one had no effect.
-fn tell_of_created(
+pub fn tell_of_created(
     events: &mut Vec<CoreEvent>,
     made: &[cotoroid_protocol::EntityDescriptor],
     tick: cotoroid_protocol::Tick,

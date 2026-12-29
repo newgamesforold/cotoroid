@@ -9,10 +9,11 @@ use siloxide::ui::MenuItem;
 
 use super::bar::mode_label;
 use super::commands::{Kind as Watch, Use};
-use super::fight::{floor_at, with_fight};
-use super::name_at;
+use super::fight::{seen_floor_at, with_fight};
+use super::{in_units, name_at};
 use crate::area::View;
 use crate::play::{Play, metres};
+use crate::traps::shape::is_meant;
 
 /// The number of the skill in the rules.
 const COMPUTER_USE: i32 = 0;
@@ -57,12 +58,38 @@ impl Menu {
         let mut items = vec![title];
         let (entries, deeds): (Vec<_>, Vec<_>) = self.entries.into_iter().unzip();
         items.extend(entries);
-        tree.open_menu_with(owner, items, PopupAt::Point(at), move |tree, id| {
+        let menu = tree.open_menu_with(owner, items, PopupAt::Point(at), move |tree, id| {
             let deed = usize::try_from(id).ok().and_then(|id| deeds.get(id));
             if let Some(deed) = deed {
                 act(tree, *deed);
             }
         });
+        tree.insert_resource(Opened(menu));
+    }
+}
+
+/// The last of these menus. A resource of the tree.
+#[derive(Debug, Clone, Copy)]
+struct Opened(NodeId);
+
+/// Whether one of these menus has been closed since this was asked last.
+pub fn take_closed(tree: &mut Tree) -> bool {
+    !is_open(tree) && tree.remove_resource::<Opened>().is_some()
+}
+
+/// Whether one of these menus is open. The mouse and the gamepad are for it then, and not for the world.
+#[must_use]
+pub fn is_open(tree: &Tree) -> bool {
+    let menu = tree.resource::<Opened>();
+    menu.is_some_and(|Opened(menu)| tree.contains(*menu) && tree.is_shown(*menu))
+}
+
+/// Close the menu that is open, if one is. Whatever it was about may not be there any more.
+pub fn close(tree: &mut Tree) {
+    if is_open(tree)
+        && let Some(&Opened(menu)) = tree.resource::<Opened>()
+    {
+        tree.close_popup(menu);
     }
 }
 
@@ -174,40 +201,32 @@ pub fn offer_attack(tree: &mut Tree, owner: NodeId, index: usize, at: Vec2) -> b
     is_enemy
 }
 
-/// The mine below a point of the window that the party has found.
+/// The mine at a point of the window that the party has found: the one that glows and has its name there.
 fn trap_at(tree: &Tree, play: &Play, at: Vec2) -> Option<TrapMarker> {
     let traps = play.stepper.detected_traps();
     if traps.is_empty() {
         return None;
     }
-    let point = floor_at(tree, &play.stepper, at)?;
-    traps.into_iter().find(|trap| {
-        let corners: Vec<Vec2> = trap
-            .polygon
-            .iter()
-            .map(|corner| flat(metres(*corner)))
-            .collect();
-        is_inside(flat(point), &corners)
-    })
+    let point = seen_floor_at(tree, &play.stepper, at)?;
+    let far = |trap: &TrapMarker| {
+        let corners: Vec<Vec3> = trap.polygon.iter().map(|corner| metres(*corner)).collect();
+        is_meant(point, metres(trap.center), &corners)
+    };
+    let meant = traps
+        .into_iter()
+        .filter_map(|trap| Some((far(&trap)?, trap)));
+    meant
+        .min_by(|(one, _), (other, _)| one.total_cmp(other))
+        .map(|(_, trap)| trap)
 }
 
-fn flat(place: Vec3) -> Vec2 {
-    Vec2::new(place.x, place.z)
+/// Whether a point of the window is on a mine that the party has found.
+#[must_use]
+pub fn is_on_trap(tree: &Tree, play: &Play, at: Vec2) -> bool {
+    trap_at(tree, play, at).is_some()
 }
 
-fn is_inside(point: Vec2, corners: &[Vec2]) -> bool {
-    let mut is_inside = false;
-    for (place, one) in corners.iter().enumerate() {
-        let other = corners[(place + 1) % corners.len()];
-        if (one.y > point.y) != (other.y > point.y) {
-            let share = (point.y - one.y) / (other.y - one.y);
-            is_inside ^= point.x < one.x + share * (other.x - one.x);
-        }
-    }
-    is_inside
-}
-
-/// Offer what can be done with a mine that was found. Returns whether there is one.
+/// Offer what can be done with a mine that was found, at a place in pixels. Returns whether there is one.
 pub fn offer_trap(tree: &mut Tree, owner: NodeId, at: Vec2) -> bool {
     let found = tree
         .resource::<Play>()
@@ -227,7 +246,8 @@ pub fn offer_trap(tree: &mut Tree, owner: NodeId, at: Vec2) -> bool {
         let recover = Deed::Trap(TrapAction::Recover, index);
         menu.add("Recover", "", trap.disarmable, recover);
     }
-    menu.open(tree, owner, at);
+    let place = in_units(tree, at);
+    menu.open(tree, owner, place);
     true
 }
 
@@ -241,14 +261,6 @@ pub fn hovered(tree: &Tree) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_mine_is_where_its_corners_are() {
-        let corners = [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)].map(Vec2::from);
-        assert!(is_inside(Vec2::ONE, &corners));
-        assert!(!is_inside(Vec2::new(3.0, 1.0), &corners));
-        assert!(!is_inside(Vec2::ONE, &[]));
-    }
 
     #[test]
     fn a_mine_that_is_too_weak_says_so() {

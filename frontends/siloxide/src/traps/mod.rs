@@ -21,8 +21,10 @@ use siloxide::render::{
 
 use crate::area::View;
 use crate::area::cast::Cast;
+use crate::menu::aim;
 use crate::play::{Play, metres};
 use crate::story;
+use crate::ui::hud::fight::seen_floor_at;
 use crate::ui::theme::{ERROR, SIZE};
 use crate::ui::{Shown, hud, shown};
 
@@ -206,15 +208,14 @@ impl Traps {
     /// The trap that the mouse is on, if it is on nothing else.
     fn hovered(&self, tree: &Tree) -> Option<&Mark> {
         let view = tree.resource::<View>()?;
-        if view.hovered.is_some() || self.marks.is_empty() || tree.hovered().is_some() {
+        // A mouse that cannot be seen is on no part of the interface.
+        let is_covered = !aim::is_soft(tree) && tree.hovered().is_some();
+        if view.hovered.is_some() || self.marks.is_empty() || is_covered {
             return None;
         }
-        let mouse = tree.resource::<Input>()?.pointer()?;
-        let size = tree.resource::<Window>()?.size();
-        let (from, way) = view.camera.ray(mouse, size);
-        let numbers = |place: Vec3| place.to_array().map(f64::from);
+        let mouse = aim::pointer(tree)?;
         let play = tree.resource::<Play>()?;
-        let floor = metres(play.stepper.pick(numbers(from), numbers(way))?);
+        let floor = seen_floor_at(tree, &play.stepper, mouse)?;
         let meant = |mark: &Mark| shape::is_meant(floor, mark.middle(), &mark.corners);
         let all = self.marks.iter();
         all.filter_map(|mark| Some((meant(mark)?, mark)))

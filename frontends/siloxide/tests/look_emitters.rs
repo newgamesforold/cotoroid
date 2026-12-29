@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What comes out of the emitters of models.
 
-mod common;
-mod look_support;
-
+use crate::common;
+use crate::look_support::{add_node, add_picture, bone, cast, edit, emitter, show_all};
 use cotoroid_siloxide::area::props::{self, How, Put};
 use cotoroid_siloxide::area::sprites;
-use look_support::{add_node, add_picture, bone, cast, edit, emitter, show_all};
 use serde_json::json;
 use siloxide::asset::Transform;
 use siloxide::prelude::*;
@@ -226,7 +224,7 @@ fn any_model_can_be_put_into_the_scene() -> Checked {
     Ok(())
 }
 
-/// Not a check, but a way to look: `COTOROID_PICTURE=file.png cargo test --test look_emitters -- --ignored picture`.
+/// Not a check, but a way to look: `COTOROID_PICTURE=file.png cargo test --test integration look_emitters::picture -- --ignored`.
 #[test]
 #[ignore = "it writes a file for someone to look at"]
 fn picture() -> Checked {

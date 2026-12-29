@@ -23,6 +23,7 @@ use super::{icon_of, name_at};
 use crate::area::View;
 use crate::area::cast::Cast;
 use crate::area::orbit::{DOOR, ROOM, SWINGING};
+use crate::menu::aim;
 use crate::play::{Play, metres};
 use crate::ui::theme::{self, CYAN, DEEP, ERROR, GOLD, PANEL, SIZE, STEEL};
 use crate::ui::{icons, kit};
@@ -197,7 +198,7 @@ impl Marks {
             } else {
                 let hovered = view.hovered.and_then(|id| play.stepper.index_of(id));
                 let is_armed = armed.is_some();
-                let mouse = tree.resource::<Input>()?.pointer();
+                let mouse = aim::pointer(tree);
                 match hovered.filter(|_| is_armed) {
                     Some(index) => play.position(index),
                     None if is_armed && what.takes_floor() => {

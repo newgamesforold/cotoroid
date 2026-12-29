@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The flares of the lamps in a room.
 
-mod common;
-mod look_support;
-
-use look_support::{add_node, add_picture, cast, edit};
+use crate::common;
+use crate::look_support::{add_node, add_picture, cast, edit};
 use serde_json::json;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;

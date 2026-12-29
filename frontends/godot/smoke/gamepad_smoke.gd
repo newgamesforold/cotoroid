@@ -144,6 +144,38 @@ func _ready() -> void:
 	add_child(pad)
 	pad._process(0.016)
 
+	# ---- badges: keys for the keyboard, buttons for the pad ----
+	var badge := func(b: Control) -> Variant:
+		var cap := b.get_node_or_null("Key")
+		if cap == null:
+			return ""
+		var chips: Array = [cap] + cap.get_children()
+		return "+".join(chips.filter(func(c: Node) -> bool: return c.has_meta("pad_glyph")).map(func(c: Node) -> String: return c.get_meta("pad_glyph")))
+	var device := get_node("/root/PadInput")
+	device.force_pad(false)
+	hud.update(0.1)
+	_check(hud._slot_buttons.all(func(b: Control) -> bool: return b.has_node("Key") and badge.call(b) == ""), "with the keyboard each slot shows a key")
+	_check(hud._bar_box.get_node("slot_edit").has_node("Key"), "and so does Edit")
+	device.force_pad(true)
+	hud.update(0.1)
+	for kind in [&"weapon", &"force"]:
+		var own: Array = hud.chord_slots(kind)
+		for n in own.size():
+			var want: String = ("RT+" if kind == &"weapon" else "LT+") + ["A", "B", "X", "Y"][n]
+			var got: Variant = badge.call(hud._slot_buttons[int(own[n]["bar_index"])])
+			_check(got == want, "%s slot %d shows %s: %s" % [kind, n, want, got])
+	_check(not hud._bar_box.get_node("slot_edit").has_node("Key"), "no button opens the picker")
+	var many := [{"kind": "attack"}, {"kind": "power"}, {"kind": "mode"}, {"kind": "mode"}, {"kind": "empty"}, {"kind": "mode"}, {"kind": "mode"}]
+	_check(hud.chord_texts(many) == ["RT+A", "LT+A", "RT+B", "RT+X", "", "RT+Y", ""], "the first four of each sort: %s" % [hud.chord_texts(many)])
+	var quick: Array = hud.bar.quick_items(world)
+	for i in quick.size():
+		var index := int(quick[i]["key_index"])
+		if index < 4:
+			var got: Variant = badge.call(hud._quick_buttons[i])
+			_check(got == KEYMAP.PAD_GLYPHS.input_label(KEYMAP.pad_input({1: KEYMAP.QUICK_ITEM_1, 2: KEYMAP.QUICK_ITEM_2, 3: KEYMAP.QUICK_THROW}.get(index, &""))), "quick item %d: %s" % [i, got])
+	device.force_pad(false)
+	hud.update(0.1)
+
 	# ---- chords ----
 	var weapon: Array = hud.chord_slots(&"weapon")
 	var force: Array = hud.chord_slots(&"force")
@@ -291,7 +323,11 @@ func _ready() -> void:
 	pad_input.push_context(pad_input.MINIGAME, self)
 	_btn(pad, JOY_BUTTON_A)
 	_btn(pad, JOY_BUTTON_X)
-	_check(_keys.is_empty() and seen["act"] == acts, "in a minigame the pad presses no attack")
+	_btn(pad, JOY_BUTTON_B)
+	_check(_keys.is_empty() and seen["act"] == acts, "in a minigame the pad presses no attack, and B does not pause")
+	_btn(pad, JOY_BUTTON_START)
+	_check(_keys == [KEYMAP.CLOSE_PANEL] and seen["hub"] == 1, "in a minigame Start pauses: %s" % [_keys])
+	_keys.clear()
 	pad_input.pop_context(self)
 	axes[JOY_AXIS_LEFT_Y] = 0.0
 	pad._process(0.016)

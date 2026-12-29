@@ -1090,7 +1090,7 @@ impl World {
         if let Some(way) = crate::detour::round_bodies(
             &module.walkmesh,
             &gate,
-            &crate::ai::safety::mines_on_the_way(self, entity, e.position, &corners),
+            &crate::ai::safety::mines_on_the_way(self, entity, e.position, &corners, errand),
             e.position,
             &corners,
             crate::detour::BODY_CLEARANCE_MM,

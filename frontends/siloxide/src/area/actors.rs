@@ -62,6 +62,8 @@ pub struct Actor {
     gear: Option<Worn>,
     /// The face of someone on the dark side, and the head that shows it.
     face: Option<(NodeId, PathBuf)>,
+    body_picture: Sought,
+    face_picture: Sought,
     hands: [Option<Worn>; 2],
     body_clips: Driver,
     head_clips: Driver,
@@ -161,6 +163,8 @@ impl Actor {
             head: None,
             gear: None,
             face: None,
+            body_picture: Sought::default(),
+            face_picture: Sought::default(),
             hands: [None, None],
             body_clips: Driver::default(),
             head_clips: Driver::default(),
@@ -292,7 +296,7 @@ impl Actor {
         let picture = stepper.entity_body_texture(index);
         let wears = (
             name,
-            picture.and_then(|name| cloth_file(&scene.play.cache_dir, &name)),
+            picture.and_then(|name| self.body_picture.file(&scene.play.cache_dir, &name)),
         );
         if self.model.is_none() || wears != self.wears {
             // What it wore before is shown until the new clothes are there.
@@ -389,7 +393,7 @@ impl Actor {
             .then(|| {
                 let looks = scene.play.audio.dark_looks();
                 let face = looks.head_texture(stepper.sheet_appearance(index)?, name, stage)?;
-                cloth_file(&scene.play.cache_dir, face)
+                self.face_picture.file(&scene.play.cache_dir, face)
             })
             .flatten();
         let shown = self.face.as_ref().filter(|(head, _)| *head == node);
@@ -645,6 +649,24 @@ impl Actor {
     }
 }
 
+/// The picture of clothes or of a face that was looked for last. Looking for it asks the disk, and that is too slow to do for everyone
+/// in every frame.
+#[derive(Debug, Default)]
+struct Sought {
+    name: String,
+    file: Option<PathBuf>,
+}
+
+impl Sought {
+    fn file(&mut self, cache: &Path, name: &str) -> Option<PathBuf> {
+        if self.name != name {
+            self.file = cloth_file(cache, name);
+            name.clone_into(&mut self.name);
+        }
+        self.file.clone()
+    }
+}
+
 /// The picture of clothes or of a face. Where a variation is missing, the first one takes its place.
 fn cloth_file(cache: &Path, name: &str) -> Option<PathBuf> {
     texture_file(cache, name).or_else(|| {
@@ -717,6 +739,15 @@ mod tests {
         assert_eq!(file("syn_a02"), Some(folder.path().join("two.dds")));
         assert_eq!(file("syn_a07"), Some(folder.path().join("one.dds")));
         assert_eq!(file("syn_bxx"), None);
+
+        // It is only looked for again under another name.
+        let mut sought = Sought::default();
+        let one = sought.file(folder.path(), "syn_a01");
+        assert_eq!(one, Some(folder.path().join("one.dds")));
+        std::fs::remove_file(folder.path().join("one.dds"))?;
+        assert_eq!(sought.file(folder.path(), "syn_a01"), one);
+        assert_eq!(sought.file(folder.path(), "syn_a02"), file("syn_a02"));
+        assert_eq!(sought.file(folder.path(), "syn_a01"), None);
         Ok(())
     }
 }

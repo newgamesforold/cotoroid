@@ -20,20 +20,23 @@ use crate::session::read_cache_index;
 use crate::stepper::Stepper;
 
 /// A panel row for an item: `item`, `base_item`, `stack`, `tag`,
-/// `equip_slots` (a bit mask over slot numbers), `usable`, and since protocol
+/// `equip_slots` (a bit mask over slot numbers), `usable` (used, or laid when
+/// `mine` says it is a mine), and since protocol
 /// v20 the core's item text: `name` and `description` (resolved through the
 /// talk table; empty when the core has none), `identified`, and `name_ref` and
 /// `description_ref` (the talk-table references, -1 when none), and
 /// `charges`, the charges left (0 when the item carries none).
 pub(super) fn item_dict(s: &Stepper, i: &ItemView) -> VarDictionary {
     let mut d = VarDictionary::new();
+    let is_mine = s.is_mine(i.item);
     d.set("charges", i64::from(s.item_charges(i.item)));
     d.set("item", i64::from(i.item.0));
     d.set("base_item", i64::from(i.base_item));
     d.set("stack", i64::from(i.stack));
     d.set("tag", &GString::from(i.tag.as_str()).to_variant());
     d.set("equip_slots", i64::from(i.equip_slots));
-    d.set("usable", i.usable);
+    d.set("usable", i.usable || is_mine);
+    d.set("mine", is_mine);
     d.set("identified", i.text.identified);
     d.set(
         "name",

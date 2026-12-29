@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What someone looks like who is stunned, poisoned or the like.
 
-mod common;
-mod fx_stage;
-
+use crate::fx_stage::Stage;
 use cotoroid_core::EffectKind;
 use cotoroid_core::effects::StateKind;
 use cotoroid_protocol::EffectDuration;
-use fx_stage::Stage;
 use siloxide::prelude::*;
 
 type Checked = Result<(), BoxError>;

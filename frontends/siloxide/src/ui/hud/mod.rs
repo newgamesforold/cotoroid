@@ -11,7 +11,7 @@ pub mod fight;
 pub mod forms;
 mod frames;
 mod marks;
-mod menu;
+pub mod menu;
 pub mod minimap;
 mod news;
 pub mod pause;
@@ -25,7 +25,7 @@ mod target;
 
 use cotoroid_frontend::stepper::{ActionRow, Stepper};
 use cotoroid_protocol::EntityId;
-use siloxide::input::MouseButton;
+use siloxide::input::{Modifiers, MouseButton};
 use siloxide::prelude::*;
 
 use crate::ui::kit::Ink;
@@ -36,6 +36,7 @@ use super::theme::{ERROR, GOLD, SIZE, TEXT, WARN};
 use super::{Page, Shown, kit, open, shown};
 use crate::area::View;
 use crate::keys;
+use crate::menu::aim;
 use crate::play::Play;
 use bar::Bars;
 use commands::Use;
@@ -101,6 +102,10 @@ struct Fading {
 /// The node with the things that are quickly at hand. A resource of the tree.
 #[derive(Debug, Clone, Copy)]
 struct ThingsNode(Node);
+
+/// The node of all of this. A resource of the tree.
+#[derive(Debug, Clone, Copy)]
+struct HudNode(Node);
 
 impl Behavior for Fading {
     fn process(&mut self, tree: &mut Tree, node: Node, _: f32) {
@@ -203,6 +208,7 @@ pub fn spawn(tree: &mut Tree, parent: Node) -> Node {
     tree.add(hud, plain().fill().untouchable().draw(draw_cue));
     tree.add(hud, effects::examined());
     tree.attach(hud, Hud::default());
+    tree.insert_resource(HudNode(hud));
     hud
 }
 
@@ -292,6 +298,10 @@ impl Behavior for Hud {
         barks::update(tree, delta);
         news::update(tree, delta);
         let is_played = shown(tree) == Shown::World;
+        if !is_played {
+            // Another area is read, someone talks, or a page is open.
+            menu::close(tree);
+        }
         tree.with_resource::<Fight, _>(|fight, tree| {
             tree.with_resource::<Bars, _>(|bars, tree| {
                 tree.with_resource::<Play, _>(|play, tree| {
@@ -326,7 +336,10 @@ impl Behavior for Hud {
                 position,
                 modifiers,
                 ..
-            } => click(tree, hud, *position, modifiers.shift),
+            } => {
+                let at = in_pixels(tree, *position);
+                click(tree, hud, at, *modifiers)
+            }
             InputEvent::MouseButton {
                 button: MouseButton::Right,
                 pressed,
@@ -339,13 +352,12 @@ impl Behavior for Hud {
                 } else if let Some((from, index)) = self.pressed.take()
                     && from.distance(*position) <= CLICK
                 {
-                    let at = in_units(tree, *position);
-                    return menu::offer_attack(tree, hud, index, at);
+                    return menu::offer_attack(tree, hud, index, *position);
                 }
                 false
             }
             InputEvent::Wheel { delta, .. } => {
-                let mouse = tree.resource::<Input>().and_then(Input::pointer);
+                let mouse = aim::pointer(tree);
                 let at = mouse.map(|mouse| in_units(tree, mouse));
                 at.is_some_and(|at| minimap::turn_wheel(tree, at, delta.y > 0.0))
             }
@@ -354,14 +366,33 @@ impl Behavior for Hud {
     }
 }
 
+/// A place that came with an event, in the pixels of the window: events have the units of the interface.
+pub fn in_pixels(tree: &Tree, at: Vec2) -> Vec2 {
+    at * tree.ui_scale()
+}
+
 /// A place in the window, given in pixels, in units of the interface.
-fn in_units(tree: &Tree, at: Vec2) -> Vec2 {
+pub(super) fn in_units(tree: &Tree, at: Vec2) -> Vec2 {
     let window = tree.resource::<Window>().map(Window::size);
     window.map_or(at, |window| at / window * tree.ui_size())
 }
 
+/// A click in the middle of the window, on what the player looks at there. Returns whether it did more than to use that.
+pub fn click_middle(tree: &mut Tree, modifiers: Modifiers) -> bool {
+    let is_played = tree
+        .resource::<Fight>()
+        .is_some_and(|fight| fight.is_played);
+    let hud = tree.resource::<HudNode>().map(|hud| hud.0);
+    let size = tree.resource::<Window>().map(Window::size);
+    match hud.zip(size) {
+        Some((hud, size)) if is_played => click(tree, hud, size / 2.0, modifiers),
+        _ => false,
+    }
+}
+
 /// A click on the world that is not only to go somewhere or to use something. Returns whether it was one.
-fn click(tree: &mut Tree, hud: Node, at: Vec2, is_order: bool) -> bool {
+fn click(tree: &mut Tree, hud: Node, at: Vec2, modifiers: Modifiers) -> bool {
+    let is_order = modifiers.shift;
     let is_armed = tree
         .resource::<Fight>()
         .is_some_and(|fight| fight.armed.is_some());
@@ -370,13 +401,16 @@ fn click(tree: &mut Tree, hud: Node, at: Vec2, is_order: bool) -> bool {
         fight::fire(tree, at, is_order);
         return true;
     }
-    let place = in_units(tree, at);
     let Some(index) = menu::hovered(tree) else {
-        return menu::offer_trap(tree, hud, place);
+        return menu::offer_trap(tree, hud, at);
     };
+    let place = in_units(tree, at);
     let is_enemy = tree
         .resource::<Play>()
         .is_some_and(|play| play.stepper.is_attackable(index));
+    if is_enemy && modifiers.ctrl {
+        return menu::offer_attack(tree, hud, index, place);
+    }
     if is_enemy && is_order {
         let id = tree
             .resource::<Play>()
@@ -498,7 +532,7 @@ fn paused() -> Element<Follow> {
             let fight = tree.resource::<Fight>().filter(|fight| fight.is_played)?;
             let is_paused = play.stepper.tactical_pause();
             is_paused.then(|| {
-                let key = slots::key_text(tree, "tactical_pause");
+                let key = slots::hint_text(tree, "tactical_pause");
                 let why = fight.reason.as_ref().map(|reason| reason.text.clone());
                 (key, why.unwrap_or_default())
             })

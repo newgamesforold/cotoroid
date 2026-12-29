@@ -523,7 +523,7 @@ pub(crate) enum ApproachStep {
 }
 
 /// What a walk is for, where that says whether placeables shut the walker in
-/// (ADR-0015 amendment 38).
+/// (ADR-0015 amendment 38) and which found mines it goes round (ADR-0056).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Errand {
     /// What it leads to, which itself shuts nobody in (`None` for a place on
@@ -531,6 +531,9 @@ pub(crate) struct Errand {
     pub(crate) target: Option<EntityId>,
     /// The range of an act that reaches through bars, millimetres.
     pub(crate) reach: Option<i64>,
+    /// The player ordered it ([`crate::ai::safety::ordered_walk`]): the walk
+    /// keeps out of found mines.
+    pub(crate) is_ordered: bool,
 }
 
 /// Where an approach goes.
@@ -1274,6 +1277,7 @@ impl World {
         let errand = Some(Errand {
             target: goal.target,
             reach: goal.reach_across.then_some(goal.range),
+            is_ordered: crate::ai::safety::ordered_walk(self, actor, id),
         });
         let point = if goal.reach_across && self.plan_move_for(actor, point, errand).is_err() {
             self.walkmesh()
@@ -1356,6 +1360,7 @@ impl World {
         let errand = Some(Errand {
             target: goal.target,
             reach: goal.reach_across.then_some(goal.range),
+            is_ordered: crate::ai::safety::ordered_walk(self, actor, id),
         });
         if let Ok(planned) = self.plan_move_party_for(actor, point, errand) {
             let goal_now = planned.goal;

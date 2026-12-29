@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What marks the thing under the mouse, bodies that go, and what hangs loose.
 
-mod common;
-mod look_support;
-
+use crate::common;
+use crate::look_support::{add_file, cast, edit, mesh, show_all};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::area::leaving::Leaving;
-use look_support::{add_file, cast, edit, mesh, show_all};
+use cotoroid_siloxide::area::models::{Asked, Models};
 use serde_json::json;
-use siloxide::asset::Transform;
+use siloxide::asset::{MeshData, Transform};
 use siloxide::prelude::*;
+use siloxide::render::PackedMesh;
 use siloxide::testing::Robot;
 use siloxide::world::{Outline3d, Rig, Swing3d};
 
@@ -149,8 +149,8 @@ fn who_is_gone_breaks_up_and_then_there_is_nothing_left() -> Checked {
     Ok(())
 }
 
-#[test]
-fn what_hangs_loose_swings() -> Checked {
+/// The hall with a wall that hangs loose.
+fn with_loose_wall() -> Result<common::Content, BoxError> {
     let content = content()?;
     edit(&content, "syn_r0", |document| {
         let nodes = document["nodes"].as_array_mut().expect("it has nodes");
@@ -164,6 +164,12 @@ fn what_hangs_loose_swings() -> Checked {
         let own = &mut document["meshes"][mesh]["primitives"][0]["attributes"];
         own["TEXCOORD_2"] = own["TEXCOORD_1"].clone();
     })?;
+    Ok(content)
+}
+
+#[test]
+fn what_hangs_loose_swings() -> Checked {
+    let content = with_loose_wall()?;
     let mut robot = content.robot()?;
     show_all(&mut robot);
     robot.wait(0.2)?;
@@ -171,5 +177,40 @@ fn what_hangs_loose_swings() -> Checked {
     let wall = mesh(&mut robot, &room, "far wall");
     let swing = robot.tree().get::<Swing3d>(wall);
     assert!(swing.is_some_and(|own| own.swing.loose.limit > 0.0));
+    Ok(())
+}
+
+/// Someone who changes clothes has their head and their shadow on them already, which are no parts of the new body.
+#[test]
+fn what_someone_wears_does_not_swing_in_place_of_their_new_body() -> Checked {
+    let content = with_loose_wall()?;
+    let mut robot = content.robot()?;
+    let asked = robot
+        .tree()
+        .with_resource::<Models, _>(|models, tree| models.ask(tree, "syn_r0"));
+    let Some(Asked::Here(model)) = asked else {
+        return Err("the room is not there".into());
+    };
+    let tree = robot.tree();
+    let body = model.spawn(tree, tree.root(), Transform::default());
+    let parts = model.parts(tree, body);
+    let (first, ..) = *parts.first().ok_or("it has no parts")?;
+    let other = tree.get::<Mesh3d>(first).ok_or("it has no mesh")?;
+    let mut other = other.clone();
+    // Another mesh than those of the body.
+    let mesh = PackedMesh::new(&MeshData::cuboid(Vec3::splat(0.2)))?;
+    other.instance.mesh = tree.renderer()?.create_mesh(mesh)?;
+    let hat = tree.spawn_3d(body, "hat", Transform::default());
+    tree.insert(hat, other);
+    tree.change_model(body, &model.model);
+    model.dress(tree, body);
+    robot.frame()?;
+    let tree = robot.tree();
+    let swings = tree.iter::<Swing3d>().map(|(node, _)| node);
+    let swings: Vec<_> = swings
+        .filter(|node| tree.parent(*node) == Some(body))
+        .map(|node| tree.name(node))
+        .collect();
+    assert_eq!(swings, ["far wall"]);
     Ok(())
 }

@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What scripts ask for: beams between two people, models, and shields that soak up harm.
 
-mod common;
-mod fx_stage;
-
+use crate::fx_stage::{Stage, effect};
 use cotoroid_protocol::{
     CoreEvent, DamageCause, EffectDuration, EffectEnd, EffectKind, PresentationChange,
 };
-use fx_stage::{Stage, effect};
 use siloxide::prelude::*;
 
 type Checked = Result<(), BoxError>;

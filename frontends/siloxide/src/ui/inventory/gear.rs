@@ -134,9 +134,12 @@ pub fn left(_: &mut Tree) -> Child {
                     .child(label(name).uppercase().style("Caption")),
             );
         }
-        all.child(section_title("Stats"))
-            .child(table)
-            .child(spacer())
+        // Where there is no room for all of it, it scrolls, and the way to the pack stays in sight.
+        let all = all.child(section_title("Stats")).child(table);
+        column()
+            .gap(u(0.5))
+            .expand()
+            .child(scroll_down().expand().child(all))
             .child(
                 button(&format!("Pack     {count}"))
                     .style("Primary")
@@ -209,7 +212,10 @@ pub fn right(_: &mut Tree) -> Child {
         if usable.is_empty() {
             quick = quick.child(label("Nothing usable in the pack").style("Faint"));
         }
-        all.child(spacer())
+        column()
+            .gap(u(0.5))
+            .expand()
+            .child(scroll_down().expand().child(all))
             .child(section_title("Quick access").align_x(Align::Center))
             .child(quick.name("quick access").expand_x())
     })

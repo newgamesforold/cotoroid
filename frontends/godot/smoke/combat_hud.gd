@@ -131,6 +131,16 @@ class StubWorld extends Node:
 	func quickbar() -> Array:
 		return quick
 
+	var in_pack: Array = []
+	var laid: Array = []
+
+	func mines() -> Array:
+		return in_pack
+
+	func lay_mine(item: int) -> int:
+		laid.append(item)
+		return 900 + laid.size()
+
 	func leader_is_droid() -> bool:
 		return droid_leader
 
@@ -1152,6 +1162,15 @@ func _check_markers() -> void:
 	_check(not marks._marks[3]["ring"].visible, "hidden with the HUD")
 
 
+## The gamepad buttons that the badge of a slot shows, none for a key.
+func _glyphs(b: Control) -> Array:
+	var cap := b.get_node_or_null("Key") if b != null else null
+	if cap == null:
+		return []
+	var chips: Array = [cap] + cap.get_children()
+	return chips.filter(func(c: Node) -> bool: return c.has_meta("pad_glyph")).map(func(c: Node) -> String: return c.get_meta("pad_glyph"))
+
+
 # ---- quick items by group ----
 
 const GROUP_PATH := "user://combat_hud_smoke_quick_groups.cfg"
@@ -1283,6 +1302,21 @@ func _check_quick_groups() -> void:
 	world.quick.append(_quick_entry(1, 3, 4, 41, "healing"))
 	world.quick.append(_quick_entry(2, 4, 2, 42, "healing"))
 
+	# The mines of the pack have a slot of their own, one line for each type, and are laid.
+	world.in_pack = [
+		{"item": 71, "trap_type": 0, "count": 2, "name": "Small Mine", "icon": ""},
+		{"item": 72, "trap_type": 4, "count": 1, "name": "Big Mine", "icon": ""},
+	]
+	var with_mines: Array = bar.quick_items(world)
+	_check(with_mines.map(func(q: Dictionary) -> String: return q["group"]) == ["healing", "stims", "grenades", "shields", "mines", "other"], "the mines come after the shields")
+	var mines: Dictionary = with_mines[4]
+	_check(mines["item"] == 71 and mines["total"] == 3 and mines["members"].size() == 2 and int(mines["key_index"]) == 0, "both types, and no key of their own")
+	var sender = load("res://scripts/combat_commands.gd").new(world)
+	_check(bar.activate_quick(mines, sender) == "sent" and world.laid == [71], "pressing the slot lays one")
+	bar.set_quick_default("mines", "-1:4")
+	_check(bar.quick_items(world)[4]["item"] == 72, "another type can be chosen")
+	world.in_pack = []
+
 	# A corrupt file is no choice.
 	var bad := FileAccess.open(GROUP_PATH, FileAccess.WRITE)
 	bad.store_string("[quick\nhealing = ")
@@ -1360,6 +1394,15 @@ func _check_stealth() -> void:
 	_check(b != null and b.get_parent() == hud._quick_box and b.get_index() == 0, "a generator shows the button first in the quick dock")
 	_check(b != null and not b.disabled, "and it can be pressed")
 	_check(b != null and b.find_child("Key", false, false) != null, "it carries its key cap")
+	_check(_glyphs(b) == [], "a key, with the keyboard")
+	PadInput.force_pad(true)
+	hud.update(0.3)
+	b = hud._stealth_button
+	_check(_glyphs(b) == ["LT"], "with a gamepad the trigger of its wheel: %s" % [_glyphs(b)])
+	PadInput.force_pad(false)
+	hud.update(0.3)
+	b = hud._stealth_button
+	_check(_glyphs(b) == [] and b.has_node("Key"), "and the key again")
 	var before := world.calls.size()
 	b.pressed.emit()
 	_check(world.calls.size() == before + 1 and world.calls.back() == ["use_skill", 2, -1], "a press sends the Stealth skill on the leader: %s" % [world.calls.back()])

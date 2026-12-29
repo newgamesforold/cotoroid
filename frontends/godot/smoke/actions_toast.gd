@@ -45,6 +45,20 @@ class StubWorld extends Node:
 		next_id += 1
 		return next_id
 
+	const MINE := 50
+	var laid: Array = []
+
+	func is_mine(item: int) -> bool:
+		return item == MINE
+
+	func lay_mine(item: int) -> int:
+		laid.append(item)
+		next_id += 1
+		return next_id
+
+	func command_reject_reason(_id: int) -> String:
+		return "CannotTrap(Untrained)"
+
 	func cast_power(_power: int, _target: int) -> int:
 		next_id += 1
 		return next_id
@@ -129,6 +143,21 @@ func _ready() -> void:
 	panel._process(0.016)
 	_check(panel.toasts_shown() == 3, "a targeted use while paused shows the toast")
 
+	# A mine is laid, not used. While held it waits like a cast, and a refusal is said in words.
+	panel._process(3.0)
+	id = world.next_id + 1
+	panel.begin_use(world.MINE)
+	_check(world.laid == [world.MINE], "a mine from the pack is laid")
+	world.outcomes[id] = "accepted"
+	panel._process(0.016)
+	_check(panel.toasts_shown() == 4, "laying one while paused shows the toast")
+	panel._process(3.0)
+	id = world.next_id + 1
+	panel.begin_use(world.MINE)
+	world.outcomes[id] = "rejected"
+	panel._process(0.016)
+	_check(panel.toasts_shown() == 5 and label.text == "You are not trained for that", "a refusal says why: %s" % label.text)
+
 	# Accepted only after the clock was released: nothing to announce.
 	panel._process(3.0)
 	id = world.next_id + 1
@@ -136,7 +165,7 @@ func _ready() -> void:
 	world.held = false
 	world.outcomes[id] = "accepted"
 	panel._process(0.016)
-	_check(panel.toasts_shown() == 3, "no toast when the game went on before the outcome")
+	_check(panel.toasts_shown() == 5, "no toast when the game went on before the outcome")
 
 	if _failures == 0:
 		print("ACTIONS_TOAST_OK")

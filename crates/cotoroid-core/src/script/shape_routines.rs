@@ -443,7 +443,7 @@ fn get_next_object_in_shape(w: &mut World, _c: ActionCall<'_>) -> R {
 
 /// The objects `GetFirstObjectInArea(oArea, nObjectFilter)` lists: every
 /// entity of the kinds in the filter but the dead (ADR-0012 amendment 38,
-/// `AREA-DEAD-001`, provisional), in handle order, then (with
+/// provisional), in handle order, then (with
 /// `OBJECT_TYPE_ITEM` in the filter) every item lying on the floor, in item
 /// handle order. The order of the two groups is PROVISIONAL (the original's
 /// is unknown). Area-of-effect objects are never listed: the core has none. The world holds one

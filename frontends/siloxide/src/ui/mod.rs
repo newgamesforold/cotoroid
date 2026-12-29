@@ -399,6 +399,8 @@ impl Behavior for Interface {
         if crate::story::holds_keys(tree) {
             return;
         }
+        // Escape has closed that already, and does nothing else then.
+        let left_menu = hud::menu::take_closed(tree);
         let shown = shown(tree);
         // What was open when a conversation began does not come back after it.
         let page = tree.resource::<Screens>().and_then(Screens::page);
@@ -436,6 +438,7 @@ impl Behavior for Interface {
         match shown {
             shown if goes_back && has_member(shown) => next_member(tree, -1),
             Shown::Page(Page::Inventory) if tabs != 0 => inventory::step_tab(tree, tabs),
+            Shown::World if closes && left_menu => {}
             // What was to be used on someone is put down first.
             Shown::World if closes && hud::fight::disarm(tree) => {}
             Shown::World | Shown::Minigame if closes => {
@@ -471,7 +474,10 @@ impl Behavior for Interface {
             Shown::Container if closes => {
                 with_play(tree, |play| _ = play.stepper.close_container())
             }
-            Shown::Container if takes_all => with_play(tree, |play| _ = play.stepper.take_all()),
+            Shown::Container if takes_all => with_play(tree, |play| {
+                _ = play.stepper.take_all();
+                _ = play.stepper.close_container();
+            }),
             Shown::Pazaak if closes => pazaak::think_again(tree),
             Shown::GalaxyMap if closes => galaxy::cancel(tree),
             Shown::Workbench if closes => workbench::close(tree),

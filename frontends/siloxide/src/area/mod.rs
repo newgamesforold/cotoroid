@@ -33,10 +33,11 @@ pub mod tracks;
 
 use std::collections::BTreeMap;
 
+use crate::shaders::Compiling;
 use cotoroid_frontend::input::click_command;
 use cotoroid_frontend::stepper::Stepper;
 use cotoroid_protocol::{CameraOwner, EntityId, EntityKind};
-use siloxide::asset::{LoopMode, Transform};
+use siloxide::asset::{LoopMode, Ray, Transform};
 use siloxide::input::MouseButton;
 use siloxide::prelude::*;
 use siloxide::profile::span;
@@ -47,6 +48,7 @@ use crate::keys;
 use crate::menu::{aim, pad};
 use crate::play::{Play, from_core};
 use crate::settings;
+use crate::ui::hud;
 use actors::{Actor, Scene, set_layers};
 use cast::{Cast, Member, Part, Place};
 use flares::Flares;
@@ -55,7 +57,7 @@ use halo::Halo;
 use leaving::Leaving;
 use light::{BAKED, Fill, Lamps};
 use models::{AreaModel, Asked, Models};
-use orbit::{DOOR, Orbit, ROOM, SWINGING, TARGET_HEIGHT};
+use orbit::{DOOR, GLOW, Orbit, ROOM, SWINGING, TARGET_HEIGHT};
 use room_light::{Around, Person, RoomLight};
 use rooms::Sights;
 use shadows::{Seen, Shadows};
@@ -83,10 +85,14 @@ pub struct View {
     pub ready: bool,
     /// How many models are still being read.
     pub waiting: usize,
+    /// How many shaders are still being prepared, which begins when all models are there.
+    pub compiling: usize,
     /// Where the picture is taken from.
     pub camera: Camera,
     /// What the mouse is on, of what one can do something with.
     pub hovered: Option<EntityId>,
+    /// What the exact middle of the picture is on, while that points.
+    pub middle: Option<EntityId>,
     /// Whom the player chose to act on.
     pub selected: Option<EntityId>,
     /// There are bars above and below the picture.
@@ -150,6 +156,7 @@ pub struct Area {
     /// Which game this is, and which of its modules.
     module_serial: Option<(u64, u64)>,
     is_ready: bool,
+    compiling: Compiling,
 }
 
 /// Add the area of the game that is being played under `parent`. Needs the resource [`Play`].
@@ -204,6 +211,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
         facing_serial: 0,
         module_serial: None,
         is_ready: false,
+        compiling: Compiling::default(),
     };
     tree.attach(node, area);
     Ok(node)
@@ -239,7 +247,7 @@ impl Behavior for Area {
                 position,
                 ..
             } => {
-                let position = *position;
+                let position = hud::in_pixels(tree, *position);
                 tree.with_resource::<Play, _>(|play, tree| self.click(tree, play, position));
                 true
             }
@@ -270,6 +278,23 @@ impl Behavior for Area {
     }
 }
 
+/// Have the keys do what they do in the world, in a conversation or in a race.
+fn choose_keys(tree: &mut Tree, play: &Play) {
+    let Some(input) = tree.resource_mut::<Input>() else {
+        return;
+    };
+    let set = if play.stepper.minigame_open() {
+        keys::MINIGAME
+    } else if play.stepper.dialogue_active() {
+        keys::TALK
+    } else {
+        keys::WORLD
+    };
+    if !input.actions.uses_set(set) || input.actions.uses_set("") {
+        input.actions.use_sets(&[set]);
+    }
+}
+
 impl Area {
     fn show(&mut self, tree: &mut Tree, play: &mut Play, models: &mut Models, delta: f32) {
         models.begin_frame(self.is_ready);
@@ -279,6 +304,8 @@ impl Area {
                 let _span = span("area: rules");
                 play.advance(f64::from(delta));
             }
+            // A conversation may just have ended. What is pressed until the next frame already means the world.
+            choose_keys(tree, play);
             self.leaving.listen(&play.stepper, &play.events);
             self.shakes.listen(tree, self.camera, play, delta);
         } else {
@@ -380,6 +407,11 @@ impl Area {
         self.before_shot = None;
         self.is_ready = false;
         models.forget_unused(tree);
+        // In another area or game the same number is someone else.
+        if let Some(view) = tree.resource_mut::<View>() {
+            (view.hovered, view.middle, view.selected) = (None, None, None);
+        }
+        aim::lock(tree, None);
         self.sights = Sights::enter(tree, self.stage, play);
         let Some(module) = play.module() else { return };
         let name = module.lighting.default_envmap.as_deref();
@@ -532,7 +564,7 @@ impl Area {
             self.lamps.add(tree, node, &model);
             self.flares.add(tree, node, &model);
             sprites::attach(tree, node, &model, BAKED);
-            model.stand(tree, node, ROOM);
+            model.stand(tree, node, ROOM | GLOW);
             let loops = start_loops(tree, node, &model);
             self.sights.add(tree, self.stage, index, node, loops);
             room.model = Some(Part { node, model });
@@ -637,9 +669,13 @@ impl Area {
                     self.orbit.yaw = cotoroid_frontend::stepper::facing_to_yaw(facing) as f32;
                 }
             }
-            let target = leader.unwrap_or(Vec3::ZERO) + Vec3::Y * TARGET_HEIGHT;
-            let target = target + aim::shoulder(tree, self.camera, target, self.orbit.yaw);
-            (Shot::Orbit(self.orbit.shot(target)), NEAR)
+            let head = leader.unwrap_or(Vec3::ZERO) + Vec3::Y * TARGET_HEIGHT;
+            let stepper = &play.stepper;
+            let target = head + aim::shoulder(tree, self.camera, stepper, head, self.orbit.yaw);
+            let wanted = target + self.orbit.direction() * self.orbit.distance;
+            let stops = orbit::stops(tree, self.camera, stepper, head, [target, wanted]);
+            let shot = self.orbit.shot(target, stops);
+            (Shot::Orbit(shot), NEAR)
         };
         let is_cut = was_shot != self.before_shot.is_some() || std::mem::take(&mut self.is_away);
         if let Some(Camera3d(camera)) = tree.get_mut(self.camera) {
@@ -657,19 +693,10 @@ impl Area {
     /// Hand the keys that are held to the core.
     fn steer(&mut self, tree: &mut Tree, play: &mut Play, delta: f32) {
         let takes_input = play.takes_world_input();
+        choose_keys(tree, play);
         let Some(input) = tree.resource_mut::<Input>() else {
             return;
         };
-        let set = if play.stepper.minigame_open() {
-            keys::MINIGAME
-        } else if play.stepper.dialogue_active() {
-            keys::TALK
-        } else {
-            keys::WORLD
-        };
-        if !input.actions.uses_set(set) || input.actions.uses_set("") {
-            input.actions.use_sets(&[set]);
-        }
         let held = keys::MOVES.map(|name| (name, input.actions.down(name)));
         for (name, is_down) in held {
             let is_down = is_down || pad::holds(tree, name);
@@ -741,8 +768,35 @@ impl Area {
             pick.max_distance = met.hit.distance;
         }
         let shut = tree.cast_ray(self.stage, &pick.ray, pick.max_distance, DOOR | SWINGING);
+        // A shut door may have lamps or a pane before what is solid of it. That does not make a field of it.
+        let solid = shut.as_ref().and_then(|met| self.owner(tree, met.node));
         let shut = shut.map_or(f32::INFINITY, |met| met.hit.distance);
         let followers = |id: EntityId| stepper.control().party.contains(&id);
+        // A force field lets the camera through. So it is meant only if the leader looks through it too, at what is behind it.
+        let leader = stepper
+            .leader_index()
+            .and_then(|index| self.actors.get(index));
+        let eyes = leader.map(|leader| {
+            let feet = Vec3::from(tree.global_transform(leader.holder).translation);
+            feet + Vec3::Y * TARGET_HEIGHT
+        });
+        let is_between = |field: usize, end: Vec3| {
+            let Some(eyes) = eyes else { return true };
+            let (ray, max_distance) = Ray::between(eyes, end);
+            let look = Pick {
+                ray,
+                max_distance,
+                room: 0.0,
+            };
+            let mut there = tree.pick_models(self.stage, &look).into_iter();
+            there.any(|one| self.owner(tree, one.node) == Some(field))
+        };
+        let mut fields = Vec::new();
+        let field_before = |fields: &[usize], end| {
+            let mut fields = fields.iter().copied();
+            let field = fields.find(|field| is_between(*field, end))?;
+            stepper.entity_id(field)
+        };
         let mut best = None;
         for found in tree.pick_models(self.stage, &pick) {
             let Some(index) = self.owner(tree, found.node) else {
@@ -752,16 +806,21 @@ impl Area {
             if !is_pickable(stepper, index) || (found.distance > shut && !is_door) {
                 continue;
             }
+            if is_door && solid != Some(index) && found.distance < shut - 0.05 {
+                fields.push(index);
+                continue;
+            }
             let Some(id) = stepper.entity_id(index) else {
                 continue;
             };
             // Those who follow the leader stand in the way more often than they are meant.
             if !followers(id) {
-                return Some(id);
+                return field_before(&fields, found.point).or(Some(id));
             }
             best = best.or(Some(id));
         }
-        best
+        let end = pick.ray.at(pick.max_distance.min(shut));
+        field_before(&fields, end).or(best)
     }
 
     /// What to mark for someone or something under the mouse, if the leader can do anything with it.
@@ -812,11 +871,15 @@ impl Area {
             return;
         }
         match tree.prepare_screen(self.screen) {
-            Ok(0) => self.is_ready = true,
-            Ok(_) => {}
+            Ok(0) => {
+                self.is_ready = true;
+                self.compiling.finish(tree);
+            }
+            Ok(left) => self.compiling.go_on(left),
             Err(error) => {
                 log::error!("could not prepare the picture: {error}");
                 self.is_ready = true;
+                self.compiling = Compiling::default();
             }
         }
     }
@@ -851,7 +914,11 @@ impl Area {
         let stepper = &play.stepper;
         let pointer = tree.resource::<Input>().and_then(Input::pointer);
         let hovered = pointer.filter(|_| self.is_ready && play.takes_world_input());
-        let hovered = if aim::is_soft(tree) {
+        let is_soft = aim::is_soft(tree);
+        let middle = tree.resource::<Window>().map(|window| window.size() / 2.0);
+        let middle = middle.filter(|_| is_soft && self.is_ready);
+        let middle = middle.and_then(|at| self.at(tree, stepper, at));
+        let hovered = if is_soft {
             aim::target(tree).and_then(|index| stepper.entity_id(index))
         } else {
             hovered.and_then(|at| self.at(tree, stepper, at))
@@ -872,8 +939,10 @@ impl Area {
         };
         view.ready = self.is_ready;
         view.waiting = models.waiting();
+        view.compiling = self.compiling.left;
         view.camera = camera;
         view.hovered = hovered;
+        view.middle = middle;
         view.selected = view.selected.filter(|id| {
             stepper
                 .index_of(*id)

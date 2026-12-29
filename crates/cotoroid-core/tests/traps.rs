@@ -18,15 +18,17 @@ use crate::interact_common;
 use crate::items_common;
 use crate::perception_common;
 use crate::scripts_common;
+use crate::transition_common;
 use crate::use_common;
 
 use cotoroid_core::items::store::{Item, ItemLocation};
+use cotoroid_core::synthetic::SYNTHETIC_AREA;
 use cotoroid_core::world_save::{RestoreContext, SaveInfo, restore_world, save_world};
 use cotoroid_core::{ItemProp, PlayerSpec, World, determinism_hash};
-use cotoroid_formats::gff::Value;
+use cotoroid_formats::gff::{Gff, Value};
 use cotoroid_protocol::{
-    CommandOutcome, CoreCommand, CoreEvent, EntityId, EntityKind, ItemId, Position, QueueMode,
-    RejectReason, SkillEffect, TrapRefusal,
+    CommandOutcome, CoreCommand, CoreEvent, EntityId, EntityKind, ItemId, PartyTactics, Position,
+    QueueMode, RejectReason, SkillEffect, TrapRefusal,
 };
 use cotoroid_save::native::NativeSave;
 
@@ -1950,4 +1952,233 @@ fn an_immune_party_member_is_not_hurt_by_a_severe_disarm_failure() {
         assert_eq!(setoff, !immune, "immune: {immune}");
         assert_eq!(fired(&events).len(), usize::from(!immune));
     }
+}
+
+// ---- where one stops to work on a mine ----------------------------------------------
+
+/// The outline of a mine, in metres from its middle.
+type Outline = [(f32, f32); 4];
+/// Met over an edge from the south: 2 m to each side.
+const EDGE_ON: Outline = [(-2.0, -2.0), (2.0, -2.0), (2.0, 2.0), (-2.0, 2.0)];
+/// Met over a corner from the south: 2 m to each corner.
+const CORNER_ON: Outline = [(0.0, -2.0), (2.0, 0.0), (0.0, 2.0), (-2.0, 0.0)];
+/// The middle of that mine.
+const MINE_AT: (f32, f32) = (3.0, 6.5);
+
+/// A found mine of the content with a kit, in a room without walls, and the
+/// player 5 m south of its middle.
+fn wide_mine_world(outline: Outline, demolitions: i32) -> (World, EntityId) {
+    let world = load_traps(&wide_mine_module(outline), demolitions, 5);
+    let mut world = five_metres_south(world);
+    world.force_trap_rolls([20]);
+    run(&mut world, 10);
+    let trap = trap_entity(&world);
+    assert!(world.trap_seen(trap), "found");
+    (world, trap)
+}
+
+fn five_metres_south(mut world: World) -> World {
+    assert!(world.test_set_position(player(), Position::new(3_000, 1_500, 0)));
+    world
+}
+
+/// The room of [`wide_mine_world`] with its mine.
+fn wide_mine_module(outline: Outline) -> TestModule {
+    let mut m = trap_module();
+    creature_away(&mut m);
+    m.file("surfacemat.2da", perception_common::surfacemat());
+    m.file(
+        "syn_r0.wok",
+        crate::party_tactics_movement::open_room(6, 10),
+    );
+    m.set("syn_t.utt", "TrapType", Value::Byte(MINE_TYPE as u8));
+    move_object(&mut m, "TriggerList", 0, MINE_AT.0, MINE_AT.1);
+    let corners = outline
+        .iter()
+        .map(|(x, y)| {
+            let mut p = cotoroid_formats::gff::Struct::new(0);
+            p.push("PointX", Value::Float(*x));
+            p.push("PointY", Value::Float(*y));
+            p.push("PointZ", Value::Float(0.0));
+            p
+        })
+        .collect();
+    let geometry = Value::List(corners);
+    transition_common::set_git_field(&mut m, "TriggerList", 0, "Geometry", geometry);
+    m
+}
+
+/// How far south of the mine's nearest point the player stands (mm).
+fn south_of_the_mine(world: &World) -> i64 {
+    4_500 - player_at(world).y_mm
+}
+
+/// Disarms and then recovers such a mine: what went off, what came of the check
+/// and whether the player stopped just outside.
+fn worked_on(outline: Outline) -> Vec<(usize, Vec<SkillEffect>, bool)> {
+    [false, true]
+        .map(|op| {
+            let (mut world, trap) = wide_mine_world(outline, 8);
+            let cmd = if op { recover(trap) } else { disarm(trap) };
+            let (o, mut events) = send(&mut world, 1, cmd);
+            assert!(matches!(o, CommandOutcome::Accepted { .. }), "{o:?}");
+            events.extend(run(&mut world, 600));
+            let effects = used(&events).iter().map(|u| u.3).collect();
+            let stopped = (300..500).contains(&south_of_the_mine(&world));
+            (fired(&events).len(), effects, stopped)
+        })
+        .to_vec()
+}
+
+#[test]
+fn who_disarms_or_recovers_a_mine_stops_before_its_edge() {
+    let want = [SkillEffect::TrapDisarmed, SkillEffect::TrapRecovered];
+    assert_eq!(worked_on(EDGE_ON), want.map(|e| (0, vec![e], true)));
+}
+
+#[test]
+fn who_disarms_or_recovers_a_mine_stops_before_its_corner() {
+    let want = [SkillEffect::TrapDisarmed, SkillEffect::TrapRecovered];
+    assert_eq!(worked_on(CORNER_ON), want.map(|e| (0, vec![e], true)));
+}
+
+#[test]
+fn a_bad_failure_beside_a_mine_still_sets_it_off() {
+    let (mut world, trap) = wide_mine_world(EDGE_ON, 1);
+    world.force_in_combat(player());
+    world.force_trap_rolls([1]);
+    let (_, mut events) = send(&mut world, 1, recover(trap));
+    events.extend(run(&mut world, 600));
+    let effects: Vec<_> = used(&events).iter().map(|u| u.3).collect();
+    assert_eq!(effects, [SkillEffect::TrapSetOff], "by the check");
+    assert_eq!(fired(&events), [(trap, Some(player()), MINE_TYPE)]);
+    assert!(south_of_the_mine(&world) > 0, "not by standing on it");
+}
+
+#[test]
+fn a_walk_over_a_found_mine_still_sets_it_off() {
+    let (mut world, trap) = wide_mine_world(EDGE_ON, 8);
+    let (_, mut events) = send(
+        &mut world,
+        1,
+        CoreCommand::MoveIntent {
+            entity: player(),
+            target: Position::new(3_000, 9_500, 0),
+        },
+    );
+    events.extend(run(&mut world, 300));
+    assert_eq!(fired(&events), [(trap, Some(player()), MINE_TYPE)]);
+}
+
+// ---- found mines on the way to an ordered action -------------------------------------
+
+/// 0.6 m to each side.
+const SMALL: Outline = [(-0.6, -0.6), (0.6, -0.6), (0.6, 0.6), (-0.6, 0.6)];
+
+/// A copy of the content's mine at `at` (metres), of the same kind.
+fn another_mine(m: &mut TestModule, at: (f32, f32)) {
+    let name = format!("{SYNTHETIC_AREA}.git");
+    let mut git = Gff::parse(&m.current(&name).expect("git")).expect("gff");
+    let list = git
+        .root
+        .fields
+        .iter_mut()
+        .find(|f| f.label == "TriggerList");
+    let Some(Value::List(triggers)) = list.map(|f| &mut f.value) else {
+        panic!("no triggers");
+    };
+    let copy = triggers[0].clone();
+    triggers.push(copy);
+    let last = triggers.len() - 1;
+    m.file(&name, git.to_bytes().expect("git bytes"));
+    move_object(m, "TriggerList", last, at.0, at.1);
+}
+
+/// The player 5 m south of a found mine, and other ones, found or not.
+/// Returns the first one.
+fn mines_in_the_way(others: &[(f32, f32)], are_found: bool) -> (World, EntityId) {
+    let mut m = wide_mine_module(SMALL);
+    for at in others {
+        another_mine(&mut m, *at);
+    }
+    // Who never searches with success finds none.
+    let mut world = load_traps(&m, 8, 5);
+    world.force_trap_rolls(vec![1; 200]);
+    let mut world = five_metres_south(world);
+    let mines: Vec<EntityId> = world.traps().traps.keys().copied().collect();
+    assert_eq!(mines.len(), 1 + others.len());
+    let middle = Position::new(3_000, 6_500, 0);
+    let own = mines
+        .iter()
+        .find(|id| world.trap_center(**id) == Some(middle));
+    let own = *own.expect("the mine to work on");
+    for id in mines {
+        if are_found || id == own {
+            world.test_find_trap(id);
+        }
+    }
+    (world, own)
+}
+
+/// What went off, and what came of the work, after an order.
+fn ordered(world: &mut World, order: CoreCommand) -> (usize, Vec<SkillEffect>) {
+    let (o, mut events) = send(world, 1, order);
+    assert!(matches!(o, CommandOutcome::Accepted { .. }), "{o:?}");
+    events.extend(run(world, 900));
+    let effects = used(&events).iter().map(|u| u.3).collect();
+    (fired(&events).len(), effects)
+}
+
+/// Right on the way from the player to the mine to work on.
+const BETWEEN: (f32, f32) = (3.0, 4.0);
+
+#[test]
+fn who_is_sent_to_a_mine_walks_round_another_one_that_was_found() {
+    let (mut world, mine) = mines_in_the_way(&[BETWEEN], true);
+    let done = ordered(&mut world, disarm(mine));
+    assert_eq!(done, (0, vec![SkillEffect::TrapDisarmed]));
+    let (mut world, mine) = mines_in_the_way(&[BETWEEN], true);
+    let done = ordered(&mut world, recover(mine));
+    assert_eq!(done, (0, vec![SkillEffect::TrapRecovered]));
+}
+
+#[test]
+fn who_is_sent_to_use_something_walks_round_a_found_mine_with_either_tactics() {
+    for tactics in [PartyTactics::Smart, PartyTactics::Classic] {
+        let mut m = wide_mine_module(SMALL);
+        m.set("syn_p.utp", "Useable", Value::Byte(1));
+        move_object(&mut m, "Placeable List", 0, 3.0, 9.0);
+        let mut world = five_metres_south(load_traps(&m, 8, 5));
+        world.test_find_trap(trap_entity(&world));
+        send(&mut world, 9, CoreCommand::SetPartyTactics { tactics });
+        let order = interact_common::interact(plc(), QueueMode::Replace);
+        assert_eq!(ordered(&mut world, order), (0, Vec::new()));
+        let at = player_at(&world);
+        assert!(at.y_mm > 7_100, "{tactics:?}: it got past the mine: {at:?}");
+    }
+}
+
+#[test]
+fn who_is_sent_to_a_mine_does_not_know_of_one_that_was_not_found() {
+    let (mut world, mine) = mines_in_the_way(&[BETWEEN], false);
+    assert_eq!(ordered(&mut world, disarm(mine)).0, 1);
+}
+
+#[test]
+fn who_is_sent_to_a_mine_goes_straight_if_there_is_no_way_round() {
+    // From one wall of the room to the other.
+    let row = [0.5, 1.75, 3.0, 4.25, 5.5].map(|x| (x, 4.0));
+    let (mut world, mine) = mines_in_the_way(&row, true);
+    let (gone_off, effects) = ordered(&mut world, disarm(mine));
+    assert!(gone_off > 0);
+    assert_eq!(effects, [SkillEffect::TrapDisarmed]);
+}
+
+#[test]
+fn a_walk_the_player_steers_goes_over_a_found_mine() {
+    let (mut world, _) = mines_in_the_way(&[BETWEEN], true);
+    let target = Position::new(3_000, 5_200, 0);
+    let entity = player();
+    let done = ordered(&mut world, CoreCommand::MoveIntent { entity, target });
+    assert_eq!(done, (1, Vec::new()));
 }

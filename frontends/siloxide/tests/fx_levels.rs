@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! How much is shown, by the player's setting, and that nothing holds the game up when it is first needed.
 
-mod common;
-mod fx_stage;
-
+use crate::fx_stage::{Stage, effect, power};
 use cotoroid_protocol::{ActionId, CoreEvent, Position, PresentationChange, Tick};
 use cotoroid_siloxide::area::tiers::{Level, Tiers};
-use fx_stage::{Stage, effect, power};
 use siloxide::prelude::*;
 use siloxide::world::{Particles3d, Trail3d};
 
@@ -94,6 +91,8 @@ fn a_slow_computer_shows_no_particles_and_no_streaks() -> Checked {
 #[test]
 fn all_shaders_are_ready_before_the_first_explosion() -> Checked {
     let mut stage = Stage::new()?;
+    // The engine makes those for rarer cases in the background once the area is there. None may be missing after that.
+    stage.robot.wait_until_loaded()?;
     throw(&mut stage, "VFX_FNF_GRENADE_THERMAL");
     throw(&mut stage, "VFX_FNF_GRENADE_CRYOBAN");
     push(&mut stage);

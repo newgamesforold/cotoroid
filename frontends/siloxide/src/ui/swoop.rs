@@ -40,7 +40,7 @@ fn parts(view: &SwoopUpgradeScreenView, name: &str, slot: i32) -> Element<Column
     let has = equipped.map(|one| {
         let part = view.parts.iter().find(|part| part.row == one.equipped);
         let name = part.map(|part| part.name.as_str());
-        let name = name.filter(|name| !name.is_empty()).unwrap_or("Stock part");
+        let name = name.filter(|name| is_text(name)).unwrap_or("Stock part");
         format!("{name} (level {})", one.level)
     });
     let equipped = equipped.map(|one| one.equipped);
@@ -72,10 +72,12 @@ fn parts(view: &SwoopUpgradeScreenView, name: &str, slot: i32) -> Element<Column
 }
 
 fn part_of(part: &SwoopPartView, slot: i32, is_on: bool) -> Element<ButtonBox> {
-    let name = if part.name.is_empty() {
-        format!("Part {}", part.row)
-    } else {
+    let name = if is_text(&part.name) {
         part.name.clone()
+    } else if part.row == 0 {
+        "Stock part".to_owned()
+    } else {
+        format!("Part {}", part.row)
     };
     let has = is_on || part.held;
     let state = if is_on {
@@ -90,7 +92,7 @@ fn part_of(part: &SwoopPartView, slot: i32, is_on: bool) -> Element<ButtonBox> {
         .child(label(&name).ellipsis().expand_x())
         .child(label(&state).style(if is_on { "Gold" } else { "Faint" }));
     let mut words = column().gap(2.0).expand_x().child(head);
-    if !part.description.is_empty() {
+    if is_text(&part.description) {
         let about = label(&part.description).style("Faint");
         words = words.child(about.wrap(Wrap::WordSmart).expand_x());
     }
@@ -110,6 +112,13 @@ fn part_of(part: &SwoopPartView, slot: i32, is_on: bool) -> Element<ButtonBox> {
                 refusal(stepper.swoop_message()).to_owned()
             });
         })
+}
+
+/// Whether the table has words for players here. Where it has none, there is nothing, a number that no text belongs to, or the
+/// name that a row has for whoever made the table.
+fn is_text(words: &str) -> bool {
+    let words = words.trim();
+    !words.is_empty() && !words.starts_with("Bad StrRef") && !words.contains('_')
 }
 
 /// Why a part was not fitted. Nothing if it was.

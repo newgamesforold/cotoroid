@@ -16,6 +16,7 @@ pub mod play;
 pub mod saved;
 pub mod saving;
 pub mod settings;
+pub mod shaders;
 pub mod sound;
 pub mod story;
 pub mod traps;
@@ -46,10 +47,9 @@ pub fn config() -> Config {
 /// seconds.
 #[must_use]
 pub fn windowed() -> Config {
-    let folders = siloxide::app::Folders::of_user(&config().title);
     Config {
         icon: siloxide::app::read_png(ICON).ok(),
-        pipeline_cache: folders.map(|folders| folders.cache.join("shaders.bin")),
+        pipeline_cache: shaders::file_of_user(),
         ..config()
     }
 }

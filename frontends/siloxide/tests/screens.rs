@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What is drawn over the world, used the way a player does.
 
-mod common;
-
+use crate::common;
+use crate::common::Loads;
 use cotoroid_frontend::session_save::{SaveListing, list_saves};
 use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::play::Play;
-use cotoroid_siloxide::ui::{Page, Shown, shown};
+use cotoroid_siloxide::ui::{Page, Shown, open, shown};
 use siloxide::prelude::*;
 use siloxide::render::Projection;
+use siloxide::settings::{SettingValue, SettingsTree};
 use siloxide::testing::Robot;
+use siloxide::ui::{Control, FocusMode, Scroll};
 
 type Checked = Result<(), BoxError>;
 
@@ -46,6 +48,73 @@ fn each_page_opens_and_closes_with_its_key_and_the_world_waits() -> Checked {
             "the world does not go on after {name}"
         );
     }
+    Ok(())
+}
+
+/// What the player can use and only sees in part or not at all, though nothing scrolls there.
+fn cut_off(tree: &Tree) -> Vec<String> {
+    let all = tree.iter::<Control>().filter(|(node, control)| {
+        let takes = control.focus == FocusMode::All && !control.disabled;
+        let scrolls = || {
+            let mut above = tree.ancestors(*node);
+            above.any(|above| tree.get::<Scroll>(above).is_some())
+        };
+        takes && tree.can_reach(*node) && !scrolls()
+    });
+    let mut found = Vec::new();
+    for (node, _) in all {
+        let Some(whole) = tree.window_rect(node).map(|rect| rect.size()) else {
+            continue;
+        };
+        let seen = tree.visible_rect(node);
+        let seen = seen.map_or(Vec2::ZERO, |rect| rect.size());
+        if (whole - seen).max_element() > 2.0 {
+            let name = tree.label_of(node).unwrap_or_default();
+            found.push(format!("{name:?}: {seen} of {whole}"));
+        }
+    }
+    found
+}
+
+#[test]
+fn everything_can_be_reached_with_the_largest_interface() -> Checked {
+    let mut content = common::Content::new()?;
+    content.size = Vec2::new(640.0, 360.0);
+    content.allowed.push(common::NO_NAMES);
+    let mut robot = content.robot()?;
+    robot.press("F5")?.expect("Game saved")?;
+    robot
+        .tree()
+        .set_setting("graphics.ui_scale", SettingValue::Choice("150".to_owned()));
+    robot.wait(0.3)?;
+    let mut wrong = Vec::new();
+    for page in [
+        Page::Pause,
+        Page::Save,
+        Page::Load,
+        Page::Inventory,
+        Page::Character,
+        Page::Abilities,
+        Page::Journal,
+        Page::Log,
+        Page::Map,
+        Page::Settings,
+        Page::Party,
+        Page::Bar,
+        Page::Forms,
+        Page::Report,
+    ] {
+        open(robot.tree(), Some(page));
+        robot.wait(0.3)?;
+        assert_eq!(shown(robot.tree()), Shown::Page(page));
+        if let Some(folder) = std::env::var_os("COTOROID_PICTURES") {
+            let file = std::path::Path::new(&folder).join(format!("largest {page:?}.png"));
+            robot.save_picture(file)?;
+        }
+        let own = cut_off(robot.tree());
+        wrong.extend(own.into_iter().map(|one| format!("{page:?}: {one}")));
+    }
+    assert!(wrong.is_empty(), "cut off:\n{}", wrong.join("\n"));
     Ok(())
 }
 
@@ -246,7 +315,7 @@ fn a_game_that_was_loaded_takes_the_place_of_the_other() -> Checked {
     let before = play.stepper.tick().0;
     play.replace(session);
     robot.frame()?;
-    robot.wait_until("the area is there again", |robot| {
+    robot.wait_for_load("the area is there again", |robot| {
         robot
             .tree()
             .resource::<View>()
@@ -262,7 +331,7 @@ fn a_game_that_was_loaded_takes_the_place_of_the_other() -> Checked {
     Ok(())
 }
 
-/// Not a check, but a way to look at the pages: `COTOROID_PICTURES=folder cargo test --test screens -- --ignored pictures`.
+/// Not a check, but a way to look at the pages: `COTOROID_PICTURES=folder cargo test --test integration screens::pictures -- --ignored`.
 #[test]
 #[ignore = "it writes files for someone to look at"]
 fn pictures() -> Checked {

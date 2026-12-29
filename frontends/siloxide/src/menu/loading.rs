@@ -32,6 +32,10 @@ const BAR_RATE: f32 = 12.0;
 /// Reading an area takes about this long, in milliseconds, and beginning a new game this long before that.
 const AREA_MS: f32 = 3000.0;
 const NEW_GAME_MS: f32 = 1900.0;
+/// How much of the bar is for the models. The rest is for the shaders.
+const MODELS: f32 = 0.8;
+/// Shaders that take longer than this, in seconds, are spoken of. Usually the driver or a file has them already.
+const LONG_COMPILE: f32 = 1.0;
 /// Above every screen, but below what the engine itself puts over them.
 const LAYER: i32 = 90;
 
@@ -64,6 +68,9 @@ struct Loader {
     share: f32,
     /// The most models that there were still to be read.
     most: usize,
+    /// The same for shaders, and for how many seconds they have been prepared.
+    most_shaders: usize,
+    compiled_for: f32,
     is_new: bool,
 }
 
@@ -106,6 +113,8 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) {
         shown: 0.0,
         share: 0.0,
         most: 0,
+        most_shaders: 0,
+        compiled_for: 0.0,
         is_new: true,
     };
     tree.attach(node, loader);
@@ -147,6 +156,7 @@ impl Behavior for Loader {
 
 impl Loader {
     fn follow(&mut self, tree: &mut Tree, delta: f32) {
+        self.time_shaders(tree, delta);
         let delta = delta.min(LONGEST_FRAME);
         if let Some(done) = self.work(tree) {
             if !matches!(self.state, State::Working | State::Settling { .. }) {
@@ -160,6 +170,16 @@ impl Loader {
             self.settle(tree, delta);
         }
         self.show(tree);
+    }
+
+    fn time_shaders(&mut self, tree: &Tree, delta: f32) {
+        let left = tree.resource::<View>().map_or(0, |view| view.compiling);
+        if left == 0 {
+            (self.most_shaders, self.compiled_for) = (0, 0.0);
+        } else {
+            self.most_shaders = self.most_shaders.max(left);
+            self.compiled_for += delta;
+        }
     }
 
     /// How much of the work is done, from 0 to 1. `None` if there is none.
@@ -184,11 +204,7 @@ impl Loader {
             return crate::minigame::is_loading(tree).then_some(1.0);
         }
         self.most = self.most.max(view.waiting);
-        let done = if self.most == 0 {
-            0.0
-        } else {
-            1.0 - view.waiting as f32 / self.most as f32
-        };
+        let done = done(view, self.most, self.most_shaders);
         Some(self.share + (1.0 - self.share) * done)
     }
 
@@ -266,18 +282,35 @@ impl Loader {
             bar.range.value = shown;
         }
         let note = if tree.resource::<Checking>().is_some() {
-            "Checking how the save fits your content. Esc to cancel."
+            "Checking how the save fits your content. Esc to cancel.".to_owned()
+        } else if self.compiled_for > LONG_COMPILE {
+            let left = tree.resource::<View>().map_or(0, |view| view.compiling);
+            shader_note(left, self.most_shaders)
         } else {
-            ""
+            String::new()
         };
         if tree
             .get::<Label>(self.note)
             .is_some_and(|label| label.text != note)
             && let Some(label) = tree.get_mut::<Label>(self.note)
         {
-            note.clone_into(&mut label.text);
+            label.text = note;
         }
     }
+}
+
+/// How much of an area is there, from 0 to 1, if there were at most so many models and shaders to wait for.
+fn done(view: &View, most_models: usize, most_shaders: usize) -> f32 {
+    let part = |left: usize, most: usize| match most {
+        0 => 0.0,
+        most => 1.0 - left as f32 / most as f32,
+    };
+    MODELS * part(view.waiting, most_models) + (1.0 - MODELS) * part(view.compiling, most_shaders)
+}
+
+fn shader_note(left: usize, most: usize) -> String {
+    let done = most.saturating_sub(left);
+    format!("Preparing shaders, {done} of {most}. This takes longer the first time.")
 }
 
 /// Play what has been read, or find out why it could not be.
@@ -476,5 +509,31 @@ fn leave_what_cannot_go_on(tree: &mut Tree) {
     } else {
         title::show(tree, "");
         check(tree, &file, Some(SessionError(why)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_goes_on_while_shaders_are_prepared() {
+        let at = |waiting, compiling| {
+            let view = View {
+                waiting,
+                compiling,
+                ..View::default()
+            };
+            done(&view, 10, if waiting == 0 { 40 } else { 0 })
+        };
+        let steps = [at(10, 0), at(5, 0), at(0, 40), at(0, 20), at(0, 1)];
+        assert!(steps.is_sorted_by(|a, b| a < b), "{steps:?}");
+        assert!((steps[2] - MODELS).abs() < 1e-6 && steps[4] < 1.0);
+    }
+
+    #[test]
+    fn the_note_counts_what_is_prepared() {
+        let note = shader_note(28, 40);
+        assert!(note.starts_with("Preparing shaders, 12 of 40."), "{note}");
     }
 }

@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A small area that this repository makes itself, played without a window.
 
-mod common;
-
+use crate::common;
+use crate::common::Loads;
 use std::time::Duration;
 
-use cotoroid_core::synthetic::ROOM_MODELS;
+use cotoroid_core::synthetic::{ROOM_MODELS, module_files};
 use cotoroid_protocol::{Position, Tick};
 use cotoroid_siloxide::area::View;
+use cotoroid_siloxide::area::models::{Asked, Models};
 use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::shaders::ShaderFile;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -70,7 +72,7 @@ fn nothing_happens_while_the_area_loads() -> Checked {
             .tick(),
         Tick(0)
     );
-    robot.wait_until("the area", |robot| {
+    robot.wait_for_load("the area", |robot| {
         robot
             .tree()
             .resource::<View>()
@@ -89,6 +91,47 @@ fn nothing_happens_while_the_area_loads() -> Checked {
     Ok(())
 }
 
+/// Someone who has just come there may be gone with the area before their model is read. Nobody asks for it any more then.
+#[test]
+fn the_next_area_does_not_wait_for_a_model_of_the_last_one() -> Checked {
+    let spare = common::hall::models().into_iter().next();
+    let mut spare = spare.ok_or("there is no model")?;
+    spare.name = "syn_spare".to_owned();
+    let (mdl, mdx) = spare.build();
+    let files = [("syn_spare.mdl", mdl), ("syn_spare.mdx", mdx)];
+    let files = files.map(|(name, bytes)| (name.to_owned(), bytes));
+    let files = module_files().into_iter().chain(files).collect();
+    let content = common::Content::furnished(files, None, &[])?;
+    let mut robot = content.robot()?;
+    let asked = robot
+        .tree()
+        .with_resource::<Models, _>(|models, tree| models.ask(tree, "syn_spare"));
+    assert!(matches!(asked, Some(Asked::Wait)), "{asked:?}");
+    let session = content.options().open()?;
+    let play = robot.tree().resource_mut::<Play>().ok_or("no game")?;
+    play.replace(session);
+    robot.frame()?;
+    robot.patience = Duration::from_secs(20);
+    robot.wait_until("the next area", |robot| {
+        let view = robot.tree().resource::<View>();
+        view.is_some_and(|view| view.ready)
+    })?;
+    Ok(())
+}
+
+/// A program that is ended from outside does not have to prepare them all again.
+#[test]
+fn shaders_are_kept_as_soon_as_the_area_is_there() -> Checked {
+    let content = common::Content::new()?;
+    let folder = tempfile::tempdir()?;
+    let file = folder.path().join("cache/shaders.bin");
+    let kept = ShaderFile(file.clone());
+    let mut robot = content.robot_covered(|tree| _ = tree.insert_resource(kept))?;
+    robot.wait_until("the file", |_| file.exists())?;
+    assert!(file.metadata()?.len() > 1000);
+    Ok(())
+}
+
 #[test]
 fn the_world_does_not_depend_on_how_it_is_shown() -> Checked {
     let content = common::Content::new()?;
@@ -97,7 +140,7 @@ fn the_world_does_not_depend_on_how_it_is_shown() -> Checked {
         game.delta = if slow { 1.0 / 30.0 } else { 1.0 / 60.0 };
         let mut robot = Robot::with(game)?;
         robot.patience = Duration::from_secs(20);
-        robot.wait_until("the area", |robot| {
+        robot.wait_for_load("the area", |robot| {
             robot
                 .tree()
                 .resource::<Play>()
@@ -114,7 +157,7 @@ fn the_world_does_not_depend_on_how_it_is_shown() -> Checked {
     Ok(())
 }
 
-/// Not a check, but a way to look at the area: `COTOROID_PICTURE=file.png cargo test -- --ignored picture`.
+/// Not a check, but a way to look at the area: `COTOROID_PICTURE=file.png cargo test --test integration area:: -- --ignored`.
 #[test]
 #[ignore = "it writes a file for someone to look at"]
 fn picture() -> Checked {

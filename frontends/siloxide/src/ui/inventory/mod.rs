@@ -68,7 +68,8 @@ pub fn thing(play: &Play, item: &ItemView) -> Thing {
             id: item.item,
             name: name_of(item),
             slots: item.equip_slots,
-            is_usable: item.usable,
+            // A mine is laid from the same place.
+            is_usable: item.usable || stepper.is_mine(item.item),
             is_plot: stepper.is_plot(item.item),
             is_upgrade: stepper.is_upgrade(item.item),
             count: item.stack,
@@ -100,7 +101,8 @@ struct Asked {
     name: String,
     /// What goes back into the pack for it.
     returned: Vec<(ItemId, String)>,
-    is_worn_then: bool,
+    /// The slot it goes to, and what was worn there. `None` if it is taken off.
+    goes_to: Option<(u8, Option<ItemId>)>,
 }
 
 /// What the page shows and what was chosen on it. A resource of the tree.
@@ -269,15 +271,20 @@ fn told(shelf: &Shelf, play: &Play, asked: &Asked) -> Option<Result<String, Stri
         return None;
     }
     let is_worn = shelf.worn_as(asked.item).is_some();
-    let is_there = is_worn || shelf.in_pack(asked.item).is_some();
-    if !is_there || is_worn != asked.is_worn_then {
+    let Some((slot, before)) = asked.goes_to else {
+        // It may have joined others of its kind in the pack, and is not told apart from them any more.
+        let text = format!("{} is back in the pack.", asked.name);
+        return (!is_worn).then_some(Ok(text));
+    };
+    // One out of several of a kind is another thing once it is worn.
+    let is_one_of_them = shelf
+        .worn_in(slot)
+        .is_some_and(|thing| Some(thing.good.id) != before && thing.good.name == asked.name);
+    if !is_worn && !is_one_of_them {
         return None;
     }
-    if !is_worn {
-        return Some(Ok(format!("{} is back in the pack.", asked.name)));
-    }
     let back = asked.returned.iter();
-    let back = back.filter(|(id, _)| shelf.in_pack(*id).is_some());
+    let back = back.filter(|(id, _)| shelf.worn_as(*id).is_none());
     let back: Vec<&str> = back.map(|(_, name)| name.as_str()).collect();
     Some(Ok(if back.is_empty() {
         format!("Equipped {}.", asked.name)
@@ -353,6 +360,7 @@ fn wear(tree: &mut Tree) {
         let returned = returned.iter().filter_map(|slot| shelf.worn_in(*slot));
         let returned = returned.map(|thing| (thing.good.id, thing.good.name.clone()));
         let returned = returned.collect();
+        let before = shelf.worn_in(slot).map(|thing| thing.good.id);
         let id = play.stepper.equip_for(member, thing.good.id, slot);
         shelf.asked = Some(Asked {
             id,
@@ -360,7 +368,7 @@ fn wear(tree: &mut Tree) {
             item: thing.good.id,
             name: thing.good.name,
             returned,
-            is_worn_then: true,
+            goes_to: Some((slot, before)),
         });
         Some(shelf.sieve.slot.is_some())
     });
@@ -383,7 +391,7 @@ fn take_off(tree: &mut Tree) {
             item,
             name,
             returned: Vec::new(),
-            is_worn_then: false,
+            goes_to: None,
         });
         Some(())
     });

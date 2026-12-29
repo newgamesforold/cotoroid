@@ -2,26 +2,13 @@
 //! The pages with something on them: things, a store, a level, a party and a map. The modules are those of the core's own
 //! tests.
 
-mod common;
-#[path = "../../../crates/cotoroid-core/tests/dialogue_common/mod.rs"]
-mod dialogue_common;
-#[path = "../../../crates/cotoroid-godot/tests/galaxy_fixture/mod.rs"]
-mod galaxy_fixture;
-#[path = "../../../crates/cotoroid-core/tests/interact_common/mod.rs"]
-mod interact_common;
-#[path = "../../../crates/cotoroid-core/tests/items_common/mod.rs"]
-mod items_common;
-#[path = "../../../crates/cotoroid-core/tests/k2_common/mod.rs"]
-mod k2_common;
-#[path = "../../../crates/cotoroid-core/tests/party_common/mod.rs"]
-mod party_common;
-#[path = "../../../crates/cotoroid-godot/tests/pazaak_fixture/mod.rs"]
-mod pazaak_fixture;
-#[path = "../../../crates/cotoroid-godot/tests/screens_fixture/mod.rs"]
-mod screens_fixture;
-#[path = "../../../crates/cotoroid-core/tests/scripts_common/mod.rs"]
-mod scripts_common;
-
+use crate::common;
+use crate::galaxy_fixture;
+use crate::items_common;
+use crate::k2_common::K2Module;
+use crate::pazaak_fixture;
+use crate::screens_fixture;
+use crate::scripts_common::{E, St, TestModule, call, d, s, tag};
 use cotoroid_core::items::slots;
 use cotoroid_formats::gff::{Struct, Value};
 use cotoroid_formats::twoda::TwoDa;
@@ -29,9 +16,8 @@ use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::chart::Chart;
 use cotoroid_siloxide::ui::{Page, Shown, member, shown};
-use k2_common::K2Module;
-use scripts_common::{E, St, TestModule, call, d, s, tag};
 use siloxide::canvas::TextureId;
+use siloxide::input::{PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 use siloxide::world::Rig;
@@ -56,7 +42,7 @@ fn robot(module: &TestModule, class: Option<&str>) -> Result<(common::Content, R
     Ok((content, robot))
 }
 
-/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test pages`.
+/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test integration pages::`.
 fn look(robot: &mut Robot, name: &str) -> Checked {
     if let Some(folder) = std::env::var_os("COTOROID_PICTURES") {
         let file = std::path::Path::new(&folder).join(format!("{name}.png"));
@@ -84,6 +70,27 @@ fn worn(robot: &mut Robot) -> Result<Vec<(u8, String)>, BoxError> {
         .iter()
         .map(|worn| (worn.slot, worn.item.tag.clone()))
         .collect())
+}
+
+#[test]
+fn the_key_that_takes_everything_closes_the_box() -> Checked {
+    let (_content, mut robot) = robot(&items_common::items_module(), None)?;
+    let stepper = &mut play(&mut robot)?.stepper;
+    let things = stepper.module_view().ok_or("no module")?.entities.iter();
+    let first = things
+        .filter(|one| one.kind == EntityKind::Placeable)
+        .find_map(|one| stepper.index_of(one.id));
+    let first = first.ok_or("no box")?;
+    let sent = stepper.interact(first);
+    sent.map_err(|error| format!("{error:?}"))?;
+    robot.expect("#container")?.expect("SYN_BLASTER")?;
+    robot.press("KeyR")?.expect_gone("#container")?;
+    assert_eq!(shown(robot.tree()), Shown::World);
+    robot
+        .press("KeyI")?
+        .click("#to the pack")?
+        .expect("#pack > SYN_BLASTER")?;
+    Ok(())
 }
 
 #[test]
@@ -145,6 +152,35 @@ fn things_are_taken_out_of_a_box_and_worn() -> Checked {
         [(slots::RIGHT_WEAPON, "SYN_BLASTER".to_owned())]
     );
     // The slot leads to the pack, where what is worn is selected.
+    robot
+        .press("Escape")?
+        .click("#Right hand")?
+        .click("Unequip")?
+        .expect("SYN_BLASTER is back in the pack.")?;
+    assert_eq!(worn(&mut robot)?, []);
+    Ok(())
+}
+
+#[test]
+fn one_of_two_of_a_kind_is_worn_and_joins_the_other_again() -> Checked {
+    let mut module = items_common::items_module();
+    let mut kinds = items_common::baseitems_table();
+    let stacking = kinds.column_index("stacking").ok_or("no such column")?;
+    kinds.rows[items_common::BLASTER as usize].cells[stacking] = Some("20".to_owned());
+    module.file("baseitems.2da", kinds.to_binary()?);
+    let (_content, mut robot) = robot(&module, None)?;
+    let stepper = &mut play(&mut robot)?.stepper;
+    let leader = stepper.leader_id().ok_or("nobody leads")?;
+    let given = stepper.world.create_item_on("syn_blaster", leader, 2);
+    given.map_err(|error| format!("{error:?}"))?;
+    robot
+        .wait(0.2)?
+        .press("KeyI")?
+        .click("#to the pack")?
+        .click("#pack > SYN_BLASTER")?
+        .click("#Equip")?
+        .expect("Equipped SYN_BLASTER.")?;
+    assert_eq!(worn(&mut robot)?.len(), 1);
     robot
         .press("Escape")?
         .click("#Right hand")?
@@ -496,8 +532,8 @@ fn a_part_is_put_into_a_weapon_and_taken_out() -> Checked {
     Ok(())
 }
 
-#[test]
-fn a_swoop_gets_another_engine() -> Checked {
+/// A game that begins with the page for the parts of a swoop bike, and an engine that the player has.
+fn swoop() -> Result<TestModule, BoxError> {
     let mut module = TestModule::new();
     let columns = ["label", "template", "level", "group"].map(String::from);
     let mut parts = TwoDa::new(columns.to_vec());
@@ -526,7 +562,12 @@ fn a_swoop_gets_another_engine() -> Checked {
         ],
     );
     module.on_module_load("syn_begin");
-    let (_content, mut robot) = robot(&module, None)?;
+    Ok(module)
+}
+
+#[test]
+fn a_swoop_gets_another_engine() -> Checked {
+    let (_content, mut robot) = robot(&swoop()?, None)?;
     robot
         .expect("#swoop upgrades")?
         .expect("#Engine > Stock > Equipped")?
@@ -537,6 +578,65 @@ fn a_swoop_gets_another_engine() -> Checked {
         .expect("#Engine > Fast > Equipped")?
         .click("Close")?
         .expect_gone("#swoop upgrades")?;
+    assert_eq!(shown(robot.tree()), Shown::World);
+    Ok(())
+}
+
+#[test]
+fn a_part_that_has_no_words_for_players_is_named_by_its_number() -> Checked {
+    let mut module = swoop()?;
+    let columns = ["label", "template", "level", "group"].map(String::from);
+    let mut parts = TwoDa::new(columns.to_vec());
+    for row in [
+        ["Default_Engine", "", "0"],
+        ["Bad StrRef 12", "syn_none", "1"],
+        ["Fast", "syn_fast", "1"],
+    ] {
+        let [name, template, level] = row;
+        let cells = [name, template, level, "0"];
+        let cells = cells.map(|cell| (!cell.is_empty()).then(|| cell.to_owned()));
+        parts.push_row(cells.to_vec());
+    }
+    module.file("swoopupgrade.2da", parts.to_binary()?);
+    let (_content, mut robot) = robot(&module, None)?;
+    robot
+        .expect("#Engine > Stock part")?
+        .expect("#Engine > Part 1")?
+        .expect("#Engine > Fast")?;
+    assert!(!robot.sees("Default_Engine") && !robot.sees("Bad StrRef"));
+    Ok(())
+}
+
+#[test]
+fn a_gamepad_reaches_the_parts_of_a_swoop_and_closes_the_page() -> Checked {
+    let (_content, mut robot) = robot(&swoop()?, None)?;
+    robot.expect("#swoop upgrades")?;
+    let pad = PadId(0);
+    let name = "a gamepad".to_owned();
+    let event = InputEvent::PadConnected { pad, name };
+    robot.game().event(event);
+    let tap = |robot: &mut Robot, button: PadButton| -> Checked {
+        for pressed in [true, false] {
+            let event = InputEvent::PadButton {
+                pad,
+                button,
+                pressed,
+            };
+            robot.game().event(event);
+            robot.frame()?.frame()?;
+        }
+        robot.wait(0.1)?;
+        Ok(())
+    };
+    tap(&mut robot, PadButton::DpadDown)?;
+    let tree = robot.tree();
+    let page = tree
+        .find_anywhere(tree.root(), "swoop upgrades")
+        .ok_or("no page")?;
+    let focused = tree.focused().ok_or("nothing has the focus")?;
+    assert!(tree.ancestors(focused).any(|above| above == page));
+    tap(&mut robot, PadButton::East)?;
+    robot.expect_gone("#swoop upgrades")?;
     assert_eq!(shown(robot.tree()), Shown::World);
     Ok(())
 }

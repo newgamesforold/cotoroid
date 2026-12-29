@@ -420,3 +420,11 @@ A behaviour description (`specs/skills.md` section 4) ranks above the reference 
 - **Status:** Accepted, KotOR II only (`GameTraits::sight_reads_posture`). No protocol or save-schema change.
 - **Rule.** When a creature looks for a sneaking one while it runs, its sight score loses 5 more. This is the term amendment 29 left out. A behaviour description, medium confidence.
 - **Test.** `stealth::in_kotor_two_an_observer_that_runs_sees_less`.
+
+## Amendment 32 (2026-12-29): who works on a mine stops before its edge
+
+- **Status:** Accepted, both games. **Provisional:** no source we have says where the original stops, nor whether the walk to a mine one was told to disarm can set it off. No protocol or save-schema change.
+- **Context.** Disarm and Recover walked until 1.5 m from the mine's middle, whatever the mine's size. The floor mines of the games reach about that far, 1.5 m at their corners, so a few centimetres decided whether the walk ended on the mine and set it off. One of 2 m to each side was always walked onto.
+- **Rule.** Who disarms, recovers, flags or examines a trap with an area on the ground has arrived when within 1.5 m of its middle, as before, **or** nearer than 0.5 m to its area, whichever comes first. The 0.5 m is what companions keep from a found mine (`ai::safety::MINE_MARGIN_MM`), and several times what the fastest runner covers in a tick. Without an area (a trapped door or placeable) only the 1.5 m counts.
+- **Not changed.** A bad failure sets the mine off from there. Walking over a mine without such an order sets it off. Another found mine on the way did so too, until ADR-0056 amendment 4. Laying a mine and putting one on a lock keep their own reach.
+- **Tests.** `traps::who_disarms_or_recovers_a_mine_stops_before_its_edge`, `traps::who_disarms_or_recovers_a_mine_stops_before_its_corner`, `traps::a_bad_failure_beside_a_mine_still_sets_it_off`, `traps::a_walk_over_a_found_mine_still_sets_it_off`.

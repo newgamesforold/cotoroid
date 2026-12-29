@@ -502,8 +502,15 @@ func _panel_checks() -> void:
 	panel.cycle_member(-1)
 	panel.select_item(MEDPAC)
 	_say("use_enabled_for_leader", not panel._use_button.disabled)
+	_say("use_button", panel._use_button.text)
 	panel.use_selected()
 	_say("use_emitted", _used)
+	# A mine is laid: its button says so.
+	panel._pack[LOGIC.index_of(panel._pack, MEDPAC)]["mine"] = true
+	panel._rebuild_all()
+	_say("mine_button", panel._use_button.text)
+	panel._pack[LOGIC.index_of(panel._pack, MEDPAC)]["mine"] = false
+	panel._rebuild_all()
 	# The wide layout shows the card beside the list and selects the first row on its own.
 	get_window().size = Vector2i(1920, 1080)
 	await _frames(4)

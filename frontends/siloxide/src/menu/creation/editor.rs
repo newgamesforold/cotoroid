@@ -13,6 +13,7 @@ use super::{
     Creation, change, code, copy_code, focus_section, get, go_to, play, randomise, recommend,
     save_preset, sections, stage, step_back, use_code,
 };
+use crate::menu::pad::uses_pad;
 use crate::ui::theme::{SIZE, TEXT};
 
 /// How close the view begins to a face: 1 would be as close as it gets.
@@ -96,10 +97,16 @@ pub fn page(tree: &mut Tree, size: Vec2) -> Element<Plain> {
             SIZE * 2.1,
         ))
         .child(
-            label("Drag or Q / E to turn  ·  Wheel to zoom")
+            follow(uses_pad, |_, is_pad| {
+                label(if *is_pad {
+                    "Right stick to turn and zoom"
+                } else {
+                    "Drag or Q / E to turn  ·  Wheel to zoom"
+                })
                 .style("Faint")
                 .text_align(Align::Center)
-                .at(seen.min.x, foot + bar * 0.25, room.x, bar),
+            })
+            .at(seen.min.x, foot + bar * 0.25, room.x, bar),
         )
         .child(
             panel()
@@ -110,9 +117,16 @@ pub fn page(tree: &mut Tree, size: Vec2) -> Element<Plain> {
                 .then(move |tree, node| slide(tree, node, size.x * 0.04)),
         )
         .child(
-            label("Esc  Back    Tab  Next section    R  Recommended")
+            follow(uses_pad, |_, is_pad| {
+                label(if *is_pad {
+                    "B  Back    LB / RB  Section    X  Recommended    Start  Play"
+                } else {
+                    "Esc  Back    Tab  Next section    R  Recommended"
+                })
                 .style("Faint")
-                .at(side, foot + bar * 0.25, size.x * 0.3, bar),
+                .name("keys")
+            })
+            .at(side, foot + bar * 0.25, size.x * 0.3, bar),
         )
         .child(
             follow(issue, |_, issue| {

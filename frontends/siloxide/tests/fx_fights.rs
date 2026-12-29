@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What is seen of shots and blows.
 
-mod common;
-mod fx_stage;
-
+use crate::fx_stage::Stage;
 use cotoroid_protocol::{ActionId, CoreEvent, DamageCause, Tick, WeaponSource};
-use fx_stage::Stage;
 use siloxide::prelude::*;
 
 type Checked = Result<(), BoxError>;

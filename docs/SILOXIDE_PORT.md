@@ -7,7 +7,7 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 28 December 2026, against Siloxide 0.4.3 (`a062d01`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
+As of 29 December 2026, against Siloxide 0.4.5 (`1bcf90d`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
@@ -31,7 +31,7 @@ As of 28 December 2026, against Siloxide 0.4.3 (`a062d01`). Its own tests play s
 | Clips, loops of rooms, poses that slide into each other | `module.gd`, `clip_share.gd`, `room_loops.gd`, `pose_slide.gd` | yes | |
 | Light on characters from the room | `lightmap_probes.gd` | yes | |
 | Hair, cloth, straps; grass; lens flares | `dangly.gd`, `grass.gd`, `lens_flares.gd` | yes | cloth does not flutter |
-| Cameras of the player and of scenes, shaking, mouse look | `camera_style.gd`, `content_camera.gd`, `screen_shake.gd`, `control_style.gd` | yes | a locked target stays locked when the camera turns away |
+| Cameras of the player and of scenes, shaking, mouse look | `camera_style.gd`, `content_camera.gd`, `screen_shake.gd`, `control_style.gd` | yes | |
 | Actors of staged scenes, hands that meet, heads that turn, lips | `stunt_reach.gd`, `arm_reach.gd`, `head_turn.gd`, `mouth_sync.gd` | yes | clips of scenes that the cache lacks are converted while the module begins, which can halt it |
 | Picking, with the glow around what is meant; marks of mines | `pick_halo.gd`, `trap_markers.gd` | yes | |
 | The dead, and those one walks through | `corpse_fade.gd`, `pass_fade.gd` | yes | walking through someone has no test |
@@ -92,34 +92,160 @@ Next to the Godot frontend, measured on 28 December 2026 with the engine as it i
 | `tar_m02ab` | 20.4 ms | 24.6 ms | 23.4 ms | 32.2 ms |
 | `manm26ac` | 25.7 ms | 29.2 ms | 29.5 ms | 37.0 ms |
 
-Other presets, sizes and graphics cards, and KotOR II, have not been compared. [What is left to do for the speed](#what-is-left-to-do-for-the-speed) has the rest.
+The same on 29 December 2026 on a Ryzen 7 9800X3D, once on an RTX 5080 and once on the Radeon that is built into the processor, with KotOR II as well. The engine is as it is in Siloxide 0.4.4, whose effects cost less. In brackets: with 0.4.3 and before the fix for the pictures of clothes below.
+
+| Area | RTX 5080, a frame here | With Godot | Radeon, a frame here | With Godot |
+|---|---|---|---|---|
+| `danm13` | 2.5 ms (4.4) | 4.1 ms | 21.8 ms (23.4) | 27.6 ms |
+| `tar_m02ab` | 4.4 ms (5.5) | 12.7 ms | 22.4 ms (24.0) | 25.4 ms |
+| `manm26ac` | 3.0 ms (5.8) | 6.0 ms | 26.2 ms (27.7) | 28.8 ms |
+| `202tel`, KotOR II | 1.8 ms (3.1) | 4.3 ms | 33.0 ms (35.7) | 38.0 ms |
+
+On the RTX 5080 the processor decides: the card is done after 0.5 to 0.7 ms. On the Radeon the card does.
+
+Other presets and sizes, and other makes of fast cards, have not been compared. [What is left to do for the speed](#what-is-left-to-do-for-the-speed) has the rest.
 
 The program also opens its window there, runs steadily and closes by itself. What the window showed was not captured, only what is drawn without one.
 
 This found eleven errors in this frontend and one in the shared character creation, which no synthetic module had shown. The worst: nobody could walk, pause or open a page while anyone said a line in passing; and the program ended when someone with a lightsaber disappeared. All are mended, and those that a synthetic module can show have a test.
 
+The playtest bot does not use a frontend: it sends commands straight to the core, and a replay here shows what those commands did. Neither can notice that a click or a menu is missing. The tests with a robot do click and press, but until 29 December 2026 the ones that click in the world used only the cursor, not mouse look, which is the default. That hid that locked doors offered no menu with mouse look or a gamepad. `tests/panels_hud.rs` now opens a locked door with all three. A new way to act on the world needs a test with each of them.
+
+### Played through the interface
+
+`frontends/siloxide/examples/playtest` closes that gap with the installed games (the commands are in the [README](../frontends/siloxide/README.md#playing-through-the-interface)). In each game it plays six steps with mouse look (1280 × 720), a gamepad (1920 × 1080) and the cursor (1600 × 1000). The interface is scaled in all three.
+
+| Step | What has to be seen | What has to come of it |
+|---|---|---|
+| A locked door | the menu with Security and Bash | the door is unlocked or broken: Security with mouse look and gamepad, Bash with the cursor |
+| A container | its page and what is in it | everything is in the pack, and the page is closed |
+| A conversation | the line and the replies | the last reply is the one that the core was told |
+| A fight | who the target is, the hint of an aimed grenade | the attack and the power are ordered, the enemy is hurt, the grenade is used up |
+| A mine | the menu on a mine that was found | the mine is disarmed |
+| Saving and loading | the pages, or the message of a quick save | place, health, pack, credits, doors and containers are as they were, and one can walk on |
+
+Only the way to where a step begins is not played: `examples/playtest/setup.rs` begins the area with a character made for it, puts the leader near the thing, and gives them grenades. From then on there are only clicks, keys and buttons. A step fails with a picture; one that could not be tried is reported as not run.
+
+**The aim sweep** (`--part sweep`) goes further with one question: does the frontend select what one points at? It goes through every area of a game. For each door, container, person to talk to or to fight, and mine that can be found, it puts the leader at up to four places from which that thing can be used, among them places beside a door, before a wall and beside something else, and points at it with mouse look, a gamepad and the cursor. It clicks nothing. A look at the scene that does not use the frontend's own aiming decides whether a player could see the thing from there; if not, the result is `hidden` and names what is in the way. It covers neither what happens after a click, nor people who come only with a scene, nor things one has to do something for first, and each area is as it is when one enters it for the first time.
+
+**Changed settings** (`--part settings`) plays the six steps again in twelve ways, with a settings file of its own:
+
+| What is changed | Played with | What it would show |
+|---|---|---|
+| Every key that the steps use is on another one, most of them on one that did something else | mouse look, cursor | a key that is written into the program, or a hint that names the old one |
+| Up is down | mouse look, gamepad | a way to look that does not ask the setting |
+| The interface at 75 % and at 150 % | all three | something that cannot be reached, or a click that lands beside what is meant |
+| In the middle of each step the player goes on with the gamepad in place of the mouse, or the other way round | mouse look, gamepad | a menu, an aimed grenade or a page that belongs to the other one |
+
+**Pages and actions** (`--part pages`) plays what the six steps leave out, in the three ways:
+
+| Step | What has to come of it |
+|---|---|
+| Things | a weapon is taken into the hand and put back, and nothing else is taken off; a medpac heals and is used up. Both are looked for in a pack that is longer than the page |
+| A level | each page is gone through, one point is given by hand, and the level and the point are there afterwards |
+| A shop | something is bought and sold, and the page shows the credits that the core has |
+| The workbench | a part goes into a weapon and out again |
+| Who comes along | companions are chosen and left out, the page counts them, and exactly those are there afterwards |
+| Leading | each of three leads in turn and walks, a click on a picture does the same, and a way to fight is chosen |
+| Orders | with the clock stopped, a companion is told to attack, keeps the order when another leads, and hurts the enemy |
+| Mines | one from the pack is laid; one of the area is recovered and is in the pack |
+| Stealth | a belt is put on, the leader goes into stealth, walks and comes out |
+| The map of the galaxy | it opens on the ship, and the planet that is chosen is the one that the core travels to |
+| Pazaak | a match with a stake and a card from the hand is played to its end, and the credits are right |
+| A race, a turret | the bike shifts, goes to both sides and arrives; the guns turn and fire |
+| The parts of a swoop bike | KotOR II: the page opens and closes |
+
+Each page is also looked at: whatever can be pressed has to be in the window. The way to a page is set up where the story would lead there: a script of the area opens the shop, the table for Pazaak and the choice of companions, and lets one travel. In KotOR II people of the area take the places of the companions, as no area there can make them without their story.
+
+The pages have gaps, which are reported as not run. KotOR I has no page for swoop parts. The map of the galaxy in KotOR II opens only later in the story.
+
+**One long game** (`--part session`) is there for what one thing leaves over for the next. It plays 23 stops in one process, without a new game in between: most of the steps above, five saves and loads, and a way out of an area on foot, with mouse look, gamepad and cursor in turn. The party changes the area about 15 times. Right before that, and before a load, the player is in the middle of something:
+
+| In the middle of | Changes of the area or loads in the plan |
+|---|---|
+| An aimed grenade | 3 |
+| An enemy chosen as the target | 3 |
+| An open menu over the world | 1 |
+| Orders that are not carried out yet | 1 |
+| A held key or stick, for walking or for the camera | 8 |
+| The open wheel with the powers | 2 |
+| A stopped clock | 1 |
+
+Afterwards nobody may be chosen, nothing aimed, no menu, wheel, page or message open and no order left. No key may still act, the leader and the camera stand still by themselves, and the mouse belongs to what the player has in the hand. What could not be tried is named in the result of the stop, such as an enemy as the target where there is none.
+
+**The opening** (`--part opening`) begins at the title: a character is made, section by section, and played until the party leaves the first area in which there is something to do. In KotOR I that is the Endar Spire's first deck, in KotOR II the medical level of Peragus. What to do next is decided by the project's playtest bot, which plays without a frontend elsewhere. Hands made of clicks, keys and buttons then do it: walking around corners and through doors, boxes, answers, attacks with weapons, powers and grenades, medpacs, putting things on, levels, and loading the last save after a lost fight. So nothing about the story is written down that a change to a rule could break; the README says [how it is kept from breaking](../frontends/siloxide/README.md#how-the-opening-is-kept-from-breaking). It does not cover what comes after that area, nor what the bot has no interest in, such as the journal. With a gamepad nobody writes a name.
+
+Only the usual layout of keys is changed, not the one of the original game, and no key together with Ctrl or Alt. The changed settings showed that at 150 % the buttons of four pages were below the window: a gamepad could still press them, unseen. A gamepad may now press only what is in sight.
+
+None of it covers a story beyond the first area, the journal, the map and the log, making things out of parts, throwing or using anything but a grenade and a medpac, armour, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
+
+It found six errors in this frontend, all mended, each with a test except the last: letting go of the button chose an entry from the menu that the click had just opened; a click on a mine went to a door beside it; what is exactly in the middle lost to what is beside it; enemies behind walls were aimed at; the key that takes everything left the container open; and with a gamepad the panel could name another target than the one a press attacks.
+
+It also showed something in the core, so in both frontends, which is mended: disarming a mine often set it off. The leader stopped 1.5 m from its middle, and the mines measured reach just that far at their corners and less between them, so a few centimetres decided. Whoever works on a mine now stops before its edge (ADR-0030 amendment 32). In five areas `--survey` counted 16 mines gone off and 6 disarmed before, and 20 disarmed and none gone off after; the others were not tried to the end, as the leader was in a fight, dead or could not get there. The step for a mine now fails if it goes off.
+
+It also showed that a click could meet a force field behind the leader. The camera goes through what glows, so with the leader right before a field, or beside one, it stands on the other side, and the field took each click meant for what lies ahead. A click now means a field only where it is between the leader's head and what is behind it. There it can be clicked as ever, as some are opened or broken that way. And whoever was chosen as a target stayed chosen in the next area or game, where the same number is someone else, who then took the clicks. Now nobody is chosen there at first.
+
+What the runs showed on 29 December 2026, with everything below mended, on one computer:
+
+| Part | KotOR I | KotOR II |
+|---|---|---|
+| Aim sweep, areas | 92 tried, 25 without a try | 74 tried, 17 without a try |
+| Aim sweep, mouse look | 10,287 passed, 0 failed, 200 hidden, 264 not run | 12,434 passed, 0 failed, 255 hidden, 475 not run |
+| Aim sweep, gamepad | 10,282 passed, 0 failed, 189 hidden, 280 not run | 12,368 passed, 0 failed, 258 hidden, 538 not run |
+| Aim sweep, cursor | 10,282 passed, 0 failed, 224 hidden, 245 not run | 12,439 passed, 0 failed, 311 hidden, 414 not run |
+| The six steps, and with changed settings | 18 and 72 passed | 18 and 72 passed |
+| Pages and actions | 42 passed, 3 not run (no page for swoop parts) | 42 passed, 3 not run (the map of the galaxy) |
+| One long game | 23 stops passed | 23 stops passed |
+| The opening, mouse look, gamepad and cursor, with the seeds 1 and 2 | all six arrive | all six arrive |
+
+Most of what was not run is a place at which someone begins to speak as soon as the leader stands there. Areas without a try are those where the story leads elsewhere at once, or never lets the player walk: scenes, races and turrets.
+
+The other parts found more, all mended, each with a test:
+
+- A closed door at the edge of a room was not drawn, so that its doorway led into nothing, if the bounds of a room far off were around it as well. Other doors came late, up to four seconds after the leader entered the next room.
+- Loading an area could last for ever. A model that someone in the last area had just asked for was waited for, and nobody asked for it any more. It happened when an area was left soon after someone appeared there.
+- The picture ended with an error in the docks of Nar Shaddaa. When someone with hair that swings changes clothes, the frontend counted the parts of the new body wrong and let the teeth or the shadow swing, which have nothing that could.
+- The menu for a locked door or a mine stayed open over the next area after a load, and over a conversation that began meanwhile. Its entries were about something that was not there any more.
+- A key pressed in the very moment in which a conversation ended did nothing, as the keys of the conversation were still in use for one more frame.
+- The action bar stayed over a conversation for a moment after a fight, and all the time if it was pinned.
+- Putting on or taking off one of several equal weapons was never confirmed on the page, as one out of a stack is another thing once it is worn.
+- The lead could not be handed on past a companion who had fallen (both frontends).
+- A gamepad could not aim the guns of a turret, and could neither use nor close the page for swoop parts.
+- Whoever was clicked stayed the target after the player looked at something else. A field beside the leader took clicks. A mine or a grenade went to a floor that nobody sees. A box that can only be forced was not selected with mouse look and a gamepad. At 150 % the buttons of four pages were below the window.
+
+What it left open was mended afterwards, in both frontends where both had it, each with a test:
+
+- Whoever is sent somewhere walks round the other mines that were found (core, ADR-0056 amendment 4).
+- Mines in the pack are laid from the bar and from the inventory (`Stepper::mines`, `lay_mine`). A gamepad does it on the page.
+- Stealth is the last entry on the gamepad's wheel, which opens for it alone too.
+- In a race and at a turret only Start pauses. The Godot frontend had no button for it, and none to aim the guns, which either stick does now.
+- The Godot frontend draws closed doors with every room that they are at the edge of. In `end_m01aa` one was missing from the room beside it.
+- Hints name buttons while a gamepad is used, Y customises on the page with the classes, and with a gamepad the first entry of a page and the first answer that is awaited have the focus at once. The Godot frontend did the last already.
+- Parts of a swoop bike without words for players are called "Stock part" or by their number.
+- A shut door with lamps or a pane before what is solid of it was taken for a force field, so that the click went through it where the leader stood close by. It is a field only where the look meets nothing solid of the door itself.
+
 Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, other graphics cards, Linux with a real installation, original saves of KotOR II, and patching an installation.
 
 ### What is left to do for the speed
 
-As of 28 December 2026. All numbers are from the comparison above: one computer with an integrated Intel graphics card, which is what limits both frontends there.
+As of 28 December 2026. All numbers are from the first comparison above unless a row says otherwise: one computer with an integrated Intel graphics card, which is what limits both frontends there.
 
 | What | What is known | Next step |
 |---|---|---|
-| The first loading after a change to the engine or its shaders is slow | up to 35 s in place of 2 to 4 s. The second time is as fast as ever. The graphics driver writes many files with compiled shaders meanwhile, so that is the likely cause. An update of the program would do the same to a player | measure how much of it is compiling, and whether the file for it (`pipeline_cache` in `src/lib.rs`) helps at the first start. Then compile ahead, say so on the loading screen, or need fewer shaders |
-| The tests here fail at the first run after such a change | dozens end with `NotTrue("the area")` or `NotTrue("the game")`, the limit of 20 s for loading. All 361 pass at the second run | goes away with the row above; until then, run them twice before believing them |
+| The first loading after a change to the engine or its shaders is slow | up to 35 s in place of 2 to 4 s on the computer above; in a small test module, about 8 s on an RTX 5080 and 5 s on an integrated AMD card. The time goes into compiling: with every shader changed, all of it comes back. The file for it (`pipeline_cache`) cannot help then, since the shaders in it are the old ones. It is there for a driver that forgets its own when only the program was replaced (not measured), and is now written as soon as an area is there, not only at the end (`src/shaders.rs`). The loading screen counts the shaders when they take longer than a second. Siloxide 0.4.4 compiles fewer and waits only for those that an area needs: in `danm13` with nothing kept, 1.9 s in place of 6 s on an integrated Radeon, and 2.9 s in place of 8.6 s on an RTX 5080. The rest follows while the game runs, which costs the processor about half a millisecond a frame for that time. An explosion or a power in the first moments of an area can then lack a part for a frame or two | measure again on the computer with the Intel card |
+| The tests here at the first run after such a change | they failed by the dozen with `NotTrue("the area")`, because up to 15 tests of a program compiled the same shaders at once and loading had a limit of 20 s. Now the first game of a test run loads alone, and loading may take 240 s. `fx_powers` with every shader changed, on an integrated AMD card: 19 s in place of 101 s, the longest load 4 s in place of 84 s | nothing; a run no longer has to be repeated |
 | Depth, still 5 ms of the graphics card in each area | with several samples per pixel. Siloxide 0.4.3 takes it from the samples only as often as something reads it, so what is left is mostly the drawing itself | see what ambient occlusion needs of it: without that and what it needs, a frame took 9 ms less |
 | Solid surfaces in `manm26ac` | 9.5 ms, against about 6 ms in the other two. Before 0.4.3 the materials of this frontend (`area/materials.rs`) were 4.4 ms of a frame there, and nearly nothing in `danm13` | measure again with `--bench-without`, then look at what the water and the shiny surfaces do for each pixel |
-| Characters on the processor | `area: actors` is 2.7 to 3.6 ms, most of the area's own work; the rules of the game are under 1 ms | matters where the graphics card is faster, or the picture smaller |
-| Not compared | KotOR II, the other presets and sizes, other graphics cards, Linux | `tooling/frontend-bench.py` does it |
+| Characters on the processor | `area: actors` was 2.7 to 3.6 ms, most of the area's own work, and as long on a much faster processor: the pictures of everyone's clothes were looked for on the disk in each frame. That is done once now, and it is 0.3 to 0.5 ms on the Ryzen above | measure again on the computer with the Intel card |
+| Processor in `tar_m02ab` | 4.3 ms on the Ryzen above, in many small parts. The largest: models and particles 1.2 ms, what the mouse points at 0.6 ms | nothing for now |
+| Not compared | the other presets and sizes, Linux | `tooling/frontend-bench.py` does it |
 
 Found in Siloxide on the way, and open there:
 
-- Two of its tests fail on that graphics card, before 0.4.3 as well: `a_coarse_light_map_is_read_without_corners` (`siloxide-render`, `tests/looks.rs`) and `a_room_from_an_old_game_does_not_flicker` (`siloxide`, `tests/flat.rs`). Nobody has looked for the reason. The second is about flat meshes that this port uses.
 - The tests of `siloxide-gpu` crashed seven times within half an hour, also without the changes of 0.4.3, and not once in more than 50 runs since. There is no trace of where. It may be the driver, while several devices start and stop at once.
-- 0.4.3 was not tried on Linux or with the Vulkan validation layer before its release. The result of its automatic checks was not looked at.
+- 0.4.5 was not tried on Linux, on Intel's cards or with the Vulkan validation layer before its release, and its automatic checks did not run. Its tests pass on an RTX 5080 and an integrated Radeon.
 
-In the Godot frontend, `godot_headless_synthetic_terminal_panel` failed once while the computer was busy: it waits 8 s at most for a conversation to end. If it does so again, give it longer.
+In the Godot frontend, `godot_headless_synthetic_terminal_panel` failed once while the computer was busy: it waited 8 s at most for a conversation to end. It waits up to a minute now.
 
 ## 2. Work for Siloxide
 

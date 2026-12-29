@@ -2,7 +2,8 @@
 
 //! The mine and trap calls of `CotoroidWorld` (protocol v29, ADR-0030
 //! amendment 3): the traps the party can see, as rows with their ground
-//! area, and the Disarm and Recover commands of the leader. Glue only: the
+//! area, the Disarm and Recover commands of the leader, and the mines of the
+//! pack with the command that lays one. Glue only: the
 //! stepper builds the rows and commands (`stepper/traps.rs`) and the core
 //! decides every outcome.
 //!
@@ -11,6 +12,8 @@
 //! `TrapTriggered`), which GDScript reads like the other event listeners.
 
 use godot::prelude::*;
+
+use cotoroid_protocol::ItemId;
 
 use super::{CotoroidWorld, saturating_i64, to_vector3};
 use crate::stepper::TrapAction;
@@ -66,6 +69,48 @@ impl CotoroidWorld {
             return -1;
         };
         s.trap_action(action, index)
+            .map_or(-1, |id| saturating_i64(id.0))
+    }
+
+    /// The mines in the party's pack, one row for each type: `item` (what
+    /// `lay_mine` takes), `trap_type`, `count`, `name` and `icon` (an
+    /// absolute path, "" for none).
+    #[func]
+    fn mines(&self) -> Array<VarDictionary> {
+        let mut out = Array::new();
+        let Some(s) = self.stepper.as_ref() else {
+            return out;
+        };
+        for m in s.mines() {
+            let mut d = VarDictionary::new();
+            d.set("item", saturating_i64(m.item.0.into()));
+            d.set("trap_type", i64::from(m.trap_type));
+            d.set("count", i64::from(m.count));
+            d.set("name", &GString::from(m.name.as_str()).to_variant());
+            d.set("icon", &self.icon_file_path(m.icon_resref.as_deref()));
+            out.push(&d);
+        }
+        out
+    }
+
+    /// Whether `item` is a mine that can be laid.
+    #[func]
+    fn is_mine(&self, item: i64) -> bool {
+        self.stepper
+            .as_ref()
+            .zip(u32::try_from(item).ok())
+            .is_some_and(|(s, item)| s.is_mine(ItemId(item)))
+    }
+
+    /// Queues `SetTrap`: the leader lays the mine `item` where it stands
+    /// (replacing its queue). Returns the command's id, or -1. The core
+    /// decides, as for `trap_action`.
+    #[func]
+    fn lay_mine(&mut self, item: i64) -> i64 {
+        let (Some(s), Ok(item)) = (self.stepper.as_mut(), u32::try_from(item)) else {
+            return -1;
+        };
+        s.lay_mine(ItemId(item))
             .map_or(-1, |id| saturating_i64(id.0))
     }
 }

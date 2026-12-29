@@ -22,6 +22,7 @@ use siloxide::world::{
 
 use super::dangly;
 use super::materials::{self, Extra, is_glow, is_light_mapped, notes};
+use super::orbit::GLOW;
 use super::relief;
 use super::room_light::readable;
 use super::sprites::{self, Effects, Sprites};
@@ -164,18 +165,30 @@ impl AreaModel {
     }
 
     /// The nodes of its meshes in the scene, each with the place of its node in the model, and the mesh. `node` is a copy of this
-    /// model that has just been put there.
+    /// model, or a body that has become one: a head, a shadow and whatever else it had on it come before its parts then.
     pub fn parts<'a>(&'a self, tree: &Tree, node: NodeId) -> Vec<(NodeId, usize, &'a Primitive)> {
         let model = &self.model.model;
         let nodes = model.nodes.iter().enumerate();
-        let meshes = nodes.filter_map(|(index, own)| Some((index, &model.meshes[own.mesh?])));
-        let parts =
-            meshes.flat_map(|(index, mesh)| mesh.primitives.iter().map(move |part| (index, part)));
-        // The engine puts them below the model in this order, before anything else can be there.
-        let there = tree.children(node).iter().zip(parts);
-        there
-            .map(|(node, (index, part))| (*node, index, part))
-            .collect()
+        let meshes = nodes.filter_map(|(index, own)| Some((index, own.mesh?)));
+        let parts = meshes.flat_map(|(index, mesh)| {
+            let ids = self.model.meshes[mesh].iter().map(|(id, _)| *id);
+            let own = model.meshes[mesh].primitives.iter();
+            ids.zip(own).map(move |(id, part)| (index, id, part))
+        });
+        // The engine puts them below the model in this order.
+        let mut there = tree.children(node);
+        let mut found = Vec::new();
+        for (index, id, part) in parts {
+            let is_it = |child: &NodeId| {
+                let mesh = tree.get::<Mesh3d>(*child);
+                mesh.is_some_and(|mesh| mesh.instance.mesh == id)
+            };
+            if let Some(place) = there.iter().position(is_it) {
+                found.push((there[place], index, part));
+                there = &there[place + 1..];
+            }
+        }
+        found
     }
 
     /// Put a copy into the scene.
@@ -332,9 +345,9 @@ fn prepare(path: &Path) -> Result<ModelFile, ModelError> {
     let file = file
         .with_walls(|part| {
             if part.material().is_some_and(is_glow) {
-                0
+                GLOW
             } else {
-                !0
+                !GLOW
             }
         })
         .prepare_walls()
@@ -673,14 +686,16 @@ impl Models {
             .count()
     }
 
-    /// Let go of the models that nothing shows any more, and of all pictures: those who wear one keep it.
+    /// Let go of the models that nothing shows any more, and of all pictures: those who wear one keep it. Those that are still being
+    /// read are for whoever asked, who is gone with their area. If nobody asked again, the next one would wait for them for ever.
     pub fn forget_unused(&mut self, tree: &mut Tree) {
         self.pictures.clear();
         let is_used = |state: &State| match state {
             State::Ready(model) => {
                 Arc::strong_count(model) > 1 || Arc::strong_count(&model.model) > 1
             }
-            State::Loading(_) | State::Missing => true,
+            State::Loading(_) => false,
+            State::Missing => true,
         };
         let unused = self.states.extract_if(.., |_, state| !is_used(state));
         let unused: Vec<State> = unused.map(|(_, state)| state).collect();
