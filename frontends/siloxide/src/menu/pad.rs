@@ -26,7 +26,7 @@ const PUSH: f32 = 0.35;
 /// Pushed less than this, the leader walks.
 const WALK_BELOW: f32 = 0.7;
 /// The right stick as far as it goes, in pixels of the mouse in a second.
-const LOOK: f32 = 700.0;
+pub const LOOK: f32 = 700.0;
 /// A trigger is held from the first on, and let go of below the second.
 const TRIGGERS: [f32; 2] = [0.5, 0.3];
 /// Longer than this, a button is held and not tapped: the left stick, and down on the cross.
@@ -92,8 +92,8 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) {
 enum Owner {
     World,
     Talk,
-    /// Something that is played with it in its own way, or that is only being read.
-    Other,
+    /// Nobody: something is only being read.
+    Nobody,
     /// A screen of the interface.
     Screen,
 }
@@ -108,7 +108,7 @@ fn owner(tree: &Tree) -> Owner {
     match shown(tree) {
         Shown::World => Owner::World,
         Shown::Talk => Owner::Talk,
-        Shown::Loading | Shown::Swoop => Owner::Other,
+        Shown::Loading => Owner::Nobody,
         _ => Owner::Screen,
     }
 }
@@ -295,7 +295,7 @@ impl Behavior for Listener {
             _ => return false,
         };
         match owner(tree) {
-            Owner::World | Owner::Other => return false,
+            Owner::World | Owner::Nobody => return false,
             Owner::Talk => match button {
                 PadButton::South => press(tree, "dialogue_continue"),
                 PadButton::East | PadButton::Start => press(tree, "skip_cutscene"),

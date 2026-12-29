@@ -17,6 +17,7 @@ use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::chart::Chart;
 use cotoroid_siloxide::ui::{Page, Shown, member, shown};
 use siloxide::canvas::TextureId;
+use siloxide::input::{PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 use siloxide::world::Rig;
@@ -502,8 +503,8 @@ fn a_part_is_put_into_a_weapon_and_taken_out() -> Checked {
     Ok(())
 }
 
-#[test]
-fn a_swoop_gets_another_engine() -> Checked {
+/// A game that begins with the page for the parts of a swoop bike, and an engine that the player has.
+fn swoop() -> Result<TestModule, BoxError> {
     let mut module = TestModule::new();
     let columns = ["label", "template", "level", "group"].map(String::from);
     let mut parts = TwoDa::new(columns.to_vec());
@@ -532,7 +533,12 @@ fn a_swoop_gets_another_engine() -> Checked {
         ],
     );
     module.on_module_load("syn_begin");
-    let (_content, mut robot) = robot(&module, None)?;
+    Ok(module)
+}
+
+#[test]
+fn a_swoop_gets_another_engine() -> Checked {
+    let (_content, mut robot) = robot(&swoop()?, None)?;
     robot
         .expect("#swoop upgrades")?
         .expect("#Engine > Stock > Equipped")?
@@ -543,6 +549,40 @@ fn a_swoop_gets_another_engine() -> Checked {
         .expect("#Engine > Fast > Equipped")?
         .click("Close")?
         .expect_gone("#swoop upgrades")?;
+    assert_eq!(shown(robot.tree()), Shown::World);
+    Ok(())
+}
+
+#[test]
+fn a_gamepad_reaches_the_parts_of_a_swoop_and_closes_the_page() -> Checked {
+    let (_content, mut robot) = robot(&swoop()?, None)?;
+    robot.expect("#swoop upgrades")?;
+    let pad = PadId(0);
+    let name = "a gamepad".to_owned();
+    let event = InputEvent::PadConnected { pad, name };
+    robot.game().event(event);
+    let tap = |robot: &mut Robot, button: PadButton| -> Checked {
+        for pressed in [true, false] {
+            let event = InputEvent::PadButton {
+                pad,
+                button,
+                pressed,
+            };
+            robot.game().event(event);
+            robot.frame()?.frame()?;
+        }
+        robot.wait(0.1)?;
+        Ok(())
+    };
+    tap(&mut robot, PadButton::DpadDown)?;
+    let tree = robot.tree();
+    let page = tree
+        .find_anywhere(tree.root(), "swoop upgrades")
+        .ok_or("no page")?;
+    let focused = tree.focused().ok_or("nothing has the focus")?;
+    assert!(tree.ancestors(focused).any(|above| above == page));
+    tap(&mut robot, PadButton::East)?;
+    robot.expect_gone("#swoop upgrades")?;
     assert_eq!(shown(robot.tree()), Shown::World);
     Ok(())
 }
