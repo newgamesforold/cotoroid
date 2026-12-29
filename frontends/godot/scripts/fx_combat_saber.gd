@@ -100,6 +100,15 @@ static func attach(weapon: Node3D) -> Dictionary:
 	b[axis] = box.end[axis]
 	rec["base_local"] = a if a.length() <= b.length() else b
 	rec["tip_local"] = b if a.length() <= b.length() else a
+	# A flat strip is drawn as a capsule, whose bright part ends a half width short of the strip: past
+	# it there is only glow, and a trail as long as the strip would stick out of the tip.
+	var half: Vector2 = Vector2.ZERO
+	var measured: Variant = (first.material_override as ShaderMaterial).get_shader_parameter("strip_half")
+	if measured is Vector2:
+		half = measured
+	var glow := ((rec.tip_local as Vector3) - (rec.base_local as Vector3)).normalized() * minf(half.x, half.y)
+	rec["base_local"] = (rec.base_local as Vector3) + glow
+	rec["tip_local"] = (rec.tip_local as Vector3) - glow
 	rec["mid_local"] = box.get_center()
 	if MODERN_FX.at_least(MODERN_FX.FAST):
 		rec["trail"] = _make_trail(weapon, colour)
