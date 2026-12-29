@@ -531,10 +531,13 @@ fn every_fixture_from_the_floor_restores_and_runs_on() {
                 );
                 // Saved again, it holds the same state (the debug section
                 // keeps the run's history and is left out); the header
-                // differs only by this protocol's number and snapshot hash.
+                // differs only by this protocol's number and snapshot hash, and
+                // by the version of the build that wrote it.
                 let mut expected = save.clone();
                 expected.header.protocol_version = PROTOCOL_VERSION;
                 expected.header.snapshot_hash = restored.header.snapshot_hash.clone();
+                expected.header.writer =
+                    concat!("cotoroid-core ", env!("CARGO_PKG_VERSION")).to_owned();
                 let mut again = save_world(
                     &restored.world,
                     &SaveInfo {
