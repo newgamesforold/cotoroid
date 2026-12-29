@@ -26,7 +26,7 @@ As of 29 December 2026, against Siloxide 0.4.5 (`1bcf90d`). Its own tests play s
 | Rooms with light maps, hidden when they are not seen | `module.gd`, `cache_textures.gd`, `room_culling.gd`, `room_coplanar.gd` | yes | |
 | Lamps, shadows, fog, sky, the light levels | `area_lighting.gd`, `fx_atmosphere_probes.gd` | yes | |
 | Shiny, bumpy, moving and water surfaces | `surface_materials.gd` | yes | the `distort` of textures is left out, as in the Godot frontend |
-| Emitters | `emitters.gd`, `fx_particles*.gd` | yes | smoke that only a clip turns on has no haze around it |
+| Emitters | `emitters.gd`, `fx_particles*.gd` | yes | smoke that only a clip turns on has no haze around it; the haze was seen in the test hall, but not yet up close in a real game |
 | Characters: body, head, mask, what they hold, clothes | `creature_model.gd`, `gear.gd`, `armour_bodies.gd` | yes | head gear and the faces of the dark side have no test |
 | Clips, loops of rooms, poses that slide into each other | `module.gd`, `clip_share.gd`, `room_loops.gd`, `pose_slide.gd` | yes | |
 | Light on characters from the room | `lightmap_probes.gd` | yes | |
