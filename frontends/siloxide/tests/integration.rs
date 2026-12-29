@@ -29,6 +29,8 @@ mod people_stage;
 mod screens_fixture;
 #[path = "../../../crates/cotoroid-core/tests/scripts_common/mod.rs"]
 mod scripts_common;
+#[path = "../../../crates/cotoroid-core/tests/transition_common/mod.rs"]
+mod transition_common;
 #[path = "../../../crates/cotoroid-core/tests/use_common/mod.rs"]
 mod use_common;
 

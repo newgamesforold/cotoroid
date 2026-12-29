@@ -21,8 +21,10 @@ use super::plan::Sequence;
 use super::quick::{AtHand, Kind};
 use super::{alignment, soft};
 use crate::area::View;
+use crate::area::cast::Cast;
+use crate::area::orbit::ROOM;
 use crate::menu::aim;
-use crate::play::Play;
+use crate::play::{Play, metres};
 use crate::ui::choices::Choices;
 
 /// What belongs to fights stays for this long after the last reason for it.
@@ -38,6 +40,8 @@ const CUE: f32 = 4.0;
 const GRACE: f32 = 0.25;
 /// Some things take the core a while to work out and change little: they are asked for once in so many frames.
 const SLOW: u32 = 15;
+/// No more than this is between a floor as it is drawn and where one walks, in metres.
+const FLOOR_DROP: f32 = 0.6;
 
 /// Something said for a while.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -717,16 +721,38 @@ pub fn disarm(tree: &mut Tree) -> bool {
     fight.is_some_and(|fight| fight.armed.take().is_some())
 }
 
-/// The floor under a point of the window.
+/// The floor under a point of the window, or at the foot of the wall that is there.
 #[must_use]
 pub fn floor_at(tree: &Tree, stepper: &Stepper, at: Vec2) -> Option<Vec3> {
+    floor_and_drop(tree, stepper, at).map(|(floor, _)| floor)
+}
+
+/// The floor under a point of the window, if one sees the floor there and no wall.
+#[must_use]
+pub fn seen_floor_at(tree: &Tree, stepper: &Stepper, at: Vec2) -> Option<Vec3> {
+    let (floor, drop) = floor_and_drop(tree, stepper, at)?;
+    (drop <= FLOOR_DROP).then_some(floor)
+}
+
+/// The floor, and how far it is below what one sees. The walkmesh alone would not do: it has faces that nobody sees, and where the
+/// camera is above such a one that would be met first.
+fn floor_and_drop(tree: &Tree, stepper: &Stepper, at: Vec2) -> Option<(Vec3, f32)> {
     let (view, size) = (tree.resource::<View>()?, tree.resource::<Window>()?.size());
-    let ray = siloxide::world::Pick::at(&view.camera, at, size, 0.0).ray;
-    let point = stepper.pick(
-        ray.origin().to_array().map(f64::from),
-        ray.direction().to_array().map(f64::from),
-    )?;
-    Some(crate::play::metres(point))
+    let pick = siloxide::world::Pick::at(&view.camera, at, size, 0.0);
+    let floor = |from: Vec3, way: Vec3| {
+        let numbers = |place: Vec3| place.to_array().map(f64::from);
+        stepper.pick(numbers(from), numbers(way)).map(metres)
+    };
+    let (ray, far) = (&pick.ray, pick.max_distance);
+    let stage = tree.resource::<Cast>()?.stage;
+    let seen = tree.cast_ray(stage, ray, far, ROOM).and_then(|met| {
+        // This side of a wall, and above a floor that is not quite where it is drawn.
+        let seen = ray.at((met.hit.distance - 0.1).max(0.0));
+        let floor = floor(seen + Vec3::Y * 0.3, Vec3::NEG_Y)?;
+        Some((floor, seen.y - floor.y))
+    });
+    // Rooms without a model have only the walkmesh.
+    seen.or_else(|| Some((floor(ray.origin(), ray.direction())?, 0.0)))
 }
 
 /// The enemies that are on the screen and can be seen, the nearest to the camera first.

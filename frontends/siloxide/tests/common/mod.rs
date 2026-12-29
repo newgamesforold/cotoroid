@@ -22,6 +22,7 @@ use cotoroid_formats::dlg::{Dlg, DlgLink, DlgNode};
 use cotoroid_formats::gff::{FileType, Gff, LocString, LocSubstring, ResRef, Struct, Value};
 use cotoroid_formats::mdl::Mdl;
 use cotoroid_formats::twoda::TwoDa;
+use cotoroid_formats::walkmesh::Walkmesh;
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::area::tiers::{Level, Tiers};
 use cotoroid_siloxide::menu::title::Title;
@@ -307,6 +308,18 @@ impl Content {
         let mut content = Gff::parse(&fs::read(&file)?)?;
         change(&mut content.root);
         Ok(fs::write(file, content.to_bytes()?)?)
+    }
+
+    /// Change the walkmesh of a room, such as `syn_r0.wok`. Nothing else is drawn for it.
+    pub fn change_floor(
+        &self,
+        name: &str,
+        change: impl FnOnce(&mut Walkmesh),
+    ) -> Result<(), BoxError> {
+        let file = self.dir.path().join("content").join(name);
+        let mut floor = Walkmesh::parse(&fs::read(&file)?)?;
+        change(&mut floor);
+        Ok(fs::write(file, floor.to_bytes()?)?)
     }
 
     /// The module with things to look at, and all that making a character needs.

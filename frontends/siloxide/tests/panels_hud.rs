@@ -5,6 +5,7 @@ use crate::common::{self, Loads};
 use crate::interact_common;
 use crate::look_support::edit;
 use crate::scripts_common::{E, TestModule, call, d, s};
+use crate::transition_common;
 use crate::use_common;
 use cotoroid_formats::gff::{FileType, Gff, LocString, LocSubstring, ResRef, Struct, Value};
 use cotoroid_protocol::{EntityKind, Position};
@@ -473,13 +474,28 @@ fn a_click_means_what_is_below_the_pointer_when_the_interface_is_scaled() -> Che
 
 /// The leader stands right before a force field, with an enemy further on.
 fn field_behind() -> Result<(common::Content, Robot, [usize; 2]), BoxError> {
+    field_at([3.0, 0.3], 0.0)
+}
+
+/// The leader stands at 3.6 and 1 m, an enemy at 7 and 1 m, and a force field here, turned so far.
+fn field_at(
+    [x, y]: [f32; 2],
+    bearing: f32,
+) -> Result<(common::Content, Robot, [usize; 2]), BoxError> {
     let mut module = use_common::module();
     module.set("syn_c.utc", "MaxHitPoints", Value::Short(400));
     module.set("syn_c.utc", "CurrentHitPoints", Value::Short(400));
     module.set("syn_c.utc", "HitPoints", Value::Short(400));
     use_common::locked_door(&mut module);
     interact_common::move_object(&mut module, "Creature List", 0, 7.0, 1.0);
-    interact_common::move_object(&mut module, "Door List", 0, 3.0, 0.3);
+    interact_common::move_object(&mut module, "Door List", 0, x, y);
+    transition_common::set_git_field(
+        &mut module,
+        "Door List",
+        0,
+        "Bearing",
+        Value::Float(bearing),
+    );
     interact_common::move_object(&mut module, "Placeable List", 0, 9.0, 5.0);
     let mut content = common::Content::furnished(module.files(), Some("beta:2"), &[])?;
     content.size = Vec2::new(640.0, 360.0);
@@ -541,6 +557,29 @@ fn a_force_field_behind_the_leader_does_not_take_the_click() -> Checked {
     assert!(
         eye.x < at.x && at.x < own.x,
         "the field at {at} is not between the camera at {eye} and the leader at {own}"
+    );
+    assert_eq!(aim::target(robot.tree()), Some(enemy));
+    Ok(())
+}
+
+/// The camera looks over the right shoulder, so it can be beyond a field along which the leader stands.
+#[test]
+fn a_force_field_beside_the_leader_does_not_take_the_click() -> Checked {
+    let (content, mut robot, [enemy, field]) = field_at([4.6, 0.72], std::f32::consts::FRAC_PI_2)?;
+    look_at(&mut robot, &content, enemy)?;
+    look(&mut robot, "field beside")?;
+    let camera = robot.tree().resource::<View>().ok_or("no view")?.camera;
+    let (eye, way) = camera.ray(content.size / 2.0, content.size);
+    let (at, own) = {
+        let play = play(&mut robot)?;
+        let leader = play.stepper.leader_index().ok_or("nobody leads")?;
+        (play.position(field), play.position(leader))
+    };
+    // Where one looks through it.
+    let through = eye + way * ((at.z - eye.z) / way.z);
+    assert!(
+        own.z < at.z && at.z < eye.z && through.x > own.x && (through.x - at.x).abs() < 0.8,
+        "from {eye} one looks through the field at {at} in {through}, and the leader is at {own}"
     );
     assert_eq!(aim::target(robot.tree()), Some(enemy));
     Ok(())
