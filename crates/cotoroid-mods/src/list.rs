@@ -109,6 +109,19 @@ pub enum ListError {
     Serialise(String),
 }
 
+/// Puts `tmp` in the place of `path`. Windows can refuse that while someone
+/// else has the file open for a moment, such as a virus scanner or the page
+/// reading the list: tries again for about a third of a second.
+pub(crate) fn replace_file(tmp: &Path, path: &Path) -> std::io::Result<()> {
+    for attempt in 1..8_u64 {
+        if fs::rename(tmp, path).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10 * attempt));
+    }
+    fs::rename(tmp, path)
+}
+
 impl ModList {
     /// Parses list text.
     ///
@@ -169,7 +182,7 @@ impl ModList {
         tmp.push(".tmp");
         let tmp = std::path::PathBuf::from(tmp);
         fs::write(&tmp, self.to_text()?).map_err(io(format!("cannot write {}", tmp.display())))?;
-        fs::rename(&tmp, path).map_err(io(format!("cannot replace {}", path.display())))
+        replace_file(&tmp, path).map_err(io(format!("cannot replace {}", path.display())))
     }
 
     /// The entry named exactly `name`.
@@ -214,6 +227,26 @@ mod tests {
         list.save(&path).expect("save");
         assert!(!dir.path().join("config/mods.toml.tmp").exists());
         assert_eq!(ModList::load(&path).expect("load"), list);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_list_that_someone_else_has_open_for_a_moment_is_still_saved() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("mods.toml");
+        ModList::default().save(&path).expect("first save");
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .expect("open");
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            drop(held);
+        });
+        ModList::default().save(&path).expect("second save");
+        holder.join().expect("holder");
     }
 
     #[test]
