@@ -73,14 +73,17 @@ fn mods_are_ordered_and_applied() -> Checked {
     let system = robot.game().system();
     system.answer_path(&mods);
     robot.click("Choose another folder...")?;
-    robot.expect("001 First")?.expect("002 Second")?;
+    // The rows by their names, because the line about the progress names the mods too.
+    robot.expect("#mod 001 First")?.expect("#mod 002 Second")?;
     robot.wait(1.5)?;
     picture(&mut robot, "mods_list.png")?;
     // The other way round.
-    let before = height_of(&mut robot, "001 First")? < height_of(&mut robot, "002 Second")?;
+    let before =
+        height_of(&mut robot, "#mod 001 First")? < height_of(&mut robot, "#mod 002 Second")?;
     assert!(before);
     robot.click("Down: 001 First")?.wait(0.5)?;
-    let after = height_of(&mut robot, "001 First")? > height_of(&mut robot, "002 Second")?;
+    let after =
+        height_of(&mut robot, "#mod 001 First")? > height_of(&mut robot, "#mod 002 Second")?;
     assert!(after, "it did not move");
     robot.click("#apply")?;
     robot.wait_until("everything is applied", |robot| robot.sees("Applied"))?;

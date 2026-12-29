@@ -98,7 +98,11 @@ fn folder(tree: &Tree) -> Element<Row> {
         .child(middle(label(shown).ellipsis().expand_x()).name("mods folder"))
         .child(middle(label(state).look(Style::new().text(color))).name("mods state"))
         .child(does("Open folder", folder.is_none(), open_folder))
-        .child(does("Change folder", is_locked, ask_for_folder))
+        .child(does(
+            "Change folder",
+            !mods.can_choose_folder(),
+            ask_for_folder,
+        ))
         .child(
             does(again, is_locked || mods.needs_folder(), |tree| {
                 act(tree, Mods::look);
@@ -126,6 +130,7 @@ fn notes(is_open: bool) -> Element<Panel> {
 
 /// Where the mods are to be kept, for those who have not chosen yet.
 fn choose_folder(mods: &Mods) -> Element<Panel> {
+    let is_off = !mods.can_choose_folder();
     let folder = mods.model.as_ref().and_then(suggested_folder);
     let offer = folder.map(|folder| {
         let is_there = folder.is_dir();
@@ -146,6 +151,7 @@ fn choose_folder(mods: &Mods) -> Element<Panel> {
             .child(
                 button(take)
                     .style("Primary")
+                    .disabled(is_off)
                     .on_press(|tree, _| use_suggested(tree)),
             )
     });
@@ -165,6 +171,7 @@ fn choose_folder(mods: &Mods) -> Element<Panel> {
             .child(
                 button("Choose another folder...")
                     .style("Choice")
+                    .disabled(is_off)
                     .on_press(|tree, _| ask_for_folder(tree)),
             ),
     )
