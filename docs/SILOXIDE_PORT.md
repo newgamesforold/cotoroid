@@ -7,7 +7,7 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 28 December 2026, against Siloxide 0.4.3 (`a062d01`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
+As of 29 December 2026, against Siloxide 0.4.5 (`1bcf90d`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
@@ -92,7 +92,7 @@ Next to the Godot frontend, measured on 28 December 2026 with the engine as it i
 | `tar_m02ab` | 20.4 ms | 24.6 ms | 23.4 ms | 32.2 ms |
 | `manm26ac` | 25.7 ms | 29.2 ms | 29.5 ms | 37.0 ms |
 
-The same on 29 December 2026 on a Ryzen 7 9800X3D, once on an RTX 5080 and once on the Radeon that is built into the processor, with KotOR II as well. The engine is Siloxide after 0.4.3, with effects that cost less (its branch `card-speed`, not in a release yet). In brackets: with 0.4.3 and before the fix for the pictures of clothes below.
+The same on 29 December 2026 on a Ryzen 7 9800X3D, once on an RTX 5080 and once on the Radeon that is built into the processor, with KotOR II as well. The engine is as it is in Siloxide 0.4.4, whose effects cost less. In brackets: with 0.4.3 and before the fix for the pictures of clothes below.
 
 | Area | RTX 5080, a frame here | With Godot | Radeon, a frame here | With Godot |
 |---|---|---|---|---|
@@ -142,7 +142,7 @@ As of 28 December 2026. All numbers are from the first comparison above unless a
 
 | What | What is known | Next step |
 |---|---|---|
-| The first loading after a change to the engine or its shaders is slow | up to 35 s in place of 2 to 4 s on the computer above; in a small test module, about 8 s on an RTX 5080 and 5 s on an integrated AMD card. The time goes into compiling: with every shader changed, all of it comes back. The file for it (`pipeline_cache`) cannot help then, since the shaders in it are the old ones. It is there for a driver that forgets its own when only the program was replaced (not measured), and is now written as soon as an area is there, not only at the end (`src/shaders.rs`). The loading screen counts the shaders when they take longer than a second | need fewer shaders: `prepare_everything` compiles every way in which each material could be drawn, 183 in that small module. That is work for Siloxide |
+| The first loading after a change to the engine or its shaders is slow | up to 35 s in place of 2 to 4 s on the computer above; in a small test module, about 8 s on an RTX 5080 and 5 s on an integrated AMD card. The time goes into compiling: with every shader changed, all of it comes back. The file for it (`pipeline_cache`) cannot help then, since the shaders in it are the old ones. It is there for a driver that forgets its own when only the program was replaced (not measured), and is now written as soon as an area is there, not only at the end (`src/shaders.rs`). The loading screen counts the shaders when they take longer than a second. Siloxide 0.4.4 compiles fewer and waits only for those that an area needs: in `danm13` with nothing kept, 1.9 s in place of 6 s on an integrated Radeon, and 2.9 s in place of 8.6 s on an RTX 5080. The rest follows while the game runs, which costs the processor about half a millisecond a frame for that time. An explosion or a power in the first moments of an area can then lack a part for a frame or two | measure again on the computer with the Intel card |
 | The tests here at the first run after such a change | they failed by the dozen with `NotTrue("the area")`, because up to 15 tests of a program compiled the same shaders at once and loading had a limit of 20 s. Now the first game of a test run loads alone, and loading may take 240 s. `fx_powers` with every shader changed, on an integrated AMD card: 19 s in place of 101 s, the longest load 4 s in place of 84 s | nothing; a run no longer has to be repeated |
 | Depth, still 5 ms of the graphics card in each area | with several samples per pixel. Siloxide 0.4.3 takes it from the samples only as often as something reads it, so what is left is mostly the drawing itself | see what ambient occlusion needs of it: without that and what it needs, a frame took 9 ms less |
 | Solid surfaces in `manm26ac` | 9.5 ms, against about 6 ms in the other two. Before 0.4.3 the materials of this frontend (`area/materials.rs`) were 4.4 ms of a frame there, and nearly nothing in `danm13` | measure again with `--bench-without`, then look at what the water and the shiny surfaces do for each pixel |
@@ -152,9 +152,8 @@ As of 28 December 2026. All numbers are from the first comparison above unless a
 
 Found in Siloxide on the way, and open there:
 
-- Two of its tests fail on that graphics card, before 0.4.3 as well: `a_coarse_light_map_is_read_without_corners` (`siloxide-render`, `tests/looks.rs`) and `a_room_from_an_old_game_does_not_flicker` (`siloxide`, `tests/flat.rs`). Nobody has looked for the reason. The second is about flat meshes that this port uses.
 - The tests of `siloxide-gpu` crashed seven times within half an hour, also without the changes of 0.4.3, and not once in more than 50 runs since. There is no trace of where. It may be the driver, while several devices start and stop at once.
-- 0.4.3 was not tried on Linux or with the Vulkan validation layer before its release. The result of its automatic checks was not looked at.
+- 0.4.5 was not tried on Linux, on Intel's cards or with the Vulkan validation layer before its release, and its automatic checks did not run. Its tests pass on an RTX 5080 and an integrated Radeon.
 
 In the Godot frontend, `godot_headless_synthetic_terminal_panel` failed once while the computer was busy: it waited 8 s at most for a conversation to end. It waits up to a minute now.
 
