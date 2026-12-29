@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The pages about the party, with bodies to look at.
 
-mod common;
-
+use crate::common;
 use cotoroid_protocol::PartyStance;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::{Page, Shown, icons, shown};
@@ -21,7 +20,7 @@ fn hall() -> Result<(common::Content, Robot), BoxError> {
     Ok((content, robot))
 }
 
-/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test panels_pages`.
+/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test integration panels_pages::`.
 fn look(robot: &mut Robot, name: &str) -> Checked {
     if let Some(folder) = std::env::var_os("COTOROID_PICTURES") {
         let file = std::path::Path::new(&folder).join(format!("{name}.png"));

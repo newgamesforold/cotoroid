@@ -53,6 +53,10 @@ case_of "documents" "text" docs/a.md specs/x.md CHANGELOG.md prompts/p.md # poin
 case_of "a script no test reads" "text" tooling/frame-bench.sh
 case_of "the gate itself" "full" tooling/merge-gate.sh docs/a.md
 case_of "Godot files" "frontend" frontends/godot/scripts/a.gd docs/a.md
+case_of "the Siloxide frontend, its manifest and lockfile too" "text" \
+    frontends/siloxide/src/a.rs frontends/siloxide/Cargo.toml frontends/siloxide/Cargo.lock docs/a.md
+case_of "a crate and the Siloxide frontend" "crates cotoroid-mods" \
+    crates/cotoroid-mods/src/a.rs frontends/siloxide/src/a.rs
 case_of "one crate" "crates cotoroid-mods" crates/cotoroid-mods/src/a.rs docs/a.md
 case_of "a crate's own text file" "crates cotoroid-mods" crates/cotoroid-mods/README.md
 case_of "two crates, an app among them" "crates cotoroid-cli cotoroid-core" \

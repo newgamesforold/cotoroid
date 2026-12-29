@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Grass on the floors that the area says it grows on.
 
-mod common;
-mod look_support;
-
+use crate::common;
+use crate::look_support::{add_file, add_picture, cast, show_all};
 use cotoroid_formats::twoda::TwoDa;
-use look_support::{add_file, add_picture, cast, show_all};
 use siloxide::prelude::*;
 
 type Checked = Result<(), BoxError>;

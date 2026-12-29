@@ -24,7 +24,7 @@ use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::area::tiers::{Level, Tiers};
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::{Play, PlayConfig};
-use cotoroid_siloxide::{config, start};
+use cotoroid_siloxide::start;
 use siloxide::app::{Context, LogLevel};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
@@ -37,6 +37,18 @@ pub const NO_MUSIC: &str = "the title has no music";
 pub const NO_FILMS: &str = "install has no movies folder";
 /// Only the tests of character creation bring what that needs.
 pub const NO_CLASSES: &str = "no character can be made: the profile has no classes.2da";
+
+/// The program's own configuration, with a file of prepared shaders that all tests share, also those of the next run. Without it
+/// each test has every shader made again. A file by another version or driver is ignored and written anew.
+/// `COTOROID_TEST_SHADERS=none` goes without, as at the first start of the game.
+pub fn config() -> Config {
+    let without = std::env::var("COTOROID_TEST_SHADERS").is_ok_and(|kept| kept == "none");
+    let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("shaders.bin");
+    Config {
+        pipeline_cache: (!without).then_some(file),
+        ..cotoroid_siloxide::config()
+    }
+}
 
 /// How fast the sound is, in samples a second.
 const RATE: u32 = 48_000;

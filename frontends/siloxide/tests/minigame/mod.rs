@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Plays a race and a turret game, which are made by [`made`].
 
-#[path = "../common/mod.rs"]
-mod common;
 mod made;
-#[path = "../../../../crates/cotoroid-core/tests/scripts_common/mod.rs"]
-mod scripts_common;
 
+use crate::common;
 use cotoroid_protocol::MinigameView;
 use cotoroid_siloxide::area::cast::Cast;
 use cotoroid_siloxide::play::Play;
@@ -27,7 +24,7 @@ fn view(robot: &mut Robot) -> Result<MinigameView, BoxError> {
     view.ok_or_else(|| "no minigame is played".into())
 }
 
-/// Keep a picture, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test minigame`.
+/// Keep a picture, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test integration minigame::`.
 fn look(robot: &mut Robot, name: &str) -> Checked {
     if let Some(folder) = std::env::var_os("COTOROID_PICTURES") {
         robot.save_picture(std::path::Path::new(&folder).join(format!("{name}.png")))?;

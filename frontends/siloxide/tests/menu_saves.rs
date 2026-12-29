@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Saves that the game makes by itself, and the pictures that saves carry.
 
-mod common;
-
-use common::Content;
-use common::install::Install;
+use crate::common::Content;
+use crate::common::install::Install;
 use cotoroid_protocol::{CoreEvent, Tick};
 use cotoroid_siloxide::menu::loading;
 use cotoroid_siloxide::options::Options;
