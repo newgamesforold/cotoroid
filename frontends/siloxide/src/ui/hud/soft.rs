@@ -75,7 +75,10 @@ pub fn target(tree: &Tree, play: &Play, before: Option<usize>) -> Option<usize> 
     let (stepper, size) = (&play.stepper, tree.ui_size());
     let own = play.position(play.focus()?);
     let there = stepper.with_affordances(|list| {
-        let can = list.iter().filter(|one| one.action.is_some());
+        // A box that is locked for good has no action of its own, but can be forced.
+        let can = list
+            .iter()
+            .filter(|one| one.action.is_some() || !one.extra.is_empty());
         let there = can.filter_map(|one| {
             let index = stepper.index_of(one.target)?;
             let high = match one.kind {

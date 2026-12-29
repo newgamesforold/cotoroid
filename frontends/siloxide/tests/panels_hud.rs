@@ -340,6 +340,34 @@ fn a_locked_door_offers_them_too_while_the_mouse_looks() -> Checked {
     Ok(())
 }
 
+/// Some boxes are locked and cannot be used otherwise: they have no action of their own, but Security and Bash open them.
+#[test]
+fn a_box_that_only_can_be_forced_is_meant_while_the_mouse_looks() -> Checked {
+    let (content, mut robot) = fighting(|module| {
+        use_common::locked_container(module);
+        module.set("syn_p.utp", "Useable", Value::Byte(0));
+        interact_common::move_object(module, "Creature List", 0, 11.0, 5.0);
+        interact_common::move_object(module, "Placeable List", 0, 3.0, 1.5);
+    })?;
+    let stepper = &play(&mut robot)?.stepper;
+    let mut all = 0..stepper.entity_count();
+    let place = all
+        .find(|index| stepper.entity_kind(*index) == Some(EntityKind::Placeable))
+        .ok_or("no box")?;
+    let list = stepper.affordances();
+    let own = list
+        .iter()
+        .find(|one| Some(one.target) == stepper.entity_id(place))
+        .ok_or("nothing can be done with it")?;
+    assert!(own.action.is_none() && !own.extra.is_empty(), "{own:?}");
+    look_at(&mut robot, &content, place, 0.35)?;
+    look(&mut robot, "forced box")?;
+    assert_eq!(aim::target(robot.tree()), Some(place));
+    robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
+    robot.expect("Security")?.expect("Bash")?;
+    Ok(())
+}
+
 #[test]
 fn letting_go_of_the_button_chooses_nothing_while_the_mouse_looks() -> Checked {
     let (_content, mut robot, door) = locked_door()?;
@@ -525,12 +553,12 @@ fn field_at(
     Ok((content, robot, both))
 }
 
-/// Turn the camera with the mouse until something is in the middle.
-fn look_at(robot: &mut Robot, content: &common::Content, index: usize) -> Checked {
+/// Turn the camera with the mouse until something is in the middle, so far above its feet.
+fn look_at(robot: &mut Robot, content: &common::Content, index: usize, high: f32) -> Checked {
     look_with_mouse(robot)?;
     robot.wait_until("one looks at it", |robot| {
         let view = robot.tree().resource::<View>().map(|view| view.camera);
-        let place = play(robot).map(|play| play.position(index) + Vec3::Y);
+        let place = play(robot).map(|play| play.position(index) + Vec3::Y * high);
         let at = view
             .zip(place.ok())
             .and_then(|(camera, place)| camera.project(place, content.size));
@@ -545,7 +573,7 @@ fn look_at(robot: &mut Robot, content: &common::Content, index: usize) -> Checke
 #[test]
 fn a_force_field_behind_the_leader_does_not_take_the_click() -> Checked {
     let (content, mut robot, [enemy, field]) = field_behind()?;
-    look_at(&mut robot, &content, enemy)?;
+    look_at(&mut robot, &content, enemy, 1.0)?;
     look(&mut robot, "field behind")?;
     let camera = robot.tree().resource::<View>().ok_or("no view")?.camera;
     let eye = Vec3::from(camera.transform.translation);
@@ -566,7 +594,7 @@ fn a_force_field_behind_the_leader_does_not_take_the_click() -> Checked {
 #[test]
 fn a_force_field_beside_the_leader_does_not_take_the_click() -> Checked {
     let (content, mut robot, [enemy, field]) = field_at([4.6, 0.72], std::f32::consts::FRAC_PI_2)?;
-    look_at(&mut robot, &content, enemy)?;
+    look_at(&mut robot, &content, enemy, 1.0)?;
     look(&mut robot, "field beside")?;
     let camera = robot.tree().resource::<View>().ok_or("no view")?.camera;
     let (eye, way) = camera.ray(content.size / 2.0, content.size);
@@ -588,7 +616,7 @@ fn a_force_field_beside_the_leader_does_not_take_the_click() -> Checked {
 #[test]
 fn a_force_field_before_the_leader_can_be_clicked() -> Checked {
     let (content, mut robot, [_, field]) = field_behind()?;
-    look_at(&mut robot, &content, field)?;
+    look_at(&mut robot, &content, field, 1.0)?;
     assert_eq!(aim::target(robot.tree()), Some(field));
     robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
     sees_ways(&mut robot)?;
@@ -652,11 +680,11 @@ fn whoever_was_clicked_is_not_meant_when_one_looks_at_something_else() -> Checke
     };
     let enemy = find(&mut robot, EntityKind::Creature)?;
     let door = find(&mut robot, EntityKind::Door)?;
-    look_at(&mut robot, &content, enemy)?;
+    look_at(&mut robot, &content, enemy, 1.0)?;
     robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
     robot.wait(0.1)?;
     assert_eq!(doing(&mut robot)?, ["attack"]);
-    look_at(&mut robot, &content, door)?;
+    look_at(&mut robot, &content, door, 1.0)?;
     look(&mut robot, "another target")?;
     assert_eq!(aim::target(robot.tree()), Some(door));
     // Whoever was chosen with the key for the next enemy is meant, though the door is in the middle, until one looks away.
@@ -670,7 +698,7 @@ fn whoever_was_clicked_is_not_meant_when_one_looks_at_something_else() -> Checke
         );
         robot.wait(0.1)?;
     }
-    look_at(&mut robot, &content, door)?;
+    look_at(&mut robot, &content, door, 1.0)?;
     assert_eq!(aim::target(robot.tree()), Some(door));
     Ok(())
 }
