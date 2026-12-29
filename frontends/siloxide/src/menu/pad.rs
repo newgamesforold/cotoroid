@@ -408,6 +408,18 @@ pub fn uses_pad(tree: &Tree) -> bool {
         .is_some_and(|input| input.last_used().is_pad())
 }
 
+/// How the button for something that is done in the world is written, if the gamepad was used last. Empty if it has none.
+#[must_use]
+pub fn button_text(tree: &Tree, action: &str) -> Option<String> {
+    uses_pad(tree).then(|| world::text_of(action).to_owned())
+}
+
+/// The same for each slot of the action bar.
+#[must_use]
+pub fn slot_texts(tree: &Tree) -> Option<Vec<String>> {
+    uses_pad(tree).then(|| world::slot_texts(&hud::powers_on_bar(tree)))
+}
+
 /// A trigger has moved.
 fn pull(tree: &mut Tree, side: Side, value: f32, owner: Owner) {
     let Some(pad) = tree.resource_mut::<Pad>() else {
