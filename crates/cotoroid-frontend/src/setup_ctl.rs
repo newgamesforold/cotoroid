@@ -1836,12 +1836,23 @@ members = []
         assert!(ctl.original_saves().is_err(), "nothing is set up");
         ctl.use_config_file(Some(config.clone()));
         let page = ctl.game_files().unwrap();
-        assert_eq!(page["root"].as_str().map(|root| normalize_path(Path::new(root))), Some(normalize_path(&fx.game())));
+        assert_eq!(
+            page["root"]
+                .as_str()
+                .map(|root| normalize_path(Path::new(root))),
+            Some(normalize_path(&fx.game()))
+        );
         assert_eq!(page["still_valid"], true);
         assert_eq!(page["profile"], "k1-vanilla");
         assert_eq!(page["configured_by"], "a configuration file");
         assert_eq!(ctl.cache_size().unwrap()["bytes"], 5);
-        assert_eq!(ctl.original_saves().unwrap()["saves"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            ctl.original_saves().unwrap()["saves"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
         assert_eq!(ctl.rescan().unwrap()["root"], page["root"]);
         assert!(!fx.dir.path().join("root").join("install.toml").exists());
 
@@ -1850,10 +1861,15 @@ members = []
         make_install(&other);
         ctl.choose(&fx.game()).unwrap();
         write(&other);
-        let root = ctl.game_files().unwrap()["root"].as_str().map(|root| normalize_path(Path::new(root)));
+        let root = ctl.game_files().unwrap()["root"]
+            .as_str()
+            .map(|root| normalize_path(Path::new(root)));
         assert_eq!(root, Some(normalize_path(&other)));
         ctl.use_config_file(Some(ctl.paths_file().unwrap()));
-        assert_eq!(ctl.game_files().unwrap()["configured_by"], "the stored install");
+        assert_eq!(
+            ctl.game_files().unwrap()["configured_by"],
+            "the stored install"
+        );
     }
 
     #[test]

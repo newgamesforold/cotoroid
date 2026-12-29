@@ -6,6 +6,12 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+### For contributors
+
+- For contributors: the Siloxide frontend shows more of what the Godot frontend does. Rooms are reflected in water and polished floors, skies have moving clouds and stars, thick smoke is a haze in the room, a hologram shows only its front, and cloth flutters while it swings. Force fields ripple where a shot strikes them, rings on the ground follow steps and slopes, and the effects level Ultra adds shock waves, splinters, dust and motes. The galaxy map jumps between the stars and shows the Star Forge.
+- For contributors: in the Siloxide frontend, a scene whose clips are not in the asset cache no longer halts the game while they are converted; the loading screen waits for them.
+- For contributors: started with `--config`, the page for the game's files describes the installation that the file names, in both frontends. It said that no game was set up.
+
 ## 0.9.1
 
 Fixes and better gamepad support. Saves from 0.9.0 load without conversion.

@@ -24,18 +24,18 @@ As of 29 December 2026, against Siloxide 0.4.5 (`1bcf90d`). Its own tests play s
 | Part | Godot | Siloxide | Still to do, or different |
 |---|---|---|---|
 | Rooms with light maps, hidden when they are not seen | `module.gd`, `cache_textures.gd`, `room_culling.gd`, `room_coplanar.gd` | yes | |
-| Lamps, shadows, fog, sky, the light levels | `area_lighting.gd` | yes | no reflections captured in each room, no clouds and stars |
-| Shiny, bumpy, moving and water surfaces | `surface_materials.gd` | yes | no `distort` of textures, no pass that shows only the front of holograms |
-| Emitters | `emitters.gd`, `fx_particles*.gd` | yes | smoke without volume |
+| Lamps, shadows, fog, sky, the light levels | `area_lighting.gd`, `fx_atmosphere_probes.gd` | yes | |
+| Shiny, bumpy, moving and water surfaces | `surface_materials.gd` | yes | the `distort` of textures is left out, as in the Godot frontend |
+| Emitters | `emitters.gd`, `fx_particles*.gd` | yes | smoke that only a clip turns on has no haze around it |
 | Characters: body, head, mask, what they hold, clothes | `creature_model.gd`, `gear.gd`, `armour_bodies.gd` | yes | head gear and the faces of the dark side have no test |
 | Clips, loops of rooms, poses that slide into each other | `module.gd`, `clip_share.gd`, `room_loops.gd`, `pose_slide.gd` | yes | |
 | Light on characters from the room | `lightmap_probes.gd` | yes | |
-| Hair, cloth, straps; grass; lens flares | `dangly.gd`, `grass.gd`, `lens_flares.gd` | yes | cloth does not flutter |
+| Hair, cloth, straps; grass; lens flares | `dangly.gd`, `grass.gd`, `lens_flares.gd` | yes | |
 | Cameras of the player and of scenes, shaking, mouse look | `camera_style.gd`, `content_camera.gd`, `screen_shake.gd`, `control_style.gd` | yes | |
-| Actors of staged scenes, hands that meet, heads that turn, lips | `stunt_reach.gd`, `arm_reach.gd`, `head_turn.gd`, `mouth_sync.gd` | yes | clips of scenes that the cache lacks are converted while the module begins, which can halt it |
+| Actors of staged scenes, hands that meet, heads that turn, lips | `stunt_reach.gd`, `arm_reach.gd`, `head_turn.gd`, `mouth_sync.gd` | yes | |
 | Picking, with the glow around what is meant; marks of mines | `pick_halo.gd`, `trap_markers.gd` | yes | |
 | The dead, and those one walks through | `corpse_fade.gd`, `pass_fade.gd` | yes | walking through someone has no test |
-| Blades, shots, blows, Force powers, explosions, shields, conditions | `combat_fx.gd`, `visual_fx.gd`, `status_look*.gd`, `fx_*.gd`, `fx_redesign/` | yes | the rings of some powers and bursts lie flat on uneven ground, while pools and pulses follow it; force fields do not ripple when they are hit; "ultra" looks like "full"; at the lowest level blows and shots keep a simple form of the new look, not the original's |
+| Blades, shots, blows, Force powers, explosions, shields, conditions | `combat_fx.gd`, `visual_fx.gd`, `status_look*.gd`, `fx_*.gd`, `fx_redesign/` | yes | a ring on the ground follows it only 0.6 m up and down, so a wide one is cut off on a steep slope; "ultra" adds what the Godot frontend adds, but not its larger numbers of particles; at the lowest level blows and shots keep a simple form of the new look, not the original's |
 
 ### Sound
 
@@ -58,11 +58,11 @@ As of 29 December 2026, against Siloxide 0.4.5 (`1bcf90d`). Its own tests play s
 |---|---|---|---|
 | Party, target, action bar, order queue, pausing, health bars, small map | `combat_*.gd`, `hp_bars.gd`, `mini_map.gd` | yes | |
 | Conversations and computers | `dialogue_panel.gd`, `terminal_panel.gd` | yes | |
-| Things, containers, store, character, powers, level up, journal, messages, map, party | `inventory_panel.gd`, `store_panel.gd`, `character_sheet.gd`, … | yes | a new class is not offered at a level |
-| Galaxy map | `galaxy_map_panel.gd` | yes | without the jump between the stars and the model of the Star Forge (`star_forge_model.gd`) |
+| Things, containers, store, character, powers, level up, journal, messages, map, party | `inventory_panel.gd`, `store_panel.gd`, `character_sheet.gd`, … | yes | a new class is offered at a level only with `--level-up-new-classes`, as in the Godot frontend: whether the original offers one is not known |
+| Galaxy map | `galaxy_map_panel.gd` | yes | the jump between the stars was not seen in a real game yet |
 | Pazaak, workbench, swoop upgrades | `pazaak_panel.gd`, `upgrade_panel.gd`, `swoop_upgrade_panel.gd` | yes | |
 | Title with its backdrop, loading, end of the game | `title*.gd`, `start_veil.gd`, `death_screen.gd` | yes | the backdrop has no smoke, no motes and no chooser of shots |
-| First setup, character creation, mods, patches, reports | `first_run.gd`, `character_creation.gd`, `mods_page.gd`, `patch_page.gd`, `report_page.gd` | yes | applying a patch from its page has no test beyond choosing its files; started with `--config`, the page for the game's files says that no game is set up, because the shared setup does not know of that file |
+| First setup, character creation, mods, patches, reports | `first_run.gd`, `character_creation.gd`, `mods_page.gd`, `patch_page.gd`, `report_page.gd` | yes | applying a patch from its page has no test beyond choosing its files |
 | Saves: pictures, deleting, automatic ones, bringing them forward, those of the original | `save_load.gd`, `save_forward.gd`, `autosave.gd`, … | yes | original saves were converted by the command line, not from the setup page |
 | Settings, keys, gamepad with wheel and hub | `settings*.gd`, `controls_page.gd`, `gamepad.gd`, `pad_*.gd`, `force_wheel.gd` | yes | chords on a gamepad were not tried by hand; no switch back to the original's effects |
 | Updates | `updater.gd` | no | releases hold only the Godot frontend, and the program has no HTTP client |
