@@ -79,6 +79,9 @@ pub struct Options {
     /// Another table of the views behind the menu.
     #[arg(long, hide = true)]
     pub title_shots: Option<PathBuf>,
+    /// List classes that a character does not have yet at a new level too, which nobody knows the original to do.
+    #[arg(long)]
+    pub level_up_new_classes: bool,
     /// Whether the mouse may turn the camera without a button, if the settings want it to.
     #[arg(long, hide = true)]
     pub mouse_look: Option<bool>,

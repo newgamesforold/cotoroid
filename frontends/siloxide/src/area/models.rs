@@ -10,8 +10,7 @@ use std::time::{Duration, Instant};
 use cotoroid_assets::dds::{Dds, level_dims};
 use serde::{Deserialize, Deserializer};
 use siloxide::asset::{
-    FlatOrder, ImageData, ImageSource, Job, Loader, Model, ModelMaterial, Primitive, Swing,
-    Transform,
+    FlatOrder, ImageData, ImageSource, Job, Loader, Model, ModelMaterial, Primitive, Transform,
 };
 use siloxide::prelude::*;
 use siloxide::render::RenderError;
@@ -20,7 +19,7 @@ use siloxide::world::{
     PartMaterial, SharedMaterial, SharedPicture, Walls3d,
 };
 
-use super::dangly;
+use super::dangly::{self, Loose};
 use super::materials::{self, Extra, is_glow, is_light_mapped, notes};
 use super::orbit::GLOW;
 use super::relief;
@@ -146,7 +145,7 @@ pub struct Notes {
     /// How each of its meshes glows and moves its picture, by the place of its node.
     pub own: BTreeMap<usize, Own>,
     /// How each of its loose meshes swings, by the place of its node.
-    swings: BTreeMap<usize, Swing>,
+    swings: BTreeMap<usize, Loose>,
     /// When what `default` does to its lamps, surfaces and emitters goes on beside another clip.
     pub rest: Rest,
 }

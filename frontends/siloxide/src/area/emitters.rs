@@ -11,6 +11,8 @@ use serde::Deserialize;
 use siloxide::asset::{Curve, DrawOrder, Emitter, EmitterShape, Gradient, Param};
 use siloxide::prelude::*;
 
+use super::haze::Haze;
+
 /// The first number of each controller that does not change, or its three for a colour.
 pub type Controllers = BTreeMap<String, Vec<f32>>;
 
@@ -54,6 +56,14 @@ const MOST_CHUNKS: f32 = 48.0;
 pub const LEAST_ALPHA: f32 = 0.01;
 /// The birds of a flock beat their wings this much slower than their file says.
 const CARD_RATE: f32 = 0.1;
+/// Smoke whose puffs are this large, in metres, live this long, in seconds, and hide this much fills a room.
+const FILLS_SIZE: f32 = 2.0;
+const FILLS_LIFE: f32 = 3.0;
+const FILLS_ALPHA: f32 = 0.2;
+/// The picture of a usual puff covers this share of its square.
+const PUFF_COVERAGE: f32 = 0.2;
+/// Makes up for the gaps and the soft sides of the haze.
+const HAZE_GAIN: f32 = 1.8;
 /// Something cut out covers less of its picture than this.
 const CARD_COVERAGE: f32 = 0.7;
 
@@ -144,6 +154,8 @@ pub enum Kind {
         is_on: bool,
         /// What it lights around it, if it is a fire.
         fire: Option<Fire>,
+        /// The haze that its smoke makes.
+        haze: Option<Haze>,
     },
     /// All its particles at once, when a clip or an effect says so.
     Burst {
@@ -373,6 +385,7 @@ impl Source<'_> {
                 emitter: Box::new(self.particles()?),
                 is_on: self.is_on(),
                 fire: self.fire(),
+                haze: self.haze(),
             }),
             ("explosion", None) => {
                 let emitter = Emitter {
@@ -702,6 +715,55 @@ impl Source<'_> {
         })
     }
 
+    /// How far a particle gets, in metres.
+    fn drift(&self) -> f32 {
+        let life = self.number("lifeexp").max(0.0);
+        let speed = self.number("velocity").abs() + 0.5 * self.number("randvel").max(0.0);
+        speed * life + 0.5 * self.number("mass").abs() * GRAVITY * life * life
+    }
+
+    /// Large puffs that stay for long fill a room. Those that hang where they were born, and thin ones, do not.
+    fn haze(&self) -> Option<Haze> {
+        let is_it = matches!(
+            self.nature(),
+            Nature::Smoke { stands: false } | Nature::Cloud
+        );
+        let (life, [_, middle, _]) = (self.number("lifeexp"), self.sizes());
+        let size = self.sizes().into_iter().fold(0.0, f32::max);
+        let alphas = [("alphamid", 0.5), ("alphastart", 0.5), ("alphaend", 0.0)];
+        let alphas = alphas.map(|(name, otherwise)| self.value(name, otherwise));
+        let alpha = alphas.into_iter().fold(0.0, f32::max).min(1.0);
+        if !is_it || size < FILLS_SIZE || life < FILLS_LIFE || alpha < FILLS_ALPHA {
+            return None;
+        }
+        let travel = self.drift();
+        let cone = (0.5 * self.number("spread")).clamp(0.0, std::f32::consts::FRAC_PI_2);
+        let aside = 2.0 * travel * cone.sin() + 2.0 * size;
+        let wanted = Vec3::new(
+            0.01 * self.number("xsize") + aside,
+            travel + 2.0 * size,
+            0.01 * self.number("ysize") + aside,
+        );
+        // Its outer half is hardly there.
+        let bounds = (wanted * 1.3).clamp(Vec3::new(3.0, 2.5, 3.0), Vec3::new(28.0, 12.0, 28.0));
+        // As much as all puffs hide of what is behind them, spread over the box.
+        let middle = middle.max(0.5 * size);
+        let across = (bounds.x * bounds.z).sqrt();
+        let hides = alpha * self.rate() * life * middle * middle / (across * bounds.y);
+        let share = if self.traits.has_alpha {
+            (self.traits.coverage / PUFF_COVERAGE).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let color = self.color("colormid").unwrap_or(Vec3::new(0.7, 0.7, 0.72));
+        Some(Haze {
+            size: bounds,
+            density: HAZE_GAIN * hides.clamp(0.3, 2.2) * share / across,
+            color: color.lerp(Vec3::ONE, 0.25),
+            rise: (travel / life).clamp(0.1, 0.5),
+        })
+    }
+
     /// What it is a picture of. The rules go from the clearest to the vaguest.
     #[must_use]
     pub fn nature(&self) -> Nature {
@@ -759,9 +821,8 @@ impl Source<'_> {
             return Nature::Steam;
         }
         if size >= 0.25 && saturation < 0.5 {
-            let drift = speed * life.max(0.0) + 0.5 * mass.abs() * GRAVITY * life * life;
             return Nature::Smoke {
-                stands: drift <= 3.0 && life >= 1.5,
+                stands: self.drift() <= 3.0 && life >= 1.5,
             };
         }
         Nature::Other

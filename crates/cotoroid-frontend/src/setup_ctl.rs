@@ -516,17 +516,33 @@ impl SetupCtl {
         }))
     }
 
+    /// The configuration in use when it is not setup's own, such as one that a
+    /// tool names (`--config`): then nothing stored by the setup is what is played.
+    fn other_config(&self) -> Result<Option<cotoroid_resources::ResolvedConfig>, String> {
+        let Some(used) = &self.explicit_config else {
+            return Ok(None);
+        };
+        let own = self.layout.as_ref().map(ShippedLayout::paths_file);
+        if own.is_some_and(|own| normalize_path(&own) == normalize_path(used)) {
+            return Ok(None);
+        }
+        self.resolve_for(None).map(Some)
+    }
+
     /// Bytes under the cache folder (walks it; can take a second on a big one).
     ///
     /// # Errors
     ///
-    /// The data folder cannot be found.
+    /// The data folder cannot be found, or the configuration cannot be read.
     pub fn cache_size(&self) -> Result<Value, String> {
-        let root = &self.layout()?.cache_root;
+        let root = match self.other_config()? {
+            Some(cfg) => cfg.cache_root,
+            None => self.layout()?.cache_root.clone(),
+        };
         Ok(json!({
             "cache_root": root.to_string_lossy(),
             "exists": root.is_dir(),
-            "bytes": dir_bytes(root),
+            "bytes": dir_bytes(&root),
         }))
     }
 
@@ -570,10 +586,11 @@ impl SetupCtl {
         }))
     }
 
-    /// What the page describes: the stored install, else the configuration file
-    /// a developer checkout reads.
+    /// What the page describes: the configuration file the caller named, else the
+    /// stored install, else the configuration file a developer checkout reads.
     fn source(&self) -> Result<Source, String> {
-        if let (Some(s), Some(l)) = (self.stored(), &self.layout) {
+        let other = self.other_config()?;
+        if let (Some(s), Some(l), None) = (self.stored(), &self.layout, &other) {
             return Ok(Source {
                 root: s.root.clone(),
                 found_by: found_by_text(&s.found_by),
@@ -585,8 +602,21 @@ impl SetupCtl {
                 configured_by: "the stored install".to_owned(),
             });
         }
-        let cfg = resolve_config(None, &self.options.project_dir, "").map_err(|e| e.0)?;
-        let root = cfg.vanilla_reference.clone();
+        let named = other.is_some();
+        let configured_by = if named {
+            "a configuration file"
+        } else {
+            "a configuration file (a developer checkout)"
+        };
+        let cfg = match other {
+            Some(cfg) => cfg,
+            None => resolve_config(None, &self.options.project_dir, "").map_err(|e| e.0)?,
+        };
+        let root = if named {
+            kotor_i_root(&cfg)
+        } else {
+            cfg.vanilla_reference.clone()
+        };
         let id = identify(&root, &self.manifest);
         let model = json!({
             "state": if id.k1cp.is_present() { "found" } else { "missing" },
@@ -602,17 +632,21 @@ impl SetupCtl {
             k1cp: model,
             profile: cfg.content_profile.as_str().to_owned(),
             cache_root: cfg.cache_root.clone(),
-            configured_by: "a configuration file (a developer checkout)".to_owned(),
+            configured_by: configured_by.to_owned(),
         })
     }
 
     /// Re-checks the stored install (finding it again if it moved), re-identifies
-    /// it and re-records it; returns [`Self::game_files`].
+    /// it and re-records it; returns [`Self::game_files`]. A configuration that is
+    /// not setup's own is only read again.
     ///
     /// # Errors
     ///
     /// No stored install, no identity manifest, or it is lost and was not found again.
     pub fn rescan(&mut self) -> Result<Value, String> {
+        if self.other_config()?.is_some() {
+            return self.game_files();
+        }
         self.layout()?;
         let s = self.require_stored()?;
         let modded = s.profile == Profile::Modded;
@@ -678,10 +712,15 @@ impl SetupCtl {
     ///
     /// No install chosen, or no data folder.
     pub fn original_saves(&self) -> Result<Value, String> {
-        let stored = self.require_stored()?;
-        let layout = self.layout()?;
+        let (root, saves_dir) = match self.other_config()? {
+            Some(cfg) => (kotor_i_root(&cfg), cfg.cotoroid_saves),
+            None => (
+                self.require_stored()?.root,
+                self.layout()?.saves_dir.clone(),
+            ),
+        };
         let local = self.env.get("LOCALAPPDATA").map(PathBuf::from);
-        let listing = original_saves::list_saves(&stored.root, local.as_deref(), &layout.saves_dir);
+        let listing = original_saves::list_saves(&root, local.as_deref(), &saves_dir);
         serde_json::to_value(&listing).map_err(|e| e.to_string())
     }
 
@@ -695,10 +734,12 @@ impl SetupCtl {
     ///
     /// No install chosen, or a job is already running.
     pub fn start_import(&self, paths: &[PathBuf]) -> Result<(), String> {
-        let stored = self.require_stored()?;
-        let paths_file = self.layout()?.paths_file();
+        let (root, paths_file) = match (self.other_config()?, &self.explicit_config) {
+            (Some(cfg), Some(file)) => (kotor_i_root(&cfg), file.clone()),
+            _ => (self.require_stored()?.root, self.layout()?.paths_file()),
+        };
         let local = self.env.get("LOCALAPPDATA").map(PathBuf::from);
-        let allowed: Vec<String> = original_saves::save_folders(&stored.root, local.as_deref())
+        let allowed: Vec<String> = original_saves::save_folders(&root, local.as_deref())
             .iter()
             .map(|f| normalize_path(&f.path))
             .collect();
@@ -940,6 +981,15 @@ struct Source {
 
 /// A candidate ranking key: K1CP present, version, hotfix.
 type SuggestKey = (bool, Vec<u32>, Vec<u32>);
+
+/// The KotOR I install that a configuration plays, or would play while it is on KotOR II.
+fn kotor_i_root(cfg: &cotoroid_resources::ResolvedConfig) -> PathBuf {
+    let profile = match cfg.game {
+        GameId::K1 => cfg.content_profile,
+        GameId::K2 => ProfileId::K1Vanilla,
+    };
+    cfg.install_root(profile).to_path_buf()
+}
 
 fn layout_free(root: &Path) -> String {
     root.to_string_lossy().into_owned()
@@ -1760,6 +1810,50 @@ members = []
         assert_eq!(rows[0]["readable"], true);
         assert_eq!(rows[0]["imported"], false);
         assert_eq!(listed["folders"][0]["exists"], true);
+    }
+
+    #[test]
+    fn a_configuration_that_the_caller_names_is_what_the_page_describes() {
+        let fx = Fx::new();
+        make_install(&fx.game());
+        let lab = fx.dir.path().join("lab");
+        let config = fx.dir.path().join("custom.toml");
+        let text = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let write = |game: &Path| {
+            let lines = [
+                format!("lab_root = \"{}\"", text(&lab)),
+                format!("vanilla_reference = \"{}\"", text(game)),
+                format!("cache_root = \"{}\"", text(&lab.join("cache"))),
+                "content_profile = \"k1-vanilla\"".to_owned(),
+            ];
+            fs::write(&config, lines.join("\n")).unwrap();
+        };
+        write(&fx.game());
+        fs::create_dir_all(lab.join("cache")).unwrap();
+        fs::write(lab.join("cache").join("a"), b"12345").unwrap();
+        make_original_save(&fx.game().join("saves"), "000002 - Game1", "Early");
+        let mut ctl = fx.ctl(false);
+        assert!(ctl.original_saves().is_err(), "nothing is set up");
+        ctl.use_config_file(Some(config.clone()));
+        let page = ctl.game_files().unwrap();
+        assert_eq!(page["root"].as_str().map(|root| normalize_path(Path::new(root))), Some(normalize_path(&fx.game())));
+        assert_eq!(page["still_valid"], true);
+        assert_eq!(page["profile"], "k1-vanilla");
+        assert_eq!(page["configured_by"], "a configuration file");
+        assert_eq!(ctl.cache_size().unwrap()["bytes"], 5);
+        assert_eq!(ctl.original_saves().unwrap()["saves"].as_array().unwrap().len(), 1);
+        assert_eq!(ctl.rescan().unwrap()["root"], page["root"]);
+        assert!(!fx.dir.path().join("root").join("install.toml").exists());
+
+        // It goes before what the setup has stored, and setup's own file does not.
+        let other = fx.dir.path().join("other");
+        make_install(&other);
+        ctl.choose(&fx.game()).unwrap();
+        write(&other);
+        let root = ctl.game_files().unwrap()["root"].as_str().map(|root| normalize_path(Path::new(root)));
+        assert_eq!(root, Some(normalize_path(&other)));
+        ctl.use_config_file(Some(ctl.paths_file().unwrap()));
+        assert_eq!(ctl.game_files().unwrap()["configured_by"], "the stored install");
     }
 
     #[test]

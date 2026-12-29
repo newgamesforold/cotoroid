@@ -7,7 +7,7 @@
 // The light map is the look of the area as its artists made it, so the picture and the light are multiplied as the numbers in
 // their files, as the original does. Lamps add to that; the ambient light does not, because it is in the light map already.
 //
-// Defines: LIGHT_MAP LIGHT_ON_FIRST_UV CUT BLEND MASK GLOW SKY CLAMP ENV_CUBE ENV_BALL ENV_SKY RELIEF CYCLE SCROLL WATER DECAL FIELD KEYED.
+// Defines: LIGHT_MAP LIGHT_ON_FIRST_UV CUT BLEND MASK GLOW SKY CLAMP ENV_CUBE ENV_BALL ENV_SKY RELIEF CYCLE SCROLL WATER DECAL FIELD KEYED FLUTTER.
 render_mode diffuse_lambert;
 
 #if CLAMP
@@ -46,6 +46,19 @@ global effects_level: f32 = 3.0;
 global around_light: f32 = 0.5;
 // Whether the sky of the area can be reflected.
 global has_sky: f32 = 0.0;
+
+#if FLUTTER
+// How far it flutters while it swings, in metres, and how far that has gone on.
+instance flutter: vec2f = vec2f(0.0);
+
+// A small wave that goes along what hangs loose, so that not all of it moves as one.
+fn vertex(v: ptr<function, Vertex>) {
+    let free = saturate(v.custom0.x);
+    let wave = instance.flutter.y + 9.0 * dot(v.position, vec3f(0.7, 1.0, 0.5));
+    let way = vec3f(sin(wave), 0.35 * sin(wave * 0.73 + 1.3), cos(wave * 1.13 + 0.4));
+    v.position += instance.flutter.x * free * (1.0 + free) * 0.5 * way;
+}
+#endif
 
 fn modulo(a: f32, b: f32) -> f32 {
     return a - b * floor(a / b);
@@ -144,6 +157,72 @@ fn field(base: vec4f, in: SurfaceIn) -> vec4f {
     let core = glow * (0.12 + 0.75 * band + thin) * lift;
     let edge = mix(glow, vec3f(1.0), 0.2) * rim * 1.2;
     return vec4f(core + edge, saturate(0.08 + 0.5 * band + 0.2 * thin + rim * 0.9));
+}
+#endif
+
+#if SKY
+fn chance(p: vec2f) -> f32 {
+    var q = fract(p.xyx * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+fn chance_in(p: vec3f) -> f32 {
+    var q = fract(p * 0.1031);
+    q += dot(q, q.zyx + 31.32);
+    return fract((q.x + q.y) * q.z);
+}
+
+fn lumps(at: vec2f) -> f32 {
+    var p = at;
+    var part = 0.5;
+    var sum = 0.0;
+    for (var layer = 0; layer < 4; layer++) {
+        let whole = floor(p);
+        var f = p - whole;
+        f = f * f * (3.0 - 2.0 * f);
+        let below = mix(chance(whole), chance(whole + vec2f(1.0, 0.0)), f.x);
+        let above = mix(chance(whole + vec2f(0.0, 1.0)), chance(whole + vec2f(1.0, 1.0)), f.x);
+        sum += part * mix(below, above, f.y);
+        p = p * 2.03 + 11.7;
+        part *= 0.5;
+    }
+    return sum;
+}
+
+// A flat layer of clouds high above, which slides against the sky as the camera moves.
+fn clouds(way: vec3f, eye: vec3f, height: f32, size: f32, speed: f32) -> f32 {
+    let there = eye.xz + way.xz * (height / max(way.y, 0.05));
+    return smoothstep(0.46, 0.8, lumps(there / size + vec2f(14.0, 6.0) * speed * view.time / size));
+}
+
+fn stars(way: vec3f) -> f32 {
+    let p = way * 70.0;
+    let cell = floor(p);
+    let own = chance_in(cell);
+    if own < 0.55 {
+        return 0.0;
+    }
+    let middle = (vec3f(chance_in(cell + 3.1), chance_in(cell + 7.7), chance_in(cell + 11.3)) - 0.5) * 0.6;
+    let radius = 0.09 + 0.07 * chance_in(cell + 5.5);
+    let point = 1.0 - smoothstep(0.0, radius, length(p - cell - 0.5 - middle));
+    let twinkle = 0.55 + 0.45 * sin(view.time * (1.5 + 3.0 * chance_in(cell + 1.3)) + own * 40.0);
+    return point * point * twinkle * (0.4 + 0.6 * own);
+}
+
+// Soft clouds over the bright parts of a painted sky, and stars over its black ones.
+fn over_sky(base: vec4f, in: SurfaceIn) -> vec3f {
+    let eye = view.inverse_camera[3].xyz;
+    let way = normalize(world_position(in) - eye);
+    let light = dot(base.rgb, vec3f(0.299, 0.587, 0.114));
+    var cloud = clouds(way, eye, 1500.0, 900.0, 1.0);
+    if globals.effects_level >= 3.0 {
+        cloud = max(cloud, 0.75 * clouds(way, eye, 3600.0, 2000.0, 0.6));
+    }
+    let bright = smoothstep(0.1, 0.4, light) * smoothstep(0.02, 0.35, way.y);
+    let dark = (1.0 - smoothstep(0.02, 0.07, light)) * smoothstep(0.0, 0.2, way.y);
+    let more = base.rgb * cloud * 0.6 * bright * (1.0 - 0.4 * light);
+    return (more + vec3f(0.85, 0.92, 1.0) * stars(way) * 2.2 * dark) * base.a;
 }
 #endif
 
@@ -288,6 +367,9 @@ fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
     let illum = select(vec3f(0.0), instance.illum, level >= 1.0);
 #if SKY
     s.albedo = base.rgb;
+    if globals.effects_level >= 2.0 {
+        s.albedo += over_sky(base, in);
+    }
 #elif GLOW
     s.albedo = base.rgb * (1.0 + illum);
     var alpha = base.a;
