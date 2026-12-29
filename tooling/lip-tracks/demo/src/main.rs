@@ -3,8 +3,10 @@
 // lipdemo <k1|k2> <work folder> [config]
 // The work folder holds what the tools made from the game: <k1|k2>/tracks.tsv and poses.tsv.
 // `lipdemo blind <work folder> [config]` asks which of two mouths looks better, with both speakers: `blind.rs`.
+// `lipdemo blind-lead <work folder> [config]` looks for how early the mouth moves best: `lead.rs`.
 // LIPCHART=1 shows the sixteen shapes one after another; LIPDEMO_TRACE=1 writes the timing to trace.tsv.
 mod blind;
+mod lead;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -294,7 +296,7 @@ fn open(setup: &Setup, work: &Path, config: Option<&str>) -> Result<(Vec<Line>, 
     Ok((lines, session.models.clone()))
 }
 
-fn blind_test(work: PathBuf, config: Option<&str>) -> Result<(), BoxError> {
+fn blind_test(test: blind::Test, work: PathBuf, config: Option<&str>) -> Result<(), BoxError> {
     let (mut speakers, mut paths) = (Vec::new(), BTreeMap::new());
     for setup in [&K1, &K2] {
         let (lines, mut models) = open(setup, &work, config)?;
@@ -302,14 +304,15 @@ fn blind_test(work: PathBuf, config: Option<&str>) -> Result<(), BoxError> {
         paths.extend([setup.body, setup.head].into_iter().filter_map(|name| models.remove_entry(name)));
         speakers.push(blind::Speaker { setup, lines });
     }
-    blind::run(speakers, paths, work)
+    blind::run(test, speakers, paths, work)
 }
 
 fn main() -> Result<(), BoxError> {
     let arguments: Vec<String> = std::env::args().collect();
     let config = arguments.get(3).map(String::as_str);
-    if arguments.get(1).is_some_and(|first| first == "blind") {
-        return blind_test(PathBuf::from(arguments.get(2).ok_or("usage: lipdemo blind <work folder> [config]")?), config);
+    let test = match arguments.get(1).map(String::as_str) { Some("blind") => Some(blind::Test::Poses), Some("blind-lead") => Some(blind::Test::Lead), _ => None };
+    if let Some(test) = test {
+        return blind_test(test, PathBuf::from(arguments.get(2).ok_or("usage: lipdemo <blind|blind-lead> <work folder> [config]")?), config);
     }
     let is_second = arguments.get(1).is_none_or(|game| game != "k1");
     let setup: &'static Setup = if is_second { &K2 } else { &K1 };

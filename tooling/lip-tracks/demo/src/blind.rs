@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Which of two mouths looks better, without telling which is which. Two faces say a line together; the viewer picks one,
-// or neither. Every pair of the four ways is asked equally often, in an order and on sides that chance decides.
-// Carth and Atton take turns by chance, with as many questions each.
-// The answers go to blind.tsv in the work folder, and the totals are shown at the end.
+// or neither. Of the poses every pair of the four ways is asked equally often,
+// in an order and on sides that chance decides.
+// Carth and Atton have as many questions each.
+// Two tests: `Test::Poses` compares poses and tracks, `Test::Lead` looks for the best lead (`lead.rs`).
+// The answers go to blind.tsv or blind-lead.tsv in the work folder, and the totals are shown at the end.
 // LIPBLIND_AUTO=1 answers by itself, to try the program; nothing is written then.
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -22,18 +24,36 @@ use siloxide::prelude::*;
 use siloxide::render::Light;
 use siloxide::world::Rig;
 
+use crate::lead::{Belief, GAME, Search};
 use crate::{LAYER, Line, Setup, stand};
 
 /// Someone who speaks, and the lines.
 pub struct Speaker { pub setup: &'static Setup, pub lines: Vec<Line> }
 
-/// The ways: a name for the results, the poses, and the track.
-const WAYS: [&str; 4] = ["game track, poses of today", "game track, keyed poses", "game track, keyed poses, shut in pauses", "our track, keyed poses"];
+/// What is compared.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Test { Poses, Lead }
+
+/// One of the two mouths of a question: one of `POSES`, or a lead in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way { Pose(usize), Lead(i32) }
+
+impl Way {
+    fn name(self) -> String { match self { Self::Pose(way) => POSES[way].to_owned(), Self::Lead(lead) => format!("{lead} ms early") } }
+
+    /// How much later than its track a mouth moves, in seconds. Below zero it is earlier.
+    fn delay(self) -> f32 { match self { Self::Pose(_) => 0.0, Self::Lead(lead) => (GAME - lead) as f32 / 1000.0 } }
+}
+
+/// The ways of the poses: a name for the results, the poses, and the track.
+const POSES: [&str; 4] = ["game track, poses of today", "game track, keyed poses", "game track, keyed poses, shut in pauses", "our track, keyed poses"];
 const PAIRS: [(usize, usize); 6] = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
 /// How often each pair is asked of each speaker.
 const ROUNDS: usize = 4;
 
-fn way(line: &Line, way: usize) -> (Arc<AdmittedLip>, LipStyle) {
+fn way(line: &Line, way: Way) -> (Arc<AdmittedLip>, LipStyle) {
+    // Nothing but the lead may differ, so all have the game's track and the keyed poses.
+    let Way::Pose(way) = way else { return (Arc::clone(&line.lip), LipStyle::Enhanced) };
     match way {
         0 => (Arc::clone(&line.lip), LipStyle::Original),
         1 => (Arc::clone(&line.lip), LipStyle::Enhanced),
@@ -45,11 +65,19 @@ fn way(line: &Line, way: usize) -> (Arc<AdmittedLip>, LipStyle) {
     }
 }
 
+/// Where in its track a mouth is, and how strongly it shows: it fades once the track is over.
+fn moment(at: f32, delay: f32, length: f32) -> (f32, f32) {
+    let at = at - delay;
+    (at.clamp(0.0, length), (1.0 - (at - length).max(0.0) / 0.5).clamp(0.0, 1.0))
+}
+
 /// Numbers that nobody can foresee (xorshift).
-struct Chance(u64);
+pub struct Chance(u64);
 
 impl Chance {
-    fn below(&mut self, count: usize) -> usize {
+    pub fn new(seed: u64) -> Self { Self(seed | 1) }
+
+    pub fn below(&mut self, count: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -62,7 +90,7 @@ impl Chance {
 }
 
 #[derive(Clone, Copy)]
-struct Trial { speaker: usize, line: usize, sides: [usize; 2] }
+struct Trial { speaker: usize, line: usize, sides: [Way; 2] }
 
 /// `lines`: how many each speaker has.
 fn trials(lines: &[usize], chance: &mut Chance) -> Vec<Trial> {
@@ -72,7 +100,7 @@ fn trials(lines: &[usize], chance: &mut Chance) -> Vec<Trial> {
             for round in 0..ROUNDS {
                 // Each way is as often on the left as on the right.
                 let sides = if round % 2 == 0 { [a, b] } else { [b, a] };
-                found.push(Trial { speaker, line: (index * ROUNDS + round) % lines, sides });
+                found.push(Trial { speaker, line: (index * ROUNDS + round) % lines, sides: sides.map(Way::Pose) });
             }
         }
     }
@@ -86,13 +114,15 @@ fn totals(answers: &[(Trial, Option<usize>)]) -> [[usize; 3]; 4] {
     for (trial, picked) in answers {
         for side in 0..2 {
             let column = picked.map_or(2, |picked| usize::from(picked != side));
-            all[trial.sides[side]][column] += 1;
+            if let Way::Pose(way) = trial.sides[side] { all[way][column] += 1; }
         }
     }
     all
 }
 
 struct Blind {
+    /// Only for the lead: it makes the trials one by one.
+    search: Option<Search>,
     speakers: Vec<Speaker>,
     trials: Vec<Trial>,
     answers: Vec<(Trial, Option<usize>)>,
@@ -105,6 +135,7 @@ struct Blind {
     at: f32,
     wait: f32,
     is_heard: bool,
+    is_done: bool,
     is_auto: bool,
     chance: Chance,
 }
@@ -138,6 +169,11 @@ impl Blind {
     fn begin(&mut self, tree: &mut Tree) {
         if let Some(voice) = self.voice.take() { voice.stop(); }
         (self.at, self.wait) = (0.0, 0.0);
+        if self.trials.len() == self.answers.len() && let Some((speaker, leads)) = self.search.as_ref().and_then(|search| search.next(&mut self.chance)) {
+            // The lines of each speaker in turn.
+            let line = self.trials.iter().filter(|trial| trial.speaker == speaker).count() % self.speakers[speaker].lines.len();
+            self.trials.push(Trial { speaker, line, sides: leads.map(Way::Lead) });
+        }
         let Some(trial) = self.trials.get(self.answers.len()).copied() else {
             self.finish(tree);
             return;
@@ -157,7 +193,7 @@ impl Blind {
         }
         let audio = tree.resource::<Audio>().expect("sound").clone();
         self.voice = Some(audio.play(&line.sound));
-        self.write(tree, "question", &format!("{} of {}: which mouth fits the voice better?", self.answers.len() + 1, self.trials.len()));
+        self.write(tree, "question", &format!("{} of {}: which mouth fits the voice better?", self.answers.len() + 1, self.search.as_ref().map_or_else(|| self.trials.len().to_string(), |search| format!("at most {}", search.most()))));
     }
 
     fn answer(&mut self, tree: &mut Tree, picked: Option<usize>) {
@@ -165,20 +201,41 @@ impl Blind {
         // An answer before the line was heard once is a slip.
         if !self.is_heard && !self.is_auto { return; }
         self.answers.push((trial, picked));
+        if let (Some(search), [Way::Lead(left), Way::Lead(right)]) = (&mut self.search, trial.sides) { search.answer([left, right], picked); }
         self.is_heard = false;
         if !self.is_auto {
-            let picked = picked.map_or("neither", |side| WAYS[trial.sides[side]]);
-            let row = format!("{}\t{}\t{}\t{}\t{picked}\n", self.speakers[trial.speaker].setup.title, self.line(trial).name, WAYS[trial.sides[0]], WAYS[trial.sides[1]]);
+            let picked = picked.map_or("neither".to_owned(), |side| trial.sides[side].name());
+            let row = format!("{}\t{}\t{}\t{}\t{picked}\n", self.speakers[trial.speaker].setup.title, self.line(trial).name, trial.sides[0].name(), trial.sides[1].name());
             let file = std::fs::OpenOptions::new().create(true).append(true).open(&self.file);
             if let Err(error) = file.and_then(|mut file| file.write_all(row.as_bytes())) { eprintln!("{}: {error}", self.file.display()); }
         }
         self.begin(tree);
     }
 
+    fn found(&self, search: &Search) -> String {
+        let say = |belief: &Belief| format!("{} ms early (likely {} to {})", belief.at(0.5), belief.at(0.1), belief.at(0.9));
+        let mut text = if search.is_settled() { format!("\nBest: {}", say(&search.belief)) } else { format!("\nNo clear best lead: {}", say(&search.belief)) };
+        for (index, speaker) in self.speakers.iter().enumerate() {
+            let mut own = Belief::new();
+            for (trial, picked) in self.answers.iter().filter(|(trial, _)| trial.speaker == index) {
+                if let [Way::Lead(left), Way::Lead(right)] = trial.sides { own.learn([left, right], *picked); }
+            }
+            text += &format!("\n{} alone: {}", speaker.setup.title, say(&own));
+        }
+        let [won, lost, neither] = search.checks;
+        if won + lost + neither > 0 { text += &format!("\nAgainst the {GAME} ms of the games: better {won}, worse {lost}, no difference {neither}"); }
+        text
+    }
+
     fn finish(&mut self, tree: &mut Tree) {
+        self.is_done = true;
         let mut text = String::from("Done, thank you.");
-        for (name, [won, lost, neither]) in WAYS.iter().zip(totals(&self.answers)) {
-            text += &format!("\n{name}: better {won}, worse {lost}, no difference {neither}");
+        if let Some(search) = &self.search {
+            text += &self.found(search);
+        } else {
+            for (name, [won, lost, neither]) in POSES.iter().zip(totals(&self.answers)) {
+                text += &format!("\n{name}: better {won}, worse {lost}, no difference {neither}");
+            }
         }
         println!("{text}");
         self.write(tree, "question", &text);
@@ -206,27 +263,30 @@ impl Behavior for Blind {
         if built != Some(true) { return; }
         let Some(voice) = &self.voice else {
             self.wait += delta;
-            if self.answers.len() < self.trials.len() && self.wait > 1.0 { self.begin(tree); }
+            if !self.is_done && self.wait > 1.0 { self.begin(tree); }
             return;
         };
         let is_over = voice.is_finished();
-        // Every way is on the clock of the voice, so only the poses and the tracks differ.
+        // Every way is on the clock of the voice, so only what is tested differs.
         self.at = if is_over { self.at + delta } else { follow(self.at, delta, voice.audible_position() as f32) };
-        let length = self.trials.get(self.answers.len()).map_or(0.0, |trial| self.line(*trial).lip.length);
-        let strength = (1.0 - (self.at - length).max(0.0) / 0.5).max(0.0);
-        for part in self.faces.iter().flatten().flatten() {
-            if let Some(rig) = tree.get_mut::<Rig>(*part) && rig.player.layers().any(|layer| layer == LAYER) {
-                let mut layer = rig.player.layer(LAYER);
-                layer.pause();
-                layer.seek(self.at.clamp(0.0, length));
-                layer.set_strength(strength, 0.0);
+        let Some(trial) = self.trials.get(self.answers.len()).copied() else { return };
+        let length = self.line(trial).lip.length;
+        let moments = trial.sides.map(|side| moment(self.at, side.delay(), length));
+        for (face, (at, strength)) in self.faces[trial.speaker].iter().zip(moments) {
+            for part in face {
+                if let Some(rig) = tree.get_mut::<Rig>(*part) && rig.player.layers().any(|layer| layer == LAYER) {
+                    let mut layer = rig.player.layer(LAYER);
+                    layer.pause();
+                    layer.seek(at);
+                    layer.set_strength(strength, 0.0);
+                }
             }
         }
         if is_over { self.is_heard = true; }
         if self.is_auto && self.at > 0.7 {
             let picked = [Some(0), Some(1), None][self.chance.below(3)];
             self.answer(tree, picked);
-        } else if is_over && strength <= 0.0 {
+        } else if is_over && moments.iter().all(|(_, strength)| *strength <= 0.0) {
             // The line again, until there is an answer.
             self.wait += delta;
             if self.wait > 1.0 { self.begin(tree); }
@@ -234,12 +294,15 @@ impl Behavior for Blind {
     }
 }
 
-pub fn run(speakers: Vec<Speaker>, paths: BTreeMap<String, PathBuf>, work: PathBuf) -> Result<(), BoxError> {
+pub fn run(test: Test, speakers: Vec<Speaker>, paths: BTreeMap<String, PathBuf>, work: PathBuf) -> Result<(), BoxError> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as u64;
-    let mut chance = Chance(now | 1);
+    let mut chance = Chance::new(now);
     let counts: Vec<usize> = speakers.iter().map(|speaker| speaker.lines.len()).collect();
-    let trials = trials(&counts, &mut chance);
-    let file = work.join("blind.tsv");
+    let (trials, search, file) = match test {
+        Test::Poses => (trials(&counts, &mut chance), None, "blind.tsv"),
+        Test::Lead => (Vec::new(), Some(Search::new()), "blind-lead.tsv"),
+    };
+    let file = work.join(file);
     let config = Config { title: "Lip sync: which looks better?".to_owned(), size: Vec2::new(1280.0, 720.0), ..Config::default() };
     siloxide::run(config, move |tree, fonts| {
         ui::look(tree, fonts)?;
@@ -275,7 +338,7 @@ pub fn run(speakers: Vec<Speaker>, paths: BTreeMap<String, PathBuf>, work: PathB
             "1: the left one    2: the right one    3: no difference    R: again    Esc: close",
         ))).place(Place::Bottom, 12.0));
         let is_auto = std::env::var_os("LIPBLIND_AUTO").is_some();
-        let blind = Blind { speakers, trials, answers: Vec::new(), file, holders, faces: Vec::new(), voice: None, at: 0.0, wait: 0.0, is_heard: false, is_auto, chance };
+        let blind = Blind { search, speakers, trials, answers: Vec::new(), file, holders, faces: Vec::new(), voice: None, at: 0.0, wait: 0.0, is_heard: false, is_done: false, is_auto, chance };
         let node = tree.spawn(root, "blind");
         tree.attach(node, blind);
         Ok(())
@@ -290,21 +353,33 @@ mod tests {
     #[test]
     fn every_pair_is_asked_equally_often_and_each_way_is_on_both_sides() {
         let lines = [5, 12];
-        let all = trials(&lines, &mut Chance(9));
+        let all = trials(&lines, &mut Chance::new(9));
         assert_eq!(all.len(), lines.len() * PAIRS.len() * ROUNDS);
         for speaker in 0..lines.len() {
             let own: Vec<_> = all.iter().filter(|trial| trial.speaker == speaker).collect();
             for (a, b) in PAIRS {
-                assert_eq!(own.iter().filter(|trial| trial.sides == [a, b]).count(), ROUNDS / 2);
-                assert_eq!(own.iter().filter(|trial| trial.sides == [b, a]).count(), ROUNDS / 2);
+                assert_eq!(own.iter().filter(|trial| trial.sides == [a, b].map(Way::Pose)).count(), ROUNDS / 2);
+                assert_eq!(own.iter().filter(|trial| trial.sides == [b, a].map(Way::Pose)).count(), ROUNDS / 2);
             }
             assert!(own.iter().all(|trial| trial.line < lines[speaker]));
         }
     }
 
     #[test]
+    fn a_later_mouth_reaches_each_key_later_and_fades_later() {
+        assert_eq!(moment(0.05, 0.13, 4.0), (0.0, 1.0));
+        assert_eq!(moment(1.0, 0.0, 4.0), (1.0, 1.0));
+        assert!((moment(1.13, 0.13, 4.0).0 - 1.0).abs() < 1e-6);
+        assert_eq!((moment(4.5, 0.0, 4.0).1, moment(4.7, 0.13, 4.0).1), (0.0, 0.0));
+        assert!(moment(4.5, 0.13, 4.0).1 > 0.0);
+        // A mouth earlier than the games' is ahead of the voice from the first frame.
+        assert!((moment(0.0, Way::Lead(230).delay(), 4.0).0 - 0.1).abs() < 1e-6);
+        assert_eq!((Way::Lead(GAME).delay(), Way::Lead(0).delay()), (0.0, 0.13));
+    }
+
+    #[test]
     fn an_answer_counts_for_the_way_on_that_side() {
-        let trial = Trial { speaker: 0, line: 0, sides: [2, 0] };
+        let trial = Trial { speaker: 0, line: 0, sides: [2, 0].map(Way::Pose) };
         let all = totals(&[(trial, Some(0)), (trial, Some(1)), (trial, Some(0)), (trial, None)]);
         assert_eq!((all[2], all[0]), ([2, 1, 1], [1, 2, 1]));
         assert_eq!(all[1], [0, 0, 0]);

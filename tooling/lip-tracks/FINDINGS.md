@@ -71,9 +71,9 @@ The last looked much worse than `make_track` and was dropped. Of [JALI](https://
 
 ## Next
 
-1. **The blind comparison** (`lipdemo blind`, see the README), not done yet. Two faces say a line and the viewer picks one, 48 times: 24 with Carth, 24 with Atton. It compares the game's track with today's poses, with the poses at `s / 15`, and with those and the mouth shut in pauses (the setting Enhanced), and the track in between with the poses at `s / 15`. All four are on the clock of the voice.
-2. **The default of the setting**, by its result.
-3. **A blind test of the lead.** The demo plays a line twice with two hidden leads and the viewer picks the better one, until one lead wins.
+1. **The blind test of the lead** (`lipdemo blind-lead`, see the README), not done yet. The mouth of the game's track shuts 130 ms before the voice does; that is measured from the tracks, not known to look best. The test starts with leads far apart and narrows them by the answers, with the keyed poses, then compares the lead found with the games'. Simulated viewers who slip once in ten answers got their own best lead within 20 ms nine times of ten, in 16 to 19 questions on average; a real one may be less steady. It comes first, since a wrong lead spoils every way of the next test alike. If another one wins, Enhanced may play the games' tracks by it, and `LEAD` changes with it.
+2. **The blind comparison of poses** (`lipdemo blind`, see the README), not done yet. Two faces say a line and the viewer picks one, 48 times: 24 with Carth, 24 with Atton. It compares the game's track with today's poses, with the poses at `s / 15`, and with those and the mouth shut in pauses (the setting Enhanced), and the track in between with the poses at `s / 15`. All four are on the clock of the voice.
+3. **The default of the setting**, by the result of both.
 4. **The check in the original game** under Poses.
 5. Then the open questions of ADR-0071, the first being whether the trained model may be committed.
 

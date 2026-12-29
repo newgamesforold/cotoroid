@@ -46,13 +46,16 @@ cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- k1 <fo
 
 The faces show the poses as Cotoroid reads them now, the poses where the artists keyed them, and our own. T switches between our track and the game's, Left and Right move the mouth earlier and later; the other keys are on the screen. It starts with no offset. `LIPCHART=1` shows the sixteen shapes one after another.
 
-### The blind test
+### The blind tests
 
 ```
+cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- blind-lead <folder> [config]
 cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- blind <folder> [config]
 ```
 
-It needs the `tracks.tsv` of both games. Carth and Atton take turns, twelve lines each. Two faces say a line together, again and again until the viewer picks the left one (1), the right one (2) or neither (3); an answer counts once the line was heard to its end. The 48 questions ask each pair of four ways four times of each man, in an order and on sides that chance decides. The answers are added to `blind.tsv` in the work folder (speaker, line, left, right, picked) as they are given, so stopping early loses none, and the totals are shown at the end.
+`blind-lead` looks for how early the mouth should move, from 300 ms before the voice to 100 ms after it; the games' tracks shut it 130 ms before (`timing.py`). It starts with two leads 240 ms apart and brings them closer, down to 60 ms, as the answers agree (`demo/src/lead.rs`). It ends after 16 to 40 answers. If the lead found is 30 ms or more from the games', ten more questions compare the two. All have the game's track and the keyed poses. `blind` compares poses and tracks. Do the lead first: a wrong lead spoils every way of the other test alike. Use speakers or headphones with a wire, since a wireless delay may go unseen.
+
+Both need the `tracks.tsv` of both games. Carth and Atton take turns, twelve lines each. Two faces say a line together, again and again until the viewer picks the left one (1), the right one (2) or neither (3); an answer counts once the line was heard to its end. The 48 questions of `blind` ask each pair of four ways four times of each man, in an order and on sides that chance decides. The answers are added to `blind-lead.tsv` or `blind.tsv` in the work folder (speaker, line, left, right, picked) as they are given, so stopping early loses none, and the totals are shown at the end.
 
 The first starts after a change of the engine or the converter may show no faces for some seconds.
 
