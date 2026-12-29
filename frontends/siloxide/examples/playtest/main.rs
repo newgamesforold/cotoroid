@@ -18,6 +18,7 @@ mod player;
 mod setup;
 mod steps;
 mod survey;
+mod sweep;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
@@ -63,6 +64,18 @@ struct Arguments {
     /// Only these steps.
     #[arg(long, value_delimiter = ',', value_parser = STEPS)]
     step: Vec<String>,
+    /// What to play.
+    #[arg(long, value_enum, default_value_t = Part::Steps)]
+    part: Part,
+    /// Sweep: only these areas.
+    #[arg(long, value_delimiter = ',')]
+    module: Vec<String>,
+    /// Sweep: so many areas at once.
+    #[arg(long, default_value_t = 4)]
+    jobs: usize,
+    /// Sweep: forget what an earlier run found, instead of going on with it.
+    #[arg(long)]
+    fresh: bool,
     /// How long a step may take, in seconds on the clock.
     #[arg(long, default_value_t = 150)]
     limit: u64,
@@ -74,6 +87,21 @@ struct Arguments {
     /// Play here, for another process of this program.
     #[arg(long, hide = true)]
     child: bool,
+    /// Begin with this thing of the area.
+    #[arg(long, hide = true, default_value_t = 0)]
+    from: usize,
+    /// Which of those at once this is.
+    #[arg(long, hide = true, default_value_t = 0)]
+    job: usize,
+}
+
+/// What is played. Each is a run of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Part {
+    /// Six things that one does all the time.
+    Steps,
+    /// Everything in every area is pointed at, and nothing is clicked.
+    Sweep,
 }
 
 impl Arguments {
@@ -168,6 +196,9 @@ fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
         .into());
     }
     std::fs::create_dir_all(&out)?;
+    if arguments.part == Part::Sweep {
+        return sweep::lead(arguments, &file, &config, &out);
+    }
     let clock = Instant::now();
     let all: Vec<(Style, Vec<(&str, Outcome)>)> = std::thread::scope(|scope| {
         let running: Vec<_> = arguments
@@ -392,16 +423,22 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
         with_saves(&std::fs::read_to_string(file)?, &own.path().join("saves")),
     )?;
     let first = arguments.steps()[0];
+    let is_sweep = arguments.part == Part::Sweep;
+    let module = arguments.module.first().filter(|_| is_sweep);
     let options = Options {
-        module: plan.area(first).to_owned(),
+        module: module.map_or_else(|| plan.area(first).to_owned(), Clone::clone),
         pc_abilities: plan::abilities(first).to_owned(),
         setup_root: Some(own.path().join("setup")),
         ..options(arguments, paths)
     };
+    // Shaders that were made ready once. Without them each start takes a minute longer.
+    let shaders = match module {
+        Some(_) => format!("shaders-{}.bin", arguments.job),
+        None => format!("shaders-{}.bin", style.name()),
+    };
     let config = Config {
-        size: style.size(),
-        // Shaders that were made ready once. Without them each start takes a minute longer.
-        pipeline_cache: Some(out.join(format!("shaders-{}.bin", style.name()))),
+        size: module.map_or(style.size(), |module| sweep::size(module)),
+        pipeline_cache: Some(out.join(shaders)),
         ..config()
     };
     let ear = LogEar::new();
@@ -410,6 +447,20 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
         Game::new(context, audio, |tree, fonts| launch(tree, fonts, options))
     })?;
     let mut player = Player::new(Robot::with_sound(game, sound)?, style, out);
+    if let Some(module) = module {
+        let result = sweep::visit(&mut player, module, arguments.from);
+        for line in ear.take() {
+            eprintln!("{line}");
+        }
+        // An area that cannot be tried has been dealt with.
+        return result.or_else(|why| {
+            println!(
+                "{MARK}{}",
+                json!({ "not_run": why.to_string(), "done": true })
+            );
+            Ok(())
+        });
+    }
     for step in arguments.steps() {
         let clock = Instant::now();
         player.begin(step);

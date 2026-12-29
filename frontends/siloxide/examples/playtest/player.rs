@@ -13,6 +13,7 @@ use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::aim;
 use cotoroid_siloxide::menu::loading;
 use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::settings;
 use cotoroid_siloxide::story::film;
 use cotoroid_siloxide::ui::{Shown, shown};
 use siloxide::app::MouseMode;
@@ -273,7 +274,7 @@ impl Player {
         match self.style {
             Style::MouseLook => self.wait_for_mouse(MouseMode::Captured)?,
             Style::Cursor => {
-                if self.robot.game().window().mouse_mode() == MouseMode::Captured {
+                if settings::choice(self.robot.tree(), "controls.style") != "cursor" {
                     self.robot.press("F11")?.expect("Cursor controls")?;
                 }
                 self.wait_for_mouse(MouseMode::Free)?;
@@ -354,6 +355,107 @@ impl Player {
         }
         self.robot.frame()?;
         Ok(())
+    }
+
+    /// Turn the camera by so many radians to the right and down, or as far as a hand gets at once: with the mouse in one move, with a
+    /// stick by holding it for as many frames as that takes.
+    pub fn turn_by(&mut self, by: Vec2) -> Result {
+        // What a pixel of the mouse comes to, and the stick at its end in a second, as the settings are at first.
+        const PIXEL: f32 = 0.0035;
+        const STICK: f32 = 700.0;
+        /// Less than this, a stick does not count as moved.
+        const LEAST: f32 = 0.27;
+        let pixels = by / PIXEL;
+        if self.style == Style::Gamepad {
+            let most = STICK * self.robot.game().delta;
+            let far = pixels.length().min(400.0);
+            let frames = (far / most).ceil().max(1.0);
+            let push = (far / frames / most).sqrt().max(LEAST);
+            let stick = pixels.normalize_or_zero() * push;
+            for (stick, frames) in [(stick, frames as u32), (Vec2::ZERO, 1)] {
+                for (axis, value) in [(PadAxis::RightX, stick.x), (PadAxis::RightY, stick.y)] {
+                    let pad = PAD;
+                    let event = InputEvent::PadAxis { pad, axis, value };
+                    self.robot.game().event(event);
+                }
+                for _ in 0..frames {
+                    self.robot.game().step_undrawn()?;
+                }
+            }
+        } else {
+            let position = self.robot.game().input().pointer().unwrap_or_default();
+            self.robot.game().event(InputEvent::MouseMotion {
+                position,
+                delta: pixels.clamp_length_max(500.0),
+                modifiers: Modifiers::default(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Turn the camera with the right button of the mouse held, by so many units of the interface.
+    pub fn drag_view(&mut self, by: Vec2) -> Result {
+        let (size, scale) = (self.window(), self.robot.tree().ui_scale());
+        let from = size / 2.0;
+        // No further than the edge of the window. Less than a few pixels would be a click.
+        let mut by = (by * scale).clamp(-size * 0.45, size * 0.45);
+        if by.length() < 12.0 {
+            by = by.normalize_or(Vec2::X) * 12.0;
+        }
+        let game = self.robot.game();
+        game.move_mouse(from);
+        game.mouse_button(MouseButton::Right, true);
+        game.step_undrawn()?;
+        game.move_mouse(from + by);
+        game.step_undrawn()?;
+        game.mouse_button(MouseButton::Right, false);
+        game.step_undrawn()?;
+        Ok(())
+    }
+
+    /// Go on with something else in the hand, in the middle of the game. Nothing of this is drawn.
+    pub fn use_style(&mut self, style: Style) -> Result {
+        self.style = style;
+        let at = self.window() / 2.0;
+        for round in 0..60 {
+            let tree = self.robot.tree();
+            let is_soft = aim::is_soft(tree);
+            let has_cursor = settings::choice(tree, "controls.style") == "cursor";
+            let input = self.robot.game().input();
+            let uses_pad = input.last_used().is_pad();
+            let has_pad = input.pads().next().is_some();
+            let is_there = match style {
+                Style::Gamepad => uses_pad && is_soft,
+                Style::MouseLook => !uses_pad && is_soft && !has_cursor,
+                Style::Cursor => !uses_pad && !is_soft && has_cursor,
+            };
+            if is_there {
+                return Ok(());
+            }
+            if style == Style::Gamepad && !uses_pad {
+                if !has_pad {
+                    let name = "a gamepad".to_owned();
+                    let event = InputEvent::PadConnected { pad: PAD, name };
+                    self.robot.game().event(event);
+                }
+                // To touch a stick is enough.
+                for value in [0.6, 0.0] {
+                    let (pad, axis) = (PAD, PadAxis::RightX);
+                    let event = InputEvent::PadAxis { pad, axis, value };
+                    self.robot.game().event(event);
+                    self.robot.game().step_undrawn()?;
+                }
+            } else if style != Style::Gamepad && uses_pad {
+                // Far enough that it is no trembling, which the game does not take for a hand on the mouse.
+                self.robot
+                    .game()
+                    .move_mouse(at + Vec2::splat((round % 2) as f32 * 40.0));
+            } else if style != Style::Gamepad && has_cursor != (style == Style::Cursor) {
+                self.robot.game().tap(Key::F11);
+            }
+            self.robot.game().step_undrawn()?;
+        }
+        Err(format!("{} cannot be taken up", style.name()).into())
     }
 
     /// Where a place of the world is in the window, in pixels from the middle.

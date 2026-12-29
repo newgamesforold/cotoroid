@@ -81,6 +81,20 @@ installed game it says `NOT RUN` and ends with 0. Pictures of each step, a log a
 seconds, `--seed` changes the dice, and `--survey <module>,<module>` lists what there is to try in other areas. Your own saves
 and settings are not touched: the game that it saves goes to a temporary folder.
 
+The other parts of it take longer and are started by themselves. Of each, `--help` says what else can be chosen.
+
+```sh
+cargo run --example playtest -- --part sweep --profile k1-patched
+```
+
+**The aim sweep** goes through every area of a game. It puts the leader at up to four places from which a door, a container, a mine, or
+someone to talk to or to fight can be used, points at it with all three ways of playing, and checks that the frontend selects it. Some of the
+places are beside a door, before a wall or beside something else. Nothing is clicked. An independent look at the scene decides whether a
+player could see the thing from there: if not, that is reported as `hidden`, with what hides it, and is no failure. Failures are grouped by
+cause, with pictures of the first ones. It works on four areas at once (`--jobs`), takes an hour or two for a game, and goes on where it
+stopped when it is started again, also after a crash; `--fresh` starts over. `--module 102per` does one area, usually in a minute or
+two. The results are in `sweep/` in the folder of the profile: a file for each area, and `report.json`.
+
 ## Speed next to the Godot frontend
 
 ```sh
