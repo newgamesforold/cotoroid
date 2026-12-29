@@ -84,6 +84,15 @@ pub fn is_open(tree: &Tree) -> bool {
     menu.is_some_and(|Opened(menu)| tree.contains(*menu) && tree.is_shown(*menu))
 }
 
+/// Close the menu that is open, if one is. Whatever it was about may not be there any more.
+pub fn close(tree: &mut Tree) {
+    if is_open(tree)
+        && let Some(&Opened(menu)) = tree.resource::<Opened>()
+    {
+        tree.close_popup(menu);
+    }
+}
+
 fn act(tree: &mut Tree, deed: Deed) {
     with_fight(tree, |fight, play, _| {
         let stepper = &mut play.stepper;

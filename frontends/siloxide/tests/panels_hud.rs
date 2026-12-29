@@ -13,6 +13,7 @@ use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::aim;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::hud::fight::visible_enemies;
+use cotoroid_siloxide::ui::hud::menu;
 use siloxide::app::MouseMode;
 use siloxide::input::{Key, MouseButton, PadButton, PadId};
 use siloxide::prelude::*;
@@ -653,6 +654,28 @@ fn nobody_stays_chosen_in_another_game() -> Checked {
         "the numbers are the same"
     );
     assert_eq!(selected(&mut robot), None);
+    Ok(())
+}
+
+#[test]
+fn the_ways_to_open_a_door_are_not_offered_in_another_game() -> Checked {
+    let (content, mut robot, door) = locked_door()?;
+    look_with_mouse(&mut robot)?;
+    turn_to(&mut robot, door)?;
+    robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
+    sees_ways(&mut robot)?;
+    let game = play(&mut robot)?.game;
+    let session = content.options().open()?;
+    play(&mut robot)?.replace(session);
+    robot.frame()?;
+    robot.wait_for_load("another game", |robot| {
+        let is_other = play(robot).is_ok_and(|play| play.game != game);
+        let view = robot.tree().resource::<View>();
+        is_other && view.is_some_and(|view| view.ready)
+    })?;
+    robot.wait(0.3)?;
+    assert!(!menu::is_open(robot.tree()));
+    robot.expect_gone("Bash")?;
     Ok(())
 }
 

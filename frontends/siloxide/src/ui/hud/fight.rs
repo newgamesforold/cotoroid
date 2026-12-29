@@ -253,7 +253,10 @@ impl Fight {
             (self.lingers - delta).max(0.0)
         };
         let step = FADE * delta;
-        self.presence = if self.lingers > 0.0 {
+        self.presence = if !self.is_played {
+            // A conversation or a page has the screen for itself.
+            0.0
+        } else if self.lingers > 0.0 {
             (self.presence + step).min(1.0)
         } else {
             (self.presence - step).max(0.0)

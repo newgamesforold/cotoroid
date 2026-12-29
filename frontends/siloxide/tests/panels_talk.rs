@@ -18,7 +18,13 @@ fn talk(conversation: &Dlg) -> Result<(common::Content, Robot), BoxError> {
         content.size = Vec2::new(1280.0, 720.0);
     }
     let mut robot = content.robot()?;
-    let play = play(&mut robot)?;
+    address(&mut robot)?;
+    Ok((content, robot))
+}
+
+/// Speak to the one who is there.
+fn address(robot: &mut Robot) -> Checked {
+    let play = play(robot)?;
     let all = 0..play.stepper.entity_count();
     let mut people =
         all.filter(|index| play.stepper.entity_kind(*index) == Some(EntityKind::Creature));
@@ -26,7 +32,7 @@ fn talk(conversation: &Dlg) -> Result<(common::Content, Robot), BoxError> {
     play.stepper
         .interact(someone)
         .map_err(|error| format!("{error:?}"))?;
-    Ok((content, robot))
+    Ok(())
 }
 
 fn play(robot: &mut Robot) -> Result<&mut Play, BoxError> {
@@ -85,6 +91,19 @@ fn a_check_is_a_tag_and_what_was_said_is_kept() -> Checked {
     // Escape closes only what was said before.
     robot.press("Escape")?.expect_gone("#history")?;
     assert_eq!(shown(robot.tree()), Shown::Talk);
+    Ok(())
+}
+
+#[test]
+fn the_action_bar_makes_room_for_a_conversation() -> Checked {
+    let content = common::Content::talk_of(&common::conversation())?;
+    let mut robot = content.robot()?;
+    // It stays on the screen while the weapons are drawn.
+    robot.press("KeyX")?.expect("Edit the action bar")?;
+    address(&mut robot)?;
+    robot
+        .expect("#line > Is anyone there?")?
+        .expect_gone("Edit the action bar")?;
     Ok(())
 }
 
