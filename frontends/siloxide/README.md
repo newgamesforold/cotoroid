@@ -129,7 +129,8 @@ cargo run --example playtest -- --part opening --profile k1-patched
 ```
 
 **The opening** plays a new game, from the title and the making of a character until the party leaves the first area. See below for how it finds
-its way. It takes three to eleven minutes for each way of playing, so `--style mouse-look` is a good start. The results are in `opening.json`,
+its way. It plays with mouse look, and with the others if they are asked for (`--style gamepad,cursor`), as each takes two to eleven minutes. The
+results are in `opening.json`,
 with how often each kind of deed went well, went wrong, or had no way there. A kind that only ever went wrong is a failure.
 
 #### How the opening is kept from breaking
