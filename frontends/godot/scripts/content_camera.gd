@@ -17,8 +17,6 @@ extends CanvasLayer
 
 const CLIP_SHARE := preload("res://scripts/clip_share.gd")
 
-# The orbit camera's field of view, restored when content gives the camera back.
-const DEFAULT_FOV := 75.0
 # The near clip plane while content owns the camera. A static camera of the
 # area can sit inside a console or a wall, and the lip of that geometry falls inside the
 # default 0.05 m near plane and blocks the face of the shot. The orbit camera's own near
@@ -134,7 +132,6 @@ func update() -> bool:
 	if kind == "":
 		if _taking:
 			_taking = false
-			camera.fov = DEFAULT_FOV
 			camera.near = _orbit_near
 			_show_markers(true)
 		return false

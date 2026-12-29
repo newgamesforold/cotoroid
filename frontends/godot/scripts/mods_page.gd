@@ -1238,6 +1238,9 @@ func _finish_apply(state: String, p: Dictionary, result: Dictionary) -> void:
 		"done":
 			plan = result
 			_plan_state = "fresh"
+			# Which BC7 encoder the build chose (ADR-0004 section 39), for the log.
+			if result.get("encoder") != null:
+				print("mods: ", result["encoder"])
 			var notes: Array = p["notes"]
 			var line := "Applied."
 			if int(result.get("conflict_count", 0)) > 0:

@@ -306,6 +306,9 @@ impl Mods {
                 }
             }
             Doing::Applying => {
+                if let Some(encoder) = job.result.get("encoder").and_then(|name| name.as_str()) {
+                    log::info!("the pictures were converted with {encoder}");
+                }
                 let plan = (!job.result.is_null()).then(|| read::<Plan>(job.result));
                 if is_done {
                     let plan = plan.clone().unwrap_or_default();
