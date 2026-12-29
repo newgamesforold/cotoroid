@@ -127,12 +127,11 @@ func _run() -> void:
 func _table() -> void:
 	var k1 := GAME_ASSETS.for_game("k1")
 	var k2 := GAME_ASSETS.for_game("k2")
-	for key in ["title", "menu_music", "startup_movies", "logo_texture", "menu_model", "menu_scenes", "menu_hidden", "accent", "text", "shot_table"]:
+	for key in ["title", "menu_music", "startup_movies", "logo_texture", "menu_model", "menu_scenes", "menu_hidden", "accent", "text"]:
 		_check(k1.has(key) and k2.has(key), "both games have %s" % key)
 	_say("table_differs", k1["logo_texture"] != k2["logo_texture"] and k1["menu_music"] != k2["menu_music"])
 	_say("k2_logo", k2["logo_texture"])
 	_say("k2_movies", ",".join(PackedStringArray(k2["startup_movies"])))
-	_say("k2_shots", "none" if k2["shot_table"] == "" else k2["shot_table"])
 	_say("unknown_is_k1", GAME_ASSETS.for_game("") == k1 and GAME_ASSETS.for_game("k3") == k1)
 
 

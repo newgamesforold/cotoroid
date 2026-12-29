@@ -43,6 +43,8 @@ Fixes and better gamepad support. Saves from 0.9.0 load without conversion.
 
 The Siloxide frontend named here is not part of the packages: the released game uses the Godot frontend.
 
+- For contributors: in the Siloxide frontend, the Mods screen has a Back button; only Esc closed it. Applying mods leads back to the main menu, which says how it went. It stays on the screen while "Play with mods" is off, and says so, since the mods would not be used.
+- For contributors: the main menu always has the game's own menu scene behind it. The area of the latest save, which the Siloxide frontend showed there and the Godot frontend kept switched off, is gone from both, with its setting "Evolving menu backdrop", its table of views and the scenes for choosing and checking them.
 - For contributors: in the Siloxide frontend, the right button of a gamepad no longer pauses a race; Start does. The banner of a stopped clock names View, and the hints of character creation, of conversations and for skipping a scene name the buttons when you use a gamepad, Y opens "Customise" on the page with the classes, and the first entry of a page and the first answer of a conversation are marked at once.
 - KotOR II, for contributors: in the Siloxide frontend, the page for the parts of a swoop bike shows "Stock part" or a number where the game has no name for a part. It showed internal names and "Bad StrRef".
 - For contributors: in the Siloxide frontend, a shut door that has lamps or a pane on it can be clicked everywhere. Close to one, with your back to a wall, the click could go through it.

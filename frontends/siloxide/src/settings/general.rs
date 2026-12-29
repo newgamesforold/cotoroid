@@ -122,11 +122,6 @@ fn minigames(list: SettingsList) -> SettingsList {
 fn shown(list: SettingsList) -> SettingsList {
     list.section("display", "On the screen")
         .add(
-            Setting::switch("display.evolving_menu", "Evolving menu backdrop", true).help(
-                "On: the main menu shows the area of your latest save behind it. Off: the original's menu scene.",
-            ),
-        )
-        .add(
             Setting::switch(
                 "display.status_looks",
                 "Show status effects on characters",

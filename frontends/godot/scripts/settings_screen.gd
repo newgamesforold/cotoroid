@@ -115,7 +115,7 @@ static func fill(body: VBoxContainer, table: Array, value_of: Callable, on_chang
 	var first: Control = null
 	for row in table:
 		var key: String = row[0]
-		if GRAPHICS.is_graphics_key(key) or AUDIO.is_audio_key(key) or SETTINGS.is_combat_key(key) or SETTINGS.is_content_key(key) or SETTINGS.is_controls_key(key) or SETTINGS.is_hidden_key(key):
+		if GRAPHICS.is_graphics_key(key) or AUDIO.is_audio_key(key) or SETTINGS.is_combat_key(key) or SETTINGS.is_content_key(key) or SETTINGS.is_controls_key(key):
 			continue
 		var control: Control = null
 		match String(row[2]):
