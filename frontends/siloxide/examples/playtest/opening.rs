@@ -32,7 +32,7 @@ use crate::pages;
 use crate::plan;
 use crate::player::{NotRun, Player, Result, Style};
 use crate::setup;
-use crate::steps::{count_of, there};
+use crate::steps::{count_of, orders, there};
 use crate::walk::{go, has_menu, is_held_up};
 
 pub const STEPS: [&str; 3] = ["bot", "character", "way"];
@@ -453,6 +453,10 @@ fn way(player: &mut Player, brain: &mut Brain) -> Result {
                 if count <= 3 {
                     player.look(&format!("wrong-{}", name.replace(' ', "-")))?;
                 }
+                // A new order would have ended what the leader does, such as hitting a door that never breaks. Walking does it too.
+                if is_far && player.shown() == Shown::World && !orders(player.play()?).is_empty() {
+                    player.step_aside(count % 2 == 0)?;
+                }
                 // The core would say that it cannot be reached. Then the bot thinks of something else. But whoever only missed it tries twice.
                 let tick = player.play()?.stepper.tick();
                 let news = match command {
@@ -638,6 +642,10 @@ fn obey(player: &mut Player, command: &CoreCommand) -> Result {
             player.until("the box is shown", 3.0, |player| {
                 Ok(player.shown() == Shown::Container)
             })?;
+            if player.play()?.stepper.inventory(id).is_empty() {
+                // Someone who thinks afresh looks into it once more.
+                return Ok(());
+            }
             match player.style {
                 Style::MouseLook => player.key("loot_take_all")?,
                 Style::Gamepad => player.tap(PadButton::West)?,
@@ -785,7 +793,18 @@ fn attack(player: &mut Player, id: EntityId, deed: Deed) -> Result {
         // One does not point at oneself.
         player.play()?.stepper.index_of(id)
     } else {
-        reach(player, id, 12)?
+        match reach(player, id, 12) {
+            Ok(index) => index,
+            Err(why) => {
+                let stepper = &player.play()?.stepper;
+                let index = stepper.index_of(id);
+                return Err(if index.is_some_and(|index| stepper.entity_alive(index)) {
+                    why
+                } else {
+                    NotRun::because("a companion was faster")
+                });
+            }
+        }
     };
     let Some(index) = index else {
         return Ok(());
