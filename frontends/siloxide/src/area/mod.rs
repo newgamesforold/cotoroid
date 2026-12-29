@@ -760,6 +760,8 @@ impl Area {
             pick.max_distance = met.hit.distance;
         }
         let shut = tree.cast_ray(self.stage, &pick.ray, pick.max_distance, DOOR | SWINGING);
+        // A shut door may have lamps or a pane before what is solid of it. That does not make a field of it.
+        let solid = shut.as_ref().and_then(|met| self.owner(tree, met.node));
         let shut = shut.map_or(f32::INFINITY, |met| met.hit.distance);
         let followers = |id: EntityId| stepper.control().party.contains(&id);
         // A force field lets the camera through. So it is meant only if the leader looks through it too, at what is behind it.
@@ -796,7 +798,7 @@ impl Area {
             if !is_pickable(stepper, index) || (found.distance > shut && !is_door) {
                 continue;
             }
-            if is_door && found.distance < shut - 0.05 {
+            if is_door && solid != Some(index) && found.distance < shut - 0.05 {
                 fields.push(index);
                 continue;
             }

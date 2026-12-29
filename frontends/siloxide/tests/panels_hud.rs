@@ -3,7 +3,7 @@
 
 use crate::common::{self, Loads};
 use crate::interact_common;
-use crate::look_support::edit;
+use crate::look_support::{add_node, edit};
 use crate::scripts_common::{E, TestModule, call, d, s};
 use crate::transition_common;
 use crate::use_common;
@@ -506,10 +506,25 @@ fn field_behind() -> Result<(common::Content, Robot, [usize; 2]), BoxError> {
     field_at([3.0, 0.3], 0.0)
 }
 
+fn glow(document: &mut serde_json::Value) {
+    for material in document["materials"].as_array_mut().into_iter().flatten() {
+        material["extras"]["kotor"]["blending"] = "additive".into();
+    }
+}
+
 /// The leader stands at 3.6 and 1 m, an enemy at 7 and 1 m, and a force field here, turned so far.
 fn field_at(
+    place: [f32; 2],
+    bearing: f32,
+) -> Result<(common::Content, Robot, [usize; 2]), BoxError> {
+    door_at(place, bearing, glow)
+}
+
+/// The same with a door that looks as `change` makes it.
+fn door_at(
     [x, y]: [f32; 2],
     bearing: f32,
+    change: impl FnOnce(&mut serde_json::Value),
 ) -> Result<(common::Content, Robot, [usize; 2]), BoxError> {
     let mut module = use_common::module();
     module.set("syn_c.utc", "MaxHitPoints", Value::Short(400));
@@ -528,11 +543,7 @@ fn field_at(
     interact_common::move_object(&mut module, "Placeable List", 0, 9.0, 5.0);
     let mut content = common::Content::furnished(module.files(), Some("beta:2"), &[])?;
     content.size = Vec2::new(640.0, 360.0);
-    edit(&content, "syn_md", |document| {
-        for material in document["materials"].as_array_mut().into_iter().flatten() {
-            material["extras"]["kotor"]["blending"] = "additive".into();
-        }
-    })?;
+    edit(&content, "syn_md", change)?;
     let mut robot = content.robot()?;
     robot.game().delta = 0.05;
     robot.patience = std::time::Duration::from_secs(20);
@@ -622,6 +633,55 @@ fn a_force_field_before_the_leader_can_be_clicked() -> Checked {
     robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
     sees_ways(&mut robot)?;
     look(&mut robot, "field before")?;
+    Ok(())
+}
+
+/// A shut door that has a pane before it, and the camera and the leader have that between them.
+#[test]
+fn a_door_with_a_pane_is_no_force_field() -> Checked {
+    let (content, mut robot, [_, door]) = door_at([5.0, 1.0], 0.0, |document| {
+        let mut own = document["meshes"][0].clone();
+        let mut glass = document["materials"][0].clone();
+        glass["extras"]["kotor"]["blending"] = "additive".into();
+        let materials = document["materials"].as_array_mut().expect("materials");
+        materials.push(glass);
+        let last = materials.len() - 1;
+        for part in own["primitives"].as_array_mut().into_iter().flatten() {
+            part["material"] = last.into();
+        }
+        let meshes = document["meshes"].as_array_mut().expect("meshes");
+        meshes.push(own);
+        let mesh = meshes.len() - 1;
+        let pane =
+            serde_json::json!({ "name": "pane", "mesh": mesh, "translation": [-2.0, 0.0, 0.0] });
+        add_node(document, pane);
+    })?;
+    look_at(&mut robot, &content, door, 1.0)?;
+    aim::allow(robot.tree(), false);
+    robot.wait(0.3)?;
+    look(&mut robot, "door with a pane")?;
+    let camera = robot.tree().resource::<View>().ok_or("no view")?.camera;
+    let eye = camera.transform.translation;
+    assert!(eye.x < 2.9, "the camera at {eye} is not behind the pane");
+    let play = play(&mut robot)?;
+    let (at, door) = (play.position(door), play.stepper.entity_id(door));
+    // Everywhere on it, but for where the leader stands before it.
+    let mut missed = Vec::new();
+    for (across, up) in (0..36).map(|i| (i % 6, i / 6)) {
+        let place = at + Vec3::new(-0.1, 0.5 + 0.3 * up as f32, 0.12 * across as f32 - 0.7);
+        let pixel = camera
+            .project(place, content.size)
+            .ok_or("it is not seen")?;
+        robot.hover_at(pixel)?.wait(0.05)?;
+        let hovered = robot
+            .tree()
+            .resource::<View>()
+            .and_then(|view| view.hovered);
+        if hovered != door {
+            missed.push((across, up));
+        }
+    }
+    assert!(missed.is_empty(), "it is not chosen at {missed:?}");
     Ok(())
 }
 
