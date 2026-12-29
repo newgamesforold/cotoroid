@@ -1144,13 +1144,13 @@ func _ask_clear_reviews() -> void:
 
 
 ## Clears every verdict and note. The old file is first copied to `review-<UTC time>.json` beside it,
-## so a clear can be undone by hand. Returns the backup's path ("" when there was no file).
+## so a clear can be undone by hand. It is named after the file, which each smoke run has of its own. Returns the backup's path ("" when there was no file).
 func _clear_reviews() -> String:
 	var backup := ""
 	var abs_path := ProjectSettings.globalize_path(_review_path)
 	if FileAccess.file_exists(_review_path):
 		var stamp := Time.get_datetime_string_from_system(true).replace(":", "").replace("-", "")
-		backup = abs_path.get_base_dir().path_join("review-%s.json" % stamp)
+		backup = abs_path.get_base_dir().path_join("%s-%s.json" % [abs_path.get_file().get_basename(), stamp])
 		if DirAccess.copy_absolute(abs_path, backup) != OK:
 			printerr("effects_board: could not back up %s; nothing cleared" % _review_path)
 			_verdict_label.text = "Could not back up the feedback; nothing cleared"
