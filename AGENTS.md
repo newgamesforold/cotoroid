@@ -55,7 +55,7 @@ apps/cotoroid-cli   → doctor, simulate, inspect, saves scan, leak check
 - **Core contract:** `step(commands) -> (events, snapshot)` at a fixed tick. The frontend interpolates and renders; it never decides outcomes.
 - **Timing authority is in the core.** Animation lengths and events (from MDL) and voice-over durations (from WAV headers) are parsed headlessly in Rust. Combat-round and dialogue timing must never depend on Godot playback.
 - **Pathfinding, walkmesh collision and line of sight are core-side.**
-- **Assets** are converted by Rust into glTF + images in the configured cache folder (`cache_root`, outside the repository). Frontends load from the cache, never from `res://`, and nothing converted is committed.
+- **Assets** are converted by Rust into glTF + images in the configured cache folder (`cache_root`, outside the repository). The Godot frontend loads from the cache, never from `res://`. The Siloxide one has them converted in memory and keeps only encodes of large textures (ADR-0072). Nothing converted is committed.
 
 ## Quality gates
 

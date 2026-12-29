@@ -59,9 +59,10 @@ fn a_new_player_is_led_to_the_title() -> Checked {
     let system = robot.game().system();
     let is_page = |request: &Request| matches!(request, Request::OpenAddress(_));
     assert!(system.requests().iter().any(is_page));
-    robot.click("Continue without it")?.expect("Build now")?;
-    picture(&mut robot, "setup_space.png")?;
-    robot.click("Build now")?.expect("Graphics card")?;
+    // The game is prepared meanwhile.
+    robot
+        .click("Continue without it")?
+        .expect("Graphics card")?;
     picture(&mut robot, "setup_graphics.png")?;
     robot
         .click("Medium")?

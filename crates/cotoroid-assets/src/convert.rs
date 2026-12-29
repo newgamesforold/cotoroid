@@ -42,8 +42,8 @@ use crate::cache::{
 };
 use crate::dds::StoredFormat;
 use crate::model::{
-    ModelOptions, SupermodelLevel, convert_model, dress_unnamed_meshes, surface_bump_name,
-    surface_texture_names, waits_for_texture,
+    ModelOptions, ModelOutput, SupermodelLevel, convert_model, dress_unnamed_meshes,
+    surface_bump_name, surface_texture_names, waits_for_texture,
 };
 use crate::model_store::{ModelKeyInputs, ModelLookup, ModelStore};
 use crate::sha256_hex;
@@ -792,6 +792,28 @@ pub(crate) fn model_options(
     }
     fill_texture_options(manager, memo, mdl, &mut options);
     Ok(options)
+}
+
+/// The body or head `mdl` with the clips of a staged scene that were made for
+/// it. `None` when it is a head on its own that the clips do not move. A full
+/// body that carries its head (a hologram figure) always has a variant: its
+/// clip places it (ADR-0033 amendment 3).
+pub(crate) fn convert_stunt(
+    manager: &ResourceManager,
+    memo: &TraitsMemo,
+    body: &str,
+    mdl: &mut Mdl,
+    supermodels: &[Vec<u8>],
+    stunt_animations: Vec<cotoroid_formats::mdl::Animation>,
+) -> Result<Option<ModelOutput>, AssetError> {
+    let is_head = crate::model::is_head_only_model(mdl);
+    if is_head && !crate::model::head_needs_stunt_variant(mdl, &stunt_animations) {
+        return Ok(None);
+    }
+    let mut options = model_options(manager, memo, body, mdl, supermodels)?;
+    options.texture_uri_prefix = "../../textures/".to_owned();
+    options.stunt_animations = stunt_animations;
+    convert_model(mdl, &options).map(Some)
 }
 
 fn model_task(
@@ -1611,30 +1633,18 @@ impl<'a> Converter<'a> {
 
         let (_, stunt_anims) = Mdl::parse_animations(&stunt_mdl_bytes.bytes)?;
 
-        // A head on its own may skip the variant; a full body that carries its
-        // head (a hologram figure) never does: its clip places it (ADR-0033
-        // amendment 3).
-        let is_head = crate::model::is_head_only_model(&body_mdl);
-        if is_head && !crate::model::head_needs_stunt_variant(&body_mdl, &stunt_anims) {
-            return Ok(Outcome::Missing);
-        }
-
-        let mut options = ModelOptions {
-            texture_uri_prefix: "../../textures/".to_owned(),
-            stunt_animations: stunt_anims,
-            ..Default::default()
-        };
-        for bytes in &supermodel_mdl_bytes {
-            let (header, animations) = Mdl::parse_animations(bytes)?;
-            options.supermodel_chain.push(SupermodelLevel {
-                animation_scale: header.animation_scale,
-                animations,
-            });
-        }
         let memo: TraitsMemo = Mutex::new(BTreeMap::new());
-        fill_texture_options(self.manager, &memo, &body_mdl, &mut options);
-
-        let out = convert_model(&body_mdl, &options)?;
+        let Some(out) = convert_stunt(
+            self.manager,
+            &memo,
+            body,
+            &mut body_mdl,
+            &supermodel_mdl_bytes,
+            stunt_anims,
+        )?
+        else {
+            return Ok(Outcome::Missing);
+        };
         let file = CacheLayout::stunt_rel(body, stunt);
         let abs_path = self.layout.abs(&file);
         write_file(&abs_path, &out.glb)?;

@@ -7,15 +7,17 @@
 //! another size than the one it was made for (`stunt_reach.gd`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cotoroid_assets::convert::StuntVariants;
+use cotoroid_frontend::game_files::stunt_file;
 use cotoroid_frontend::stunt_pairs::world_stunt_pairs;
 use cotoroid_protocol::{EntityId, StagedActorView};
 use serde_json::Value;
 use siloxide::asset::{
-    Clip, Job, Loader, LoopMode, Meeting, Moment, Reach, Skeleton, StandIn, Transform,
+    Clip, GltfError, Job, Loader, LoopMode, Meeting, Moment, Reach, Skeleton, StandIn, Transform,
 };
 use siloxide::prelude::*;
 use siloxide::world::{Meeting3d, Rig};
@@ -61,7 +63,11 @@ struct Script {
 impl Script {
     fn read(path: &Path) -> Option<Self> {
         let mut model = files::model(path)
-            .inspect_err(|error| log::warn!("could not read {}: {error}", path.display()))
+            .inspect_err(|error| match error {
+                // A head that the scene does not move has no clips of its own.
+                GltfError::Read { error, .. } if error.kind() == ErrorKind::NotFound => {}
+                _ => log::warn!("could not read {}: {error}", path.display()),
+            })
             .ok()?;
         for clip in &mut model.clips {
             let moments = moments(clip);
@@ -154,6 +160,9 @@ fn file(
     body: &str,
     scene: &str,
 ) -> Option<PathBuf> {
+    if let Some(path) = stunt_file(&play.cache_dir, body, scene) {
+        return Some(path);
+    }
     if let Some(path) = play.models.get(&format!("stunt:{body}:{scene}")) {
         return path.is_file().then(|| path.clone());
     }

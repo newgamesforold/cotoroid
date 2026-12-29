@@ -6,6 +6,12 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: building the game data takes less time. Characters are converted about seven times as fast ([ADR-0004](docs/adr/0004-asset-cache-format.md) section 46).
+
+### For contributors
+
+- For contributors: the Siloxide frontend no longer needs the asset cache. It makes models and textures from the game's own files while an area loads, so the setup has no long step any more and a changed install needs no rebuild. Applying mods only encodes their large textures. `--asset-cache` reads a cache as before, to compare ([ADR-0072](docs/adr/0072-live-assets.md)).
+
 ## 0.9.1
 
 Fixes and better gamepad support. Saves from 0.9.0 load without conversion.

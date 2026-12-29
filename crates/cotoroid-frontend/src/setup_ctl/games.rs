@@ -378,7 +378,7 @@ impl SetupCtl {
             .ok_or_else(|| "no KotOR II install has been chosen yet".to_owned())?;
         let layout = self.layout()?;
         let check = check_k2(&s.root)?;
-        let estimate = estimate_cache_bytes(&check);
+        let estimate = estimate_bytes(&check);
         let free = free_space(&layout.cache_root);
         Ok(json!({
             "cache_root": layout.cache_root.to_string_lossy(),

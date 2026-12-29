@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use cotoroid_assets::dds::Dds;
 use cotoroid_core::synthetic::SYNTHETIC_MODULE;
 use cotoroid_formats::bif::{Bif, BifResource};
 use cotoroid_formats::key::{KeyBifEntry, KeyEntry, KeyFile};
@@ -19,7 +20,23 @@ use siloxide::testing::Robot;
 
 use super::{Content, NO_CLASSES, NO_FILMS, NO_MUSIC, config};
 
-/// A game with one module, whose assets are converted, and where its saves go.
+/// A picture as the games have it.
+fn tga(dds: &[u8]) -> Result<Vec<u8>, BoxError> {
+    let picture = Dds::read(dds)?;
+    let mut pixels = picture.decode_rgba8(0, 0).ok_or("it has no pixels")?;
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    let mut file = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    file.extend(u16::try_from(picture.width)?.to_le_bytes());
+    file.extend(u16::try_from(picture.height)?.to_le_bytes());
+    // Four bytes for each pixel, the first of which is at the top left.
+    file.extend([32, 0x28]);
+    file.extend(pixels);
+    Ok(file)
+}
+
+/// A game with one module, and where its saves go.
 pub struct Install {
     content: Content,
 }
@@ -52,7 +69,10 @@ impl Install {
         for folder in ["data", "modules", "Override", "streamwaves", "streamsounds"] {
             fs::create_dir_all(game.join(folder))?;
         }
-        // Tables, pictures, names, clothes and what scripts can call are for every module, and the rest is in the only one.
+        // The rest is in the only module.
+        let for_every_module = [
+            "2da", "nss", "ltr", "uti", "tga", "tpc", "txi", "mdl", "mdx",
+        ];
         let (mut module, mut all) = (Rim::default(), Vec::new());
         let mut files: Vec<_> = fs::read_dir(root.join("content"))?
             .map(|file| file.map(|file| file.path()))
@@ -69,11 +89,18 @@ impl Install {
                 .ok_or_else(|| format!("no kind of file: {kind}"))?
                 .id();
             let bytes = fs::read(&file)?;
-            if ["2da", "nss", "ltr", "uti", "tga"].contains(&kind.as_str()) {
+            if for_every_module.contains(&kind.as_str()) {
                 all.push((ResRef16::new(&name)?, kind_id, bytes));
             } else {
                 module.push(ResRef16::new(&name)?, kind_id, bytes);
             }
+        }
+        // The rest of the content has its pictures only as an asset cache would.
+        for file in fs::read_dir(root.join("cache/textures"))? {
+            let file = file?.path();
+            let name = file.file_stem().and_then(|name| name.to_str());
+            let name = ResRef16::new(name.unwrap_or_default())?;
+            all.push((name, ResourceType::Tga.id(), tga(&fs::read(&file)?)?));
         }
         let file = format!("modules/{SYNTHETIC_MODULE}.rim");
         fs::write(game.join(file), module.to_bytes()?)?;
@@ -111,12 +138,6 @@ impl Install {
             talk.push(TlkRecord::with_text(text)?);
         }
         fs::write(game.join("dialog.tlk"), talk.to_bytes()?)?;
-
-        // The converted models and pictures, where a build would have put them.
-        let assets = root.join("caches/k1-vanilla/assets");
-        fs::create_dir_all(&assets)?;
-        fs::rename(root.join("cache"), assets.join("made"))?;
-        fs::write(assets.join("LATEST"), "made\n")?;
 
         let folder = |name: &str| serde_json::json!(root.join(name));
         let paths = [

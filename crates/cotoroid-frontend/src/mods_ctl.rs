@@ -35,6 +35,7 @@ use cotoroid_resources::{ProfileId, ResourceManager, StackOptions, process_env};
 use cotoroid_setup::layout::ShippedLayout;
 use serde_json::{Value, json};
 
+use crate::game_files;
 use crate::session::resolve_config;
 
 /// The paths a manager needs, from the resolved configuration.
@@ -633,16 +634,15 @@ fn run_apply(
     if build_assets {
         ctx.step("Preparing the asset build");
         ctx.assets_stage();
-        match build_modded_assets(ctx, config_file, search_from) {
-            Ok((note, cache_root, built, report)) => {
-                notes.push(note);
+        let built = if game_files::are_live() {
+            prepare_modded_assets(ctx, config_file, search_from)
+        } else {
+            build_modded_assets(ctx, config_file, search_from)
+        };
+        match built {
+            Ok((own, report)) => {
+                notes.extend(own);
                 encoder = report;
-                notes.extend(release_superseded(
-                    &cache_root,
-                    &[ProfileId::modded_of(p.game)],
-                    &built,
-                    &ctx.progress,
-                ));
             }
             Err(AssetError::Cancelled) => {
                 restore_applied(&p.mods_cache, previous.as_deref());
@@ -671,14 +671,31 @@ fn run_apply(
     ctx.finish_done(result, notes);
 }
 
-/// The converter build of the modded profile. Returns the note for the player,
-/// the cache root, the fingerprint built and, when any texture was encoded, the
-/// line on which BC7 encoder the build chose (ADR-0004 section 39).
+/// What a frontend without an asset cache needs of the modded profile
+/// (ADR-0072), in the shape of [`build_modded_assets`].
+fn prepare_modded_assets(
+    ctx: &JobCtx,
+    config_file: Option<&Path>,
+    search_from: &Path,
+) -> Result<(Vec<String>, Option<String>), AssetError> {
+    // A fresh configuration, so the profile reads the APPLIED just written.
+    let cfg =
+        resolve_config(config_file, search_from, "").map_err(|e| AssetError::Resource(e.0))?;
+    ctx.step("Preparing the large textures of the mods");
+    let id = ProfileId::modded_of(cfg.game);
+    let (note, encoder) = game_files::prepare(&cfg, id, &ctx.progress)?;
+    Ok((vec![format!("Assets: {note}")], encoder))
+}
+
+/// The converter build of the modded profile, and the removal of what it
+/// replaces. Returns the notes for the player and, when any texture was
+/// encoded, the line on which BC7 encoder the build chose (ADR-0004 section
+/// 39).
 fn build_modded_assets(
     ctx: &JobCtx,
     config_file: Option<&Path>,
     search_from: &Path,
-) -> Result<(String, PathBuf, String, Option<String>), AssetError> {
+) -> Result<(Vec<String>, Option<String>), AssetError> {
     // A fresh configuration, so the profile reads the APPLIED just written.
     let cfg =
         resolve_config(config_file, search_from, "").map_err(|e| AssetError::Resource(e.0))?;
@@ -719,7 +736,14 @@ fn build_modded_assets(
         failed
     );
     let encoder = converter.bc7_report();
-    Ok((note, cfg.cache_root.clone(), built, encoder))
+    let mut notes = vec![note];
+    notes.extend(release_superseded(
+        &cfg.cache_root,
+        &[ProfileId::modded_of(cfg.game)],
+        &built,
+        &ctx.progress,
+    ));
+    Ok((notes, encoder))
 }
 
 /// The second line of a job's progress while [`release_superseded`] runs.
@@ -835,13 +859,15 @@ fn applied_value(p: &Paths) -> Value {
     json!({
         "applied": applied,
         "cache_built": cache_built,
-        "ready": applied.is_some() && cache_built,
+        // Without an asset cache it can always be played: what is not prepared is made then.
+        "ready": applied.is_some() && (cache_built || game_files::are_live()),
         // The active game's modded profile (`k1-modded`, `k2-modded`): what the title opens when "Play with mods" is on.
         "profile": ProfileId::modded_of(p.game).as_str(),
     })
 }
 
-/// Whether the asset cache of the applied set has an index.
+/// Whether the asset cache of the applied set has an index. Of live assets,
+/// whether they are prepared.
 pub fn modded_cache_built(
     cache_root: &Path,
     mods_cache: &Path,
@@ -856,6 +882,9 @@ pub fn modded_cache_built(
         k1cp_hotfix: None,
         mod_set: Some(cotoroid_resources::ModSet::applied(mods_cache, base)),
     };
+    if game_files::are_live() {
+        return game_files::is_mod_set_prepared(cache_root, &profile);
+    }
     let quality = StackOptions::default().texture_quality;
     cotoroid_assets::cache::mod_set_cache_dir(cache_root, &profile, quality)
         .ok()

@@ -76,6 +76,7 @@ fn prepare(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<(), B
 
 /// Start the program: at its title, or in a game if the options name one.
 pub fn launch(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<(), BoxError> {
+    options.choose_files();
     let begins_at_once = options.begins_at_once();
     let save = options.load.clone();
     let own = options.clone();

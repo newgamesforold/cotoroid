@@ -218,6 +218,9 @@ pub enum Bc7Large {
 }
 
 impl Bc7Large {
+    /// Every preset, the better one first.
+    pub const ALL: [Self; 2] = [Self::Fast, Self::UltraFast];
+
     /// The preset's name.
     #[must_use]
     pub fn name(self) -> &'static str {
