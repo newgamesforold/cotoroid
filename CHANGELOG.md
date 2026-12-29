@@ -6,6 +6,8 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: the trail of a moving lightsaber no longer sticks out of the tip of the blade like a second, pale point. It was as long as the blade with its glow.
+
 ## 0.9.1
 
 Fixes and better gamepad support. Saves from 0.9.0 load without conversion.
