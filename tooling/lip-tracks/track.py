@@ -29,9 +29,11 @@ VOWELS = {"IY", "IH", "EH", "AE", "AH", "AA", "AO", "UW", "UH", "ER"}
 LIPS = {5, 7, 8, 11}
 # Shape 0 shows the teeth on some heads; 11 is the shape with the lips shut.
 CLOSED = 11
-LEAD = 0.075  # a key comes this long before its sound, as in the games' own tracks
+# A key comes this long before its sound. With it the mouth is most shut about 130 ms before the lips of
+# the speaker are, as in the games' own tracks (timing.py).
+LEAD = 0.115
 PAUSE = 0.25  # the mouth shuts in a silence of at least this
-CLOSE, OPEN = 0.08, 0.10  # shut this long after the voice stops, until this long before it goes on
+CLOSE, OPEN = 0.04, 0.14  # shut this long after the voice stops, until this long before it goes on
 APART = 0.05
 
 Key = tuple[float, int]
@@ -113,15 +115,17 @@ def _finish(keys: list[Key], sounds: list[tuple[str, float, float]], length: flo
     begin, end = spoken[0][1], spoken[-1][2]
     for sound, start, stop in sounds:
         if sound == "sil" and stop - start >= PAUSE and begin < start and stop < end:
-            keys = [key for key in keys if not start + 0.03 < key[0] < stop - OPEN]
+            keys = [key for key in keys if not start - 0.01 < key[0] < stop - OPEN]
             keys += [(start + CLOSE, CLOSED), (stop - OPEN, CLOSED)]
-    if begin > 0.2:
-        keys.append((begin - 0.16, CLOSED))
-    keys.append((end + 0.10, CLOSED))
-    # What should be up before the line starts is up at its start.
-    early = [shape for time, shape in sorted(keys) if time < 0.01]
+    if begin > 0.24:
+        keys.append((begin - 0.20, CLOSED))
+    keys.append((end + 0.06, CLOSED))
+    # What should be up before the line starts is up at its start, and the next shape waits a moment for it.
+    early = [shape for time, shape in sorted(keys) if time <= 0]
     track: list[Key] = [(0.0, early[-1] if early else CLOSED)]
     for time, shape in sorted(keys):
+        if early and 0 < time < APART:
+            time = APART
         if track[-1][0] + 0.01 <= time <= length - 0.01:
             track.append((round(time, 3), shape))
     return [*track, (length, CLOSED)]

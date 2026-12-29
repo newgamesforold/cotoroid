@@ -2,7 +2,11 @@
 // Throwaway demo of ADR-0071: one speaker three times with one voice and one track, but three sets of mouth poses.
 // lipdemo <k1|k2> <work folder> [config]
 // The work folder holds what the tools made from the game: <k1|k2>/tracks.tsv and poses.tsv.
+// `lipdemo blind <work folder> [config]` asks which of two mouths looks better, with both speakers: `blind.rs`.
 // LIPCHART=1 shows the sixteen shapes one after another; LIPDEMO_TRACE=1 writes the timing to trace.tsv.
+mod blind;
+
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -10,8 +14,10 @@ use cotoroid_formats::lip::{AdmittedLip, Lip};
 use cotoroid_frontend::session::{ProfileSession, open_profile_only};
 use cotoroid_siloxide::area::actors::bone;
 use cotoroid_siloxide::area::models::{AreaModel, Asked, Models};
+use cotoroid_frontend::lip_style::LipStyle;
+use cotoroid_siloxide::people::lips;
 use cotoroid_siloxide::{fx, ui};
-use siloxide::asset::{AnimationPlayer, Clip, LoopMode, Track, TrackValues, Transform};
+use siloxide::asset::{AnimationPlayer, Clip, LoopMode, TrackValues, Transform};
 use siloxide::audio::Voice;
 use siloxide::prelude::*;
 use siloxide::render::Light;
@@ -22,8 +28,8 @@ const SHAPES: usize = 16;
 
 struct Setup { profile: &'static str, module: &'static str, body: &'static str, head: &'static str, shift: f32, title: &'static str }
 
-const K1: Setup = Setup { profile: "k1-patched", module: "danm13", body: "p_carthbb", head: "p_carthh", shift: 0.05, title: "KotOR I: Carth" };
-const K2: Setup = Setup { profile: "k2-patched", module: "101per", body: "p_attonbb", head: "p_attonh", shift: 0.05, title: "KotOR II: Atton" };
+const K1: Setup = Setup { profile: "k1-patched", module: "tar_m02aa", body: "p_carthbb", head: "p_carthh", shift: 0.0, title: "KotOR I: Carth" };
+const K2: Setup = Setup { profile: "k2-patched", module: "101per", body: "p_attonbb", head: "p_attonh", shift: 0.0, title: "KotOR II: Atton" };
 
 struct Line { name: String, sound: Sound, lip: Arc<AdmittedLip>, calm: Arc<AdmittedLip>, silences: Vec<(f32, f32)> }
 
@@ -33,32 +39,6 @@ fn made_track(row: &str) -> Option<AdmittedLip> {
     let length = parts.next()?.parse().ok()?;
     let (times, shapes) = parts.next()?.split('|').filter_map(|key| { let (time, shape) = key.split_once(',')?; Some((time.parse::<f32>().ok()?, shape.parse::<u8>().ok()?)) }).unzip();
     Some(AdmittedLip { length, times, shapes })
-}
-
-const RATE: u32 = 48_000;
-/// A silence is at least this long, in seconds, and this much quieter than the loud parts of its line, in decibels.
-const SHORTEST: f32 = 0.25;
-const QUIET: f32 = -30.0;
-/// The silences between the words of a line, as this engine plays it.
-fn silences(sound: &Sound) -> Vec<(f32, f32)> {
-    let (audio, mut out) = Audio::offline(RATE);
-    let _voice = audio.play(sound);
-    let step = RATE as usize / 100;
-    let frames = out.render((sound.duration() * f64::from(RATE)) as usize);
-    let loud: Vec<f32> = frames.chunks(step).map(|run| (run.iter().map(|frame| frame[0] * frame[0]).sum::<f32>() / run.len() as f32).sqrt()).collect();
-    let mut sorted = loud.clone();
-    sorted.sort_by(f32::total_cmp);
-    let limit = sorted[sorted.len() * 95 / 100] * 10f32.powf(QUIET / 20.0);
-    let (mut found, mut since) = (Vec::new(), None);
-    let mut has_spoken = false;
-    for (at, level) in loud.iter().enumerate() {
-        let now = at as f32 / 100.0;
-        if *level > limit {
-            if let Some(since) = since.take() && has_spoken && now - since >= SHORTEST { found.push((since, now)); }
-            has_spoken = true;
-        } else if since.is_none() { since = Some(now); }
-    }
-    found
 }
 
 #[derive(Default)]
@@ -84,30 +64,6 @@ struct Demo {
     holders: [NodeId; 3],
     camera: NodeId,
     trace: Option<Vec<String>>,
-}
-
-/// The poses as the artists keyed them: sixteen, a thirtieth of a second apart, the first at 0.
-fn keyed(player: &mut AnimationPlayer, shape: usize) -> Option<String> {
-    let name = format!("keyed mouth {shape}");
-    if player.clip(&name).is_some() { return Some(name); }
-    let talk = player.clip("talk")?;
-    let time = (shape as f32 / 30.0).min(talk.duration);
-    let tracks: Vec<Track> = talk.tracks.iter().filter_map(|track| {
-        let mut place = Transform::default();
-        track.apply(time, None, &mut place);
-        let values = match &track.values {
-            TrackValues::Translation(_) => TrackValues::Translation(vec![place.translation]),
-            TrackValues::Rotation(_) => TrackValues::Rotation(vec![place.rotation]),
-            _ => return None,
-        };
-        let mut still = track.clone();
-        still.times = vec![0.0];
-        still.values = values;
-        Some(still)
-    }).collect();
-    if tracks.is_empty() { return None; }
-    player.insert(Arc::new(Clip { name: name.clone(), tracks, ..Clip::default() }));
-    Some(name)
 }
 
 /// Our own poses: game, shape, bone, what of it, and its value.
@@ -138,28 +94,10 @@ fn made(player: &mut AnimationPlayer, game: &str, shape: usize) -> Option<String
 #[derive(Clone, Copy, PartialEq)]
 enum Poses { Now, Keyed, Made }
 
-/// As in `people/lips.rs`.
-fn shape(player: &mut AnimationPlayer, shape: usize) -> Option<String> {
-    let name = format!("mouth {shape}");
-    if player.clip(&name).is_some() { return Some(name); }
-    let baked = player.clip(&format!("__cotoroid_lip_pose_{shape:02}"));
-    let mut tracks = baked.map_or(Vec::new(), |clip| clip.tracks.clone());
-    if let Some(talk) = player.clip("talk") {
-        let time = talk.duration * (shape + 1) as f32 / SHAPES as f32;
-        tracks.extend(talk.tracks.iter().filter_map(|track| {
-            let is_glow = matches!(&track.values, TrackValues::Property(name, _) if name == "illum");
-            let now = is_glow.then(|| track.amount(time, None))??;
-            Some(Track::property(&track.target, "illum", [(0.0, now)]))
-        }));
-    }
-    if tracks.is_empty() { return None; }
-    player.insert(Arc::new(Clip { name: name.clone(), tracks, ..Clip::default() }));
-    Some(name)
-}
-
 fn start(player: &mut AnimationPlayer, lip: &AdmittedLip, poses: Poses, game: &str) -> bool {
-    let shapes: Option<Vec<_>> = (0..SHAPES).map(|own| match poses { Poses::Now => shape(player, own), Poses::Keyed => keyed(player, own), Poses::Made => made(player, game, own).or_else(|| keyed(player, own)) }).collect();
-    let Some(shapes) = shapes else { return false };
+    let style = if poses == Poses::Now { LipStyle::Original } else { LipStyle::Enhanced };
+    let shapes: Option<Vec<_>> = (0..SHAPES).filter(|_| poses == Poses::Made).map(|own| made(player, game, own)).collect();
+    let Some(shapes) = shapes.filter(|own| own.len() == SHAPES) else { return lips::start(player, lip, style) };
     let row: Vec<_> = lip.times.iter().zip(&lip.shapes)
         .map(|(time, shape)| (*time, shapes[usize::from(*shape).min(SHAPES - 1)].as_str())).collect();
     player.layer(LAYER).set_release(None);
@@ -334,7 +272,7 @@ fn lines(session: &mut ProfileSession, setup: &Setup, tracks: &str) -> Vec<Line>
         let Ok(Some((provider, bytes))) = session.audio.resolve(&name) else { continue };
         let Ok(asset) = session.audio_cache.prepare(&name, &provider, &bytes) else { continue };
         let Ok(sound) = std::fs::read(asset.path).map_err(|_| ()).and_then(|bytes| Sound::from_bytes(bytes).map_err(|_| ())) else { continue };
-        let silences = silences(&sound);
+        let silences = lips::pauses_of(&sound);
         if silences.is_empty() { continue; }
         let Some(calm) = made_track(row) else { continue };
         found.push(Line { name, sound, lip: Arc::new(lip), calm: Arc::new(calm), silences });
@@ -343,21 +281,41 @@ fn lines(session: &mut ProfileSession, setup: &Setup, tracks: &str) -> Vec<Line>
     found
 }
 
-fn main() -> Result<(), BoxError> {
-    let arguments: Vec<String> = std::env::args().collect();
-    let is_second = arguments.get(1).is_none_or(|game| game != "k1");
-    let setup: &'static Setup = if is_second { &K2 } else { &K1 };
-    let work = PathBuf::from(arguments.get(2).ok_or("usage: lipdemo <k1|k2> <work folder> [config]")?);
+/// The lines of a speaker, and where the converted models of that game are.
+fn open(setup: &Setup, work: &Path, config: Option<&str>) -> Result<(Vec<Line>, BTreeMap<String, PathBuf>), BoxError> {
     let tracks = std::fs::read_to_string(work.join(&setup.profile[..2]).join("tracks.tsv"))?;
-    _ = POSES.set(std::fs::read_to_string(work.join("poses.tsv"))?);
     // The configuration named, else that of an installed copy, else the one found from here upward.
     let installed = std::env::var_os("LOCALAPPDATA").map(|folder| PathBuf::from(folder).join("Cotoroid/config/paths.toml"));
-    let file = arguments.get(3).map(PathBuf::from).or(installed.filter(|file| file.is_file()));
+    let file = config.map(PathBuf::from).or(installed.filter(|file| file.is_file()));
     let mut session = open_profile_only(file.as_deref(), Path::new("."), setup.profile)?;
     let lines = lines(&mut session, setup, &tracks);
     println!("{}: {} lines", setup.title, lines.len());
-    if lines.is_empty() { return Err("no lines".into()); }
-    let paths = session.models.clone();
+    if lines.is_empty() { return Err(format!("{}: no lines", setup.title).into()); }
+    Ok((lines, session.models.clone()))
+}
+
+fn blind_test(work: PathBuf, config: Option<&str>) -> Result<(), BoxError> {
+    let (mut speakers, mut paths) = (Vec::new(), BTreeMap::new());
+    for setup in [&K1, &K2] {
+        let (lines, mut models) = open(setup, &work, config)?;
+        // Only the speaker's own: the games share names of models that differ.
+        paths.extend([setup.body, setup.head].into_iter().filter_map(|name| models.remove_entry(name)));
+        speakers.push(blind::Speaker { setup, lines });
+    }
+    blind::run(speakers, paths, work)
+}
+
+fn main() -> Result<(), BoxError> {
+    let arguments: Vec<String> = std::env::args().collect();
+    let config = arguments.get(3).map(String::as_str);
+    if arguments.get(1).is_some_and(|first| first == "blind") {
+        return blind_test(PathBuf::from(arguments.get(2).ok_or("usage: lipdemo blind <work folder> [config]")?), config);
+    }
+    let is_second = arguments.get(1).is_none_or(|game| game != "k1");
+    let setup: &'static Setup = if is_second { &K2 } else { &K1 };
+    let work = PathBuf::from(arguments.get(2).ok_or("usage: lipdemo <k1|k2> <work folder> [config]")?);
+    _ = POSES.set(std::fs::read_to_string(work.join("poses.tsv")).unwrap_or_default());
+    let (lines, paths) = open(setup, &work, config)?;
     let config = Config { title: "Lip sync: the poses".to_owned(), size: Vec2::new(1280.0, 720.0), ..Config::default() };
     siloxide::run(config, move |tree, fonts| {
         ui::look(tree, fonts)?;
@@ -390,7 +348,7 @@ fn main() -> Result<(), BoxError> {
         tree.add(root, side("Our poses", label("made for each sound")).place(Place::TopRight, 32.0));
         tree.add(root, label(" ").name("silence").style("Title").place(Place::Bottom, 112.0));
         tree.add(root, panel().child(column().child(label("").name("line")).child(label("").name("shift")).child(label(
-            "Left / Right: mouth earlier / later    0: back to 50 ms earlier    T: track    Space: pause    R: again    N / B: next / previous line    Esc: close",
+            "Left / Right: mouth earlier / later    0: no offset    T: track    Space: pause    R: again    N / B: next / previous line    Esc: close",
         ))).place(Place::Bottom, 12.0));
         let trace = std::env::var_os("LIPDEMO_TRACE").map(|_| Vec::new());
         let demo = Demo { setup, lines, line: 0, voice: None, frames: 0, gap: 0.0, clock: 0.0, shift: setup.shift, paused: false, is_original: false, is_chart: std::env::var_os("LIPCHART").is_some(), people: Default::default(), ready: false, holders, camera, trace };

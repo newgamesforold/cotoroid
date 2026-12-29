@@ -3,7 +3,7 @@
 # ADR 0071: Lip tracks made from the voice and its words
 
 - **Title:** Lip tracks made on the player's machine from a line's voice and subtitle, as an alternative to the games' own LIP files
-- **Status:** Proposed (draft, 2026-12-28). Nothing of it is built in the game. A prototype is in `tooling/lip-tracks`; `tooling/lip-tracks/FINDINGS.md` has the measurements since the first draft and what is next.
+- **Status:** Proposed (draft, 2026-12-28). Decision 1 is built, with the poses and the clock, as the setting of ADR-0034 amendment 8, which is off; nothing else of this is. A prototype is in `tooling/lip-tracks`; `tooling/lip-tracks/FINDINGS.md` has the measurements since the first draft and what is next.
 - **Date:** 2026-12-28
 - **Protocol:** Unchanged.
 - **Save schema:** Unchanged if the choice is a host option; one field of `PlayerSettings` if it is saved.
@@ -57,7 +57,7 @@ In a silence of at least 0.25 s inside a line, the games' own track is overridde
 
 1. The subtitle becomes sounds: a list of names written for Cotoroid, then CMUdict, then rules for endings, compounds and spelling.
 2. An acoustic model aligns the sounds to the voice: three states for each of 39 sounds, one for silence, mixtures of Gaussians, 0.6 MB. It is not a neural network and needs no library.
-3. Rules turn the times into (time, shape) keys: 75 ms early, lips held shut through m, p and b, two shapes for a diphthong, the mouth shut in silences. Short sounds of the tongue alone and short weak vowels are left out (`make_calm_track`), which looked better than keying every sound. The result plays through the same path as a LIP.
+3. Rules turn the times into (time, shape) keys: 115 ms early, lips held shut through m, p and b, two shapes for a diphthong, the mouth shut in silences. Short sounds of the tongue alone and short weak vowels are left out (`make_calm_track`), which looked better than keying every sound. The result plays through the same path as a LIP.
 
 ### 3. Made ahead, not live
 
@@ -85,7 +85,7 @@ Speed: 40 lines, 242 s of speech, took 9.7 s one at a time in Python on one thre
 
 **How it looks.** In side by side trials the maintainer preferred these tracks to the games' own, and the version without the slightest sounds most. The games' tracks were shown 50 ms too early there, so the trial is to be repeated.
 
-**A known fault.** Our mouth shuts about 90 ms before the lips of the speaker do, the games' 130 to 135 ms: the 75 ms of rule 3 are about 40 ms too few.
+**Lead.** With the 115 ms of rule 3 our mouth shuts 130 ms before the lips of the speaker do, as the games' own does. It was 90 ms with the 75 ms of the first draft.
 
 ## Open questions
 

@@ -2,12 +2,12 @@
 
 # Lip sync: what was found, and what is next
 
-State on 2026-12-28. The design is in [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md) (a draft); this page has the measurements, what looked right to the maintainer, and how to go on. **Nothing here is built in the game**, and the maintainer does not want it built yet.
+State on 2026-12-28. The design is in [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md) (a draft); this page has the measurements, what looked right to the maintainer, and how to go on. **No generated track is built in the game.** What needs no track of ours is there as the setting "Lip sync: Enhanced", which is off (ADR-0034 amendment 8): the poses at `s / 15`, the clock of the voice, and the mouth shut in pauses.
 
 ## In short
 
 1. Tracks made from the voice and its words look better than the games' own. The version *in between* (`make_calm_track`) looked best of three. The games' tracks were shown 50 ms too early in that comparison (see Timing), so it should be repeated.
-2. Our tracks move the mouth about 40 ms later than the games' tracks do. That is a fault of ours, not yet corrected.
+2. Our tracks moved the mouth about 40 ms later than the games' tracks do. That is corrected: `LEAD` is 0.115 s, and the demo has no offset.
 3. Cotoroid probably reads the 16 mouth poses at the wrong places of the `talk` clip. Not proved: the original game was not compared.
 4. Sixteen poses of our own were made for two heads. In motion they looked about as good as today's, so there is no reason to use them.
 
@@ -39,6 +39,8 @@ For p and b the lips must be shut, and that can be heard: the voice falls silent
 | Ours | 90 ms |
 | Ours, moved 50 ms earlier as was liked best | about 140 ms |
 
+With `LEAD` at 0.115 s and the model trained again, on another PC: the games' tracks 130 ms in both games, ours 130 ms in both (217 closures of KotOR I, 176 of KotOR II).
+
 `timing.py` repeats this; a second sample of 397 closures gave 130 and 135 ms, and 95 and 85 ms for ours.
 
 - **Not the cause:** the decoder (the tools and the engine agree within 0.1 ms on 19 lines), the demo's clock (within 2 ms of the sound on average), the sound device (31 ms on that PC, counted by the engine), or where the poses are read (0 to 20 ms, and the other way). A Bluetooth headset or a television can add a delay that no program sees.
@@ -50,9 +52,9 @@ Every offset tried so far, and where it came from:
 |---|---|
 | 150 ms later | A fit of the mouth's opening to the loudness; looked worse |
 | 120 ms earlier | By eye, on the game's track, in the first demo. Does not fit the rest |
-| 75 ms (`LEAD` in `track.py`) | Median time from a key to the start of its sound in the games' tracks |
+| 75 ms (the first `LEAD` in `track.py`) | Median time from a key to the start of its sound in the games' tracks |
 | 50 ms earlier | By eye, on our track |
-| 40 ms more lead (not done) | The table above |
+| 115 ms (`LEAD` now, 40 ms more) | The table above |
 
 ## How busy the mouth is
 
@@ -69,8 +71,8 @@ The last looked much worse than `make_track` and was dropped. Of [JALI](https://
 
 ## Next
 
-1. **More lead.** Raise `LEAD` by about 0.04, or let the generator measure the lead from the closures and aim for the games' 130 ms. Take the 50 ms offset out of the demo for both tracks (`shift` in `demo/src/main.rs`).
-2. **Compare again**, with that corrected: the game's track with today's poses, the game's track with the poses at `s / 15`, and the track in between with the poses at `s / 15`.
+1. **The blind comparison** (`lipdemo blind`, see the README), not done yet. Two faces say a line and the viewer picks one, 48 times: 24 with Carth, 24 with Atton. It compares the game's track with today's poses, with the poses at `s / 15`, and with those and the mouth shut in pauses (the setting Enhanced), and the track in between with the poses at `s / 15`. All four are on the clock of the voice.
+2. **The default of the setting**, by its result.
 3. **A blind test of the lead.** The demo plays a line twice with two hidden leads and the viewer picks the better one, until one lead wins.
 4. **The check in the original game** under Poses.
 5. Then the open questions of ADR-0071, the first being whether the trained model may be committed.

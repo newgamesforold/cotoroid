@@ -16,7 +16,7 @@ A prototype for [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md). It find
 | `make_tracks.py` | Makes tracks for some voices; `--calm` for the version in between |
 | `timing.py` | Measures how long before the voice the mouth moves, from lip closures heard in the sound |
 | `mouth.py` | Measures the 16 mouth poses of a head, and makes 16 of our own |
-| `demo/` | One speaker three times, with one voice and three sets of poses, on the Siloxide engine |
+| `demo/` | One speaker three times, with one voice and three sets of poses, and a blind test of two at a time, on the Siloxide engine |
 | `test_lip_tracks.py` | Tests on synthetic data; needs no game |
 
 ## Running it
@@ -39,12 +39,20 @@ A head is a converted model of the asset cache: `<cache>/<profile>/assets/<LATES
 It needs `poses.tsv` in the work folder and a `tracks.tsv` for each game: Carth's voices for `k1` and Atton's for `k2`.
 
 ```
-uv run tooling/lip-tracks/make_tracks.py --game <KotOR I> ... --calm --voices nm13aacart --work <folder>/k1
+uv run tooling/lip-tracks/make_tracks.py --game <KotOR I> ... --calm --voices nm02aacart --work <folder>/k1
 uv run tooling/lip-tracks/make_tracks.py --game <KotOR II> ... --calm --voices 101101atton --work <folder>/k2
 cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- k1 <folder> [config]
 ```
 
-The faces show the poses as Cotoroid reads them now, the poses where the artists keyed them, and our own. T switches between our track and the game's, Left and Right move the mouth earlier and later; the other keys are on the screen. It starts with the mouth 50 ms earlier, on both tracks. `LIPCHART=1` shows the sixteen shapes one after another.
+The faces show the poses as Cotoroid reads them now, the poses where the artists keyed them, and our own. T switches between our track and the game's, Left and Right move the mouth earlier and later; the other keys are on the screen. It starts with no offset. `LIPCHART=1` shows the sixteen shapes one after another.
+
+### The blind test
+
+```
+cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- blind <folder> [config]
+```
+
+It needs the `tracks.tsv` of both games. Carth and Atton take turns, twelve lines each. Two faces say a line together, again and again until the viewer picks the left one (1), the right one (2) or neither (3); an answer counts once the line was heard to its end. The 48 questions ask each pair of four ways four times of each man, in an order and on sides that chance decides. The answers are added to `blind.tsv` in the work folder (speaker, line, left, right, picked) as they are given, so stopping early loses none, and the totals are shown at the end.
 
 The first starts after a change of the engine or the converter may show no faces for some seconds.
 
