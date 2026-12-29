@@ -81,6 +81,8 @@ const DIALOGUE_TEXT_SCALE := "dialogue/text_scale"
 const DIALOGUE_OPACITY := "dialogue/panel_opacity"
 const DIALOGUE_INPUT_LOCK := "dialogue/input_lock"
 const DIALOGUE_TYPEWRITER := "dialogue/typewriter"
+## How mouths follow a voice (mouth_sync.gd, ADR-0034 amendment 8).
+const DIALOGUE_LIP_SYNC := "dialogue/lip_sync"
 const COMBAT_PAUSE_SIGHTED := "combat/pause_sighted"
 const COMBAT_PAUSE_ORDER_FAILED := "combat/pause_order_failed"
 const COMBAT_PAUSE_MEMBER_LOW := "combat/pause_member_low"
@@ -170,6 +172,11 @@ const TABLE := [
 		"Replies ignore clicks and keys for a moment after they appear, so a press meant to skip a line "
 		+ "cannot pick a reply by accident.",
 		[[0.0, "None"], [0.2, "Short"], [0.35, "Normal"], [0.6, "Long"]]],
+	[DIALOGUE_LIP_SYNC, "Lip sync", "choice", "original",
+		"Original: mouths move as in the original game. Enhanced: each mouth shape is shown as its artist made it, "
+		+ "lips keep time with the voice you hear, and they close when a speaker pauses. "
+		+ "Takes effect from the next line.",
+		[["original", "Original"], ["enhanced", "Enhanced"]]],
 	[DIALOGUE_TYPEWRITER, "Terminal text types out", "bool", true,
 		"On: a computer terminal's text appears as if typed (any key or click shows it all). Off: at once."],
 	# The Combat page (ADR-0047, scripts/combat_pause.gd and combat_hud.gd).

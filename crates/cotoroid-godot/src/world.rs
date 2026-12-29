@@ -12,6 +12,7 @@
 // not implement `Debug`; that is not ours to fix.
 #![allow(missing_debug_implementations)]
 
+use cotoroid_frontend::lip_style::{self, LipStyle};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -1422,6 +1423,55 @@ impl CotoroidWorld {
             d.set("blend", 0.0);
         }
         d
+    }
+
+    /// Enhanced lip sync (`cotoroid_frontend::lip_style`): where in a `talk` clip of `length` seconds the artist
+    /// keyed mouth shape `shape`.
+    #[func]
+    fn keyed_lip_time(&self, shape: i64, length: f64) -> f64 {
+        let shape = usize::try_from(shape).unwrap_or(0);
+        f64::from(LipStyle::Enhanced.pose_time(shape, length as f32))
+    }
+
+    /// Enhanced lip sync: the mouth's phase after `delta` seconds, when `heard` seconds of its voice were heard.
+    #[func]
+    fn follow_voice(&self, phase: f64, delta: f64, heard: f64) -> f64 {
+        f64::from(lip_style::follow(phase as f32, delta as f32, heard as f32))
+    }
+
+    /// Enhanced lip sync: the pauses inside a voice (x from, y to, seconds), of its decoded stereo `frames`.
+    #[func]
+    fn voice_pauses(&self, frames: PackedVector2Array, rate: i64) -> PackedVector2Array {
+        let samples = frames
+            .as_slice()
+            .iter()
+            .map(|frame| (frame.x + frame.y) / 2.0);
+        let found = lip_style::pauses(samples, u32::try_from(rate).unwrap_or(0));
+        found
+            .into_iter()
+            .map(|(from, to)| Vector2::new(from, to))
+            .collect()
+    }
+
+    /// Enhanced lip sync: the keys of a LIP (`times`, `shapes`) with the mouth shut in `pauses`.
+    #[func]
+    fn shut_lip_in_pauses(
+        &self,
+        times: PackedFloat32Array,
+        shapes: PackedByteArray,
+        pauses: PackedVector2Array,
+    ) -> VarDictionary {
+        let pauses: Vec<_> = pauses
+            .as_slice()
+            .iter()
+            .map(|pause| (pause.x, pause.y))
+            .collect();
+        let (times, shapes) =
+            lip_style::shut_in_pauses(times.as_slice(), shapes.as_slice(), &pauses);
+        let mut result = VarDictionary::new();
+        result.set("times", &PackedFloat32Array::from(times));
+        result.set("shapes", &PackedByteArray::from(shapes));
+        result
     }
 
     /// Absolute path of the converted GLB of `model` (empty when the cache

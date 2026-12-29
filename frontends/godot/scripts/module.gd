@@ -962,6 +962,7 @@ func _ready() -> void:
 		add_child(_movies)
 	_mouth_sync = MOUTH_SYNC.new()
 	add_child(_mouth_sync)
+	_mouth_sync.enhanced_setting = func() -> bool: return String(SETTINGS.get_value(SETTINGS.DIALOGUE_LIP_SYNC)) == "enhanced"
 	_mouth_sync.setup(world, _audio, self)
 	_head_turn = HEAD_TURN.new()
 	_head_turn.setup(world, self)

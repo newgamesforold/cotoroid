@@ -2,7 +2,7 @@
 //! What makes people of the bodies in the scene: lips that move, heads that turn, and hands that meet.
 
 mod heads;
-mod lips;
+pub mod lips;
 mod scenes;
 
 use siloxide::prelude::*;

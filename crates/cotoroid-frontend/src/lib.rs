@@ -37,6 +37,7 @@ pub mod item_text;
 pub mod join_on_drop;
 pub mod kept_loader;
 pub mod lighting;
+pub mod lip_style;
 pub mod load_progress;
 pub mod menu;
 pub mod mods_ctl;

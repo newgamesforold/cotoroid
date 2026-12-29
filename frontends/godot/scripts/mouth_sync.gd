@@ -26,6 +26,12 @@
 #   A droid whose `talk` keys its self-illumination colour glows with the shapes: the
 #   colour of shape s is the talk track at the same time, handed to mesh_fx.gd as a weighted glow.
 #
+# The above is the original's lip sync. With the setting "Lip sync" on Enhanced (ADR-0034 amendment 8,
+# crates/cotoroid-frontend/src/lip_style.rs) three things differ for a line that starts from then on:
+# - Shape s is the `talk` clip where the artist keyed it, L*s/15.
+# - The phase of a conversation line follows what is heard of its voice while that plays.
+# - The mouth shuts in the pauses of the voice, which a worker finds in the decoded sound.
+#
 # Mouth timing (KotOR I evidence only, medium confidence; KotOR II keeps the same rule until
 # its own evidence): natural end 0.5 s fade, explicit release hold then cut. A pause, a skip seen
 # frame by frame and the physical audio/display alignment stay unverified.
@@ -47,6 +53,8 @@ const NATURAL_RELEASE := 0.5
 ## Frames a line waits for its voice to report playing before it starts without it (a stream
 ## that failed to start).
 const VOICE_WAIT_FRAMES := 2
+## Enhanced: the voice is decoded this many times faster than it plays; its loudness needs no more.
+const DECODE_SPEED := 4
 
 enum State { WAITING, RUNNING, NATURAL, RELEASE }
 
@@ -98,11 +106,37 @@ class Session extends RefCounted:
 	var state := State.RUNNING
 	var waited := 0
 	var recipients: Array = []
+	## The Enhanced style, as set when the line began.
+	var enhanced := false
+	## The conversation node whose voice it follows; -1 when it has none.
+	var node := -1
+	var voice := ""
+
+
+## The sound of one voice, decoded on a worker for its pauses.
+class Decoding extends RefCounted:
+	var stream: AudioStream
+	var rate := 0
+	var task := -1
+	var frames := PackedVector2Array()
+
+	func run() -> void:
+		var playback := stream.instantiate_playback()
+		if playback == null:
+			return
+		playback.start()
+		frames = playback.mix_audio(float(DECODE_SPEED), int(stream.get_length() * rate))
 
 
 var world: Object
 var audio_frontend: Node
 var module: Node
+## Set by the module: `func() -> bool`, whether the setting "Lip sync" is on Enhanced.
+var enhanced_setting: Callable
+
+## Voice resref -> Decoding under way; and -> the pauses found (x from, y to, seconds).
+var _decoding := {}
+var _pauses := {}
 
 ## The live sessions, at most one per entity.
 var _sessions: Array = []
@@ -123,6 +157,19 @@ func setup(core_world: Object, audio: Node, mod: Node) -> void:
 
 func reset() -> void:
 	cut()
+	_forget_voices()
+
+
+func _exit_tree() -> void:
+	_forget_voices()
+
+
+# Another module can have other voices of the same names.
+func _forget_voices() -> void:
+	for voice in _decoding:
+		WorkerThreadPool.wait_for_task_completion(_decoding[voice].task)
+	_decoding.clear()
+	_pauses.clear()
 
 
 ## Ends every session at once, putting every recipient back.
@@ -169,6 +216,7 @@ func reset_from_world() -> void:
 		_kinds[conversation] = kind
 	var voiced := _is_named(dialogue.get("voice_resref"))
 	_start_line(dialogue.get("speaker"), dialogue.get("lip_resrefs"), conversation, kind == "Bark", voiced)
+	_follow_voice(conversation, dialogue)
 
 
 ## A `BarkString` (bark_bubble.gd): entity slot `entity` speaks the talk-table sound `resref`. Runs
@@ -184,6 +232,8 @@ func start_bark(entity: int, resref: String) -> bool:
 	if session == null:
 		return false
 	session.bark = true
+	session.voice = resref.to_lower()
+	_find_pauses(session)
 	counts.barks += 1
 	return true
 
@@ -215,6 +265,8 @@ func _on_step_events(events_json: String) -> void:
 					_release_conversation(conversation)
 				var is_bark: bool = _kinds.get(conversation, "") == "Bark"
 				_start_line(payload.get("speaker"), payload.get("lip_resrefs"), conversation, is_bark, _is_named(payload.get("voice_resref")))
+				if own_line:
+					_follow_voice(conversation, payload)
 			"DialogueReplyChosen", "DialogueNodeSkipped":
 				# An automatic reply (the only offered one had no text) leads to the next node, which
 				# releases the mouth if it has a line of its own, or to the conversation's end; a
@@ -261,6 +313,67 @@ func _start_line(speaker_val: Variant, lip_val: Variant, conversation: int, is_b
 		session.state = State.WAITING
 
 
+# Gives the line that `line` (an entered node or the saved dialogue) has just begun its voice, for the
+# Enhanced style.
+func _follow_voice(conversation: int, line: Dictionary) -> void:
+	if not _is_named(line.get("voice_resref")):
+		return
+	for session in _sessions:
+		if session.conversation == conversation and session.state in [State.WAITING, State.RUNNING] and session.voice == "":
+			session.node = int(line.get("node", -1))
+			session.voice = str(line.get("voice_resref")).to_lower()
+			_find_pauses(session)
+
+
+# Enhanced: looks for the pauses of the session's voice, or shuts the mouth in those known already.
+func _find_pauses(session: Session) -> void:
+	if not session.enhanced or session.voice == "":
+		return
+	if _pauses.has(session.voice):
+		_shut_in_pauses(session)
+		return
+	if _decoding.has(session.voice) or audio_frontend == null or not audio_frontend.has_method("voice_stream"):
+		return
+	var stream: AudioStream = audio_frontend.voice_stream(session.voice)
+	if stream == null:
+		return
+	var decoding := Decoding.new()
+	decoding.stream = stream
+	decoding.rate = maxi(1, int(AudioServer.get_mix_rate()) / DECODE_SPEED)
+	decoding.task = WorkerThreadPool.add_task(decoding.run)
+	_decoding[session.voice] = decoding
+
+
+func _collect_pauses() -> void:
+	for voice in _decoding.keys():
+		var decoding: Decoding = _decoding[voice]
+		if not WorkerThreadPool.is_task_completed(decoding.task):
+			continue
+		WorkerThreadPool.wait_for_task_completion(decoding.task)
+		_decoding.erase(voice)
+		_pauses[voice] = world.voice_pauses(decoding.frames, decoding.rate)
+		for session in _sessions:
+			if session.enhanced and session.voice == voice:
+				_shut_in_pauses(session)
+
+
+func _shut_in_pauses(session: Session) -> void:
+	var pauses: PackedVector2Array = _pauses[session.voice]
+	if pauses.is_empty():
+		return
+	var lip: Dictionary = world.shut_lip_in_pauses(session.times, session.shapes, pauses)
+	session.times = lip.times
+	session.shapes = lip.shapes
+
+
+# Where the session's phase is after `dt`: frame time, or for the Enhanced style the voice while it is heard.
+func _advanced(session: Session, dt: float) -> float:
+	if session.enhanced and session.node >= 0 and not session.bark and audio_frontend != null and audio_frontend.has_method("voice_line_node"):
+		if int(audio_frontend.voice_line_node()) == session.node:
+			return world.follow_voice(session.phase, dt, audio_frontend.get_voice_playback_time())
+	return session.phase + dt
+
+
 ## Starts a session for entity `index` with the prepared LIP `lip` ({resref, length_seconds, times,
 ## shapes}); a session the entity already has ends first. Null when the speaker has nothing to move.
 func _bind(index: int, speaker_id: Dictionary, lip: Dictionary) -> Session:
@@ -285,8 +398,9 @@ func _bind(index: int, speaker_id: Dictionary, lip: Dictionary) -> Session:
 		_end(old)
 		_sessions.erase(old)
 	var session := Session.new()
+	session.enhanced = enhanced_setting.is_valid() and bool(enhanced_setting.call())
 	for p in players:
-		var r := _recipient(p)
+		var r := _recipient(p, session.enhanced)
 		if r != null:
 			session.recipients.append(r)
 	if session.recipients.is_empty():
@@ -305,7 +419,7 @@ func _bind(index: int, speaker_id: Dictionary, lip: Dictionary) -> Session:
 
 # The recipient `player` makes: its pose tracks (bones through a SkeletonModifier3D, other nodes by
 # hand) and its talk glow. Null when it has neither.
-func _recipient(player: AnimationPlayer) -> Recipient:
+func _recipient(player: AnimationPlayer, enhanced := false) -> Recipient:
 	var r := Recipient.new()
 	r.player = player
 	if player.has_animation("talk"):
@@ -321,8 +435,8 @@ func _recipient(player: AnimationPlayer) -> Recipient:
 			has_poses = false
 			break
 	if has_poses:
-		_pose_tracks(r, ap_root)
-	_glow_tracks(r, player)
+		_pose_tracks(r, ap_root, enhanced)
+	_glow_tracks(r, player, enhanced)
 	if r.bone_tracks.is_empty() and r.node_tracks.is_empty() and r.glow_tracks.is_empty():
 		return null
 	if not r.bone_tracks.is_empty() and r.skeleton != null:
@@ -349,7 +463,28 @@ func _recipient(player: AnimationPlayer) -> Recipient:
 	return r
 
 
-func _pose_tracks(r: Recipient, ap_root: Node) -> void:
+# Where in a `talk` clip of this length the pose of shape `s` is.
+func _pose_time(s: int, length: float, enhanced: bool) -> float:
+	if enhanced:
+		return world.keyed_lip_time(s, length)
+	return minf(length * float(s + 1) / float(SHAPES), length)
+
+
+# Track `t` of the baked pose `anim`, read from `talk` where the artist keyed shape `s`; the baked value when
+# `talk` has no such track.
+func _keyed_value(talk: Animation, anim: Animation, t: int, s: int) -> Variant:
+	var type := anim.track_get_type(t)
+	var own := talk.find_track(anim.track_get_path(t), type)
+	if own < 0 or talk.track_get_key_count(own) == 0:
+		return anim.track_get_key_value(t, 0)
+	var time := _pose_time(s, talk.length, true)
+	if type == Animation.TYPE_POSITION_3D:
+		return talk.position_track_interpolate(own, time)
+	return talk.rotation_track_interpolate(own, time)
+
+
+func _pose_tracks(r: Recipient, ap_root: Node, enhanced: bool) -> void:
+	var talk: Animation = r.player.get_animation("talk") if enhanced and r.player.has_animation("talk") else null
 	var bones := {}
 	var nodes := {}
 	for s in SHAPES:
@@ -361,7 +496,7 @@ func _pose_tracks(r: Recipient, ap_root: Node) -> void:
 			if anim.track_get_key_count(t) == 0:
 				continue
 			var path := anim.track_get_path(t)
-			var value: Variant = anim.track_get_key_value(t, 0)
+			var value: Variant = anim.track_get_key_value(t, 0) if talk == null else _keyed_value(talk, anim, t, s)
 			if path.get_subname_count() > 0:
 				var skel := ap_root.get_node_or_null(NodePath(str(path).split(":")[0])) as Skeleton3D
 				if skel == null:
@@ -393,8 +528,8 @@ func _pose_tracks(r: Recipient, ap_root: Node) -> void:
 
 
 # The meshes whose self-illumination colour `talk` keys, with the colour of each shape:
-# the talk track at L*(s+1)/16, clamped to the clip.
-func _glow_tracks(r: Recipient, player: AnimationPlayer) -> void:
+# the talk track at the shape's pose time.
+func _glow_tracks(r: Recipient, player: AnimationPlayer, enhanced: bool) -> void:
 	var root: Node = player.get_parent()
 	while root != null and not root.has_meta(MESH_TRACKS_META):
 		root = root.get_parent()
@@ -417,7 +552,7 @@ func _glow_tracks(r: Recipient, player: AnimationPlayer) -> void:
 		var track: Dictionary = tracks[MESH_GLOW]
 		var colours := []
 		for s in SHAPES:
-			var t := minf(length * float(s + 1) / float(SHAPES), length)
+			var t := _pose_time(s, length, enhanced)
 			colours.append(Vector3(_track_at(track, t, 0), _track_at(track, t, 1), _track_at(track, t, 2)))
 		r.glow_tracks.append({"m": m, "colours": colours})
 		counts.glow += 1
@@ -441,6 +576,8 @@ func _release_conversation(conversation: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if not _decoding.is_empty():
+		_collect_pauses()
 	if _sessions.is_empty():
 		return
 	var held: bool = audio_frontend != null and audio_frontend.has_method("is_voice_paused") and audio_frontend.is_voice_paused()
@@ -467,7 +604,7 @@ func _step(session: Session, dt: float) -> bool:
 			session.state = State.RUNNING
 		State.RUNNING:
 			# Binary32 accumulation from zero at rate 1.0; clamp at D, then release.
-			session.phase += dt
+			session.phase = _advanced(session, dt)
 			if session.phase >= session.length:
 				session.phase = session.length
 				session.state = State.NATURAL
@@ -481,7 +618,7 @@ func _step(session: Session, dt: float) -> bool:
 				return false
 		State.RELEASE:
 			# Full strength, the pose still following the LIP, until the countdown ends.
-			session.phase = minf(session.phase + dt, session.length)
+			session.phase = minf(_advanced(session, dt), session.length)
 			var any := false
 			for r in session.recipients:
 				if r.transition > 0.0:

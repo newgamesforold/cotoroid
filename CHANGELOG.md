@@ -6,6 +6,8 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: a new setting "Lip sync" with the choice Enhanced: mouth shapes are shown as the artists made them, lips keep time with the voice you hear, and mouths close when a speaker pauses. It is off; Original stays the default ([ADR-0034](docs/adr/0034-faithful-lip-sync.md) amendment 8).
+
 ## 0.9.1
 
 Fixes and better gamepad support. Saves from 0.9.0 load without conversion.

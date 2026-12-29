@@ -453,6 +453,11 @@ func is_voice_playing() -> bool:
 	return player != null and _is_on(player)
 
 
+## The sound of voice `resref`, as `_play` has it (null when there is none).
+func voice_stream(resref: String) -> AudioStream:
+	return _load_stream(resref.to_lower())
+
+
 ## Whether the spoken line stands still: a script's pause, a movie, or a held clock (the pause
 ## menu, the tactical pause, a screen). Mouth sync freezes with it.
 func is_voice_paused() -> bool:

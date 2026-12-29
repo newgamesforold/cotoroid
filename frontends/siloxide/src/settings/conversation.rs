@@ -55,6 +55,18 @@ pub fn add(list: SettingsList) -> SettingsList {
             ),
         )
         .add(
+            Setting::choice(
+                "dialogue.lip_sync",
+                "Lip sync",
+                &[("original", "Original"), ("enhanced", "Enhanced")],
+                "original",
+            )
+            .help(
+                "Original: mouths move as in the original game. Enhanced: each mouth shape is shown as its artist made it, lips \
+                 keep time with the voice you hear, and they close when a speaker pauses. Takes effect from the next line.",
+            ),
+        )
+        .add(
             Setting::switch("dialogue.typewriter", "Terminal text types out", true).help(
                 "On: a computer terminal's text appears as if typed (any key or click shows it all). Off: at once.",
             ),
