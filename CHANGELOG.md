@@ -21,6 +21,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - KotOR II: the summary of character creation names the feats you picked, and counts the main character's own starting feats as granted. It listed those as "feat 5", "feat 8" and so on.
 - For contributors: Cotoroid is built with Rust 1.101, the version pinned by `rust-toolchain.toml`. It was 1.98.
 - Both games: indoor shadows at the High and Ultra graphics presets are steady. They are short and soft under the feet and shift gently as you pass a lamp, where they faded out and came back at another angle at every lamp. On streets with lamps the shadow stays with the sun, and turning the camera no longer moves it ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 9).
+- For contributors: the Siloxide frontend, started in `frontends/siloxide`, reads the checkout's `config/local.paths.toml`. It looked only in the folder it was started in, and then took the setup of an installed copy.
 - Both games: the health bars over hostile creatures are always on. The setting "Show enemy health bars" is gone, and a settings file that turned them off no longer does.
 
 ## 0.9.0
