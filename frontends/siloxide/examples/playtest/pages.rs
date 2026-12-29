@@ -661,13 +661,13 @@ fn stealth_by_wheel(player: &mut Player) -> Result {
     let powers = stepper.powers(leader);
     let lines: BTreeSet<_> = powers.iter().map(|power| power.line).collect();
     player.push(PadAxis::LeftTrigger, 1.0)?;
-    player.robot.expect("#powers")?;
     // The first is above the middle, and the others follow to the right.
     let angle = -std::f32::consts::TAU / (lines.len() + 1) as f32;
-    // The wheel only hears what comes after it has opened.
+    // It opens when the stick is pushed, and only hears what comes after that.
     for far in [0.8, 1.0] {
         player.push(PadAxis::RightX, angle.sin() * far)?;
         player.push(PadAxis::RightY, -angle.cos() * far)?;
+        player.robot.expect("#powers")?;
     }
     player.robot.wait(0.2)?;
     player.look("wheel")?;

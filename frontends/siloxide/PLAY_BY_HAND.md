@@ -21,7 +21,7 @@
 **A turret or a race, if there is one near** (KotOR I: the turret after Taris, the track there; KotOR II: the tracks on Telos and Nar Shaddaa)
 
 - [ ] **Doubtful:** the guns of a turret turn at a good speed with the sticks.
-- [ ] In a race, the button to the right stops the game. Is that a nuisance?
+- [ ] In a race, only Start pauses. Nothing else interrupts it.
 
 **Listen, with the picture out of sight for a moment**
 
@@ -37,7 +37,7 @@
 
 **Look once at what the runs found doubtful**
 
-- [ ] KotOR II, the engine deck of the Harbinger: standing with the back to a wall, the camera can be inside a door frame, and then nothing can be chosen.
-- [ ] Send the leader to a mine that lies behind another one that was found. They walk over it.
+- [ ] KotOR II, the engine deck of the Harbinger: stand with the back to a wall beside a door. The camera is inside the door frame, and things ahead can still be chosen.
+- [ ] Send the leader to a mine that lies behind another one that was found. They walk around the first.
 
 **Not covered by this list or by the runs:** other graphics cards (everything ran on one, from NVIDIA), Linux with a real installation, a screen that is wider than 16:9, the original game's keys, touch, and saves of the original KotOR II.

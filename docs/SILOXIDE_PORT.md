@@ -192,11 +192,11 @@ What the runs showed on 29 December 2026, with everything below mended, on one c
 | Aim sweep, areas | 94 tried, 23 without a try | 75 tried, 16 without a try |
 | Aim sweep, mouse look | 10,344 passed, 0 failed, 201 hidden, 258 not run | 12,434 passed, 0 failed, 249 hidden, 423 not run |
 | Aim sweep, gamepad | 10,341 passed, 0 failed, 188 hidden, 274 not run | 12,358 passed, 0 failed, 260 hidden, 488 not run |
-| Aim sweep, cursor | 10,337 passed, 1 failed, 226 hidden, 239 not run | 12,424 passed, 1 failed, 316 hidden, 365 not run |
+| Aim sweep, cursor | 10,338 passed, 0 failed, 226 hidden, 239 not run | 12,425 passed, 0 failed, 316 hidden, 365 not run |
 | One long game | 23 stops passed | 23 stops passed |
 | The opening, mouse look, gamepad and cursor | all three arrive | all three arrive |
 
-The two failures of the sweep are the same: with the back to a wall, the camera stands inside a door frame, and the cursor meets the frame. Areas without a try are those where the story leads elsewhere at once, or never lets the player walk: scenes, races and turrets. In the opening of KotOR I with the cursor, the first press of the key for the character page after the last fight did nothing, each time the run was repeated, and the second did. The reason is not known.
+Not all of it was run with the same build: areas in which an error was mended were run again afterwards. Areas without a try are those where the story leads elsewhere at once, or never lets the player walk: scenes, races and turrets. In the opening of KotOR I with the cursor, the first press of the key for the character page after the last fight did nothing, each time the run was repeated, and the second did. The reason is not known.
 
 The other parts found more, all mended, each with a test:
 
