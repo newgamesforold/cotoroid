@@ -771,16 +771,30 @@ impl Start {
     /// Begin the area, or begin it again. The same seed makes the same world.
     fn enter(player: &mut Player, module: &str) -> Result<Self> {
         setup::enter(player, module)?;
-        // A scene may have led elsewhere.
-        let here = player.play()?.module().map(|own| own.module.clone());
-        let is_here = |here: &str| here.eq_ignore_ascii_case(module);
-        if !here.as_deref().is_some_and(is_here) {
-            return Err(NotRun::because(format!("it leads to {here:?} at once")));
+        let mut world = None;
+        for _ in 0..4 {
+            // A scene may have led elsewhere.
+            let here = player.play()?.module().map(|own| own.module.clone());
+            let is_here = |here: &str| here.eq_ignore_ascii_case(module);
+            if !here.as_deref().is_some_and(is_here) {
+                return Err(NotRun::because(format!("it leads to {here:?} at once")));
+            }
+            run(player, 30)?;
+            let own = player.play()?.stepper.bench_mark();
+            // Someone may be about to speak, and would do so again in every try. Then that comes first.
+            run(player, 90)?;
+            if interrupted(player)?.is_none() {
+                world = Some(own);
+                break;
+            }
+            player.take_control()?;
         }
-        run(player, 30)?;
+        let world = world.ok_or_else(|| NotRun::because("one scene follows another"))?;
+        player.play_mut()?.stepper.bench_restore(world.clone());
+        run(player, 2)?;
         Ok(Self {
             module: module.to_owned(),
-            world: player.play()?.stepper.bench_mark(),
+            world,
         })
     }
 
