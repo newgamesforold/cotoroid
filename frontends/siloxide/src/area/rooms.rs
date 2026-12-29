@@ -137,11 +137,28 @@ impl Sight {
         common > 0.0 && common < ENCLOSED * volume(apart)
     }
 
-    /// The rooms around a place.
-    fn around(&self, place: Vec3) -> impl Iterator<Item = usize> {
+    /// The room of something that stands beside the floor. It may be in several, and is there as long as one of them is.
+    /// A door stands at the edge of its room or a little outside, where the bounds of a room far off may be around it too.
+    #[must_use]
+    pub fn room_beside(&self, place: Vec3, shown: Option<&BTreeSet<usize>>) -> Option<usize> {
         let bounds = self.bounds.iter().enumerate();
-        bounds.filter_map(move |(room, bounds)| holds(bounds.as_ref()?, place).then_some(room))
+        let around = bounds
+            .filter(|(_, bounds)| bounds.is_some_and(|bounds| holds(&bounds.grown(MARGIN), place)));
+        let mut around = around.map(|(room, _)| room).peekable();
+        let first = around.peek().copied();
+        around
+            .find(|room| shown.is_none_or(|shown| shown.contains(room)))
+            .or(first)
     }
+}
+
+/// Where an entity was looked up to be.
+#[derive(Debug, Default, Clone, Copy)]
+struct Seat {
+    /// Seconds until it is looked up again.
+    wait: f32,
+    /// It is beside the floor, so its room depends on which ones are drawn.
+    is_beside: bool,
 }
 
 /// The rooms of the present area in the engine.
@@ -154,8 +171,7 @@ pub struct Sights {
     has_new: bool,
     /// Whether those who are in a room that is not drawn are not drawn either.
     hides_people: bool,
-    /// Seconds until it is looked up again where each entity is.
-    waits: Vec<f32>,
+    seats: Vec<Seat>,
     /// The loops of each room, and whether they stand still.
     loops: Vec<(Vec<String>, bool)>,
 }
@@ -188,7 +204,7 @@ impl Sights {
             shown: None,
             has_new: false,
             hides_people: false,
-            waits: Vec::new(),
+            seats: Vec::new(),
             loops: vec![Default::default(); names.len()],
         }
     }
@@ -245,6 +261,9 @@ impl Sights {
                 rooms.enter(nodes);
             }
             self.shown = shown;
+            for seat in self.seats.iter_mut().filter(|seat| seat.is_beside) {
+                seat.wait = 0.0;
+            }
         }
         for ((node, bounds), (loops, stands)) in self
             .nodes
@@ -283,16 +302,17 @@ impl Sights {
         holder: NodeId,
         delta: f32,
     ) {
-        if self.waits.len() <= index {
-            self.waits.resize(index + 1, 0.0);
+        if self.seats.len() <= index {
+            self.seats.resize(index + 1, Seat::default());
         }
+        let seat = &mut self.seats[index];
         if !self.hides_people || play.stepper.entity_is_staged(index) {
-            self.waits[index] = 0.0;
+            *seat = Seat::default();
             tree.remove::<InRoom3d>(holder);
             return;
         }
-        self.waits[index] -= delta;
-        if self.waits[index] > 0.0 {
+        seat.wait -= delta;
+        if seat.wait > 0.0 {
             return;
         }
         let kind = play.stepper.entity_kind(index);
@@ -303,14 +323,12 @@ impl Sights {
             SOMETHING_EVERY
         };
         // Not all of them in the same frame.
-        self.waits[index] = every * (1.0 + (index % 8) as f32 / 8.0);
+        seat.wait = every * (1.0 + (index % 8) as f32 / 8.0);
         let known = play.stepper.footstep_room(index).map(|room| room as usize);
+        seat.is_beside = known.is_none();
         let room = known.or_else(|| {
-            // Beside the floor it may be in several. It is there as long as one of them is.
-            let around = || self.sight.around(play.position(index));
-            let is_shown =
-                |room: &usize| self.shown.as_ref().is_none_or(|shown| shown.contains(room));
-            around().find(is_shown).or_else(|| around().next())
+            self.sight
+                .room_beside(play.position(index), self.shown.as_ref())
         });
         match room.and_then(|room| *self.nodes.get(room)?) {
             Some(node) => {
@@ -408,6 +426,23 @@ mod tests {
         assert_eq!(sight.seen(at(-50.0), None), None);
         assert_eq!(sight.seen_in_scene(at(2.0), None), None);
         assert_eq!(Sight::default().seen(at(2.0), Some(0)), None);
+    }
+
+    #[test]
+    fn a_door_at_the_edge_of_a_room_is_drawn_with_it() {
+        // The first room is somewhere else, and wide enough to be around the others.
+        let sight = sight(LIST, &[[-50.0, 50.0], [5.0, 10.0], [10.5, 15.0]]);
+        let door = Vec3::new(10.2, 1.0, 1.0);
+        let beside = |shown: &[usize]| {
+            let shown = shown.iter().copied().collect();
+            sight.room_beside(door, Some(&shown))
+        };
+        assert_eq!(beside(&[1]), Some(1));
+        assert_eq!(beside(&[2]), Some(2));
+        assert_eq!(beside(&[]), Some(0));
+        assert_eq!(sight.room_beside(door, None), Some(0));
+        let far = Vec3::new(-80.0, 1.0, 1.0);
+        assert_eq!(sight.room_beside(far, None), None);
     }
 
     #[test]

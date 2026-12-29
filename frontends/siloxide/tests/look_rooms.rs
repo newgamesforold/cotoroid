@@ -4,6 +4,7 @@
 use crate::common;
 use crate::look_support::{add_file, add_node, add_panel, cast, edit, mesh};
 use cotoroid_core::synthetic::undrawn_wall;
+use cotoroid_protocol::{EntityKind, Position};
 use cotoroid_siloxide::area::orbit::{DOOR, GLOW, ROOM, stops};
 use cotoroid_siloxide::play::Play;
 use serde_json::json;
@@ -125,6 +126,43 @@ fn the_camera_stops_at_what_glows_only_where_it_would_go_through_a_wall() -> Che
         let meets = |mask| tree.cast_ray(room.node, &ray, far, mask).is_some();
         assert_eq!(meets(mask), is_glass, "{name}");
         assert!(!meets(ROOM), "nothing else meets the {name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn what_stands_between_two_rooms_is_drawn_with_either() -> Checked {
+    let content = common::Content::hall()?;
+    let list = "syn_r0 0\r\nsyn_r1 0\r\nsyn_r2 0\r\n";
+    add_file(&content, "syn_area.vis", list.as_bytes())?;
+    let mut robot = content.robot()?;
+    robot.wait(0.5)?;
+    let play = robot.tree().resource_mut::<Play>();
+    let stepper = &mut play.ok_or("nobody plays")?.stepper;
+    let leader = stepper.leader_id().ok_or("there is no leader")?;
+    let mut all = 0..stepper.entity_count();
+    let thing = all.find(|index| stepper.entity_kind(*index) == Some(EntityKind::Placeable));
+    let thing = thing.and_then(|index| stepper.entity_id(index));
+    let thing = thing.ok_or("there is nothing")?;
+    let at = |x_mm, y_mm| Position {
+        x_mm,
+        y_mm,
+        z_mm: 0,
+    };
+    // Beside the floor, between the first two rooms.
+    assert!(stepper.world.test_set_position(thing, at(6250, 4200)));
+    for (x, rooms) in [(1000, [true, false, false]), (9500, [false, true, false])] {
+        let play = robot.tree().resource_mut::<Play>();
+        let world = &mut play.ok_or("nobody plays")?.stepper.world;
+        assert!(world.test_set_position(leader, at(x, 2000)));
+        robot.wait(0.6)?;
+        assert_eq!(shown(&mut robot)?, rooms);
+        let members = cast(&mut robot).members;
+        let member = members.iter().find(|member| member.id == Some(thing));
+        let holder = member.ok_or("it is not there")?.holder;
+        assert!(robot.tree().is_shown(holder), "the leader is at {x}");
+        // Long enough for it to have its room, and not to be about to look for another one.
+        robot.wait(2.0)?;
     }
     Ok(())
 }
