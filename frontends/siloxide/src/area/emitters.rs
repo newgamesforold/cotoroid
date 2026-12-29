@@ -893,6 +893,36 @@ mod tests {
     ];
 
     #[test]
+    fn only_large_smoke_that_stays_makes_haze() {
+        let notes = notes("fountain", "normal", "normal");
+        let haze = |size: f32, life: f32, alpha: f32, rate: f32| {
+            let (size, life, alpha, rate) = ([size], [life], [alpha], [rate]);
+            let own: &[(&str, &[f32])] = &[
+                ("birthrate", &rate),
+                ("lifeexp", &life),
+                ("velocity", &[0.8]),
+                ("sizestart", &size),
+                ("sizemid", &size),
+                ("sizeend", &size),
+                ("alphastart", &alpha),
+                ("alphamid", &alpha),
+                ("colormid", &[0.5, 0.5, 0.5]),
+            ];
+            match kind(&notes, own, &Peaks::new()) {
+                Some(Kind::Particles { haze, .. }) => haze,
+                other => panic!("it is smoke: {other:?}"),
+            }
+        };
+        let thin = haze(3.0, 6.0, 0.4, 1.0).expect("it fills the room");
+        let thick = haze(3.0, 6.0, 0.4, 8.0).expect("it fills the room");
+        assert_eq!(thin.size, thick.size);
+        assert!(thin.density < thick.density, "{thin:?} {thick:?}");
+        assert_eq!(haze(0.5, 6.0, 0.4, 8.0), None, "a small puff");
+        assert_eq!(haze(3.0, 1.0, 0.4, 8.0), None, "soon gone");
+        assert_eq!(haze(3.0, 6.0, 0.05, 8.0), None, "hardly seen");
+    }
+
+    #[test]
     fn a_fountain_throws_what_its_numbers_say() {
         let notes = notes("fountain", "normal", "lighten");
         let Some(Kind::Particles {

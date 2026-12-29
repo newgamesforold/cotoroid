@@ -316,3 +316,29 @@ fn standard(material: &ModelMaterial, textures: &ModelTextures, fogged: bool) ->
     }
     standard.into()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What cannot be made is shown without its looks while the game goes on, so nobody would hear of a mistake in a shader.
+    #[test]
+    fn the_rarer_shaders_can_be_made() -> Result<(), BoxError> {
+        siloxide::testing::Robot::new(crate::config(), |tree, _| {
+            for defines in [
+                &["SKY"][..],
+                &["SKY", "CLAMP"],
+                &["LIGHT_MAP", "FLUTTER"],
+                &["BLEND", "KEYED", "FLUTTER"],
+            ] {
+                let shader = SurfaceShader::with_options("surface.wgsl", SURFACE, &[], defines)?;
+                tree.share_material(Material::new(&shader))?;
+            }
+            let first = front(tree, Cull::Back)?;
+            assert_eq!(front(tree, Cull::Back)?, first, "all figures share it");
+            assert_ne!(front(tree, Cull::None)?, first);
+            Ok(())
+        })?;
+        Ok(())
+    }
+}

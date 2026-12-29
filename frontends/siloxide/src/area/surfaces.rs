@@ -493,6 +493,48 @@ mod tests {
     }
 
     #[test]
+    fn only_a_body_that_comes_and_goes_is_a_figure() {
+        let part = Primitive {
+            mesh: siloxide::asset::MeshData::cuboid(Vec3::ONE).into(),
+            material: Some(0),
+            extras: None,
+        };
+        let clip = siloxide::asset::Clip {
+            name: "on".to_owned(),
+            duration: 1.0,
+            extras: Some(
+                r#"{"kotor":{"mesh_tracks":[{"name":"skin","controller":"alpha","columns":1,"times":[0.0,1.0],"values":[0.0,1.0]}]}}"#
+                    .to_owned(),
+            ),
+            ..Default::default()
+        };
+        let keyed = Changed::read(&[clip.into()]);
+        let is_figure = |skin: Option<usize>, changed: &Changed| {
+            let model = Model {
+                nodes: vec![siloxide::asset::ModelNode {
+                    name: "skin".to_owned(),
+                    mesh: Some(0),
+                    skin,
+                    ..Default::default()
+                }],
+                meshes: vec![siloxide::asset::ModelMesh {
+                    primitives: vec![part.clone()],
+                    ..Default::default()
+                }],
+                materials: vec![ModelMaterial {
+                    alpha: AlphaMode::Blend,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            of_model(&model, changed, |_| None)[0].is_figure
+        };
+        assert!(is_figure(Some(0), &keyed), "someone made of light");
+        assert!(!is_figure(None, &keyed), "a screen");
+        assert!(!is_figure(Some(0), &Changed::default()), "hair");
+    }
+
+    #[test]
     fn a_mesh_says_how_its_picture_moves() {
         let own = Own::of(Some(
             r#"{"kotor":{"mesh":{"self_illum":[1.0,0.5,0.0],"uv_animation":{"direction":[0.1,0.2],"jitter":0.0}}}}"#,
