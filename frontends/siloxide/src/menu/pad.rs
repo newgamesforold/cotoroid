@@ -17,7 +17,7 @@ use siloxide::ui::Control;
 
 use super::aim;
 use crate::play::Play;
-use crate::ui::{Page, Shown, shown};
+use crate::ui::{Page, Shown, hud, shown};
 
 /// How far a stick has to be pushed before it counts.
 const DEAD: f32 = 0.25;
@@ -99,7 +99,7 @@ enum Owner {
 }
 
 fn owner(tree: &Tree) -> Owner {
-    if tree.is_modal() {
+    if tree.is_modal() || hud::menu::is_open(tree) {
         return Owner::Screen;
     }
     if tree.resource::<Play>().is_none() {

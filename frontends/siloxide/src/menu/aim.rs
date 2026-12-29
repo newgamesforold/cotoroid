@@ -7,7 +7,7 @@ use cotoroid_frontend::stepper::Stepper;
 use cotoroid_protocol::EntityId;
 use siloxide::app::{MouseMode, Window};
 use siloxide::asset::Ray;
-use siloxide::input::MouseButton;
+use siloxide::input::{Modifiers, MouseButton};
 use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
 
@@ -53,6 +53,14 @@ pub fn is_soft(tree: &Tree) -> bool {
     tree.resource::<Aim>().is_some_and(|aim| aim.is_soft)
 }
 
+/// The point of the window, in pixels, with which the player points at the world: the mouse, or the middle in its place.
+pub fn pointer(tree: &Tree) -> Option<Vec2> {
+    if is_soft(tree) {
+        return Some(tree.resource::<Window>()?.size() / 2.0);
+    }
+    tree.resource::<Input>()?.pointer()
+}
+
 /// What it points at.
 pub fn target(tree: &Tree) -> Option<usize> {
     tree.resource::<Aim>()?.target
@@ -95,8 +103,8 @@ pub fn shoulder(tree: &Tree, area: NodeId, stepper: &Stepper, head: Vec3, yaw: f
     to * free
 }
 
-/// Do with someone what a click on them would do.
-pub fn act_on(tree: &mut Tree, target: EntityId) {
+/// Do with someone what a click on them does when there is nothing to choose.
+fn act_on(tree: &mut Tree, target: EntityId) {
     if let Some(view) = tree.resource_mut::<View>() {
         view.selected = Some(target);
     }
@@ -113,14 +121,29 @@ pub fn act_on(tree: &mut Tree, target: EntityId) {
     }
 }
 
-/// Do so with whatever the middle of the picture points at.
-pub fn act(tree: &mut Tree) {
-    let found = tree.resource::<Play>().and_then(|play| {
-        play.stepper
-            .entity_id(soft::target(tree, play, target(tree))?)
-    });
+/// Click on whatever the middle of the picture points at: all that a click with the pointer does, this does too.
+pub fn act(tree: &mut Tree, modifiers: Modifiers) {
+    let play = tree.resource::<Play>();
+    let Some(play) = play.filter(|play| play.takes_world_input()) else {
+        return;
+    };
+    let found = soft::target(tree, play, target(tree));
+    let found = found.and_then(|index| play.stepper.entity_id(index));
+    if let Some(view) = tree.resource_mut::<View>() {
+        view.hovered = found;
+    }
+    if hud::click_middle(tree, modifiers) {
+        return;
+    }
     if let Some(target) = found {
         act_on(tree, target);
+    }
+}
+
+/// Let the settings decide whether the mouse is held, or never hold it.
+pub fn allow(tree: &mut Tree, is_allowed: bool) {
+    if let Some(aim) = tree.resource_mut::<Aim>() {
+        aim.is_allowed = is_allowed;
     }
 }
 
@@ -174,10 +197,13 @@ impl Behavior for Looker {
                 true
             }
             InputEvent::MouseButton {
-                button, pressed, ..
+                button,
+                pressed,
+                modifiers,
+                ..
             } => {
                 if *button == MouseButton::Left && *pressed {
-                    act(tree);
+                    act(tree, *modifiers);
                 }
                 true
             }
@@ -195,6 +221,8 @@ impl Behavior for Looker {
         let uses_pad = input.is_some_and(|input| input.last_used().is_pad());
         let pressed =
             |name: &str| is_world && input.is_some_and(|input| input.actions.pressed(name));
+        // A menu over the world needs the pointer or the buttons, but the camera stays where it is for it.
+        let is_asked = hud::menu::is_open(tree);
         let (frees, switches) = (pressed("free_cursor"), pressed("switch_control_style"));
         if switches {
             let looks = settings::choice(tree, STYLE) == MOUSE_LOOK;
@@ -213,13 +241,15 @@ impl Behavior for Looker {
         let looks = looks && aim.is_allowed;
         let plans = looks && is_planning && !uses_pad;
         aim.is_freed = is_world && !switches && (aim.is_freed != (frees && looks && !plans));
-        aim.holds_mouse = is_world && looks && !plans && !aim.is_freed;
+        let would_hold = is_world && looks && !plans && !aim.is_freed;
+        let would_point = is_world && !plans && (would_hold || uses_pad);
+        aim.holds_mouse = would_hold && !is_asked;
         let was_soft = aim.is_soft;
-        aim.is_soft = is_world && !plans && (aim.holds_mouse || uses_pad);
+        aim.is_soft = would_point && !is_asked;
         let (holds, is_soft, before) = (aim.holds_mouse, aim.is_soft, aim.target);
         if !plans {
             let step = SHOULDER_RATE * delta;
-            aim.shoulder = if is_soft {
+            aim.shoulder = if would_point {
                 (aim.shoulder + step).min(1.0)
             } else {
                 (aim.shoulder - step).max(0.0)
