@@ -133,13 +133,31 @@ impl Orbit {
     }
 
     pub fn turn(&mut self, by: Vec2) {
-        self.turn_below(by, HIGHEST);
+        self.turn_below(by, HIGHEST, false);
     }
 
-    /// Turn it, but no further up than this. It stays under most ceilings, so it does not go far down either.
-    pub fn turn_below(&mut self, by: Vec2, highest: f32) {
+    /// Turn it, but no further up than this. `aims` is whether the middle of the picture points at things: then it may look at
+    /// the floor before the leader's feet, and comes nearer for it, see [`Self::reach`]. Else it goes no lower than the area's
+    /// limit, or than it is already.
+    pub fn turn_below(&mut self, by: Vec2, highest: f32, aims: bool) {
+        let lowest = if aims {
+            PITCHES.0
+        } else {
+            self.lowest.min(self.pitch)
+        };
         self.yaw = (self.yaw - by.x + PI).rem_euclid(TAU) - PI;
-        self.pitch = (self.pitch - by.y).clamp(self.lowest, highest);
+        self.pitch = (self.pitch - by.y).clamp(lowest, highest);
+    }
+
+    /// How far away the camera is, in metres. Where it looks further down than the area's limit it comes nearer, so that it is
+    /// never higher than at that limit, and stays under most ceilings.
+    #[must_use]
+    pub fn reach(&self) -> f32 {
+        if self.pitch < self.lowest {
+            self.distance * self.lowest.sin() / self.pitch.sin()
+        } else {
+            self.distance
+        }
     }
 
     /// Go nearer or further away. One step of a mouse wheel is 1.
@@ -175,7 +193,7 @@ impl Orbit {
             }),
             seconds: 0.0,
             fov_y: Some(self.fov_y),
-            ..Shot::new(target, self.distance)
+            ..Shot::new(target, self.reach())
         }
     }
 }
@@ -245,6 +263,27 @@ mod tests {
             orbit.turn(Vec2::new(0.0, -10.0));
             assert!((orbit.pitch - HIGHEST).abs() < 1e-3);
         }
+    }
+
+    #[test]
+    fn who_aims_looks_at_the_floor_without_going_higher() {
+        let mut orbit = Orbit::default();
+        orbit.set_style(None);
+        let height = |orbit: &Orbit| orbit.direction().y * orbit.reach();
+        orbit.turn(Vec2::new(0.0, 10.0));
+        let (lowest, highest) = (orbit.pitch, height(&orbit));
+        assert!((orbit.reach() - orbit.distance).abs() < 1e-6);
+        for _ in 0..20 {
+            orbit.turn_below(Vec2::new(0.0, 0.1), HIGHEST, true);
+            assert!((height(&orbit) - highest).abs() < 1e-3);
+        }
+        assert!((orbit.pitch - PITCHES.0).abs() < 1e-6);
+        // The mouse pointer is back: the camera does not jump, but only goes up from there.
+        orbit.turn(Vec2::new(0.0, 0.1));
+        assert!((orbit.pitch - PITCHES.0).abs() < 1e-6);
+        orbit.turn(Vec2::new(0.0, -1.4));
+        orbit.turn(Vec2::new(0.0, 10.0));
+        assert!((orbit.pitch - lowest).abs() < 1e-6);
     }
 
     #[test]

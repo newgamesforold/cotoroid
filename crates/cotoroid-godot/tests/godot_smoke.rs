@@ -5995,8 +5995,16 @@ fn godot_headless_module_orbit_camera_takes_the_area_camera_style() {
     assert!((number("wheel_out") - radius * 1.25).abs() < 1e-3);
     assert!((number("wheel_in") - 2.0).abs() < 1e-3);
     let lowest = -30.0_f64.to_radians();
-    assert!((number("look_down") - lowest).abs() < 1e-3);
     assert!((number("drag_down") - lowest).abs() < 1e-3);
+    // Mouse look sees the floor before the leader's feet, and the camera is no higher for it: only
+    // its target is, by the 0.3 m of the shoulder.
+    assert!((number("look_down") + 1.5).abs() < 1e-3);
+    let (dragged, looked) = (number("rise_drag"), number("rise_look"));
+    assert!(dragged > 0.5, "the camera rises {dragged}");
+    assert!(
+        looked > 0.5 && looked < dragged + 0.31,
+        "the camera rises {looked}, and {dragged} after a drag"
+    );
     assert_eq!(value("styled"), "1");
     assert_eq!(value("fallback"), "0");
     assert_eq!(value("clamped"), "0");

@@ -3062,7 +3062,7 @@ func _update_camera() -> void:
 		# Back from the Action tilt to the Classic range.
 		_pitch = move_toward(_pitch, -0.1, get_process_delta_time())
 	var dir := Vector3(cos(_pitch) * sin(_yaw), -sin(_pitch), cos(_pitch) * cos(_yaw))
-	var used := _camera_clearance(head, target, dir, _distance)
+	var used := _camera_clearance(head, target, dir, CAMERA_STYLE.reach(_distance, _pitch, _lowest_pitch))
 	camera.look_at_from_position(target + dir * used, target, Vector3.UP)
 	# A conversation's shot leaves its field of view behind. A minigame has its own (minigame_view.gd).
 	if _minigame == null or not _minigame.active():
@@ -3168,7 +3168,9 @@ func _turn_camera(turn: Vector2) -> void:
 	if world.camera_is_content():
 		return
 	_yaw += turn.x
-	_pitch = clampf(_pitch + turn.y, _lowest_pitch, SOFT_PITCH_UP if _soft_on() else -0.1)
+	# The screen centre may point at the floor before the leader's feet (CAMERA_STYLE.reach).
+	var lowest := CAMERA_STYLE.MIN_PITCH if _soft_on() else minf(_lowest_pitch, _pitch)
+	_pitch = clampf(_pitch + turn.y, lowest, SOFT_PITCH_UP if _soft_on() else -0.1)
 
 
 # The soft target's candidates this frame (soft_target.gd rows): every entity the core offers an
@@ -3380,7 +3382,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_turn_camera(_control.look(event.relative))
 	elif event is InputEventMouseMotion and _orbiting and not world.camera_is_content():
 		_yaw -= event.relative.x * 0.01
-		_pitch = clampf(_pitch - event.relative.y * 0.01, _lowest_pitch, -0.1)
+		_pitch = clampf(_pitch - event.relative.y * 0.01, minf(_lowest_pitch, _pitch), -0.1)
 	elif event is InputEventMouseMotion and _soft_on():
 		pass
 	elif event is InputEventMouseMotion:

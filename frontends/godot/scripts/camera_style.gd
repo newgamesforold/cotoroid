@@ -21,7 +21,9 @@
 #
 # The player rotates and zooms within limits that go with the row (ADR-0039 amendment 10), so
 # that the camera stays under most ceilings: no further out than ZOOM_OUT times the row's own
-# distance, and no further down than LOOK_DOWN below the row's `pitch`.
+# distance, and no further down than LOOK_DOWN below the row's `pitch`. Where the screen centre
+# points at things (Mouse look, a gamepad) they may look at the floor before the leader's feet, and
+# the camera comes nearer in place of going higher (`reach`).
 #
 # The row is applied on entering an area and when the camera is put behind the leader after a
 # conversation. A leader switch keeps yaw, pitch and distance, so it never calls this.
@@ -69,6 +71,12 @@ static func lowest_pitch(style: Dictionary, usual: float) -> float:
 	if not (row > 0.0 and row <= 90.0):
 		row = DEFAULT_ROW_PITCH
 	return clampf(deg_to_rad(row - 90.0 - LOOK_DOWN), MIN_PITCH, usual)
+
+
+## How far away the camera sits at `pitch` when it is wanted at `distance`: below `lowest` so much
+## nearer that it is no higher than at `lowest`.
+static func reach(distance: float, pitch: float, lowest: float) -> float:
+	return distance * sin(lowest) / sin(pitch) if pitch < lowest else distance
 
 
 ## The framing of `style` (`world.area_camera_style()`): {"pitch", "distance", "clamped"}. Empty
