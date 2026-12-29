@@ -3,7 +3,7 @@
 [package]
 name = "cotoroid-siloxide"
 description = "Cotoroid's frontend on the Siloxide engine"
-version = "0.9.0"
+version = "0.9.1"
 edition = "2024"
 rust-version = "1.101"
 authors = ["newgamesforold"]

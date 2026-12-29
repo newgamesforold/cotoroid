@@ -84,7 +84,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "cotoroid-assets"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "block_compression",
  "cotoroid-formats",
@@ -100,7 +100,7 @@ dependencies = [
 
 [[package]]
 name = "cotoroid-core"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "cotoroid-formats",
  "cotoroid-hack",
@@ -118,7 +118,7 @@ dependencies = [
 
 [[package]]
 name = "cotoroid-formats"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "cotoroid-hack",
  "thiserror",
@@ -141,7 +141,7 @@ dependencies = [
 
 [[package]]
 name = "cotoroid-hack"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "bitflags",
  "bytemuck",
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "cotoroid-ncs"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "cotoroid-formats",
  "cotoroid-hack",
@@ -179,7 +179,7 @@ dependencies = [
 
 [[package]]
 name = "cotoroid-nsc"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "cotoroid-formats",
  "cotoroid-hack",
@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "cotoroid-protocol"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "cotoroid-hack",
  "serde",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "cotoroid-resources"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "cotoroid-formats",
  "cotoroid-hack",
@@ -212,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "cotoroid-rules"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "cotoroid-formats",
  "cotoroid-hack",
@@ -224,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "cotoroid-save"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "cotoroid-formats",
  "cotoroid-hack",
