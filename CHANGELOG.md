@@ -22,6 +22,8 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - Both games: indoor shadows at the High and Ultra graphics presets are steady. They are short and soft under the feet and shift gently as you pass a lamp, where they faded out and came back at another angle at every lamp. On streets with lamps the shadow stays with the sun, and turning the camera no longer moves it ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 9).
 - For contributors: the Siloxide frontend, started in `frontends/siloxide`, reads the checkout's `config/local.paths.toml`. It looked only in the folder it was started in, and then took the setup of an installed copy.
 - Both games: the health bars over hostile creatures are always on. The setting "Show enemy health bars" is gone, and a settings file that turned them off no longer does.
+- Siloxide frontend: a mods folder chosen while the Mods page is still looking at the mods or checking them is taken. The button or the choice did nothing then.
+- Both games: the Mods screen no longer fails with "cannot replace" when another program, such as a virus scanner, has the mod list open for a moment.
 
 ## 0.9.0
 
