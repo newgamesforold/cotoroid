@@ -650,8 +650,11 @@ impl Player {
     pub fn point_at(&mut self, index: usize) -> Result {
         let mut result = Ok(());
         for _ in 0..5 {
+            let begin = self.play()?.stepper.tick().0;
             result = self.point_once(index);
-            if result.is_ok() {
+            // Where the camera could not get to it in all that time, it does not the next time either.
+            let took = self.play()?.stepper.tick().0.saturating_sub(begin);
+            if result.is_ok() || took > 600 {
                 break;
             }
         }
@@ -783,6 +786,62 @@ impl Player {
             return Ok(());
         }
         self.go_and_press(wanted, |player| Ok(player.robot.node(wanted)?))
+    }
+
+    /// Press a line of a long list. Only the lines in sight are there, so one goes through the list as a player does: with the
+    /// wheel, or with the cross from line to line.
+    pub fn press_line(&mut self, list: &str, name: &str) -> Result {
+        let line = format!("{list} > #{name}");
+        for is_down in [true, false] {
+            let mut before = None;
+            for _ in 0..300 {
+                if self.robot.sees(&line) {
+                    return self.press(&line);
+                }
+                if self.style == Style::Gamepad {
+                    if !self.is_in(list)? {
+                        let first = self.first_in(list)?;
+                        self.press(&format!("{list} > #{first}"))?;
+                    }
+                    let (down, up) = (PadButton::DpadDown, PadButton::DpadUp);
+                    self.tap(if is_down { down } else { up })?;
+                } else {
+                    let first = self.first_in(list)?;
+                    let lines = if is_down { 2.0 } else { -2.0 };
+                    self.robot.wheel(&format!("{list} > #{first}"), lines)?;
+                }
+                self.robot.pass(0.2)?;
+                // At the end of the list nothing moves any more. From the first line the cross leaves it.
+                let now = self.lines_of(list)?;
+                if before.as_ref() == Some(&now)
+                    || self.style == Style::Gamepad && !self.is_in(list)?
+                {
+                    break;
+                }
+                before = Some(now);
+            }
+        }
+        self.press(&line)
+    }
+
+    /// The gamepad is on something in this part of the page.
+    fn is_in(&mut self, part: &str) -> Result<bool> {
+        let part = self.robot.node(part)?;
+        let tree = self.robot.tree();
+        let focused = tree.focused();
+        Ok(focused.is_some_and(|node| tree.ancestors(node).any(|above| above == part)))
+    }
+
+    /// What the gamepad is on, and which lines of a list are there and where.
+    fn lines_of(&mut self, list: &str) -> Result<Vec<(Option<NodeId>, i32)>> {
+        let list = self.robot.node(list)?;
+        let tree = self.robot.tree();
+        let mut all = vec![(tree.focused(), 0)];
+        for node in tree.descendants(list) {
+            let place = tree.window_rect(node).map(|rect| rect.center().y as i32);
+            all.extend(place.map(|place| (Some(node), place)));
+        }
+        Ok(all)
     }
 
     /// The first of all things below a part of a page that are called so and can be pressed.

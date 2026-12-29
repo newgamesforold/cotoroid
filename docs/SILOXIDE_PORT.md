@@ -141,7 +141,7 @@ Only the way to where a step begins is not played: `examples/playtest/setup.rs` 
 
 | Step | What has to come of it |
 |---|---|
-| Things | a weapon is taken into the hand and put back, and nothing else is taken off; a medpac heals and is used up |
+| Things | a weapon is taken into the hand and put back, and nothing else is taken off; a medpac heals and is used up. Both are looked for in a pack that is longer than the page |
 | A level | each page is gone through, one point is given by hand, and the level and the point are there afterwards |
 | A shop | something is bought and sold, and the page shows the credits that the core has |
 | The workbench | a part goes into a weapon and out again |
@@ -196,7 +196,7 @@ What the runs showed on 29 December 2026, with everything below mended, on one c
 | The six steps, and with changed settings | 18 and 72 passed | 18 and 72 passed |
 | Pages and actions | 42 passed, 3 not run (no page for swoop parts) | 42 passed, 3 not run (the map of the galaxy) |
 | One long game | 23 stops passed | 23 stops passed |
-| The opening, mouse look, gamepad and cursor | all three arrive | all three arrive |
+| The opening, mouse look, gamepad and cursor, with the seeds 1 and 2 | all six arrive | all six arrive |
 
 Most of what was not run is a place at which someone begins to speak as soon as the leader stands there. Areas without a try are those where the story leads elsewhere at once, or never lets the player walk: scenes, races and turrets.
 

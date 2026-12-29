@@ -155,25 +155,32 @@ pub fn shut(play: &Play, from: Position, corners: &[Position], but: f32) -> Opti
     let places: Vec<_> = places
         .filter(|(place, _)| place.distance(to) >= but)
         .collect();
+    // At the height of the chest, as the floor is in the way too.
+    let at = |start: Position, end: Position, share: f32| {
+        let part = |a: i64, b: i64| a + ((b - a) as f32 * share) as i64;
+        Position {
+            x_mm: part(start.x_mm, end.x_mm),
+            y_mm: part(start.y_mm, end.y_mm),
+            z_mm: part(start.z_mm, end.z_mm) + 1200,
+        }
+    };
     let mut start = from;
     corners.iter().find_map(|end| {
         let (a, b) = (from_core(start), from_core(*end));
-        let near = places.iter().find(|(place, _)| {
-            let share = (*place - a).dot(b - a) / (b - a).length_squared().max(0.001);
-            place.distance(a.lerp(b, share.clamp(0.0, 1.0))) < 2.5
+        let far = (b - a).length().max(0.001);
+        let own = places.iter().find(|(place, _)| {
+            let share = (*place - a).dot(b - a) / (far * far);
+            if place.distance(a.lerp(b, share.clamp(0.0, 1.0))) >= 2.5 {
+                return false;
+            }
+            // Only right at the door. Whoever stands beside one and goes away from it is free to, whatever comes later on the way.
+            let [before, after] = [-2.0, 2.0].map(|by| (share + by / far).clamp(0.0, 1.0));
+            let world = &play.stepper.world;
+            let (before, after) = (at(start, *end, before), at(start, *end, after));
+            world.segment_blocked(before, after) == Some(true)
         });
-        // Past a door at the side one still sees where one goes.
-        // At the height of the chest, as the floor is in the way too.
-        let raised = |place: Position| Position {
-            z_mm: place.z_mm + 1200,
-            ..place
-        };
-        let blocked = play
-            .stepper
-            .world
-            .segment_blocked(raised(start), raised(*end));
         start = *end;
-        near.filter(|_| blocked == Some(true)).cloned()
+        own.cloned()
     })
 }
 

@@ -648,6 +648,13 @@ fn save(player: &mut Player, plan: &Plan) -> Result {
     if again != before {
         return Err("the game went on while it was saved, so nothing can be compared".into());
     }
+    // Poison takes health, and time gives it back. So what is loaded is compared with how it went on here, tick by tick.
+    let mut health = BTreeMap::new();
+    for _ in 0..300 {
+        let now = player.play()?.stepper.tick().0;
+        health.insert(now, kept(player)?.0.health);
+        player.robot.game().step_undrawn()?;
+    }
 
     if player.walk()? < 1.0 {
         return Err("the leader does not walk after saving".into());
@@ -683,6 +690,11 @@ fn save(player: &mut Player, plan: &Plan) -> Result {
         return Err("no other game was loaded".into());
     }
     let (after, at) = kept(player)?;
+    let now = player.play()?.stepper.tick().0;
+    let health = health.remove(&now).ok_or_else(|| {
+        format!("the save goes on at tick {now}, which is not soon after it was made")
+    })?;
+    let before = Kept { health, ..before };
     player.look("loaded")?;
     if after != before {
         let list = [
@@ -694,7 +706,12 @@ fn save(player: &mut Player, plan: &Plan) -> Result {
             ("the boxes", after.boxed != before.boxed),
         ];
         let list: Vec<_> = list.iter().filter(|one| one.1).map(|one| one.0).collect();
-        return Err(format!("not as it was: {}", list.join(", ")).into());
+        let health = if after.health == before.health {
+            String::new()
+        } else {
+            format!(", {:?} instead of {:?}", after.health, before.health)
+        };
+        return Err(format!("not as it was: {}{health}", list.join(", ")).into());
     }
     let off = from.distance(at);
     if off > 0.5 || off >= away {
