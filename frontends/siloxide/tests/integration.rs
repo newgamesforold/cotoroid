@@ -29,6 +29,8 @@ mod people_stage;
 mod screens_fixture;
 #[path = "../../../crates/cotoroid-core/tests/scripts_common/mod.rs"]
 mod scripts_common;
+#[path = "../../../crates/cotoroid-core/tests/transition_common/mod.rs"]
+mod transition_common;
 #[path = "../../../crates/cotoroid-core/tests/use_common/mod.rs"]
 mod use_common;
 
@@ -57,6 +59,7 @@ pub mod menu_setup;
 pub mod menu_title;
 pub mod minigame;
 pub mod pages;
+pub mod panels_deeds;
 pub mod panels_hud;
 pub mod panels_pages;
 pub mod panels_talk;

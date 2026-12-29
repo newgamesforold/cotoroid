@@ -22,6 +22,7 @@ use siloxide::world::{Director3d, Framing, Shot};
 use crate::area::cast::Cast;
 use crate::area::tiers::{Level, Tiers};
 use crate::keys;
+use crate::menu::pad::LOOK;
 use crate::play::Play;
 use crate::settings;
 use crate::ui::Screens;
@@ -218,6 +219,9 @@ impl Minigames {
         capture(tree, steers && !is_race);
         if steers {
             session.steer = send(tree, play);
+            if !is_race {
+                turn_with_sticks(tree, play, delta);
+            }
         }
         hud::update(tree, &mut session.notices, &view, delta, seconds);
     }
@@ -337,6 +341,30 @@ fn send(tree: &Tree, play: &mut Play) -> i16 {
     let (fire, jump) = (held(keys::FIRE), held(keys::JUMP));
     play.stepper.set_minigame_input(steer, fire, jump);
     steer
+}
+
+/// Either stick turns the guns of a turret, as fast as the right one turns the camera elsewhere.
+fn turn_with_sticks(tree: &Tree, play: &mut Play, delta: f32) {
+    let Some(input) = tree.resource::<Input>() else {
+        return;
+    };
+    let Some((pad, _)) = input.pads().next() else {
+        return;
+    };
+    let stick = |x, y| Vec2::new(input.pad_axis(pad, x), input.pad_axis(pad, y));
+    let left = stick(PadAxis::LeftX, PadAxis::LeftY);
+    let right = stick(PadAxis::RightX, PadAxis::RightY);
+    let most = if left.length() > right.length() {
+        left
+    } else {
+        right
+    };
+    if most.length() <= DEAD_ZONE {
+        return;
+    }
+    let pixels = most * most.length() * LOOK * delta;
+    let turn = (pixels * settings::number(tree, "minigames.aim_sensitivity")).as_dvec2();
+    play.stepper.add_minigame_aim(-turn.y, -turn.x);
 }
 
 /// Tell the player what they should know of an event.

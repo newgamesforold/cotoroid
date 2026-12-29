@@ -227,8 +227,11 @@ func armed() -> bool:
 
 
 # The Use button of the inventory panel. An item whose power is cast at an
-# enemy waits for a target click; any other is used on the leader.
+# enemy waits for a target click; a mine is laid; any other is used on the leader.
 func begin_use(item: int) -> void:
+	if world.has_method("is_mine") and world.is_mine(item):
+		lay_mine(item)
+		return
 	if world.item_needs_target(item):
 		arm("item", item, "the item", "", "order")
 	else:
@@ -509,6 +512,14 @@ func _on_trap_action(word: String) -> void:
 	var index := _choice_index
 	_close_choice()
 	var id: int = world.trap_action(word, index)
+	if id >= 0:
+		_trap_watch.append({"id": id, "frames": 0})
+
+
+## Lays the mine `item` where the leader stands; a refusal is said in words.
+func lay_mine(item: int) -> void:
+	var id: int = commands.lay(item)
+	_watch(id)
 	if id >= 0:
 		_trap_watch.append({"id": id, "frames": 0})
 

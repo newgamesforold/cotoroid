@@ -2,7 +2,8 @@
 #
 # The Force wheel (controller interface, piece 2): hold LT and push the right stick and the leader's
 # power lines appear as segments round the screen centre, up to eight to a page (`BAR.power_lines`, the
-# only grouping there is). Presentation and input only; gamepad.gd makes it, opens it and feeds it:
+# only grouping there is). After them comes Stealth, while the bar has its button (`hud.stealth_offered`), so the
+# wheel opens for a leader who knows no power too. Presentation and input only; gamepad.gd makes it, opens it and feeds it:
 #
 #   open()                    LT held + right stick past 0.5 (context WHEEL taken, clock held if the setting is on)
 #   feed_stick(v)             the right stick: its direction picks a segment, centred picks none
@@ -20,6 +21,8 @@ const BAR := preload("res://scripts/combat_bar.gd")
 const SETTINGS := preload("res://scripts/settings.gd")
 
 const PER_PAGE := 8
+## The line id of the Stealth segment; the lines of powers have ids from 0.
+const STEALTH_LINE := -2
 ## The stick picks a segment beyond this and lets go of it below SELECT_OFF.
 const SELECT_ON := 0.5
 const SELECT_OFF := 0.3
@@ -58,13 +61,25 @@ func is_open() -> bool:
 	return _open
 
 
-## Opens on the leader's power lines; false when none are known.
+## What the wheel offers now: the leader's power lines, then Stealth while the leader has what it takes or sneaks.
+static func offered(world_: Object, hud_: Object) -> Array:
+	var out: Array = BAR.power_lines(world_.leader_powers())
+	if hud_ != null and hud_.stealth_offered():
+		var st: Dictionary = hud_.stealth_state()
+		var on := bool(st.get("stealthed", false))
+		out.append({"line": STEALTH_LINE, "members": [{"spell": -1, "label": "Leave stealth" if on else "Stealth",
+			"icon": hud_.stealth_icon_path(), "hostile": false, "affordable": true,
+			"blocked": "" if on else str(st.get("refusal", ""))}]})
+	return out
+
+
+## Opens on what it offers; false when that is nothing.
 func open() -> bool:
 	if _open:
 		return true
 	if world == null:
 		return false
-	_lines = BAR.power_lines(world.leader_powers())
+	_lines = offered(world, hud)
 	if _lines.is_empty():
 		return false
 	_open = true
@@ -184,6 +199,8 @@ func step_tier(direction: int) -> void:
 		return
 	var line: Dictionary = here[_selected]
 	var members: Array = line["members"]
+	if int(line["line"]) == STEALTH_LINE:
+		return
 	var to := clampi(default_index(line) + direction, 0, members.size() - 1)
 	hud.choose_power_default(int(line["line"]), int(members[to]["spell"]))
 	_view.queue_redraw()
@@ -206,6 +223,10 @@ func release_trigger() -> void:
 	var pick: Dictionary = here[_selected] if _selected >= 0 and _selected < here.size() else {}
 	close()
 	if pick.is_empty():
+		return
+	if int(pick["line"]) == STEALTH_LINE:
+		hud.wake()
+		hud.toggle_stealth()
 		return
 	var members: Array = pick["members"]
 	var m: Dictionary = members[default_index(pick)]
@@ -271,7 +292,9 @@ func _paint() -> void:
 		_view.draw_string(font, Vector2(at.x - w * 0.5, top + u * 0.6), _fit(font, str(m["label"]), int(u * 0.62), w),
 			HORIZONTAL_ALIGNMENT_CENTER, w, int(u * 0.62), ink)
 		var sub := "Force %d" % int(m.get("cost", 0))
-		if members.size() > 1:
+		if int(line["line"]) == STEALTH_LINE:
+			sub = "Skill" if ok else "Not now"
+		elif members.size() > 1:
 			sub = "Tier %d/%d  -  %s" % [di + 1, members.size(), sub]
 		_view.draw_string(small, Vector2(at.x - w * 0.5, top + u * 1.35), sub, HORIZONTAL_ALIGNMENT_CENTER, w, int(u * 0.5), UI.DIM if ok else UI.WARN)
 	# The hub: the picked line, or what to do.
@@ -279,7 +302,7 @@ func _paint() -> void:
 	_view.draw_arc(c, r_in - u * 0.4, 0.0, TAU, 48, UI.LINE, 1.5, true)
 	var head := "Release LT to cancel"
 	if _selected >= 0 and _selected < n:
-		head = "Release LT to cast"
+		head = "Release LT to use" if selected_line() == STEALTH_LINE else "Release LT to cast"
 	var cw := (r_in - u * 0.8) * 2.0
 	_view.draw_string(font, Vector2(c.x - cw * 0.5, c.y - u * 0.2), head, HORIZONTAL_ALIGNMENT_CENTER, cw, int(u * 0.6), UI.GOLD if _selected >= 0 else UI.DIM)
 	if page_count() > 1:

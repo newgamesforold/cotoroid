@@ -186,7 +186,7 @@ pub fn save(tree: &mut Tree) -> Element<Center> {
         tree.add(
             box_,
             scroll_down()
-                .min_height(browse::LIST_HEIGHT)
+                .min_height(browse::list_height(tree))
                 .child(column().gap(4.0).expand_x().children(rows)),
         );
         tree.add(box_, message());
@@ -203,7 +203,7 @@ pub fn save(tree: &mut Tree) -> Element<Center> {
         tree.add(box_, deeds);
         tree.defer(move |tree| tree.grab_focus(name));
     });
-    modal("Frame", browse::WIDTH, choices).name("save page")
+    modal("Frame", browse::width(tree, 0.0), choices).name("save page")
 }
 
 /// What did not work.

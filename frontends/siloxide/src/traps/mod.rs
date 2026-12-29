@@ -24,6 +24,7 @@ use crate::area::cast::Cast;
 use crate::menu::aim;
 use crate::play::{Play, metres};
 use crate::story;
+use crate::ui::hud::fight::seen_floor_at;
 use crate::ui::theme::{ERROR, SIZE};
 use crate::ui::{Shown, hud, shown};
 
@@ -213,11 +214,8 @@ impl Traps {
             return None;
         }
         let mouse = aim::pointer(tree)?;
-        let size = tree.resource::<Window>()?.size();
-        let (from, way) = view.camera.ray(mouse, size);
-        let numbers = |place: Vec3| place.to_array().map(f64::from);
         let play = tree.resource::<Play>()?;
-        let floor = metres(play.stepper.pick(numbers(from), numbers(way))?);
+        let floor = seen_floor_at(tree, &play.stepper, mouse)?;
         let meant = |mark: &Mark| shape::is_meant(floor, mark.middle(), &mark.corners);
         let all = self.marks.iter();
         all.filter_map(|mark| Some((meant(mark)?, mark)))

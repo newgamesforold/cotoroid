@@ -396,7 +396,9 @@ fn face_of(kind: &Kind, thing: &Thing, key: &str, is_on: bool) -> Face {
 fn kind_of(tree: &Tree, kind: &Kind, key: &str, armed: Option<Use>) -> Element<Plain> {
     let thing = &kind.thing;
     let mut tip = vec![thing.name.clone()];
-    if thing.is_hostile {
+    if thing.is_mine() {
+        tip.push("Click to lay it where you stand".to_owned());
+    } else if thing.is_hostile {
         tip.push("Click to aim".to_owned());
     } else if !thing.is_self_only {
         tip.push("Right click to give it to someone in the party".to_owned());

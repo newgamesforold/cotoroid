@@ -43,7 +43,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
+cotoroid-content = { path = "../../crates/cotoroid-content" }
 cotoroid-ncs = { path = "../../crates/cotoroid-ncs" }
+cotoroid-playtest = { path = "../../crates/cotoroid-playtest" }
 cotoroid-rules = { path = "../../crates/cotoroid-rules" }
 tempfile = "3"
 
@@ -78,6 +80,8 @@ opt-level = 2
 # often, and cotoroid-core alone takes minutes at level 2. Level 1 is what the main workspace gives them.
 [profile.dev.package.cotoroid-assets]
 opt-level = 1
+[profile.dev.package.cotoroid-content]
+opt-level = 1
 [profile.dev.package.cotoroid-core]
 opt-level = 1
 [profile.dev.package.cotoroid-formats]
@@ -91,6 +95,8 @@ opt-level = 1
 [profile.dev.package.cotoroid-ncs]
 opt-level = 1
 [profile.dev.package.cotoroid-nsc]
+opt-level = 1
+[profile.dev.package.cotoroid-playtest]
 opt-level = 1
 [profile.dev.package.cotoroid-protocol]
 opt-level = 1

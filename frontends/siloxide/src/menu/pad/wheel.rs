@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The wheel of powers, open while the left trigger is held: the rules of `force_wheel.gd` with the engine's wheel. The right
 //! stick chooses a line of powers, up and down on the cross choose which power of it, and letting go of the trigger casts it.
+//! After the powers comes stealth, for whoever has what it takes: no button is left for it. The wheel opens for that alone too.
 
 use cotoroid_protocol::{PowerView, QueueMode};
 use siloxide::input::PadButton;
@@ -11,6 +12,7 @@ use super::Pad;
 use crate::area::View;
 use crate::play::Play;
 use crate::settings;
+use crate::ui::hud::fight::STEALTH;
 use crate::ui::hud::{self, soft};
 use crate::ui::{icons, with_play};
 
@@ -42,6 +44,8 @@ pub struct Open {
     /// Whose powers they are, as their choices are kept.
     who: String,
     lines: Vec<Line>,
+    /// Stealth comes after the lines.
+    has_stealth: bool,
     /// Whether the clock was held before, if it is held for this.
     was_paused: Option<bool>,
 }
@@ -105,7 +109,38 @@ fn choice(tree: &Tree, line: &Line) -> WheelChoice {
     }
 }
 
-/// Open it, if the leader knows any powers and it is not open yet.
+/// Whether the leader sneaks, and why they cannot, if they have what it takes to.
+fn stealth(tree: &Tree) -> Option<(bool, &'static str)> {
+    let (is_on, can, why) = tree.resource::<Play>()?.stepper.leader_stealth()?;
+    (is_on || can).then_some((is_on, why))
+}
+
+fn stealth_choice(tree: &Tree, (is_on, why): (bool, &str)) -> WheelChoice {
+    let name = if is_on { "Leave stealth" } else { "Stealth" };
+    let hint = if is_on || why.is_empty() {
+        "Skill"
+    } else {
+        "Skill  (not now)"
+    };
+    let choice = WheelChoice::new(name).hint(hint);
+    let play = tree.resource::<Play>();
+    let icon = play.and_then(|play| play.stepper.skill_icon_resref(STEALTH));
+    match icons::known(tree, icon.as_deref()) {
+        Some(name) => choice.named_icon(&name, ICON, ICON),
+        None => choice,
+    }
+}
+
+/// Whether there is anything to choose on it.
+pub fn has_choices(tree: &Tree) -> bool {
+    let knows_powers = tree.resource::<Play>().is_some_and(|play| {
+        let leader = play.stepper.leader_id();
+        leader.is_some_and(|leader| !play.stepper.powers(leader).is_empty())
+    });
+    knows_powers || stealth(tree).is_some()
+}
+
+/// Open it, if there is anything on it and it is not open yet.
 pub fn open(tree: &mut Tree) {
     let Some((play, pad)) = tree.resource::<Play>().zip(tree.resource::<Pad>()) else {
         return;
@@ -116,10 +151,13 @@ pub fn open(tree: &mut Tree) {
     let who = hud::name_of(play, leader);
     let own = |line| pad.tiers.get(&(who.clone(), line)).copied();
     let lines = lines(play.stepper.powers(leader), own);
-    if lines.is_empty() {
+    let stealth = stealth(tree);
+    let choices = lines.iter().map(|line| choice(tree, line));
+    let choices = choices.chain(stealth.map(|state| stealth_choice(tree, state)));
+    let choices: Vec<_> = choices.collect();
+    if choices.is_empty() {
         return;
     }
-    let choices: Vec<_> = lines.iter().map(|line| choice(tree, line)).collect();
     let was_paused = settings::is_on(tree, PAUSES).then(|| {
         with_play(tree, |play| {
             let was = play.stepper.tactical_pause();
@@ -148,6 +186,7 @@ pub fn open(tree: &mut Tree) {
             node,
             who,
             lines,
+            has_stealth: stealth.is_some(),
             was_paused,
         });
     }
@@ -205,6 +244,10 @@ fn chosen(tree: &mut Tree, chosen: Option<usize>) {
     let Some(open) = open else { return };
     if let Some(was) = open.was_paused {
         with_play(tree, |play| play.stepper.set_tactical_pause(was));
+    }
+    if open.has_stealth && chosen == Some(open.lines.len()) {
+        hud::fight::toggle_stealth(tree);
+        return;
     }
     let line = chosen.and_then(|at| open.lines.get(at));
     let Some(power) = line.and_then(Line::power) else {

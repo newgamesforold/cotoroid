@@ -81,6 +81,80 @@ installed game it says `NOT RUN` and ends with 0. Pictures of each step, a log a
 seconds, `--seed` changes the dice, and `--survey <module>,<module>` lists what there is to try in other areas. Your own saves
 and settings are not touched: the game that it saves goes to a temporary folder.
 
+The other parts of it take longer and are started by themselves. Of each, `--help` says what else can be chosen.
+
+```sh
+cargo run --example playtest -- --part sweep --profile k1-patched
+```
+
+**The aim sweep** goes through every area of a game. It puts the leader at up to four places from which a door, a container, a mine, or
+someone to talk to or to fight can be used, points at it with all three ways of playing, and checks that the frontend selects it. Some of the
+places are beside a door, before a wall or beside something else. Nothing is clicked. An independent look at the scene decides whether a
+player could see the thing from there: if not, that is reported as `hidden`, with what hides it, and is no failure. Failures are grouped by
+cause, with pictures of the first ones. It works on four areas at once (`--jobs`), takes an hour or two for a game, and goes on where it
+stopped when it is started again, also after a crash; `--fresh` starts over. `--module 102per` does one area, usually in a minute or
+two. The results are in `sweep/` in the folder of the profile: a file for each area, and `report.json`.
+
+```sh
+cargo run --example playtest -- --part settings --profile k1-patched
+```
+
+**Changed settings** plays the same six steps in twelve more ways: with every key on another one, with inverted look, with the smallest and the
+largest interface, and with a player who changes from the mouse to the gamepad, or back, in the middle of each step. It takes about four
+minutes for a game. `--change keys,inverted` plays only some of them. The settings are written to a temporary file. The results are in
+`settings.json`.
+
+```sh
+cargo run --example playtest -- --part pages --profile k1-patched
+```
+
+**Pages and actions** plays fifteen more things in the three ways: using and wearing things, a level, a shop, the workbench, choosing who
+comes along, leading and orders to companions, laying and recovering mines, stealth, the map of the galaxy, Pazaak, a race, a turret, and the
+parts of a swoop bike. It takes about five minutes for a game. `--step shop,bench` plays only some. The results are in `pages.json`.
+Some of it cannot be played yet and is reported as not run, so it ends with 2 even if nothing fails.
+`--supplies <module>` says which things and companions an area can give, for choosing where a step is played.
+
+```sh
+cargo run --example playtest -- --part session --profile k1-patched
+```
+
+**One long game** plays 23 stops in one process and without a new game in between: things, a shop, orders, a fight, a conversation, a door, a
+container, a workbench, a level, Pazaak, a race, walking out of an area on foot, and five saves and loads. The stops take turns with mouse
+look, gamepad and cursor. Each time the party leaves an area, or a save is loaded, the player is in the middle of something, such as an aimed
+grenade, an open menu or a held key, and on the other side nothing of that may be left. It takes about five minutes for a game. If a stop
+fails, the next ones are still played. The results are in `session.json`.
+
+```sh
+cargo run --example playtest -- --part opening --profile k1-patched
+```
+
+**The opening** plays a new game, from the title and the making of a character until the party leaves the first area. See below for how it finds
+its way. It takes three to eleven minutes for each way of playing, so `--style mouse-look` is a good start. The results are in `opening.json`,
+with how often each kind of deed went well, went wrong, or had no way there. A kind that only ever went wrong is a failure.
+
+#### How the opening is kept from breaking
+
+A list of clicks for the first quarter of an hour would break with every change to a rule, a fight or a script. So there is no such list:
+
+1. **Nothing about the story is written here.** What to do next is decided by the project's playtest bot (`crates/cotoroid-playtest`), which looks at
+   the state of the game and knows no positions or times either. It plays both games without a frontend, and whoever changes a rule keeps it working
+   for that. The harness never sends what the bot decides to the core.
+2. **There is one hand for each kind of decision**, about fifteen: go there, use this, attack that, give this answer, take everything, wear this, and so
+   on. A hand uses the same clicks and keys as the other parts. A decision without a hand fails by its name.
+3. **Each hand looks at the state of the game for whether it is done**, has a time limit, and stops when something else happens, such as a fight or a
+   conversation. Then the bot is asked again. So other dice, or a fight that goes another way, only lead to other decisions. What a hand could not do is
+   told to the bot as the game would tell it. If it has no idea for 40 seconds of the game, it thinks about everything afresh.
+4. **The end is a fact, not a place in a list:** the party is in another area than the one where it began to play.
+5. **The bot plays the same opening alone first**, without a picture, in less than a minute. If it does not arrive, the interface is not to blame: the opening is
+   `not run`, and says so.
+6. **A lost fight is no failure.** The player loads the last save with the button for it, up to three times.
+
+What may still break it is a change to the names on the buttons, as in every other part, and one to the bot's list of decisions.
+
+#### What is left for a person
+
+None of these can say how something feels, sounds or reads. [PLAY_BY_HAND.md](PLAY_BY_HAND.md) is a list for half an hour per game.
+
 ## Speed next to the Godot frontend
 
 ```sh

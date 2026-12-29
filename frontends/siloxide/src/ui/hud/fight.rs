@@ -10,7 +10,7 @@ use cotoroid_frontend::stepper::{
     ActionRow, ActionUiError, CombatNotice, CombatRow, HintUse, PreviewRow, Stepper,
 };
 use cotoroid_protocol::{
-    AttackMode, CommandId, CommandOutcome, EntityId, EntityKind, HintVerdict, QueueMode,
+    AttackMode, CommandId, CommandOutcome, EntityId, EntityKind, HintVerdict, ItemId, QueueMode,
 };
 use siloxide::prelude::*;
 
@@ -21,8 +21,10 @@ use super::plan::Sequence;
 use super::quick::{AtHand, Kind};
 use super::{alignment, soft};
 use crate::area::View;
+use crate::area::cast::Cast;
+use crate::area::orbit::ROOM;
 use crate::menu::aim;
-use crate::play::Play;
+use crate::play::{Play, metres};
 use crate::ui::choices::Choices;
 
 /// What belongs to fights stays for this long after the last reason for it.
@@ -38,6 +40,8 @@ const CUE: f32 = 4.0;
 const GRACE: f32 = 0.25;
 /// Some things take the core a while to work out and change little: they are asked for once in so many frames.
 const SLOW: u32 = 15;
+/// No more than this is between a floor as it is drawn and where one walks, in metres.
+const FLOOR_DROP: f32 = 0.6;
 
 /// Something said for a while.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -249,7 +253,10 @@ impl Fight {
             (self.lingers - delta).max(0.0)
         };
         let step = FADE * delta;
-        self.presence = if self.lingers > 0.0 {
+        self.presence = if !self.is_played {
+            // A conversation or a page has the screen for itself.
+            0.0
+        } else if self.lingers > 0.0 {
             (self.presence + step).min(1.0)
         } else {
             (self.presence - step).max(0.0)
@@ -461,6 +468,12 @@ impl Fight {
         self.wake();
     }
 
+    /// Lay a mine where the leader stands.
+    fn lay(&mut self, stepper: &mut Stepper, mine: ItemId) {
+        let sent = stepper.lay_mine(mine);
+        self.sent(sent, Watch::Lock);
+    }
+
     /// Whether what helps is used when it is its turn, and not at once.
     fn queues_things(&self, choices: &Choices) -> bool {
         !choices.items_are_free && self.leader.as_ref().is_some_and(|row| row.in_combat)
@@ -603,6 +616,8 @@ pub fn use_thing(tree: &mut Tree, kind: &Kind, key: Option<&str>, gives: bool) {
             fight.say(&format!("Nothing here {who} can use"), true);
         } else if thing.count == 0 {
             fight.say("None left", true);
+        } else if thing.is_mine() {
+            fight.lay(&mut play.stepper, thing.item);
         } else if thing.is_hostile {
             fight.armed = Some(Armed {
                 what: Use::Throw(thing.item, thing.power),
@@ -623,11 +638,13 @@ pub fn use_thing(tree: &mut Tree, kind: &Kind, key: Option<&str>, gives: bool) {
 }
 
 /// Use a thing that was chosen on a page: at once, or once one has clicked whom it is for.
-pub fn use_item(tree: &mut Tree, item: cotoroid_protocol::ItemId, name: &str) {
+pub fn use_item(tree: &mut Tree, item: ItemId, name: &str) {
     let choices = tree.resource::<Choices>().cloned().unwrap_or_default();
     with_fight(tree, |fight, play, _| {
         fight.wake();
-        if play.stepper.item_needs_target(item) {
+        if play.stepper.is_mine(item) {
+            fight.lay(&mut play.stepper, item);
+        } else if play.stepper.item_needs_target(item) {
             let bar = play.stepper.quickbar();
             let power = bar.iter().find(|row| row.entry.item == item);
             let power = power.map_or(-1, |row| row.entry.power);
@@ -717,16 +734,38 @@ pub fn disarm(tree: &mut Tree) -> bool {
     fight.is_some_and(|fight| fight.armed.take().is_some())
 }
 
-/// The floor under a point of the window.
+/// The floor under a point of the window, or at the foot of the wall that is there.
 #[must_use]
 pub fn floor_at(tree: &Tree, stepper: &Stepper, at: Vec2) -> Option<Vec3> {
+    floor_and_drop(tree, stepper, at).map(|(floor, _)| floor)
+}
+
+/// The floor under a point of the window, if one sees the floor there and no wall.
+#[must_use]
+pub fn seen_floor_at(tree: &Tree, stepper: &Stepper, at: Vec2) -> Option<Vec3> {
+    let (floor, drop) = floor_and_drop(tree, stepper, at)?;
+    (drop <= FLOOR_DROP).then_some(floor)
+}
+
+/// The floor, and how far it is below what one sees. The walkmesh alone would not do: it has faces that nobody sees, and where the
+/// camera is above such a one that would be met first.
+fn floor_and_drop(tree: &Tree, stepper: &Stepper, at: Vec2) -> Option<(Vec3, f32)> {
     let (view, size) = (tree.resource::<View>()?, tree.resource::<Window>()?.size());
-    let ray = siloxide::world::Pick::at(&view.camera, at, size, 0.0).ray;
-    let point = stepper.pick(
-        ray.origin().to_array().map(f64::from),
-        ray.direction().to_array().map(f64::from),
-    )?;
-    Some(crate::play::metres(point))
+    let pick = siloxide::world::Pick::at(&view.camera, at, size, 0.0);
+    let floor = |from: Vec3, way: Vec3| {
+        let numbers = |place: Vec3| place.to_array().map(f64::from);
+        stepper.pick(numbers(from), numbers(way)).map(metres)
+    };
+    let (ray, far) = (&pick.ray, pick.max_distance);
+    let stage = tree.resource::<Cast>()?.stage;
+    let seen = tree.cast_ray(stage, ray, far, ROOM).and_then(|met| {
+        // This side of a wall, and above a floor that is not quite where it is drawn.
+        let seen = ray.at((met.hit.distance - 0.1).max(0.0));
+        let floor = floor(seen + Vec3::Y * 0.3, Vec3::NEG_Y)?;
+        Some((floor, seen.y - floor.y))
+    });
+    // Rooms without a model have only the walkmesh.
+    seen.or_else(|| Some((floor(ray.origin(), ray.direction())?, 0.0)))
 }
 
 /// The enemies that are on the screen and can be seen, the nearest to the camera first.
@@ -768,6 +807,7 @@ pub fn step_target(tree: &mut Tree, step: isize) {
         if let Some(view) = tree.resource_mut::<View>() {
             view.selected = id;
         }
+        aim::lock(tree, id);
     });
 }
 
@@ -820,7 +860,7 @@ pub fn toggle_stealth(tree: &mut Tree) {
 }
 
 /// The row of the skill in `skills.2da`.
-const STEALTH: i32 = 2;
+pub const STEALTH: i32 = 2;
 
 /// Why someone cannot sneak.
 #[must_use]

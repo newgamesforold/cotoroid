@@ -9,7 +9,7 @@ use siloxide::ui::MenuItem;
 
 use super::bar::mode_label;
 use super::commands::{Kind as Watch, Use};
-use super::fight::{floor_at, with_fight};
+use super::fight::{seen_floor_at, with_fight};
 use super::{in_units, name_at};
 use crate::area::View;
 use crate::play::{Play, metres};
@@ -82,6 +82,15 @@ pub fn take_closed(tree: &mut Tree) -> bool {
 pub fn is_open(tree: &Tree) -> bool {
     let menu = tree.resource::<Opened>();
     menu.is_some_and(|Opened(menu)| tree.contains(*menu) && tree.is_shown(*menu))
+}
+
+/// Close the menu that is open, if one is. Whatever it was about may not be there any more.
+pub fn close(tree: &mut Tree) {
+    if is_open(tree)
+        && let Some(&Opened(menu)) = tree.resource::<Opened>()
+    {
+        tree.close_popup(menu);
+    }
 }
 
 fn act(tree: &mut Tree, deed: Deed) {
@@ -198,7 +207,7 @@ fn trap_at(tree: &Tree, play: &Play, at: Vec2) -> Option<TrapMarker> {
     if traps.is_empty() {
         return None;
     }
-    let point = floor_at(tree, &play.stepper, at)?;
+    let point = seen_floor_at(tree, &play.stepper, at)?;
     let far = |trap: &TrapMarker| {
         let corners: Vec<Vec3> = trap.polygon.iter().map(|corner| metres(*corner)).collect();
         is_meant(point, metres(trap.center), &corners)

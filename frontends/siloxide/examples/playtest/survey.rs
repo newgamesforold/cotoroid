@@ -7,6 +7,7 @@ use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::{Play, PlayConfig};
 use siloxide::prelude::*;
 
+use crate::plan::Places;
 use crate::setup;
 
 /// Print what there is in some areas, one line for each step.
@@ -24,7 +25,60 @@ pub fn survey(options: &Options, modules: &[String]) -> Result<(), BoxError> {
     Ok(())
 }
 
-fn one(options: &Options) -> Result<String, BoxError> {
+/// Print which of the things and people of the steps with pages each area can make. It knows only those that its own scripts name.
+pub fn supplies(
+    options: &Options,
+    modules: &[String],
+    things: &[&str],
+    places: &Places,
+) -> Result<(), BoxError> {
+    for module in modules {
+        let options = Options {
+            module: module.clone(),
+            ..options.clone()
+        };
+        match made(&options, things, places) {
+            Ok(line) => println!("{module}  {line}"),
+            Err(error) => println!("{module}  cannot be read: {error}"),
+        }
+    }
+    Ok(())
+}
+
+fn made(options: &Options, things: &[&str], places: &Places) -> Result<String, BoxError> {
+    let mut play = begin(options)?;
+    let leader = play.stepper.leader_index().ok_or("nobody leads")?;
+    let view = play.stepper.entity_view(leader).ok_or("nobody leads")?;
+    let (leader, position, facing) = (view.id, view.position, view.facing);
+    let world = &mut play.stepper.world;
+    let mut names: Vec<&str> = Vec::new();
+    for name in things.iter().copied() {
+        if world.create_item_on(name, leader, 1).is_ok() {
+            names.push(name);
+        }
+    }
+    for (_, name) in places.friends {
+        let made = world.create_object(EntityKind::Creature, name, position, facing, None);
+        if made.is_ok() {
+            names.push(name);
+        }
+    }
+    for (_, name) in places.friends {
+        if world.has_spawn_kit(name) {
+            names.push("(can be spawned)");
+        }
+    }
+    let shops = world.store_entities().len();
+    let tick = play.stepper.tick().0 + 1;
+    for name in things.iter().copied() {
+        if play.stepper.force_script(tick, name, None) {
+            names.push(name);
+        }
+    }
+    Ok(format!("{shops} shops, {}", names.join(" ")))
+}
+
+fn begin(options: &Options) -> Result<Play, BoxError> {
     let config = PlayConfig {
         seed: options.seed,
         tick_limit: None,
@@ -36,6 +90,11 @@ fn one(options: &Options) -> Result<String, BoxError> {
     for _ in 0..20 {
         play.advance(0.05);
     }
+    Ok(play)
+}
+
+fn one(options: &Options) -> Result<String, BoxError> {
+    let mut play = begin(options)?;
     let stepper = &play.stepper;
     let mut lines = vec![format!(
         "  begins with {:?}, talk {}",

@@ -31,6 +31,8 @@ const SHOULDER_RATE: f32 = 4.0;
 const WALL_ROOM: f32 = 0.2;
 /// How far up the camera may look while the middle of the picture points, in radians.
 pub const HIGHEST: f32 = 0.2;
+/// Whoever was chosen with a key is let go of once the camera has turned so far, in radians.
+const LET_GO: f32 = 0.6;
 
 /// What the middle of the picture does. A resource of the tree.
 #[derive(Debug, Default)]
@@ -46,6 +48,10 @@ pub struct Aim {
     shoulder: f32,
     target: Option<usize>,
     turned: Vec2,
+    /// Whom the player chose with the keys for the next target, and how far the camera has turned since. They are meant until one looks
+    /// away, though something else may be nearer to the middle.
+    locked: Option<EntityId>,
+    turned_since: f32,
 }
 
 /// Whether the middle of the picture points at things, and not the mouse.
@@ -66,6 +72,18 @@ pub fn target(tree: &Tree) -> Option<usize> {
     tree.resource::<Aim>()?.target
 }
 
+/// Whom the player chose with a key, as long as they look there.
+pub fn locked(tree: &Tree) -> Option<EntityId> {
+    tree.resource::<Aim>()?.locked
+}
+
+/// Mean this one until the player looks elsewhere.
+pub fn lock(tree: &mut Tree, target: Option<EntityId>) {
+    if let Some(aim) = tree.resource_mut::<Aim>() {
+        (aim.locked, aim.turned_since) = (target, 0.0);
+    }
+}
+
 /// Turn the camera as far as so many pixels of the mouse would, with a sensitivity from the settings.
 pub fn push(tree: &mut Tree, pixels: Vec2, sensitivity: &str) {
     let mut by = pixels * TURN * settings::speed(tree, sensitivity);
@@ -74,6 +92,10 @@ pub fn push(tree: &mut Tree, pixels: Vec2, sensitivity: &str) {
     }
     if let Some(aim) = tree.resource_mut::<Aim>() {
         aim.turned += by;
+        aim.turned_since += by.x.abs() + by.y.abs();
+        if aim.turned_since > LET_GO {
+            aim.locked = None;
+        }
     }
 }
 
@@ -286,8 +308,14 @@ impl Behavior for Looker {
             .resource::<Play>()
             .filter(|_| is_soft)
             .and_then(|play| soft::target(tree, play, before));
+        let play = tree.resource::<Play>();
+        let id = play
+            .zip(target)
+            .and_then(|(play, target)| play.stepper.entity_id(target));
         if let Some(aim) = tree.resource_mut::<Aim>() {
             aim.target = target;
+            // They are gone or too far from the middle, or the mouse points again.
+            aim.locked = aim.locked.filter(|locked| Some(*locked) == id);
         }
         if was_soft != is_soft || before != target {
             tree.redraw(dot);

@@ -167,7 +167,7 @@ pub use combat_ui::{
     ActionRow, CombatNotice, CombatRow, NOTICE_CAP, PreviewRow, QuickbarRow, RoundRow, TermRow,
     queue_of,
 };
-pub use traps::{FALLBACK_NAME as TRAP_FALLBACK_NAME, TrapAction, TrapMarker};
+pub use traps::{FALLBACK_NAME as TRAP_FALLBACK_NAME, MineRow, TrapAction, TrapMarker};
 
 pub use inventory::{
     ContainerShown, GROUP_FROM, GROUP_NAMES, ItemNotice, ItemNoticeKind, ItemUiError,

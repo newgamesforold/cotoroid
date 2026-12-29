@@ -22,6 +22,7 @@ use cotoroid_formats::dlg::{Dlg, DlgLink, DlgNode};
 use cotoroid_formats::gff::{FileType, Gff, LocString, LocSubstring, ResRef, Struct, Value};
 use cotoroid_formats::mdl::Mdl;
 use cotoroid_formats::twoda::TwoDa;
+use cotoroid_formats::walkmesh::Walkmesh;
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::area::tiers::{Level, Tiers};
 use cotoroid_siloxide::menu::title::Title;
@@ -124,6 +125,8 @@ pub struct Content {
     texts: Vec<String>,
     /// The rows of the Force powers that the player has.
     pub powers: Vec<String>,
+    /// The skills that the player has: a row of `skills.2da` and the ranks in it.
+    pub skills: Vec<String>,
     /// How large the picture is. Drawn by the processor, a small one saves most of the time.
     pub size: Vec2,
     /// A test fails at the first warning or error in the log, but for those by these modules or with these words, because the game
@@ -309,6 +312,18 @@ impl Content {
         Ok(fs::write(file, content.to_bytes()?)?)
     }
 
+    /// Change the walkmesh of a room, such as `syn_r0.wok`. Nothing else is drawn for it.
+    pub fn change_floor(
+        &self,
+        name: &str,
+        change: impl FnOnce(&mut Walkmesh),
+    ) -> Result<(), BoxError> {
+        let file = self.dir.path().join("content").join(name);
+        let mut floor = Walkmesh::parse(&fs::read(&file)?)?;
+        change(&mut floor);
+        Ok(fs::write(file, floor.to_bytes()?)?)
+    }
+
     /// The module with things to look at, and all that making a character needs.
     pub fn people() -> Result<Self, BoxError> {
         let mut files: BTreeMap<String, Vec<u8>> = module_files().into_iter().collect();
@@ -431,6 +446,7 @@ impl Content {
             class: None,
             texts: vec!["one".to_owned()],
             powers: Vec::new(),
+            skills: Vec::new(),
             size: Vec2::new(480.0, 270.0),
             allowed: Vec::new(),
         })
@@ -452,6 +468,7 @@ impl Content {
             pc_appearance: self.looks.to_owned(),
             pc_class: self.class.iter().cloned().collect(),
             pc_power: self.powers.clone(),
+            pc_skill: self.skills.clone(),
             pc_force_points: if self.powers.is_empty() { "" } else { "40" }.to_owned(),
             content: folder("content"),
             cache: folder("cache"),

@@ -1616,6 +1616,18 @@ func stealth_state() -> Dictionary:
 	return world.leader_stealth()
 
 
+## Whether Stealth is offered: the leader wears a stealth field generator (or has a power or feat in its place), or
+## is stealthed.
+func stealth_offered() -> bool:
+	var st := stealth_state()
+	return bool(st.get("stealthed", false)) or bool(st.get("generator", false))
+
+
+## The resref of the Stealth skill's icon ("" when there is none).
+func stealth_icon_path() -> String:
+	return str(world.skill_icon(STEALTH_SKILL)) if world.has_method("skill_icon") else ""
+
+
 ## Why entering stealth is refused, in a few words (the core's word from leader_stealth).
 static func stealth_refusal_text(refusal: String) -> String:
 	match refusal:
@@ -1644,8 +1656,7 @@ func toggle_stealth() -> void:
 # core would refuse entering (in combat, in a conversation, no ranks).
 func _refresh_stealth() -> void:
 	var st := stealth_state()
-	var shown := bool(st.get("stealthed", false)) or bool(st.get("generator", false))
-	if not shown:
+	if not stealth_offered():
 		if _stealth_button != null:
 			_quick_box.remove_child(_stealth_button)
 			_stealth_button.queue_free()
@@ -1677,8 +1688,7 @@ func _refresh_stealth() -> void:
 			_stealth_button.add_theme_stylebox_override(state, UI.box(UI.CHOSEN_FILL if state != "hover" else UI.HOVER_FILL, UI.GOLD, 1.5, _u * 0.2, int(_u * 0.1)))
 		else:
 			_stealth_button.remove_theme_stylebox_override(state)
-	var icon_path := str(world.skill_icon(STEALTH_SKILL)) if world.has_method("skill_icon") else ""
-	_show_slot(_stealth_button, _icon(icon_path), "Stealth on" if on else "Stealth")
+	_show_slot(_stealth_button, _icon(stealth_icon_path()), "Stealth on" if on else "Stealth")
 
 
 func _stealth_tip() -> String:
@@ -1848,7 +1858,7 @@ func _on_quick_pressed(index: int, give: bool) -> void:
 
 ## Uses quick slot `q`. A friendly item goes to the leader at once, or with `give` waits for a
 ## party member (a click on a frame, or the next-member key); an item used on oneself only
-## (`self_only`, an energy shield) always goes to the leader. A thrown item goes at the current
+## (`self_only`, an energy shield) always goes to the leader. A mine is laid where the leader stands. A thrown item goes at the current
 ## or hovered enemy as an order, or waits for a click.
 func use_quick(q: Dictionary, give: bool) -> void:
 	wake()
@@ -1857,6 +1867,12 @@ func use_quick(q: Dictionary, give: bool) -> void:
 		return
 	if int(q["count"]) <= 0:
 		show_notice("None left", true)
+		return
+	if str(q["group"]) == "mines":
+		if actions != null:
+			actions.lay_mine(int(q["item"]))
+		else:
+			bar.activate_quick(q, commands)
 		return
 	if not bool(q["hostile"]):
 		if give and actions != null and not bool(q.get("self_only", false)):

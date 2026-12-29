@@ -31,7 +31,7 @@ As of 29 December 2026, against Siloxide 0.4.5 (`1bcf90d`). Its own tests play s
 | Clips, loops of rooms, poses that slide into each other | `module.gd`, `clip_share.gd`, `room_loops.gd`, `pose_slide.gd` | yes | |
 | Light on characters from the room | `lightmap_probes.gd` | yes | |
 | Hair, cloth, straps; grass; lens flares | `dangly.gd`, `grass.gd`, `lens_flares.gd` | yes | cloth does not flutter |
-| Cameras of the player and of scenes, shaking, mouse look | `camera_style.gd`, `content_camera.gd`, `screen_shake.gd`, `control_style.gd` | yes | a locked target stays locked when the camera turns away |
+| Cameras of the player and of scenes, shaking, mouse look | `camera_style.gd`, `content_camera.gd`, `screen_shake.gd`, `control_style.gd` | yes | |
 | Actors of staged scenes, hands that meet, heads that turn, lips | `stunt_reach.gd`, `arm_reach.gd`, `head_turn.gd`, `mouth_sync.gd` | yes | clips of scenes that the cache lacks are converted while the module begins, which can halt it |
 | Picking, with the glow around what is meant; marks of mines | `pick_halo.gd`, `trap_markers.gd` | yes | |
 | The dead, and those one walks through | `corpse_fade.gd`, `pass_fade.gd` | yes | walking through someone has no test |
@@ -126,13 +126,100 @@ The playtest bot does not use a frontend: it sends commands straight to the core
 
 Only the way to where a step begins is not played: `examples/playtest/setup.rs` begins the area with a character made for it, puts the leader near the thing, and gives them grenades. From then on there are only clicks, keys and buttons. A step fails with a picture; one that could not be tried is reported as not run.
 
-It does not cover walking far, character creation, shops, the workbench, the other pages, party changes, races and Pazaak, companions, stealth, recovering or laying mines, spikes, keys, changed controls, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
+**The aim sweep** (`--part sweep`) goes further with one question: does the frontend select what one points at? It goes through every area of a game. For each door, container, person to talk to or to fight, and mine that can be found, it puts the leader at up to four places from which that thing can be used, among them places beside a door, before a wall and beside something else, and points at it with mouse look, a gamepad and the cursor. It clicks nothing. A look at the scene that does not use the frontend's own aiming decides whether a player could see the thing from there; if not, the result is `hidden` and names what is in the way. It covers neither what happens after a click, nor people who come only with a scene, nor things one has to do something for first, and each area is as it is when one enters it for the first time.
+
+**Changed settings** (`--part settings`) plays the six steps again in twelve ways, with a settings file of its own:
+
+| What is changed | Played with | What it would show |
+|---|---|---|
+| Every key that the steps use is on another one, most of them on one that did something else | mouse look, cursor | a key that is written into the program, or a hint that names the old one |
+| Up is down | mouse look, gamepad | a way to look that does not ask the setting |
+| The interface at 75 % and at 150 % | all three | something that cannot be reached, or a click that lands beside what is meant |
+| In the middle of each step the player goes on with the gamepad in place of the mouse, or the other way round | mouse look, gamepad | a menu, an aimed grenade or a page that belongs to the other one |
+
+**Pages and actions** (`--part pages`) plays what the six steps leave out, in the three ways:
+
+| Step | What has to come of it |
+|---|---|
+| Things | a weapon is taken into the hand and put back, and nothing else is taken off; a medpac heals and is used up |
+| A level | each page is gone through, one point is given by hand, and the level and the point are there afterwards |
+| A shop | something is bought and sold, and the page shows the credits that the core has |
+| The workbench | a part goes into a weapon and out again |
+| Who comes along | companions are chosen and left out, the page counts them, and exactly those are there afterwards |
+| Leading | each of three leads in turn and walks, a click on a picture does the same, and a way to fight is chosen |
+| Orders | with the clock stopped, a companion is told to attack, keeps the order when another leads, and hurts the enemy |
+| Mines | one from the pack is laid; one of the area is recovered and is in the pack |
+| Stealth | a belt is put on, the leader goes into stealth, walks and comes out |
+| The map of the galaxy | it opens on the ship, and the planet that is chosen is the one that the core travels to |
+| Pazaak | a match with a stake and a card from the hand is played to its end, and the credits are right |
+| A race, a turret | the bike shifts, goes to both sides and arrives; the guns turn and fire |
+| The parts of a swoop bike | KotOR II: the page opens and closes |
+
+Each page is also looked at: whatever can be pressed has to be in the window. The way to a page is set up where the story would lead there: a script of the area opens the shop, the table for Pazaak and the choice of companions, and lets one travel. In KotOR II people of the area take the places of the companions, as no area there can make them without their story.
+
+The pages have gaps, which are reported as not run. KotOR I has no page for swoop parts. The map of the galaxy in KotOR II opens only later in the story.
+
+**One long game** (`--part session`) is there for what one thing leaves over for the next. It plays 23 stops in one process, without a new game in between: most of the steps above, five saves and loads, and a way out of an area on foot, with mouse look, gamepad and cursor in turn. The party changes the area about 15 times. Right before that, and before a load, the player is in the middle of something:
+
+| In the middle of | Changes of the area or loads in the plan |
+|---|---|
+| An aimed grenade | 3 |
+| An enemy chosen as the target | 3 |
+| An open menu over the world | 1 |
+| Orders that are not carried out yet | 1 |
+| A held key or stick, for walking or for the camera | 8 |
+| The open wheel with the powers | 2 |
+| A stopped clock | 1 |
+
+Afterwards nobody may be chosen, nothing aimed, no menu, wheel, page or message open and no order left. No key may still act, the leader and the camera stand still by themselves, and the mouse belongs to what the player has in the hand. What could not be tried is named in the result of the stop, such as an enemy as the target where there is none.
+
+**The opening** (`--part opening`) begins at the title: a character is made, section by section, and played until the party leaves the first area in which there is something to do. In KotOR I that is the Endar Spire's first deck, in KotOR II the medical level of Peragus. What to do next is decided by the project's playtest bot, which plays without a frontend elsewhere. Hands made of clicks, keys and buttons then do it: walking around corners and through doors, boxes, answers, attacks with weapons, powers and grenades, medpacs, putting things on, levels, and loading the last save after a lost fight. So nothing about the story is written down that a change to a rule could break; the README says [how it is kept from breaking](../frontends/siloxide/README.md#how-the-opening-is-kept-from-breaking). It does not cover what comes after that area, nor what the bot has no interest in, such as the journal. With a gamepad nobody writes a name.
+
+Only the usual layout of keys is changed, not the one of the original game, and no key together with Ctrl or Alt. The changed settings showed that at 150 % the buttons of four pages were below the window: a gamepad could still press them, unseen. A gamepad may now press only what is in sight.
+
+None of it covers a story beyond the first area, the journal, the map and the log, making things out of parts, throwing or using anything but a grenade and a medpac, armour, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
 
 It found six errors in this frontend, all mended, each with a test except the last: letting go of the button chose an entry from the menu that the click had just opened; a click on a mine went to a door beside it; what is exactly in the middle lost to what is beside it; enemies behind walls were aimed at; the key that takes everything left the container open; and with a gamepad the panel could name another target than the one a press attacks.
 
 It also showed something in the core, so in both frontends, which is mended: disarming a mine often set it off. The leader stopped 1.5 m from its middle, and the mines measured reach just that far at their corners and less between them, so a few centimetres decided. Whoever works on a mine now stops before its edge (ADR-0030 amendment 32). In five areas `--survey` counted 16 mines gone off and 6 disarmed before, and 20 disarmed and none gone off after; the others were not tried to the end, as the leader was in a fight, dead or could not get there. The step for a mine now fails if it goes off.
 
-It also showed that a click could meet a force field behind the leader. The camera goes through what glows, so with the leader right before a field it stands on the other side, and the field took each click meant for what lies ahead. A click now passes over a field where it is behind the leader as the camera looks. Before the leader it can be clicked as ever, as some are opened or broken that way. And whoever was chosen as a target stayed chosen in the next area or game, where the same number is someone else, who then took the clicks. Now nobody is chosen there at first.
+It also showed that a click could meet a force field behind the leader. The camera goes through what glows, so with the leader right before a field, or beside one, it stands on the other side, and the field took each click meant for what lies ahead. A click now means a field only where it is between the leader's head and what is behind it. There it can be clicked as ever, as some are opened or broken that way. And whoever was chosen as a target stayed chosen in the next area or game, where the same number is someone else, who then took the clicks. Now nobody is chosen there at first.
+
+What the runs showed on 29 December 2026, with everything below mended, on one computer:
+
+| Part | KotOR I | KotOR II |
+|---|---|---|
+| Aim sweep, areas | 94 tried, 23 without a try | 75 tried, 16 without a try |
+| Aim sweep, mouse look | 10,344 passed, 0 failed, 201 hidden, 258 not run | 12,434 passed, 0 failed, 249 hidden, 423 not run |
+| Aim sweep, gamepad | 10,341 passed, 0 failed, 188 hidden, 274 not run | 12,358 passed, 0 failed, 260 hidden, 488 not run |
+| Aim sweep, cursor | 10,338 passed, 0 failed, 226 hidden, 239 not run | 12,425 passed, 0 failed, 316 hidden, 365 not run |
+| One long game | 23 stops passed | 23 stops passed |
+| The opening, mouse look, gamepad and cursor | all three arrive | all three arrive |
+
+Not all of it was run with the same build: areas in which an error was mended were run again afterwards. Areas without a try are those where the story leads elsewhere at once, or never lets the player walk: scenes, races and turrets. In the opening of KotOR I with the cursor, the first press of the key for the character page after the last fight did nothing, each time the run was repeated, and the second did. The reason is not known.
+
+The other parts found more, all mended, each with a test:
+
+- A closed door at the edge of a room was not drawn, so that its doorway led into nothing, if the bounds of a room far off were around it as well. The Godot frontend chooses in the same way and is not changed. Other doors came late, up to four seconds after the leader entered the next room.
+- Loading an area could last for ever. A model that someone in the last area had just asked for was waited for, and nobody asked for it any more. It happened when an area was left soon after someone appeared there.
+- The picture ended with an error in the docks of Nar Shaddaa. When someone with hair that swings changes clothes, the frontend counted the parts of the new body wrong and let the teeth or the shadow swing, which have nothing that could.
+- The menu for a locked door or a mine stayed open over the next area after a load, and over a conversation that began meanwhile. Its entries were about something that was not there any more.
+- The action bar stayed over a conversation for a moment after a fight, and all the time if it was pinned.
+- Putting on or taking off one of several equal weapons was never confirmed on the page, as one out of a stack is another thing once it is worn.
+- The lead could not be handed on past a companion who had fallen (both frontends).
+- A gamepad could not aim the guns of a turret (the Godot frontend cannot either, and that is still so), and could neither use nor close the page for swoop parts.
+- Whoever was clicked stayed the target after the player looked at something else. A field beside the leader took clicks. A mine or a grenade went to a floor that nobody sees. A box that can only be forced was not selected with mouse look and a gamepad. At 150 % the buttons of four pages were below the window.
+
+What it left open was mended afterwards, in both frontends where both had it, each with a test:
+
+- Whoever is sent somewhere walks round the other mines that were found (core, ADR-0056 amendment 4).
+- Mines in the pack are laid from the bar and from the inventory (`Stepper::mines`, `lay_mine`). A gamepad does it on the page.
+- Stealth is the last entry on the gamepad's wheel, which opens for it alone too.
+- In a race and at a turret only Start pauses. The Godot frontend had no button for it, and none to aim the guns, which either stick does now.
+- The Godot frontend draws closed doors with every room that they are at the edge of. In `end_m01aa` one was missing from the room beside it.
+- Hints name buttons while a gamepad is used, Y customises on the page with the classes, and with a gamepad the first entry of a page and the first answer that is awaited have the focus at once. The Godot frontend did the last already.
+- Parts of a swoop bike without words for players are called "Stock part" or by their number.
+- A shut door with lamps or a pane before what is solid of it was taken for a force field, so that the click went through it where the leader stood close by. It is a field only where the look meets nothing solid of the door itself.
 
 Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, other graphics cards, Linux with a real installation, original saves of KotOR II, and patching an installation.
 

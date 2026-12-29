@@ -436,6 +436,7 @@ enum Wish {
     Next,
     Start,
     Recommend,
+    Customise,
     Turn(f32),
 }
 
@@ -465,6 +466,7 @@ impl Wish {
                 PadButton::LeftShoulder if is_editor => Some(Self::Previous),
                 PadButton::RightShoulder if is_editor => Some(Self::Next),
                 PadButton::West if is_editor => Some(Self::Recommend),
+                PadButton::North if !is_editor => Some(Self::Customise),
                 PadButton::DpadLeft if !is_editor => Some(Self::Previous),
                 PadButton::DpadRight if !is_editor => Some(Self::Next),
                 PadButton::Start => Some(Self::Start),
@@ -507,6 +509,7 @@ impl Wish {
             Self::Start if step == Step::Classes => start(tree),
             Self::Start => play(tree),
             Self::Recommend => recommend(tree),
+            Self::Customise => customise(tree),
             Self::Turn(by) => {
                 let views: Vec<NodeId> = tree.iter::<ModelView>().map(|(node, _)| node).collect();
                 for node in views {

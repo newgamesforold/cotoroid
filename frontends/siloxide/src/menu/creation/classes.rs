@@ -7,9 +7,12 @@ use siloxide::ui::Style;
 use super::build::{FEMALE, MALE};
 use super::view::{Class, View};
 use super::{Creation, change, customise, get, parts, point_at, stage, start};
+use crate::menu::pad::uses_pad;
 use crate::ui::theme::{DIM, GOLD, SIZE, TEXT};
 
 const HELP: &str = "Choose a class. Each one shows its own build.";
+/// On the way to a class only the cross is left for the classes, so the button to change one has a button of its own.
+const PAD_CUSTOMISES: &str = "Y  Customise";
 const LINE: &str = "Your class also opens some conversation choices.";
 /// How much someone who is not pointed at is dimmed and shrunk, and in how many seconds that comes.
 const DIMMED: [f32; 3] = [0.42, 0.47, 0.56];
@@ -49,7 +52,10 @@ impl Layout {
     }
 }
 
-fn text(tree: &Tree) -> Option<(Vec<Class>, usize, i32, u64)> {
+/// The classes, the one pointed at, man or woman, how often something was changed, and whether a gamepad was used last.
+type Seen = (Vec<Class>, usize, i32, u64, bool);
+
+fn text(tree: &Tree) -> Option<Seen> {
     let creation = tree.resource::<Creation>()?;
     let classes = creation.build.view().classes.clone();
     Some((
@@ -57,6 +63,7 @@ fn text(tree: &Tree) -> Option<(Vec<Class>, usize, i32, u64)> {
         creation.pointed,
         creation.build.gender(),
         creation.changes,
+        uses_pad(tree),
     ))
 }
 
@@ -97,14 +104,9 @@ pub fn page(tree: &mut Tree, size: Vec2) -> Element<Plain> {
 }
 
 /// Everything that is written, and the buttons.
-fn words(
-    tree: &mut Tree,
-    size: Vec2,
-    layout: Layout,
-    seen: Option<&(Vec<Class>, usize, i32, u64)>,
-) -> Element<Plain> {
+fn words(tree: &mut Tree, size: Vec2, layout: Layout, seen: Option<&Seen>) -> Element<Plain> {
     let all = plain().mouse(MouseFilter::Ignore);
-    let Some((classes, pointed, gender, _)) = seen else {
+    let Some((classes, pointed, gender, _, is_pad)) = seen else {
         return all;
     };
     let Layout { margin, side, .. } = layout;
@@ -172,10 +174,15 @@ fn words(
     let wide = SIZE * 9.0;
     let first = size.x - side - wide * 1.45;
     let is_ready = issue.is_empty();
-    let hint = format!("Esc  Back    Left / Right  Class    Enter  {begin}");
+    let hint = if *is_pad {
+        format!("B  Back    D-pad  Class    {PAD_CUSTOMISES}    Start  {begin}")
+    } else {
+        format!("Esc  Back    Left / Right  Class    Enter  {begin}")
+    };
     all.child(
         label(&hint)
             .style("Faint")
+            .name("keys")
             .at(side, bottom, size.x * 0.45, bar),
     )
     .child(

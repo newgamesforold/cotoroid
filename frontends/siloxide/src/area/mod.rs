@@ -37,7 +37,7 @@ use crate::shaders::Compiling;
 use cotoroid_frontend::input::click_command;
 use cotoroid_frontend::stepper::Stepper;
 use cotoroid_protocol::{CameraOwner, EntityId, EntityKind};
-use siloxide::asset::{LoopMode, Transform};
+use siloxide::asset::{LoopMode, Ray, Transform};
 use siloxide::input::MouseButton;
 use siloxide::prelude::*;
 use siloxide::profile::span;
@@ -394,6 +394,7 @@ impl Area {
         if let Some(view) = tree.resource_mut::<View>() {
             (view.hovered, view.middle, view.selected) = (None, None, None);
         }
+        aim::lock(tree, None);
         self.sights = Sights::enter(tree, self.stage, play);
         let Some(module) = play.module() else { return };
         let name = module.lighting.default_envmap.as_deref();
@@ -759,13 +760,34 @@ impl Area {
             pick.max_distance = met.hit.distance;
         }
         let shut = tree.cast_ray(self.stage, &pick.ray, pick.max_distance, DOOR | SWINGING);
+        // A shut door may have lamps or a pane before what is solid of it. That does not make a field of it.
+        let solid = shut.as_ref().and_then(|met| self.owner(tree, met.node));
         let shut = shut.map_or(f32::INFINITY, |met| met.hit.distance);
         let followers = |id: EntityId| stepper.control().party.contains(&id);
-        let is_behind = |at: Vec3| {
-            let leader = self.actors.get(stepper.leader_index()?)?;
+        // A force field lets the camera through. So it is meant only if the leader looks through it too, at what is behind it.
+        let leader = stepper
+            .leader_index()
+            .and_then(|index| self.actors.get(index));
+        let eyes = leader.map(|leader| {
             let feet = Vec3::from(tree.global_transform(leader.holder).translation);
-            let ahead = pick.ray.direction().with_y(0.0);
-            Some(ahead.dot(at - feet) < 0.0)
+            feet + Vec3::Y * TARGET_HEIGHT
+        });
+        let is_between = |field: usize, end: Vec3| {
+            let Some(eyes) = eyes else { return true };
+            let (ray, max_distance) = Ray::between(eyes, end);
+            let look = Pick {
+                ray,
+                max_distance,
+                room: 0.0,
+            };
+            let mut there = tree.pick_models(self.stage, &look).into_iter();
+            there.any(|one| self.owner(tree, one.node) == Some(field))
+        };
+        let mut fields = Vec::new();
+        let field_before = |fields: &[usize], end| {
+            let mut fields = fields.iter().copied();
+            let field = fields.find(|field| is_between(*field, end))?;
+            stepper.entity_id(field)
         };
         let mut best = None;
         for found in tree.pick_models(self.stage, &pick) {
@@ -776,9 +798,8 @@ impl Area {
             if !is_pickable(stepper, index) || (found.distance > shut && !is_door) {
                 continue;
             }
-            // A force field lets the camera through, and then is between it and the leader. One can turn round to mean it.
-            let is_field = is_door && found.distance < shut - 0.05;
-            if is_field && is_behind(found.point) == Some(true) {
+            if is_door && solid != Some(index) && found.distance < shut - 0.05 {
+                fields.push(index);
                 continue;
             }
             let Some(id) = stepper.entity_id(index) else {
@@ -786,11 +807,12 @@ impl Area {
             };
             // Those who follow the leader stand in the way more often than they are meant.
             if !followers(id) {
-                return Some(id);
+                return field_before(&fields, found.point).or(Some(id));
             }
             best = best.or(Some(id));
         }
-        best
+        let end = pick.ray.at(pick.max_distance.min(shut));
+        field_before(&fields, end).or(best)
     }
 
     /// What to mark for someone or something under the mouse, if the leader can do anything with it.

@@ -36,15 +36,19 @@ impl Stepper {
         self.slots.iter().position(|id| *id == leader)
     }
 
-    /// The member after the leader in the party's join order (the first
-    /// after the last), the target of [`Stepper::cycle_leader`].
+    /// The next member after the leader in the party's join order (the first
+    /// after the last) who has not fallen, the target of
+    /// [`Stepper::cycle_leader`]. The core refuses a dead leader, so the
+    /// key would stop at whoever has fallen.
     #[must_use]
     pub fn next_leader(&self) -> Option<EntityId> {
         let control = &self.current.control;
         let leader = control.leader?;
         let at = control.party.iter().position(|m| *m == leader)?;
-        let next = control.party.get((at + 1) % control.party.len())?;
-        (*next != leader).then_some(*next)
+        let (before, after) = control.party.split_at(at);
+        let mut others = after.iter().skip(1).chain(before);
+        let lives = |id: &&EntityId| Self::view_of(&self.current, **id).is_none_or(|v| !v.dead);
+        others.find(lives).copied()
     }
 
     /// Queues `SetLeader` for the entity at `index` (the portrait click).
@@ -86,5 +90,49 @@ impl Stepper {
     ) -> Result<CommandId, LeaderError> {
         let actor = *self.slots.get(index).ok_or(LeaderError::UnknownEntity)?;
         Ok(self.schedule_command(tick, CoreCommand::SetLeader { actor }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cotoroid_protocol::EntityKind;
+
+    use super::super::StepperConfig;
+    use super::*;
+
+    #[test]
+    fn the_lead_passes_over_whoever_has_fallen() {
+        let manager = cotoroid_core::synthetic::manager().unwrap();
+        let loaded =
+            cotoroid_core::load_module(&manager, cotoroid_core::synthetic::SYNTHETIC_MODULE, 0)
+                .unwrap();
+        let mut s = Stepper::with_world(loaded.world, StepperConfig::new(0));
+        let player = s.player_id().unwrap();
+        let one = s.current.entities.iter();
+        let one = one.clone().find(|v| v.kind == EntityKind::Creature);
+        let one = one.expect("a creature").clone();
+        let [second, third] = [900, 901].map(|n| EntityId::new(n, 0));
+        for id in [second, third] {
+            let mut copy = one.clone();
+            copy.id = id;
+            s.current.entities.push(copy);
+        }
+        let set = |s: &mut Stepper, leader: EntityId, fallen: &[EntityId]| {
+            s.current.control.party = vec![player, second, third];
+            s.current.control.leader = Some(leader);
+            for view in &mut s.current.entities {
+                view.dead = fallen.contains(&view.id);
+            }
+        };
+        set(&mut s, player, &[]);
+        assert_eq!(s.next_leader(), Some(second));
+        set(&mut s, third, &[]);
+        assert_eq!(s.next_leader(), Some(player));
+        set(&mut s, player, &[second]);
+        assert_eq!(s.next_leader(), Some(third));
+        set(&mut s, second, &[third]);
+        assert_eq!(s.next_leader(), Some(player));
+        set(&mut s, player, &[second, third]);
+        assert_eq!(s.next_leader(), None);
     }
 }

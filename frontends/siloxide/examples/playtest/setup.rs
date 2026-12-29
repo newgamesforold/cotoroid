@@ -2,12 +2,13 @@
 //! How the leader gets to where a step begins. This is the only place that touches the game itself: it begins an area,
 //! puts the leader somewhere in it, and gives them things. After that a step has only the mouse, the keys and the gamepad.
 
-use cotoroid_protocol::{EntityId, EntityKind, Position};
+use cotoroid_protocol::{EntityId, EntityKind, ItemId, Position};
 use cotoroid_siloxide::menu::{self, Program};
 use cotoroid_siloxide::play::Play;
 
 use crate::plan;
 use crate::player::{NotRun, Player, Result};
+use crate::session;
 
 /// How many ways around a thing are tried.
 const WAYS: u32 = 16;
@@ -116,6 +117,9 @@ pub fn mines(play: &Play) -> Vec<EntityId> {
 
 /// Begin an area anew, and wait until the player has control in it.
 pub fn enter(player: &mut Player, module: &str) -> Result {
+    if player.session.is_some() && player.has_begun {
+        return session::travel(player, module);
+    }
     let is_there = player.robot.tree().resource::<Play>().is_some();
     if player.has_begun {
         let program = player.robot.tree().resource_mut::<Program>();
@@ -135,6 +139,39 @@ pub fn enter(player: &mut Player, module: &str) -> Result {
     Ok(())
 }
 
+/// The story takes the party to another area of the same game.
+pub fn move_on(player: &mut Player, module: &str) -> Result {
+    if player.session.is_some() {
+        return session::travel(player, module);
+    }
+    leave(player, module)?;
+    player.robot.wait(0.3)?;
+    player.arrive()?;
+    player.take_control()?;
+    player.tell(&format!("the party is in {module}"));
+    Ok(())
+}
+
+/// The story takes the party to another area of the same game. It is not there yet when this is done.
+pub fn leave(player: &mut Player, module: &str) -> Result {
+    let play = player.play_mut()?;
+    play.stepper.world.force_transition(module, "");
+    let is_there = |play: &Play| {
+        play.module()
+            .is_some_and(|own| own.module.eq_ignore_ascii_case(module))
+    };
+    for _ in 0..200 {
+        if is_there(player.play()?) {
+            break;
+        }
+        player.robot.pass(0.05)?;
+    }
+    if !is_there(player.play()?) {
+        return Err(format!("the party does not get to {module}").into());
+    }
+    Ok(())
+}
+
 /// Put the leader somewhere, without walking there.
 pub fn stand(player: &mut Player, at: Position) -> Result {
     for _ in 0..4 {
@@ -142,6 +179,18 @@ pub fn stand(player: &mut Player, at: Position) -> Result {
         let leader = play.stepper.leader_id().ok_or("nobody leads")?;
         if !play.stepper.world.test_set_position(leader, at) {
             return Err("the leader cannot be put anywhere".into());
+        }
+        // Whoever is with them comes along.
+        let members = play.stepper.party_members().into_iter();
+        let others: Vec<_> = members
+            .filter_map(|one| play.stepper.entity_id(one.index?))
+            .filter(|id| *id != leader)
+            .collect();
+        if !others.is_empty() {
+            let spots = around(play, at, &[1.5, 1.0]);
+            for (other, spot) in others.into_iter().zip(spots) {
+                play.stepper.world.test_set_position(other, spot.at);
+            }
         }
         player.tell("the leader was put somewhere");
         // The camera follows, and whatever begins there begins.
@@ -179,11 +228,138 @@ pub fn stand_before(player: &mut Player, id: EntityId, metres: &[f64]) -> Result
 }
 
 /// Put something into the leader's pack.
-pub fn give(player: &mut Player, template: &str, count: i32) -> Result {
+pub fn give(player: &mut Player, template: &str, count: i32) -> Result<ItemId> {
     let play = player.play_mut()?;
     let leader = play.stepper.leader_id().ok_or("nobody leads")?;
     let given = play.stepper.world.create_item_on(template, leader, count);
-    given.map_err(|why| NotRun::because(format!("there is no {template} to give: {why:?}")))?;
+    let given =
+        given.map_err(|why| NotRun::because(format!("there is no {template} to give: {why:?}")))?;
+    player.robot.pass(0.2)?;
+    Ok(given)
+}
+
+/// Leave the leader so little health.
+pub fn hurt(player: &mut Player, health: i32) -> Result {
+    let play = player.play_mut()?;
+    let leader = play.stepper.leader_id().ok_or("nobody leads")?;
+    play.stepper.world.set_test_hit_points(leader, health);
     player.robot.pass(0.2)?;
     Ok(())
+}
+
+/// Whoever is in the party has so much health, to last through a fight.
+pub fn toughen(player: &mut Player, health: i32) -> Result {
+    let play = player.play_mut()?;
+    let members = play.stepper.party_members().into_iter();
+    let members: Vec<_> = members
+        .filter_map(|one| play.stepper.entity_id(one.index?))
+        .collect();
+    for id in members {
+        play.stepper.world.test_set_max_hit_points(id, health);
+        play.stepper.world.set_test_hit_points(id, health);
+    }
+    player.robot.pass(0.2)?;
+    Ok(())
+}
+
+/// Give the leader experience.
+pub fn experience(player: &mut Player, amount: i32) -> Result {
+    let play = player.play_mut()?;
+    let leader = play.stepper.leader_id().ok_or("nobody leads")?;
+    let tick = play.stepper.tick().0 + 1;
+    play.stepper.world.force_experience(tick, leader, amount);
+    player.robot.pass(0.3)?;
+    Ok(())
+}
+
+pub fn credits(player: &mut Player, amount: u32) -> Result {
+    let play = player.play_mut()?;
+    let tick = play.stepper.tick().0 + 1;
+    play.stepper.world.force_credits(tick, amount);
+    player.robot.pass(0.3)?;
+    Ok(())
+}
+
+/// These people could come along: their place in the party, and their template.
+pub fn available(player: &mut Player, friends: &[(i32, &str)]) -> Result {
+    let world = &mut player.play_mut()?.stepper.world;
+    for (npc, template) in friends {
+        world.party_add_available(*npc, Some((*template).to_owned()), None);
+        world.party_set_selectable(*npc, true);
+    }
+    player.robot.pass(0.2)?;
+    Ok(())
+}
+
+/// One of them cannot come along for now.
+pub fn away(player: &mut Player, npc: i32) -> Result {
+    let world = &mut player.play_mut()?.stepper.world;
+    world.party_set_selectable(npc, false);
+    player.robot.pass(0.2)?;
+    Ok(())
+}
+
+/// These people are in the party. Where the area does not know them, the people nearest to the leader take their places. The interface
+/// knows them from the next area on.
+pub fn join(player: &mut Player, friends: &[(i32, &str)]) -> Result {
+    if player.play()?.stepper.party_members().len() > friends.len() {
+        return Ok(());
+    }
+    available(player, friends)?;
+    let play = player.play()?;
+    let leader = play.stepper.leader_index().ok_or("nobody leads")?;
+    let view = play.stepper.entity_view(leader).ok_or("nobody leads")?;
+    let (from, facing) = (view.position, view.facing);
+    let spots = around(play, from, &[1.5]);
+    let mut others = play.stepper.affordances();
+    others.retain(|one| one.kind == EntityKind::Creature && one.hostile != Some(true));
+    others.sort_by_key(|one| one.distance_mm);
+    let mut others = others.into_iter().map(|one| one.target);
+    let world = &mut player.play_mut()?.stepper.world;
+    for ((npc, template), spot) in friends.iter().zip(spots) {
+        let made = world.create_object(EntityKind::Creature, template, spot.at, facing, None);
+        let own = made.ok().or_else(|| others.next());
+        let own = own.ok_or_else(|| NotRun::because(format!("nobody is there for {template}")))?;
+        let joined = world.party_add_member(*npc, own);
+        joined.map_err(|why| format!("{template} does not join: {why:?}"))?;
+    }
+    player.robot.pass(0.5)?;
+    Ok(())
+}
+
+/// Run a script of the area that opens or allows something.
+pub fn script(player: &mut Player, name: &str) -> Result {
+    let play = player.play_mut()?;
+    let tick = play.stepper.tick().0 + 1;
+    let leader = play.stepper.leader_index();
+    if !play.stepper.force_script(tick, name, leader) {
+        return Err(NotRun::because(format!("the area has no script {name}")));
+    }
+    player.robot.pass(0.3)?;
+    Ok(())
+}
+
+/// Show the page with the parts of the swoop bike, as a script does.
+pub fn bike(player: &mut Player) -> Result {
+    let play = player.play_mut()?;
+    if !play.stepper.world.test_show_swoop_screen() {
+        return Err(NotRun::because("the game has no such page"));
+    }
+    Ok(())
+}
+
+/// Begin an area without waiting for control, which a race never gives.
+pub fn begin(player: &mut Player, module: &str) -> Result {
+    if player.session.is_some() {
+        leave(player, module)?;
+        player.robot.wait(0.3)?;
+    } else if player.has_begun {
+        let program = player.robot.tree().resource_mut::<Program>();
+        let program = program.ok_or("there is no program")?;
+        module.clone_into(&mut program.options.module);
+        menu::new_game(player.robot.tree(), None);
+        player.robot.wait(0.5)?;
+    }
+    player.has_begun = true;
+    player.arrive()
 }

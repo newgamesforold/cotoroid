@@ -131,6 +131,16 @@ class StubWorld extends Node:
 	func quickbar() -> Array:
 		return quick
 
+	var in_pack: Array = []
+	var laid: Array = []
+
+	func mines() -> Array:
+		return in_pack
+
+	func lay_mine(item: int) -> int:
+		laid.append(item)
+		return 900 + laid.size()
+
 	func leader_is_droid() -> bool:
 		return droid_leader
 
@@ -1282,6 +1292,21 @@ func _check_quick_groups() -> void:
 	_check(s["count"] == 0 and s["members"].size() == 2, "members that left the query stay, at 0")
 	world.quick.append(_quick_entry(1, 3, 4, 41, "healing"))
 	world.quick.append(_quick_entry(2, 4, 2, 42, "healing"))
+
+	# The mines of the pack have a slot of their own, one line for each type, and are laid.
+	world.in_pack = [
+		{"item": 71, "trap_type": 0, "count": 2, "name": "Small Mine", "icon": ""},
+		{"item": 72, "trap_type": 4, "count": 1, "name": "Big Mine", "icon": ""},
+	]
+	var with_mines: Array = bar.quick_items(world)
+	_check(with_mines.map(func(q: Dictionary) -> String: return q["group"]) == ["healing", "stims", "grenades", "shields", "mines", "other"], "the mines come after the shields")
+	var mines: Dictionary = with_mines[4]
+	_check(mines["item"] == 71 and mines["total"] == 3 and mines["members"].size() == 2 and int(mines["key_index"]) == 0, "both types, and no key of their own")
+	var sender = load("res://scripts/combat_commands.gd").new(world)
+	_check(bar.activate_quick(mines, sender) == "sent" and world.laid == [71], "pressing the slot lays one")
+	bar.set_quick_default("mines", "-1:4")
+	_check(bar.quick_items(world)[4]["item"] == 72, "another type can be chosen")
+	world.in_pack = []
 
 	# A corrupt file is no choice.
 	var bad := FileAccess.open(GROUP_PATH, FileAccess.WRITE)

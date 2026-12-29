@@ -3,8 +3,9 @@
 
 use crate::common::{self, Loads};
 use crate::interact_common;
-use crate::look_support::edit;
+use crate::look_support::{add_node, edit};
 use crate::scripts_common::{E, TestModule, call, d, s};
+use crate::transition_common;
 use crate::use_common;
 use cotoroid_formats::gff::{FileType, Gff, LocString, LocSubstring, ResRef, Struct, Value};
 use cotoroid_protocol::{EntityKind, Position};
@@ -12,6 +13,7 @@ use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::aim;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::hud::fight::visible_enemies;
+use cotoroid_siloxide::ui::hud::menu;
 use siloxide::app::MouseMode;
 use siloxide::input::{Key, MouseButton, PadButton, PadId};
 use siloxide::prelude::*;
@@ -339,6 +341,34 @@ fn a_locked_door_offers_them_too_while_the_mouse_looks() -> Checked {
     Ok(())
 }
 
+/// Some boxes are locked and cannot be used otherwise: they have no action of their own, but Security and Bash open them.
+#[test]
+fn a_box_that_only_can_be_forced_is_meant_while_the_mouse_looks() -> Checked {
+    let (content, mut robot) = fighting(|module| {
+        use_common::locked_container(module);
+        module.set("syn_p.utp", "Useable", Value::Byte(0));
+        interact_common::move_object(module, "Creature List", 0, 11.0, 5.0);
+        interact_common::move_object(module, "Placeable List", 0, 3.0, 1.5);
+    })?;
+    let stepper = &play(&mut robot)?.stepper;
+    let mut all = 0..stepper.entity_count();
+    let place = all
+        .find(|index| stepper.entity_kind(*index) == Some(EntityKind::Placeable))
+        .ok_or("no box")?;
+    let list = stepper.affordances();
+    let own = list
+        .iter()
+        .find(|one| Some(one.target) == stepper.entity_id(place))
+        .ok_or("nothing can be done with it")?;
+    assert!(own.action.is_none() && !own.extra.is_empty(), "{own:?}");
+    look_at(&mut robot, &content, place, 0.35)?;
+    look(&mut robot, "forced box")?;
+    assert_eq!(aim::target(robot.tree()), Some(place));
+    robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
+    robot.expect("Security")?.expect("Bash")?;
+    Ok(())
+}
+
 #[test]
 fn letting_go_of_the_button_chooses_nothing_while_the_mouse_looks() -> Checked {
     let (_content, mut robot, door) = locked_door()?;
@@ -473,21 +503,47 @@ fn a_click_means_what_is_below_the_pointer_when_the_interface_is_scaled() -> Che
 
 /// The leader stands right before a force field, with an enemy further on.
 fn field_behind() -> Result<(common::Content, Robot, [usize; 2]), BoxError> {
+    field_at([3.0, 0.3], 0.0)
+}
+
+fn glow(document: &mut serde_json::Value) {
+    for material in document["materials"].as_array_mut().into_iter().flatten() {
+        material["extras"]["kotor"]["blending"] = "additive".into();
+    }
+}
+
+/// The leader stands at 3.6 and 1 m, an enemy at 7 and 1 m, and a force field here, turned so far.
+fn field_at(
+    place: [f32; 2],
+    bearing: f32,
+) -> Result<(common::Content, Robot, [usize; 2]), BoxError> {
+    door_at(place, bearing, glow)
+}
+
+/// The same with a door that looks as `change` makes it.
+fn door_at(
+    [x, y]: [f32; 2],
+    bearing: f32,
+    change: impl FnOnce(&mut serde_json::Value),
+) -> Result<(common::Content, Robot, [usize; 2]), BoxError> {
     let mut module = use_common::module();
     module.set("syn_c.utc", "MaxHitPoints", Value::Short(400));
     module.set("syn_c.utc", "CurrentHitPoints", Value::Short(400));
     module.set("syn_c.utc", "HitPoints", Value::Short(400));
     use_common::locked_door(&mut module);
     interact_common::move_object(&mut module, "Creature List", 0, 7.0, 1.0);
-    interact_common::move_object(&mut module, "Door List", 0, 3.0, 0.3);
+    interact_common::move_object(&mut module, "Door List", 0, x, y);
+    transition_common::set_git_field(
+        &mut module,
+        "Door List",
+        0,
+        "Bearing",
+        Value::Float(bearing),
+    );
     interact_common::move_object(&mut module, "Placeable List", 0, 9.0, 5.0);
     let mut content = common::Content::furnished(module.files(), Some("beta:2"), &[])?;
     content.size = Vec2::new(640.0, 360.0);
-    edit(&content, "syn_md", |document| {
-        for material in document["materials"].as_array_mut().into_iter().flatten() {
-            material["extras"]["kotor"]["blending"] = "additive".into();
-        }
-    })?;
+    edit(&content, "syn_md", change)?;
     let mut robot = content.robot()?;
     robot.game().delta = 0.05;
     robot.patience = std::time::Duration::from_secs(20);
@@ -509,12 +565,12 @@ fn field_behind() -> Result<(common::Content, Robot, [usize; 2]), BoxError> {
     Ok((content, robot, both))
 }
 
-/// Turn the camera with the mouse until something is in the middle.
-fn look_at(robot: &mut Robot, content: &common::Content, index: usize) -> Checked {
+/// Turn the camera with the mouse until something is in the middle, so far above its feet.
+fn look_at(robot: &mut Robot, content: &common::Content, index: usize, high: f32) -> Checked {
     look_with_mouse(robot)?;
     robot.wait_until("one looks at it", |robot| {
         let view = robot.tree().resource::<View>().map(|view| view.camera);
-        let place = play(robot).map(|play| play.position(index) + Vec3::Y);
+        let place = play(robot).map(|play| play.position(index) + Vec3::Y * high);
         let at = view
             .zip(place.ok())
             .and_then(|(camera, place)| camera.project(place, content.size));
@@ -529,7 +585,7 @@ fn look_at(robot: &mut Robot, content: &common::Content, index: usize) -> Checke
 #[test]
 fn a_force_field_behind_the_leader_does_not_take_the_click() -> Checked {
     let (content, mut robot, [enemy, field]) = field_behind()?;
-    look_at(&mut robot, &content, enemy)?;
+    look_at(&mut robot, &content, enemy, 1.0)?;
     look(&mut robot, "field behind")?;
     let camera = robot.tree().resource::<View>().ok_or("no view")?.camera;
     let eye = Vec3::from(camera.transform.translation);
@@ -546,14 +602,86 @@ fn a_force_field_behind_the_leader_does_not_take_the_click() -> Checked {
     Ok(())
 }
 
+/// The camera looks over the right shoulder, so it can be beyond a field along which the leader stands.
+#[test]
+fn a_force_field_beside_the_leader_does_not_take_the_click() -> Checked {
+    let (content, mut robot, [enemy, field]) = field_at([4.6, 0.72], std::f32::consts::FRAC_PI_2)?;
+    look_at(&mut robot, &content, enemy, 1.0)?;
+    look(&mut robot, "field beside")?;
+    let camera = robot.tree().resource::<View>().ok_or("no view")?.camera;
+    let (eye, way) = camera.ray(content.size / 2.0, content.size);
+    let (at, own) = {
+        let play = play(&mut robot)?;
+        let leader = play.stepper.leader_index().ok_or("nobody leads")?;
+        (play.position(field), play.position(leader))
+    };
+    // Where one looks through it.
+    let through = eye + way * ((at.z - eye.z) / way.z);
+    assert!(
+        own.z < at.z && at.z < eye.z && through.x > own.x && (through.x - at.x).abs() < 0.8,
+        "from {eye} one looks through the field at {at} in {through}, and the leader is at {own}"
+    );
+    assert_eq!(aim::target(robot.tree()), Some(enemy));
+    Ok(())
+}
+
 #[test]
 fn a_force_field_before_the_leader_can_be_clicked() -> Checked {
     let (content, mut robot, [_, field]) = field_behind()?;
-    look_at(&mut robot, &content, field)?;
+    look_at(&mut robot, &content, field, 1.0)?;
     assert_eq!(aim::target(robot.tree()), Some(field));
     robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
     sees_ways(&mut robot)?;
     look(&mut robot, "field before")?;
+    Ok(())
+}
+
+/// A shut door that has a pane before it, and the camera and the leader have that between them.
+#[test]
+fn a_door_with_a_pane_is_no_force_field() -> Checked {
+    let (content, mut robot, [_, door]) = door_at([5.0, 1.0], 0.0, |document| {
+        let mut own = document["meshes"][0].clone();
+        let mut glass = document["materials"][0].clone();
+        glass["extras"]["kotor"]["blending"] = "additive".into();
+        let materials = document["materials"].as_array_mut().expect("materials");
+        materials.push(glass);
+        let last = materials.len() - 1;
+        for part in own["primitives"].as_array_mut().into_iter().flatten() {
+            part["material"] = last.into();
+        }
+        let meshes = document["meshes"].as_array_mut().expect("meshes");
+        meshes.push(own);
+        let mesh = meshes.len() - 1;
+        let pane =
+            serde_json::json!({ "name": "pane", "mesh": mesh, "translation": [-2.0, 0.0, 0.0] });
+        add_node(document, pane);
+    })?;
+    look_at(&mut robot, &content, door, 1.0)?;
+    aim::allow(robot.tree(), false);
+    robot.wait(0.3)?;
+    look(&mut robot, "door with a pane")?;
+    let camera = robot.tree().resource::<View>().ok_or("no view")?.camera;
+    let eye = camera.transform.translation;
+    assert!(eye.x < 2.9, "the camera at {eye} is not behind the pane");
+    let play = play(&mut robot)?;
+    let (at, door) = (play.position(door), play.stepper.entity_id(door));
+    // Everywhere on it, but for where the leader stands before it.
+    let mut missed = Vec::new();
+    for (across, up) in (0..36).map(|i| (i % 6, i / 6)) {
+        let place = at + Vec3::new(-0.1, 0.5 + 0.3 * up as f32, 0.12 * across as f32 - 0.7);
+        let pixel = camera
+            .project(place, content.size)
+            .ok_or("it is not seen")?;
+        robot.hover_at(pixel)?.wait(0.05)?;
+        let hovered = robot
+            .tree()
+            .resource::<View>()
+            .and_then(|view| view.hovered);
+        if hovered != door {
+            missed.push((across, up));
+        }
+    }
+    assert!(missed.is_empty(), "it is not chosen at {missed:?}");
     Ok(())
 }
 
@@ -586,5 +714,74 @@ fn nobody_stays_chosen_in_another_game() -> Checked {
         "the numbers are the same"
     );
     assert_eq!(selected(&mut robot), None);
+    Ok(())
+}
+
+#[test]
+fn the_ways_to_open_a_door_are_not_offered_in_another_game() -> Checked {
+    let (content, mut robot, door) = locked_door()?;
+    look_with_mouse(&mut robot)?;
+    turn_to(&mut robot, door)?;
+    robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
+    sees_ways(&mut robot)?;
+    let game = play(&mut robot)?.game;
+    let session = content.options().open()?;
+    play(&mut robot)?.replace(session);
+    robot.frame()?;
+    robot.wait_for_load("another game", |robot| {
+        let is_other = play(robot).is_ok_and(|play| play.game != game);
+        let view = robot.tree().resource::<View>();
+        is_other && view.is_some_and(|view| view.ready)
+    })?;
+    robot.wait(0.3)?;
+    assert!(!menu::is_open(robot.tree()));
+    robot.expect_gone("Bash")?;
+    Ok(())
+}
+
+/// Whoever was clicked is attacked, but the middle of the picture points at something else as soon as the player looks there.
+#[test]
+fn whoever_was_clicked_is_not_meant_when_one_looks_at_something_else() -> Checked {
+    let mut module = use_common::module();
+    module.set("syn_c.utc", "MaxHitPoints", Value::Short(400));
+    module.set("syn_c.utc", "CurrentHitPoints", Value::Short(400));
+    module.set("syn_c.utc", "HitPoints", Value::Short(400));
+    use_common::locked_door(&mut module);
+    interact_common::move_object(&mut module, "Creature List", 0, 7.0, 1.0);
+    interact_common::move_object(&mut module, "Door List", 0, 6.5, 2.6);
+    interact_common::move_object(&mut module, "Placeable List", 0, 9.0, 5.0);
+    let mut content = common::Content::furnished(module.files(), Some("beta:2"), &[])?;
+    content.size = Vec2::new(640.0, 360.0);
+    let mut robot = content.robot()?;
+    robot.game().delta = 0.05;
+    robot.patience = std::time::Duration::from_secs(20);
+    let find = |robot: &mut Robot, kind| {
+        let stepper = &play(robot)?.stepper;
+        let mut all = 0..stepper.entity_count();
+        let found = all.find(|index| stepper.entity_kind(*index) == Some(kind));
+        found.ok_or_else(|| BoxError::from("it is not there"))
+    };
+    let enemy = find(&mut robot, EntityKind::Creature)?;
+    let door = find(&mut robot, EntityKind::Door)?;
+    look_at(&mut robot, &content, enemy, 1.0)?;
+    robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
+    robot.wait(0.1)?;
+    assert_eq!(doing(&mut robot)?, ["attack"]);
+    look_at(&mut robot, &content, door, 1.0)?;
+    look(&mut robot, "another target")?;
+    assert_eq!(aim::target(robot.tree()), Some(door));
+    // Whoever was chosen with the key for the next enemy is meant, though the door is in the middle, until one looks away.
+    robot.press("KeyF")?.wait(0.1)?;
+    assert_eq!(aim::target(robot.tree()), Some(enemy));
+    for way in [1.0, -1.0] {
+        aim::push(
+            robot.tree(),
+            Vec2::X * 100.0 * way,
+            "controls.mouse_sensitivity",
+        );
+        robot.wait(0.1)?;
+    }
+    look_at(&mut robot, &content, door, 1.0)?;
+    assert_eq!(aim::target(robot.tree()), Some(door));
     Ok(())
 }

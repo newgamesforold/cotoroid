@@ -17,6 +17,7 @@ use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::chart::Chart;
 use cotoroid_siloxide::ui::{Page, Shown, member, shown};
 use siloxide::canvas::TextureId;
+use siloxide::input::{PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 use siloxide::world::Rig;
@@ -151,6 +152,35 @@ fn things_are_taken_out_of_a_box_and_worn() -> Checked {
         [(slots::RIGHT_WEAPON, "SYN_BLASTER".to_owned())]
     );
     // The slot leads to the pack, where what is worn is selected.
+    robot
+        .press("Escape")?
+        .click("#Right hand")?
+        .click("Unequip")?
+        .expect("SYN_BLASTER is back in the pack.")?;
+    assert_eq!(worn(&mut robot)?, []);
+    Ok(())
+}
+
+#[test]
+fn one_of_two_of_a_kind_is_worn_and_joins_the_other_again() -> Checked {
+    let mut module = items_common::items_module();
+    let mut kinds = items_common::baseitems_table();
+    let stacking = kinds.column_index("stacking").ok_or("no such column")?;
+    kinds.rows[items_common::BLASTER as usize].cells[stacking] = Some("20".to_owned());
+    module.file("baseitems.2da", kinds.to_binary()?);
+    let (_content, mut robot) = robot(&module, None)?;
+    let stepper = &mut play(&mut robot)?.stepper;
+    let leader = stepper.leader_id().ok_or("nobody leads")?;
+    let given = stepper.world.create_item_on("syn_blaster", leader, 2);
+    given.map_err(|error| format!("{error:?}"))?;
+    robot
+        .wait(0.2)?
+        .press("KeyI")?
+        .click("#to the pack")?
+        .click("#pack > SYN_BLASTER")?
+        .click("#Equip")?
+        .expect("Equipped SYN_BLASTER.")?;
+    assert_eq!(worn(&mut robot)?.len(), 1);
     robot
         .press("Escape")?
         .click("#Right hand")?
@@ -502,8 +532,8 @@ fn a_part_is_put_into_a_weapon_and_taken_out() -> Checked {
     Ok(())
 }
 
-#[test]
-fn a_swoop_gets_another_engine() -> Checked {
+/// A game that begins with the page for the parts of a swoop bike, and an engine that the player has.
+fn swoop() -> Result<TestModule, BoxError> {
     let mut module = TestModule::new();
     let columns = ["label", "template", "level", "group"].map(String::from);
     let mut parts = TwoDa::new(columns.to_vec());
@@ -532,7 +562,12 @@ fn a_swoop_gets_another_engine() -> Checked {
         ],
     );
     module.on_module_load("syn_begin");
-    let (_content, mut robot) = robot(&module, None)?;
+    Ok(module)
+}
+
+#[test]
+fn a_swoop_gets_another_engine() -> Checked {
+    let (_content, mut robot) = robot(&swoop()?, None)?;
     robot
         .expect("#swoop upgrades")?
         .expect("#Engine > Stock > Equipped")?
@@ -543,6 +578,65 @@ fn a_swoop_gets_another_engine() -> Checked {
         .expect("#Engine > Fast > Equipped")?
         .click("Close")?
         .expect_gone("#swoop upgrades")?;
+    assert_eq!(shown(robot.tree()), Shown::World);
+    Ok(())
+}
+
+#[test]
+fn a_part_that_has_no_words_for_players_is_named_by_its_number() -> Checked {
+    let mut module = swoop()?;
+    let columns = ["label", "template", "level", "group"].map(String::from);
+    let mut parts = TwoDa::new(columns.to_vec());
+    for row in [
+        ["Default_Engine", "", "0"],
+        ["Bad StrRef 12", "syn_none", "1"],
+        ["Fast", "syn_fast", "1"],
+    ] {
+        let [name, template, level] = row;
+        let cells = [name, template, level, "0"];
+        let cells = cells.map(|cell| (!cell.is_empty()).then(|| cell.to_owned()));
+        parts.push_row(cells.to_vec());
+    }
+    module.file("swoopupgrade.2da", parts.to_binary()?);
+    let (_content, mut robot) = robot(&module, None)?;
+    robot
+        .expect("#Engine > Stock part")?
+        .expect("#Engine > Part 1")?
+        .expect("#Engine > Fast")?;
+    assert!(!robot.sees("Default_Engine") && !robot.sees("Bad StrRef"));
+    Ok(())
+}
+
+#[test]
+fn a_gamepad_reaches_the_parts_of_a_swoop_and_closes_the_page() -> Checked {
+    let (_content, mut robot) = robot(&swoop()?, None)?;
+    robot.expect("#swoop upgrades")?;
+    let pad = PadId(0);
+    let name = "a gamepad".to_owned();
+    let event = InputEvent::PadConnected { pad, name };
+    robot.game().event(event);
+    let tap = |robot: &mut Robot, button: PadButton| -> Checked {
+        for pressed in [true, false] {
+            let event = InputEvent::PadButton {
+                pad,
+                button,
+                pressed,
+            };
+            robot.game().event(event);
+            robot.frame()?.frame()?;
+        }
+        robot.wait(0.1)?;
+        Ok(())
+    };
+    tap(&mut robot, PadButton::DpadDown)?;
+    let tree = robot.tree();
+    let page = tree
+        .find_anywhere(tree.root(), "swoop upgrades")
+        .ok_or("no page")?;
+    let focused = tree.focused().ok_or("nothing has the focus")?;
+    assert!(tree.ancestors(focused).any(|above| above == page));
+    tap(&mut robot, PadButton::East)?;
+    robot.expect_gone("#swoop upgrades")?;
     assert_eq!(shown(robot.tree()), Shown::World);
     Ok(())
 }

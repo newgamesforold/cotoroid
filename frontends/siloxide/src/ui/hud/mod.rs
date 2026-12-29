@@ -298,6 +298,10 @@ impl Behavior for Hud {
         barks::update(tree, delta);
         news::update(tree, delta);
         let is_played = shown(tree) == Shown::World;
+        if !is_played {
+            // Another area is read, someone talks, or a page is open.
+            menu::close(tree);
+        }
         tree.with_resource::<Fight, _>(|fight, tree| {
             tree.with_resource::<Bars, _>(|bars, tree| {
                 tree.with_resource::<Play, _>(|play, tree| {

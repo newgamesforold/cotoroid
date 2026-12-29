@@ -2,6 +2,7 @@
 //! The mines that the party finds, played by a robot in the module of the core's own tests.
 
 use crate::common;
+use cotoroid_core::synthetic::WALL_MATERIAL;
 use cotoroid_formats::gff::Value;
 use cotoroid_frontend::stepper::TrapMarker;
 use cotoroid_siloxide::area::View;
@@ -123,7 +124,8 @@ fn a_mine_that_was_found_glows_on_the_floor_and_tells_its_name() -> Checked {
 
 #[test]
 fn a_mine_can_be_disarmed_while_the_mouse_looks() -> Checked {
-    disarm_with_mouse_look(&mined()?)
+    disarm_with_mouse_look(&mined()?)?;
+    Ok(())
 }
 
 #[test]
@@ -152,11 +154,32 @@ fn a_box_beside_a_mine_does_not_take_the_click() -> Checked {
             chest.push(name, Value::Byte(value));
         }
     })?;
-    disarm_with_mouse_look(&content)
+    disarm_with_mouse_look(&content)?;
+    Ok(())
+}
+
+/// The walkmesh of a room has faces that nobody sees, such as above the slanting foot of a wall. The camera may be above them.
+#[test]
+fn what_nobody_sees_does_not_hide_the_floor() -> Checked {
+    let content = mined()?;
+    content.change_floor("syn_r0.wok", |floor| {
+        let first = floor.vertices.len() as u32;
+        let corners = [[-6.0, -6.0], [6.0, -6.0], [6.0, 6.0], [-6.0, 6.0]];
+        // Above the leader, who still sees the mine.
+        floor.vertices.extend(corners.map(|[x, y]| [x, y, 1.9]));
+        for [one, other] in [[1, 2], [2, 3]] {
+            floor.push_face([first, first + one, first + other], WALL_MATERIAL);
+        }
+    })?;
+    let mut robot = disarm_with_mouse_look(&content)?;
+    let view = robot.tree().resource::<View>().ok_or("no view")?;
+    let eye = view.camera.transform.translation;
+    assert!(eye.y > 2.0, "the camera is at {eye}");
+    Ok(())
 }
 
 /// Look at the mine, click, and be offered to disarm it.
-fn disarm_with_mouse_look(content: &common::Content) -> Checked {
+fn disarm_with_mouse_look(content: &common::Content) -> Result<Robot, BoxError> {
     let mut robot = content.robot()?;
     robot.wait_until("the mine", |robot| trap(robot).is_some())?;
     let center = metres(trap(&mut robot).ok_or("no mine")?.center);
@@ -182,5 +205,5 @@ fn disarm_with_mouse_look(content: &common::Content) -> Checked {
     robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
     robot.expect("Disarm")?;
     look(&mut robot, "trap_menu")?;
-    Ok(())
+    Ok(robot)
 }
