@@ -2,6 +2,8 @@
 //! The pages and what one does with them: things and levels, shops and the workbench, the party, mines and stealth, the map of the galaxy,
 //! Pazaak, races and turrets. What sets a step up is in `setup.rs`; from there on everything is clicked and pressed.
 
+use std::collections::BTreeSet;
+
 use cotoroid_core::items::slots;
 use cotoroid_frontend::stepper::TrapAction;
 use cotoroid_protocol::{
@@ -10,7 +12,6 @@ use cotoroid_protocol::{
 };
 use cotoroid_siloxide::minigame;
 use cotoroid_siloxide::play::Play;
-use cotoroid_siloxide::ui::hud::fight::Fight;
 use cotoroid_siloxide::ui::inventory::name_of;
 use cotoroid_siloxide::ui::{Page, Shown};
 use siloxide::input::{PadAxis, PadButton};
@@ -630,25 +631,49 @@ fn lay(player: &mut Player, places: &Places) -> Result {
     setup::enter(player, places.quiet)?;
     let mine = setup::give(player, places.trap, 1)?;
     let name = called(player.play()?, mine)?;
+    let had = steps::count_of(player.play()?, mine);
     player.open(Page::Inventory)?;
     player.press("#to the pack")?;
     player.press(&format!("#pack > {name}"))?;
     player.whole("card")?;
-    let has_use = player.robot.sees("Use");
-    player.close()?;
-    let bar = player.robot.tree().resource::<Fight>();
-    let is_at_hand = bar.is_some_and(|bar| bar.kinds.iter().any(|kind| kind.thing.item == mine));
-    if !has_use && !is_at_hand {
-        return Err(NotRun::because(
-            "a mine in the pack can be laid neither from its card nor from the bar: the interface never asks the core for it",
-        ));
-    }
-    Err("a mine can be laid now, and this step does not know how: it has to be written".into())
+    player.press("Lay it here")?;
+    player.until("the page makes way for it", 3.0, |player| {
+        Ok(player.shown() == Shown::World)
+    })?;
+    player.until("the mine lies on the floor", 20.0, |player| {
+        let play = player.play()?;
+        let lies = play.stepper.detected_traps().iter().any(|trap| trap.laid);
+        Ok(lies && steps::count_of(play, mine) < had)
+    })?;
+    player.look("laid")?;
+    Ok(())
 }
 
 /// c. A mine of the area is found and taken into the pack.
 fn recover(player: &mut Player, plan: &Plan) -> Result {
     steps::mine(player, plan, TrapAction::Recover)
+}
+
+/// Stealth comes last on the wheel, after each line of powers.
+fn stealth_by_wheel(player: &mut Player) -> Result {
+    let stepper = &player.play()?.stepper;
+    let leader = stepper.leader_id().ok_or("nobody leads")?;
+    let powers = stepper.powers(leader);
+    let lines: BTreeSet<_> = powers.iter().map(|power| power.line).collect();
+    player.push(PadAxis::LeftTrigger, 1.0)?;
+    player.robot.expect("#powers")?;
+    // The first is above the middle, and the others follow to the right.
+    let angle = -std::f32::consts::TAU / (lines.len() + 1) as f32;
+    // The wheel only hears what comes after it has opened.
+    for far in [0.8, 1.0] {
+        player.push(PadAxis::RightX, angle.sin() * far)?;
+        player.push(PadAxis::RightY, -angle.cos() * far)?;
+    }
+    player.robot.wait(0.2)?;
+    player.look("wheel")?;
+    player.push(PadAxis::LeftTrigger, 0.0)?;
+    player.push(PadAxis::RightX, 0.0)?;
+    player.push(PadAxis::RightY, 0.0)
 }
 
 /// c. A stealth field generator is put on, and the leader goes into stealth and out of it.
@@ -664,21 +689,15 @@ fn stealth(player: &mut Player, places: &Places) -> Result {
         Ok(worn(player.play()?).contains(&(slots::BELT, name.clone())))
     })?;
     player.close()?;
-    if player.style == Style::Gamepad {
-        player.look("button")?;
-        return Err(NotRun::because(
-            "a gamepad has no button for stealth, in this frontend as in the other",
-        ));
-    }
     let is_hidden = |player: &mut Player| -> Result<bool> {
         let stepper = &player.play()?.stepper;
         let leader = stepper.leader_id().ok_or("nobody leads")?;
         Ok(stepper.world.is_stealthed(leader))
     };
-    if player.style == Style::Cursor {
-        player.press("Stealth")?;
-    } else {
-        player.key("toggle_stealth")?;
+    match player.style {
+        Style::Gamepad => stealth_by_wheel(player)?,
+        Style::Cursor => player.press("Stealth")?,
+        Style::MouseLook => player.key("toggle_stealth")?,
     }
     player.until("the leader is in stealth", 10.0, is_hidden)?;
     player.robot.pass(1.0)?;
@@ -689,7 +708,11 @@ fn stealth(player: &mut Player, places: &Places) -> Result {
     if !is_hidden(player)? {
         return Err("stealth ends by walking".into());
     }
-    player.key("toggle_stealth")?;
+    if player.style == Style::Gamepad {
+        stealth_by_wheel(player)?;
+    } else {
+        player.key("toggle_stealth")?;
+    }
     player.until("the leader is seen again", 10.0, |player| {
         Ok(!is_hidden(player)?)
     })?;

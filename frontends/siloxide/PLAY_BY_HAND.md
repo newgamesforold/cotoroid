@@ -13,9 +13,9 @@
 **Ten minutes with a gamepad in the hand**
 
 - [ ] The camera is neither too slow nor too fast, both far away and when you aim. Try both sticks at once.
-- [ ] In menus you always see what is chosen. **Doubtful:** when a page or a conversation opens, nothing is marked until the cross is pressed.
-- [ ] The hints name buttons, not keys. **Doubtful:** the hints below a conversation and while making a character name keys. On the page with the classes only the left stick gets to "Customise", as the cross changes the class.
-- [ ] The wheel with the powers opens and closes without choosing something by accident.
+- [ ] In menus you always see what is chosen, also right after a page or a conversation has opened.
+- [ ] The hints name buttons, not keys, also in a conversation and while making a character.
+- [ ] The wheel with the powers opens and closes without choosing something by accident, and stealth is easy to find at its end.
 - [ ] Take the mouse, then the gamepad again, in a fight and on a page. Nothing jumps.
 
 **A turret or a race, if there is one near** (KotOR I: the turret after Taris, the track there; KotOR II: the tracks on Telos and Nar Shaddaa)

@@ -137,7 +137,7 @@ Only the way to where a step begins is not played: `examples/playtest/setup.rs` 
 | Who comes along | companions are chosen and left out, the page counts them, and exactly those are there afterwards |
 | Leading | each of three leads in turn and walks, a click on a picture does the same, and a way to fight is chosen |
 | Orders | with the clock stopped, a companion is told to attack, keeps the order when another leads, and hurts the enemy |
-| Mines | one is recovered and is in the pack |
+| Mines | one from the pack is laid; one of the area is recovered and is in the pack |
 | Stealth | a belt is put on, the leader goes into stealth, walks and comes out |
 | The map of the galaxy | it opens on the ship, and the planet that is chosen is the one that the core travels to |
 | Pazaak | a match with a stake and a card from the hand is played to its end, and the credits are right |
@@ -146,7 +146,7 @@ Only the way to where a step begins is not played: `examples/playtest/setup.rs` 
 
 Each page is also looked at: whatever can be pressed has to be in the window. The way to a page is set up where the story would lead there: a script of the area opens the shop, the table for Pazaak and the choice of companions, and lets one travel. In KotOR II people of the area take the places of the companions, as no area there can make them without their story.
 
-The pages have gaps, which are reported as not run. A mine cannot be laid: the core can do it, but neither frontend offers it. A gamepad has no button for stealth, in either frontend. KotOR I has no page for swoop parts. The map of the galaxy in KotOR II opens only later in the story.
+The pages have gaps, which are reported as not run. KotOR I has no page for swoop parts. The map of the galaxy in KotOR II opens only later in the story.
 
 **One long game** (`--part session`) is there for what one thing leaves over for the next. It plays 23 stops in one process, without a new game in between: most of the steps above, five saves and loads, and a way out of an area on foot, with mouse look, gamepad and cursor in turn. The party changes the area about 15 times. Right before that, and before a load, the player is in the middle of something:
 
@@ -166,7 +166,7 @@ Afterwards nobody may be chosen, nothing aimed, no menu, wheel, page or message 
 
 Only the usual layout of keys is changed, not the one of the original game, and no key together with Ctrl or Alt. The changed settings showed that at 150 % the buttons of four pages were below the window: a gamepad could still press them, unseen. A gamepad may now press only what is in sight.
 
-None of it covers a story beyond the first area, the journal, the map and the log, making things out of parts, throwing or using anything but a grenade and a medpac, armour, laying mines, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
+None of it covers a story beyond the first area, the journal, the map and the log, making things out of parts, throwing or using anything but a grenade and a medpac, armour, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
 
 It found six errors in this frontend, all mended, each with a test except the last: letting go of the button chose an entry from the menu that the click had just opened; a click on a mine went to a door beside it; what is exactly in the middle lost to what is beside it; enemies behind walls were aimed at; the key that takes everything left the container open; and with a gamepad the panel could name another target than the one a press attacks.
 
