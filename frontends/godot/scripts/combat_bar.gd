@@ -558,9 +558,10 @@ func save() -> void:
 # ---- quick items ----
 
 ## The groups in slot order, with their key index (V 1, B 2, G 3, H 4, none 0).
-const QUICK_GROUPS := ["healing", "stims", "grenades", "shields", "other"]
-const QUICK_KEY_INDEX := {"healing": 1, "stims": 2, "grenades": 3, "shields": 4, "other": 0}
+const QUICK_GROUPS := ["healing", "stims", "grenades", "shields", "mines", "other"]
+const QUICK_KEY_INDEX := {"healing": 1, "stims": 2, "grenades": 3, "shields": 4, "mines": 0, "other": 0}
 const QUICK_SECTION := "quick"
+const MINE_BASE := -1   # the base item of a mine's entry: the item's own is not needed
 
 
 ## The group an entry belongs to: the core's word, else a guess from its flags.
@@ -585,7 +586,7 @@ func quick_items(world: Object) -> Array:
 	_ensure_loaded()
 	_leader_droid = world.has_method("leader_is_droid") and bool(world.leader_is_droid())
 	var live := {}
-	for e in world.quickbar():
+	for e in world.quickbar() + _mine_entries(world):
 		var key := "%d:%d" % [int(e["base_item"]), int(e["power"])]
 		live[key] = true
 		var found := false
@@ -628,6 +629,16 @@ func quick_items(world: Object) -> Array:
 		slot["healing"] = g == "healing"
 		out.append(slot)
 	return out
+
+
+# The mines of the pack as quick entries: they have no power, so their type stands for it.
+func _mine_entries(world: Object) -> Array:
+	if not world.has_method("mines"):
+		return []
+	return world.mines().map(func(m: Dictionary) -> Dictionary:
+		return {"base_item": MINE_BASE, "power": int(m["trap_type"]), "count": int(m["count"]), "item": int(m["item"]),
+			"hostile": false, "thrown": false, "self_only": true, "body": "", "group": "mines",
+			"name": str(m["name"]), "icon": str(m["icon"])})
 
 
 ## Whether a member's item fits the leader's body: an item for anyone always, one made for
@@ -727,10 +738,12 @@ func activate(slot: Dictionary, target: int, shift: bool, commands: RefCounted) 
 
 
 ## What pressing quick slot `q` does: a friendly item is used on `target_member` (-1: the
-## leader) at once; a hostile (thrown) one is always aimed first ("arm"), so that its reach shows.
+## leader) at once; a mine is laid where the leader stands; a hostile (thrown) one is always aimed first ("arm"), so that its reach shows.
 func activate_quick(q: Dictionary, commands: RefCounted, target_member: int = -1) -> String:
 	if int(q["count"]) <= 0:
 		return ""
+	if str(q["group"]) == "mines":
+		return "sent" if commands.lay(int(q["item"])) >= 0 else ""
 	if not bool(q["hostile"]):
 		return "sent" if commands.item(int(q["item"]), target_member, false) >= 0 else ""
 	return "arm"

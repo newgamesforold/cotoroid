@@ -68,7 +68,8 @@ pub fn thing(play: &Play, item: &ItemView) -> Thing {
             id: item.item,
             name: name_of(item),
             slots: item.equip_slots,
-            is_usable: item.usable,
+            // A mine is laid from the same place.
+            is_usable: item.usable || stepper.is_mine(item.item),
             is_plot: stepper.is_plot(item.item),
             is_upgrade: stepper.is_upgrade(item.item),
             count: item.stack,

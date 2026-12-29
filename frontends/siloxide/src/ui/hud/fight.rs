@@ -10,7 +10,7 @@ use cotoroid_frontend::stepper::{
     ActionRow, ActionUiError, CombatNotice, CombatRow, HintUse, PreviewRow, Stepper,
 };
 use cotoroid_protocol::{
-    AttackMode, CommandId, CommandOutcome, EntityId, EntityKind, HintVerdict, QueueMode,
+    AttackMode, CommandId, CommandOutcome, EntityId, EntityKind, HintVerdict, ItemId, QueueMode,
 };
 use siloxide::prelude::*;
 
@@ -468,6 +468,12 @@ impl Fight {
         self.wake();
     }
 
+    /// Lay a mine where the leader stands.
+    fn lay(&mut self, stepper: &mut Stepper, mine: ItemId) {
+        let sent = stepper.lay_mine(mine);
+        self.sent(sent, Watch::Lock);
+    }
+
     /// Whether what helps is used when it is its turn, and not at once.
     fn queues_things(&self, choices: &Choices) -> bool {
         !choices.items_are_free && self.leader.as_ref().is_some_and(|row| row.in_combat)
@@ -610,6 +616,8 @@ pub fn use_thing(tree: &mut Tree, kind: &Kind, key: Option<&str>, gives: bool) {
             fight.say(&format!("Nothing here {who} can use"), true);
         } else if thing.count == 0 {
             fight.say("None left", true);
+        } else if thing.is_mine() {
+            fight.lay(&mut play.stepper, thing.item);
         } else if thing.is_hostile {
             fight.armed = Some(Armed {
                 what: Use::Throw(thing.item, thing.power),
@@ -630,11 +638,13 @@ pub fn use_thing(tree: &mut Tree, kind: &Kind, key: Option<&str>, gives: bool) {
 }
 
 /// Use a thing that was chosen on a page: at once, or once one has clicked whom it is for.
-pub fn use_item(tree: &mut Tree, item: cotoroid_protocol::ItemId, name: &str) {
+pub fn use_item(tree: &mut Tree, item: ItemId, name: &str) {
     let choices = tree.resource::<Choices>().cloned().unwrap_or_default();
     with_fight(tree, |fight, play, _| {
         fight.wake();
-        if play.stepper.item_needs_target(item) {
+        if play.stepper.is_mine(item) {
+            fight.lay(&mut play.stepper, item);
+        } else if play.stepper.item_needs_target(item) {
             let bar = play.stepper.quickbar();
             let power = bar.iter().find(|row| row.entry.item == item);
             let power = power.map_or(-1, |row| row.entry.power);
@@ -850,7 +860,7 @@ pub fn toggle_stealth(tree: &mut Tree) {
 }
 
 /// The row of the skill in `skills.2da`.
-const STEALTH: i32 = 2;
+pub const STEALTH: i32 = 2;
 
 /// Why someone cannot sneak.
 #[must_use]

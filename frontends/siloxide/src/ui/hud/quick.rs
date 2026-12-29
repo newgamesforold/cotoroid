@@ -1,19 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The things that are quickly at hand, by their kinds: the rules of `combat_bar.gd` for them.
 
-use cotoroid_frontend::stepper::{QuickbarRow, Stepper};
+use cotoroid_frontend::stepper::{MineRow, QuickbarRow, Stepper};
 use cotoroid_protocol::{ItemId, QuickGroup};
 
 use super::bar::Bars;
 
 /// The kinds in the order in which they stand beside each other, with the word for the file and the action of its key.
-const KINDS: [(QuickGroup, &str, Option<&str>); 5] = [
-    (QuickGroup::Healing, "healing", Some("quick_item_1")),
-    (QuickGroup::Stims, "stims", Some("quick_item_2")),
-    (QuickGroup::Grenades, "grenades", Some("quick_throw")),
-    (QuickGroup::Shields, "shields", Some("quick_shield")),
-    (QuickGroup::Other, "other", None),
+const KINDS: [(Sort, &str, Option<&str>); 6] = [
+    (
+        Sort::Used(QuickGroup::Healing),
+        "healing",
+        Some("quick_item_1"),
+    ),
+    (Sort::Used(QuickGroup::Stims), "stims", Some("quick_item_2")),
+    (
+        Sort::Used(QuickGroup::Grenades),
+        "grenades",
+        Some("quick_throw"),
+    ),
+    (
+        Sort::Used(QuickGroup::Shields),
+        "shields",
+        Some("quick_shield"),
+    ),
+    (Sort::Used(QuickGroup::Other), "other", None),
+    (Sort::Mine, "mines", None),
 ];
+
+/// What is done with a thing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sort {
+    /// It is used, and the core says what for.
+    Used(QuickGroup),
+    /// It is laid where one stands.
+    Mine,
+}
 
 /// Some things of the same sort.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,7 +43,7 @@ pub struct Thing {
     /// What the sort is called in the file.
     pub key: String,
     order: (i32, i32),
-    kind: QuickGroup,
+    kind: Sort,
     pub item: ItemId,
     pub power: i32,
     pub name: String,
@@ -35,12 +57,34 @@ pub struct Thing {
 }
 
 impl Thing {
+    /// Whether it is laid and not used.
+    #[must_use]
+    pub fn is_mine(&self) -> bool {
+        self.kind == Sort::Mine
+    }
+
+    fn of_mine(row: MineRow) -> Self {
+        Self {
+            key: format!("mine:{}", row.trap_type),
+            order: (0, row.trap_type),
+            kind: Sort::Mine,
+            item: row.item,
+            power: -1,
+            name: row.name,
+            icon: row.icon_resref,
+            count: row.count,
+            is_hostile: false,
+            is_self_only: true,
+            for_droids: None,
+        }
+    }
+
     fn of(row: QuickbarRow) -> Self {
         let entry = row.entry;
         Self {
             key: format!("{}:{}", entry.base_item, entry.power),
             order: (entry.base_item, entry.power),
-            kind: entry.group,
+            kind: Sort::Used(entry.group),
             item: entry.item,
             power: entry.power,
             name: row.name,
@@ -77,7 +121,9 @@ pub struct AtHand {
 
 impl AtHand {
     pub fn update(&mut self, stepper: &Stepper, bars: &Bars) -> Vec<Kind> {
-        self.learn(stepper.quickbar().into_iter().map(Thing::of).collect());
+        let used = stepper.quickbar().into_iter().map(Thing::of);
+        let mines = stepper.mines().into_iter().map(Thing::of_mine);
+        self.learn(used.chain(mines).collect());
         self.kinds(stepper.leader_is_droid(), bars)
     }
 
@@ -156,7 +202,7 @@ mod tests {
         Thing {
             key: format!("{id}:1"),
             order: (id, 1),
-            kind: QuickGroup::Healing,
+            kind: Sort::Used(QuickGroup::Healing),
             item: ItemId(id as u32),
             power: 1,
             name: format!("Thing {id}"),

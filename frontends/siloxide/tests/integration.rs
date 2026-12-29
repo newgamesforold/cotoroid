@@ -59,6 +59,7 @@ pub mod menu_setup;
 pub mod menu_title;
 pub mod minigame;
 pub mod pages;
+pub mod panels_deeds;
 pub mod panels_hud;
 pub mod panels_pages;
 pub mod panels_talk;
