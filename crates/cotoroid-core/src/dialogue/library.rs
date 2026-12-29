@@ -770,6 +770,11 @@ pub(crate) fn constants(program: &Program) -> BTreeSet<String> {
 pub(crate) trait DialogueContent {
     /// The bytes of a DLG, if the stack holds one.
     fn read_dlg(&mut self, name: &str) -> Option<Vec<u8>>;
+    /// The conversation as read before, when the content remembers it; the
+    /// default remembers none.
+    fn known_dialogue(&mut self, _name: &str) -> Option<Arc<LoadedDialogue>> {
+        None
+    }
     /// Whether the stack holds a DLG of this name (no read is recorded).
     fn dlg_exists(&mut self, name: &str) -> bool;
     /// The bytes of a script.
@@ -803,6 +808,51 @@ pub fn wav_duration_ms(bytes: &[u8]) -> Option<u64> {
 pub(crate) fn voice_ms(read: &mut dyn FnMut(ResourceType) -> Option<Vec<u8>>) -> Option<u64> {
     let bytes = ResourceType::AUDIO.into_iter().find_map(read)?;
     wav_duration_ms(&bytes)
+}
+
+/// Reads a conversation from its bytes, with its voice-over lengths, camera
+/// animations and stunt sources. `None` when it does not parse.
+fn read_whole(
+    name: &str,
+    bytes: &[u8],
+    content: &mut dyn DialogueContent,
+) -> Option<LoadedDialogue> {
+    let shared = std::cell::RefCell::new(&mut *content);
+    let mut loaded = load_dialogue(
+        name,
+        bytes,
+        &mut |w| shared.borrow_mut().wav_ms(w),
+        &mut |t| shared.borrow_mut().read_2da(t),
+    )?;
+    loaded.camera_animations = loaded
+        .camera_model()
+        .and_then(|m| content.model_animations(&m));
+    for stunt in &loaded.dlg.stunts {
+        if let Some(r) = stunt.stunt_model.as_ref() {
+            let model = r.as_str().trim().to_ascii_lowercase();
+            if !model.is_empty() {
+                if let std::collections::btree_map::Entry::Vacant(e) =
+                    loaded.stunt_animations.entry(model.clone())
+                    && let Some(anims) = content.model_animations(e.key())
+                {
+                    e.insert(anims);
+                }
+                note_stunt_area_space(&mut loaded.stunt_area_space, &model, &mut |m| {
+                    content.read_mdl(m)
+                });
+                if let std::collections::btree_map::Entry::Vacant(e) =
+                    loaded.stunt_digests.entry(model)
+                    && let Some(digest) =
+                        crate::script::animation::stunt_chain_digest(e.key(), &mut |m| {
+                            content.read_mdl(m)
+                        })
+                {
+                    e.insert(digest);
+                }
+            }
+        }
+    }
+    Some(loaded)
 }
 
 /// Builds the library: the closure described in the module docs. Programs
@@ -860,44 +910,12 @@ pub(crate) fn build(
             report.missing.push(name);
             continue;
         };
-        let shared = std::cell::RefCell::new(&mut *content);
-        let Some(mut loaded) = load_dialogue(
-            &name,
-            &bytes,
-            &mut |w| shared.borrow_mut().wav_ms(w),
-            &mut |t| shared.borrow_mut().read_2da(t),
-        ) else {
+        let known = content.known_dialogue(&name);
+        let Some(loaded) = known.or_else(|| read_whole(&name, &bytes, content).map(Arc::new))
+        else {
             report.unreadable.push(name);
             continue;
         };
-        loaded.camera_animations = loaded
-            .camera_model()
-            .and_then(|m| content.model_animations(&m));
-        for stunt in &loaded.dlg.stunts {
-            if let Some(r) = stunt.stunt_model.as_ref() {
-                let model = r.as_str().trim().to_ascii_lowercase();
-                if !model.is_empty() {
-                    if let std::collections::btree_map::Entry::Vacant(e) =
-                        loaded.stunt_animations.entry(model.clone())
-                        && let Some(anims) = content.model_animations(e.key())
-                    {
-                        e.insert(anims);
-                    }
-                    note_stunt_area_space(&mut loaded.stunt_area_space, &model, &mut |m| {
-                        content.read_mdl(m)
-                    });
-                    if let std::collections::btree_map::Entry::Vacant(e) =
-                        loaded.stunt_digests.entry(model)
-                        && let Some(digest) =
-                            crate::script::animation::stunt_chain_digest(e.key(), &mut |m| {
-                                content.read_mdl(m)
-                            })
-                    {
-                        e.insert(digest);
-                    }
-                }
-            }
-        }
         for script in loaded.scripts() {
             scripts_named.insert(script.clone());
             if programs.contains_key(&script)
@@ -930,7 +948,7 @@ pub(crate) fn build(
                 (None, false) => {}
             }
         }
-        library.dialogues.insert(name, Arc::new(loaded));
+        library.dialogues.insert(name, loaded);
     }
     report.loaded = library.dialogues.len();
     report.named_by_scripts = by_scripts.into_iter().collect();

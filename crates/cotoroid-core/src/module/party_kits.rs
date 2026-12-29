@@ -39,6 +39,7 @@ use crate::script::{
     EntitySeed, close_over_execute, fired_hook, hook_owner, seed_hooks, seed_state,
 };
 use crate::world::{PLAYER_SPEED_MM_PER_TICK, World};
+use crate::world_save::Conversations;
 
 /// What the scan of the loaded programs found.
 #[derive(Debug, Default)]
@@ -224,6 +225,7 @@ pub(super) fn build(
             template,
             execute,
             &mut Vec::new(),
+            None,
         )? {
             Some(kit) => {
                 world.party.kits.insert(template.clone(), Arc::new(kit));
@@ -285,6 +287,7 @@ pub(super) fn rebuild(
                     template,
                     execute,
                     &mut probes,
+                    Some(&mut cache.conversations),
                 );
                 let mut keys = reader.captured();
                 let built = built?.map(Arc::new);
@@ -333,6 +336,8 @@ pub(super) fn rebuild(
 #[derive(Debug, Default)]
 pub(crate) struct KitCache {
     kits: BTreeMap<String, Vec<CachedKit>>,
+    /// The conversations the restore has read, a kit's own among them.
+    pub(crate) conversations: Conversations,
     /// Kits taken from the cache.
     pub(crate) hits: usize,
     /// Kits built.
@@ -421,6 +426,7 @@ fn load_program(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_kit(
     world: &World,
     reader: &mut Reader<'_>,
@@ -429,6 +435,7 @@ fn build_kit(
     template: &str,
     execute: Option<u16>,
     engine_probes: &mut Vec<(String, bool)>,
+    known: Option<&mut Conversations>,
 ) -> Result<Option<Kit>, ModuleError> {
     let Some(bytes) = reader.read(template, ResourceType::Utc)? else {
         return Ok(None);
@@ -532,6 +539,7 @@ fn build_kit(
             &mut programs,
             &mut Content {
                 reader: &mut *reader,
+                known,
             },
         );
         dialogues = library;

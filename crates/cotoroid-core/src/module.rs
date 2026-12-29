@@ -624,6 +624,9 @@ impl UtiSource<ModuleError> for UtiReads<'_, '_> {
 /// voice-over headers; every read is recorded in the load trace).
 struct Content<'r, 'a> {
     reader: &'r mut Reader<'a>,
+    /// The conversations a restore has read before, taken in place of
+    /// reading them again.
+    known: Option<&'r mut crate::world_save::Conversations>,
 }
 
 impl ScriptContent for Content<'_, '_> {
@@ -633,6 +636,17 @@ impl ScriptContent for Content<'_, '_> {
 
     fn read_dlg(&mut self, name: &str) -> Option<Vec<u8>> {
         self.reader.read(name, ResourceType::Dlg).ok().flatten()
+    }
+
+    fn known_dialogue(
+        &mut self,
+        name: &str,
+    ) -> Option<std::sync::Arc<crate::dialogue::library::LoadedDialogue>> {
+        let known = self.known.as_deref_mut()?.read(self.reader.manager, name)?;
+        for key in &known.keys {
+            self.reader.touch(*key);
+        }
+        Some(known.dialogue.clone())
     }
 
     fn dlg_exists(&mut self, name: &str) -> bool {
@@ -2055,6 +2069,7 @@ fn load_module_inner(
         };
         let mut content = Content {
             reader: &mut reader,
+            known: None,
         };
         report.scripts = install(&mut world, inputs, options.scripts, &mut content)?;
         // KotOR II's `SetDisableTransit` switch starts as the area is authored
@@ -2224,6 +2239,7 @@ pub(crate) fn close_brought_forward(
     nss: &[u8],
     programs: &mut BTreeMap<String, std::sync::Arc<cotoroid_ncs::vm::Program>>,
     dialogues: &mut BTreeMap<String, crate::dialogue::library::LoadedDialogue>,
+    conversations: &mut crate::world_save::Conversations,
 ) -> Vec<(EntityKind, String)> {
     let mut reader = Reader::new(manager);
     let registry = cotoroid_ncs::ActionRegistry::from_nss_bytes(nss).ok();
@@ -2251,6 +2267,7 @@ pub(crate) fn close_brought_forward(
                 programs,
                 &mut Content {
                     reader: &mut reader,
+                    known: None,
                 },
             );
         }
@@ -2261,6 +2278,7 @@ pub(crate) fn close_brought_forward(
             programs,
             &mut Content {
                 reader: &mut reader,
+                known: Some(&mut *conversations),
             },
         );
         for (name, d) in library.dialogues() {
@@ -2708,6 +2726,7 @@ pub(crate) fn rebuild_load_content(
         world,
         &mut Content {
             reader: &mut reader,
+            known: None,
         },
     );
     // Door destination names are content a save does not carry either.
@@ -2733,6 +2752,7 @@ pub(crate) fn rebuild_load_content(
     if let Some(state) = world.script.as_deref() {
         let mut content = Content {
             reader: &mut reader,
+            known: None,
         };
         for (kind, name) in &spec.spawn_templates {
             let Some(blueprint) = content.read_blueprint(*kind, name) else {
@@ -2866,6 +2886,7 @@ pub(crate) fn adopt_conversations(
         &mut programs,
         &mut Content {
             reader: &mut reader,
+            known: None,
         },
     );
     if let Some(routine) = execute {

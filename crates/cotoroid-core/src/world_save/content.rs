@@ -787,6 +787,104 @@ fn saved_dialogue(
     Some((dialogue, touched.into_inner()))
 }
 
+/// A conversation read again.
+#[derive(Debug)]
+pub(crate) struct KnownDialogue {
+    pub(crate) dialogue: Arc<LoadedDialogue>,
+    /// What a manifest says of it (`None` when that cannot be encoded).
+    now: Option<DialogueRef>,
+    /// Every key its build asked for.
+    pub(crate) keys: BTreeSet<ResourceKey>,
+}
+
+/// The conversations one restore has read, each parsed once for the files it
+/// is made of and looked up once in each module. The worlds of a save name
+/// many of the same conversations, and one that is not as saved anywhere is
+/// looked for in every module, for every world.
+#[derive(Debug, Default)]
+pub(crate) struct Conversations {
+    builds: SharedBuilds<Arc<KnownDialogue>>,
+    /// What each module reads under each name (`None`: nothing that parses).
+    read: BTreeMap<(String, Option<String>), Option<Arc<KnownDialogue>>>,
+}
+
+impl Conversations {
+    /// `bytes` parsed with the module the manager has selected giving the
+    /// voice-over lengths and models.
+    fn parse(
+        &mut self,
+        manager: &ResourceManager,
+        name: &str,
+        bytes: &[u8],
+    ) -> Option<Arc<KnownDialogue>> {
+        if let Some(known) = self.builds.find(manager, name, bytes) {
+            return Some(known);
+        }
+        let (dialogue, keys) = saved_dialogue(manager, name, bytes)?;
+        let now = dialogue_ref(&dialogue).ok();
+        let known = Arc::new(KnownDialogue {
+            dialogue: Arc::new(dialogue),
+            now,
+            keys: keys.clone(),
+        });
+        self.builds
+            .remember(manager, name, bytes.to_vec(), keys, known.clone());
+        Some(known)
+    }
+
+    /// The conversation as the module the manager has selected reads it.
+    pub(crate) fn read(
+        &mut self,
+        manager: &ResourceManager,
+        name: &str,
+    ) -> Option<Arc<KnownDialogue>> {
+        let module = manager
+            .current_module()
+            .map(|m| m.to_string_lossy().to_ascii_lowercase());
+        let key = (name.to_owned(), module);
+        if let Some(known) = self.read.get(&key) {
+            return known.clone();
+        }
+        let known = read(manager, name, ResourceType::Dlg)
+            .and_then(|bytes| self.parse(manager, name, &bytes));
+        self.read.insert(key, known.clone());
+        known
+    }
+
+    /// The first of the world's `module` and then `modules` that reads
+    /// conversation `d` as it was saved. The world's module is selected
+    /// again after. A module asked before is not selected for it.
+    fn as_saved(
+        &mut self,
+        manager: &mut ResourceManager,
+        module: Option<&str>,
+        modules: &[String],
+        d: &DialogueRef,
+    ) -> Result<Option<Arc<KnownDialogue>>, RestoreError> {
+        let same = |known: &Arc<KnownDialogue>| known.now.as_ref() == Some(d);
+        if let Some(own) = self.read(manager, &d.name).filter(same) {
+            return Ok(Some(own));
+        }
+        let mut found = None;
+        for other in modules.iter().filter(|m| Some(m.as_str()) != module) {
+            let key = (d.name.clone(), Some(other.clone()));
+            found = match self.read.get(&key) {
+                Some(known) => known.clone(),
+                None => {
+                    select(manager, Some(other))?;
+                    self.read(manager, &d.name)
+                }
+            }
+            .filter(same);
+            if found.is_some() {
+                break;
+            }
+        }
+        select(manager, module)?;
+        Ok(found)
+    }
+}
+
 /// [`TableSource`](cotoroid_rules::TableSource) over the manager that
 /// records every table asked for.
 struct RecordedTables<'m> {
@@ -1381,7 +1479,6 @@ fn reattach_worlds(
     // Party kits are built once and shared by the worlds that would build
     // them the same way.
     let mut kit_cache = crate::module::KitCache::default();
-    let mut shared_dialogues: SharedBuilds<LoadedDialogue> = SharedBuilds::default();
     let mut shared_rules: SharedBuilds<(Arc<cotoroid_rules::RulesTables>, String)> =
         SharedBuilds::default();
     let mut shared_templates: SharedBuilds<Option<(Uti, String)>> = SharedBuilds::default();
@@ -1515,10 +1612,16 @@ fn reattach_worlds(
             let mut loaded = Vec::with_capacity(sc.dialogues.len());
             for d in &sc.dialogues {
                 if forward {
-                    if let Some((dialogue, _)) =
-                        forward_dialogue(manager, entry.module.as_deref(), &modules, &elsewhere, d)?
-                    {
-                        loaded.push(dialogue);
+                    let module = entry.module.as_deref();
+                    if let Some(known) = forward_dialogue(
+                        manager,
+                        &mut kit_cache.conversations,
+                        module,
+                        &modules,
+                        &elsewhere,
+                        d,
+                    )? {
+                        loaded.push(known.dialogue.as_ref().clone());
                         report.dialogues += 1;
                     }
                     continue;
@@ -1542,40 +1645,30 @@ fn reattach_worlds(
                 }
                 let bytes = found
                     .ok_or_else(|| content_error("dialogue", &d.name, "not in the profile"))?;
-                let dialogue = match shared_dialogues.find(manager, &d.name, &bytes) {
-                    Some(known) => known,
-                    None => {
-                        let (dialogue, keys) = saved_dialogue(manager, &d.name, &bytes)
-                            .ok_or_else(|| content_error("dialogue", &d.name, "does not parse"))?;
-                        shared_dialogues.remember(
-                            manager,
-                            &d.name,
-                            bytes.clone(),
-                            keys,
-                            dialogue.clone(),
-                        );
-                        dialogue
-                    }
-                };
-                let now = dialogue_ref(&dialogue)
-                    .map_err(|e| content_error("dialogue", &d.name, e.to_string()))?;
+                let known = kit_cache
+                    .conversations
+                    .parse(manager, &d.name, &bytes)
+                    .ok_or_else(|| content_error("dialogue", &d.name, "does not parse"))?;
+                let now = known
+                    .now
+                    .as_ref()
+                    .ok_or_else(|| content_error("dialogue", &d.name, "cannot be encoded"))?;
                 // Its voices and camera may be in the module it was carried
                 // out of only (KotOR II's `carth`): it is read there as well,
                 // and that module may be one the run left for good.
-                let there = if now == *d {
+                let there = if now == d {
                     None
                 } else {
-                    find_in_modules(manager, module, &wide, |m| {
-                        read_dialogue(m, &d.name)
-                            .filter(|x| dialogue_ref(x).is_ok_and(|now| now == *d))
-                    })?
+                    kit_cache
+                        .conversations
+                        .as_saved(manager, module, &wide, d)?
                 };
-                if let Some(dialogue) = there {
-                    loaded.push(dialogue);
+                if let Some(there) = there {
+                    loaded.push(there.dialogue.as_ref().clone());
                     report.dialogues += 1;
                     continue;
                 }
-                if now != *d {
+                if now != d {
                     let detail = if now.stunts != d.stunts {
                         let missing = d.stunts.iter().find(|s| !now.stunts.contains(s));
                         if let Some(s) = missing {
@@ -1589,10 +1682,12 @@ fn reattach_worlds(
                     };
                     return Err(content_error("dialogue", &d.name, detail));
                 }
+                let dialogue = known.dialogue.as_ref().clone();
                 loaded.push(dialogue);
                 report.dialogues += 1;
             }
             if forward {
+                phases.mark("conversations: new names");
                 let mut by_name: BTreeMap<String, LoadedDialogue> =
                     loaded.into_iter().map(|d| (d.name.clone(), d)).collect();
                 let before = programs.len();
@@ -1601,6 +1696,7 @@ fn reattach_worlds(
                     &nss,
                     &mut programs,
                     &mut by_name,
+                    &mut kit_cache.conversations,
                 );
                 if programs.len() != before {
                     // Same table: it loaded above.
@@ -1888,112 +1984,45 @@ fn holds(
     }
 }
 
-/// A conversation as the module the manager has selected reads it, with its
-/// voice-over lengths, camera animations and stunt sources (the reads of
-/// the module load).
-fn read_dialogue(manager: &ResourceManager, name: &str) -> Option<LoadedDialogue> {
-    let bytes = read(manager, name, ResourceType::Dlg)?;
-    parse_dialogue(manager, name, &bytes)
-}
-
-/// A conversation's bytes parsed with the module the manager has selected
-/// giving its voice-over lengths and models.
-fn parse_dialogue(m: &ResourceManager, name: &str, bytes: &[u8]) -> Option<LoadedDialogue> {
-    let mut dialogue = load_dialogue(
-        name,
-        bytes,
-        &mut |w| voice_ms(&mut |ty| read(m, w, ty)),
-        &mut |t| read(m, t, ResourceType::TwoDa),
-    )?;
-    attach_dialogue_models(m, &mut dialogue);
-    Some(dialogue)
-}
-
-/// The camera model's animations and the stunt models of a conversation.
-fn attach_dialogue_models(m: &ResourceManager, dialogue: &mut LoadedDialogue) {
-    // The camera model's animations time the silent nodes (24e).
-    dialogue.camera_animations = dialogue
-        .camera_model()
-        .and_then(|model| model_animations_of(&model, &mut |n| read(m, n, ResourceType::Mdl)));
-    let models: Vec<String> = dialogue
-        .dlg
-        .stunts
-        .iter()
-        .map(|stunt| {
-            stunt
-                .stunt_model
-                .as_ref()
-                .map(|s| s.as_str().trim().to_ascii_lowercase())
-                .unwrap_or_default()
-        })
-        .collect();
-    for model in models {
-        if model.is_empty() {
-            continue;
-        }
-        crate::dialogue::library::note_stunt_area_space(
-            &mut dialogue.stunt_area_space,
-            &model,
-            &mut |n| read(m, n, ResourceType::Mdl),
-        );
-        if let std::collections::btree_map::Entry::Vacant(e) =
-            dialogue.stunt_animations.entry(model.clone())
-            && let Some(anims) =
-                model_animations_of(e.key(), &mut |n| read(m, n, ResourceType::Mdl))
-        {
-            e.insert(anims);
-        }
-        if let std::collections::btree_map::Entry::Vacant(e) = dialogue.stunt_digests.entry(model)
-            && let Some(digest) = crate::script::animation::stunt_chain_digest(e.key(), &mut |n| {
-                read(m, n, ResourceType::Mdl)
-            })
-        {
-            e.insert(digest);
-        }
-    }
-}
-
 /// Bringing forward: conversation `d` as the exact restore reads it (the
 /// bytes from the world's module, else from the first other module of the
 /// save that has them, parsed with the world's module selected) when that
 /// is the saved version; else the saved version wherever another module of
 /// the save, or of the install (`elsewhere`, a module left for good, amendment
-/// 47), holds it (both `true`); else the version first read (`false`);
-/// `None` when the profile no longer has it. A save whose conversations
-/// match therefore reads every one exactly as the exact restore does.
+/// 47), holds it; else the version first read; `None` when the profile no
+/// longer has it. A save whose conversations match therefore reads every one
+/// exactly as the exact restore does.
 fn forward_dialogue(
     manager: &mut ResourceManager,
+    conversations: &mut Conversations,
     module: Option<&str>,
     modules: &[String],
     elsewhere: &[String],
     d: &DialogueRef,
-) -> Result<Option<(LoadedDialogue, bool)>, RestoreError> {
-    let same = |dialogue: &LoadedDialogue| dialogue_ref(dialogue).is_ok_and(|now| now == *d);
+) -> Result<Option<Arc<KnownDialogue>>, RestoreError> {
+    let same = |known: &Arc<KnownDialogue>| known.now.as_ref() == Some(d);
     let first = find_in_modules(manager, module, modules, |m| {
         read(m, &d.name, ResourceType::Dlg)
     })?
-    .and_then(|bytes| parse_dialogue(manager, &d.name, &bytes));
+    .and_then(|bytes| conversations.parse(manager, &d.name, &bytes));
     if let Some(first) = first.as_ref().filter(|x| same(x)) {
-        return Ok(Some((first.clone(), true)));
+        return Ok(Some(first.clone()));
     }
-    if let Some(exact) = find_in_modules(manager, module, modules, |m| {
-        read_dialogue(m, &d.name).filter(|x| same(x))
-    })? {
-        return Ok(Some((exact, true)));
+    if let Some(exact) = conversations.as_saved(manager, module, modules, d)? {
+        return Ok(Some(exact));
     }
     let key = (d.name.as_str(), ResourceType::Dlg);
     if let Some(exact) = find_key_in_modules(manager, module, elsewhere, key, |m| {
-        read_dialogue(m, &d.name).filter(|x| same(x))
+        conversations.read(m, &d.name).filter(same)
     })? {
-        return Ok(Some((exact, true)));
+        return Ok(Some(exact));
     }
-    if let Some(first) = first {
-        return Ok(Some((first, false)));
+    if first.is_some() {
+        return Ok(first);
     }
-    Ok(find_key_in_modules(manager, module, elsewhere, key, |m| {
-        read_dialogue(m, &d.name)
-    })?
-    .map(|x| (x, false)))
+    find_key_in_modules(manager, module, elsewhere, key, |m| {
+        conversations.read(m, &d.name)
+    })
 }
 
 #[cfg(test)]
@@ -2203,6 +2232,50 @@ mod shared_builds_tests {
             "other source bytes"
         );
         assert_eq!(shared.find(&plain, "other", b"src"), None, "another name");
+    }
+
+    /// A conversation is parsed again only where a file it is made of is
+    /// another one, and gives what the first reading gave.
+    #[test]
+    fn a_conversation_is_parsed_once_for_the_files_it_is_made_of() {
+        use cotoroid_formats::dlg::{Dlg, DlgNode};
+        let voiced = DlgNode {
+            vo_resref: Some(cotoroid_formats::gff::ResRef::new("line1")),
+            ..DlgNode::default()
+        };
+        let dlg = Dlg {
+            entries: vec![voiced],
+            ..Dlg::default()
+        };
+        let bytes = dlg.to_bytes().expect("dlg");
+        let shared_layer = provider("bif:data", ProviderKind::Chitin, &[("talk.dlg", &bytes)]);
+        let module = |id: &str, files: &[(&str, &[u8])]| {
+            let mut layers = BTreeMap::new();
+            layers.insert(ProviderKind::Chitin, vec![shared_layer.clone()]);
+            layers.insert(
+                ProviderKind::ModuleCapsule,
+                vec![provider(id, ProviderKind::ModuleCapsule, files)],
+            );
+            ResourceManager::from_layers(layers).expect("stack")
+        };
+        let one = module("module:m1.mod", &[("x.are", b"1")]);
+        let two = module("module:m2.mod", &[("y.are", b"2")]);
+        let voice = module("module:m3.mod", &[("line1.wav", b"RIFF")]);
+
+        let mut memory = Conversations::default();
+        let first = memory.parse(&one, "talk", &bytes).expect("parses");
+        let wav = ResourceKey::parse("line1.wav").expect("key");
+        assert!(first.keys.contains(&wav), "its voice is one of its files");
+        let same = memory.parse(&two, "talk", &bytes).expect("parses");
+        assert!(Arc::ptr_eq(&first, &same));
+        let other = memory.parse(&voice, "talk", &bytes).expect("parses");
+        assert!(!Arc::ptr_eq(&first, &other));
+        let (fresh, _) = saved_dialogue(&two, "talk", &bytes).expect("parses");
+        assert_eq!(*same.dialogue, fresh);
+        // Asked by name, a module that reads it is not asked again.
+        let read = memory.read(&one, "talk").expect("reads");
+        assert!(Arc::ptr_eq(&first, &read));
+        assert!(memory.read(&one, "nothing").is_none());
     }
 }
 

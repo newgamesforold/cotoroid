@@ -21,7 +21,8 @@ fn now() -> Instant {
 
 use anyhow::Context;
 use cotoroid_core::world_save::{
-    RestoreContext, RestoreMode, RestorePhases, probe_reattach_world, restore_world_observed,
+    RestoreContext, RestoreMode, RestorePhases, fit_check_observed, probe_reattach_world,
+    restore_world_observed,
 };
 use cotoroid_resources::{ResRef, ResolvedConfig, ResourceManager};
 use cotoroid_save::native::NativeSave;
@@ -232,6 +233,79 @@ pub fn bench(
         let full = totals.last().copied().unwrap_or_default();
         out.push_str(&per_world_report(cfg, &save, full, kept_in_full)?);
     }
+    Ok(out)
+}
+
+/// `bench-load --fit`: the check before a load of `path` once, with the phases
+/// of the exact trial and of the one brought forward, and what the world it
+/// gives comes to (a hash of its state and the content that differs), to
+/// compare two builds.
+///
+/// # Errors
+///
+/// As [`bench_once`]; a save that cannot be brought forward either.
+pub fn bench_fit(cfg: &ResolvedConfig, path: &Path) -> anyhow::Result<String> {
+    use std::fmt::Write as _;
+    let save = NativeSave::read(path)
+        .map_err(|e| anyhow::anyhow!("{}: {} ({})", path.display(), e, e.code()))?;
+    let profile = cfg.active_profile();
+    let (mut manager, _report) =
+        ResourceManager::open_profile(&profile, stack_options(None, false)?)
+            .with_context(|| format!("cannot open the {} profile", profile.id))?;
+    let talk = read_talk(&profile)?;
+    let profile_id = profile.id.to_string();
+    let (mut exact, mut forward) = (PhaseClock::default(), PhaseClock::default());
+    let start = now();
+    let fitted = fit_check_observed(
+        &save,
+        RestoreContext {
+            manager: &mut manager,
+            profile: &profile_id,
+            talk,
+            module_source: None,
+        },
+        &mut exact,
+        &mut forward,
+    );
+    let total = start.elapsed();
+    forward.finish();
+    exact.finish();
+    // The exact trial's last phase was open while the second one ran.
+    let second: Duration = forward.phases.iter().map(|(_, d)| *d).sum();
+    if let Some((_, last)) = exact.phases.last_mut() {
+        *last = last.saturating_sub(second);
+    }
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "bench-load --fit: {} ({} kept modules): {:.0} ms",
+        path.file_name()
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        save.header.kept_modules.len(),
+        ms(total),
+    );
+    for (name, clock) in [("exact", &exact), ("brought forward", &forward)] {
+        let all: Duration = clock.phases.iter().map(|(_, d)| *d).sum();
+        let _ = writeln!(
+            out,
+            "{name}: {:.0} ms, {} worlds",
+            ms(all),
+            clock.world_count
+        );
+        for (phase, d) in clock.phases.iter().filter(|(_, d)| ms(*d) >= 50.0) {
+            let _ = writeln!(out, "  {phase:<40} {:>10.0} ms", ms(*d));
+        }
+    }
+    let fitted = fitted
+        .map_err(|e| anyhow::anyhow!("{out}{}", crate::cotoroid_saves::restore_refusal(&e)))?;
+    let _ = writeln!(
+        out,
+        "world: {}\ncontent: {:?}\nreport: {}",
+        fitted.header.snapshot_hash,
+        fitted.brought_forward,
+        format_args!("{:?}", fitted.content),
+    );
     Ok(out)
 }
 

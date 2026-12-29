@@ -61,6 +61,7 @@ use crate::script::shared_tables;
 use crate::transition::ModuleSource;
 use crate::world::World;
 
+pub(crate) use content::Conversations;
 pub use content::{ContentManifest, WorldContent};
 pub use forward::{BroughtForward, Change, ContentChange, RestoreMode, UnsafeItem};
 pub use migrate::{MIGRATION_FLOOR, Migrated, Migrations, SAVE_SCHEMA_VERSION};

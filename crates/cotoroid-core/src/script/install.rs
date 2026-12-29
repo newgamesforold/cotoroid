@@ -210,6 +210,11 @@ pub(crate) trait ScriptContent {
     fn read_ncs(&mut self, name: &str) -> Option<Vec<u8>>;
     /// A conversation's bytes.
     fn read_dlg(&mut self, name: &str) -> Option<Vec<u8>>;
+    /// The conversation as read before, when the content remembers it; the
+    /// default remembers none.
+    fn known_dialogue(&mut self, _name: &str) -> Option<Arc<dialogue_library::LoadedDialogue>> {
+        None
+    }
     /// Whether the stack holds a conversation of this name (not recorded as
     /// a read).
     fn dlg_exists(&mut self, name: &str) -> bool;
@@ -246,6 +251,9 @@ struct Adapter<'a>(&'a mut dyn ScriptContent);
 impl DialogueContent for Adapter<'_> {
     fn read_dlg(&mut self, name: &str) -> Option<Vec<u8>> {
         self.0.read_dlg(name)
+    }
+    fn known_dialogue(&mut self, name: &str) -> Option<Arc<dialogue_library::LoadedDialogue>> {
+        self.0.known_dialogue(name)
     }
     fn dlg_exists(&mut self, name: &str) -> bool {
         self.0.dlg_exists(name)

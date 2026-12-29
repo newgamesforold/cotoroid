@@ -730,6 +730,10 @@ struct BenchLoadArgs {
     /// and check both worlds save the same bytes (ADR-0031 amendment 34).
     #[arg(long)]
     deferred: bool,
+    /// Time the check of a load instead: the exact restore and, when the
+    /// content differs, the one brought forward (ADR-0031 amendment 37).
+    #[arg(long, conflicts_with_all = ["per_world", "deferred"])]
+    fit: bool,
 }
 
 #[derive(Debug, Args)]
@@ -811,6 +815,10 @@ pub fn run_cli(args: &CotoroidArgs, cfg: &ResolvedConfig) -> anyhow::Result<Exit
     match &args.command {
         CotoroidCommand::BenchLoad(a) => {
             for p in &a.paths {
+                if a.fit {
+                    print!("{}", crate::save_bench::bench_fit(cfg, &located(p)?)?);
+                    continue;
+                }
                 print!(
                     "{}",
                     crate::save_bench::bench(cfg, &located(p)?, a.runs, a.per_world)?
