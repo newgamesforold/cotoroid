@@ -5,8 +5,10 @@
 //! Everything here runs only for a companion the tactician decides for
 //! ([`smart_member`]: Smart, in the party, not the leader, alive, no action
 //! the player ordered, free play, no conversation), and never in solo mode.
-//! With Classic nothing here runs, and the leader's own paths are never
-//! touched.
+//! With Classic nothing here runs, and where the player steers or sends the
+//! leader is never touched. One thing holds for everybody in the party, with
+//! either setting: the walk to what the player ordered keeps out of found
+//! mines too ([`ordered_walk`]).
 //!
 //! # Found mines ([`World::plan_move_party`])
 //!
@@ -21,6 +23,9 @@
 //! it); a zone within its margin of the start or goal keeps no margin. When
 //! the goal is inside a zone, or no route keeps out, today's path stays and
 //! the attempt is counted (`AiStats::tactics_mine_kept`).
+//!
+//! The walk to an action the player ordered does the same (ADR-0056 amendment
+//! 4). The mine that the action is about is left out: one stops before it.
 //!
 //! # Persistent area effects
 //!
@@ -60,7 +65,9 @@
 //! Integers only, no die, no clock, no hash container; candidates in fixed
 //! orders, ties to the first.
 
-use cotoroid_protocol::{EntityId, Facing, PartyTactics, Position, RejectReason, ScriptObject};
+use cotoroid_protocol::{
+    ActionId, EntityId, Facing, PartyTactics, PlayContext, Position, RejectReason, ScriptObject,
+};
 use serde::{Deserialize, Serialize};
 
 use super::support::{foes_seen, heal_option, heal_pending, needs_heal_below, vitality};
@@ -69,6 +76,8 @@ use crate::angle::{UNIT_VECTOR_SCALE, facing_from_direction, unit_vector};
 use crate::blocking::{Blockers, BlockingIndex};
 use crate::combat::ROUND_TICKS;
 use crate::detour::{AvoidZone, body_discs, crosses_zones, detour_round, straight};
+use crate::interact::Errand;
+use crate::locomotion::MoveCause;
 use crate::script::{Action, MoveGoal, QueuedAction};
 use crate::world::{EXPLORED_CELL_MM, PlannedMove, World};
 
@@ -174,10 +183,32 @@ pub fn moves_for(world: &World, member: EntityId) -> bool {
     smart_member(world, member) && !world.control.solo()
 }
 
-/// The areas of the traps and mines the party can see that would go off
-/// under `member` (see the module docs), ascending trap id.
+/// Whether action `id` of `actor` is one the player ordered, whose walk keeps
+/// out of found mines whoever leads and with either party tactics (ADR-0056
+/// amendment 4): in the party, in free play, and not in a conversation.
 #[must_use]
-pub fn mine_zones(world: &World, member: EntityId) -> Vec<AvoidZone> {
+pub(crate) fn ordered_walk(world: &World, actor: EntityId, id: ActionId) -> bool {
+    world.control.in_party(actor)
+        && world.control.context() == PlayContext::World
+        && !world.in_conversation(ScriptObject::Entity(actor))
+        && world
+            .script
+            .as_deref()
+            .and_then(|s| s.objects.get(&actor))
+            .is_some_and(|o| o.actions.iter().any(|q| q.id == id && q.user))
+}
+
+/// Whether a walk of `walker` keeps out of the found mines: the tactician
+/// plans it, or it leads to what the player ordered.
+fn keeps_out(world: &World, walker: EntityId, errand: Option<Errand>) -> bool {
+    errand.is_some_and(|e| e.is_ordered) || moves_for(world, walker)
+}
+
+/// The areas of the traps and mines the party can see that would go off
+/// under `member` (see the module docs), ascending trap id. The one that the
+/// walk is about (`except`) is left out.
+#[must_use]
+pub fn mine_zones(world: &World, member: EntityId, except: Option<EntityId>) -> Vec<AvoidZone> {
     let Some(state) = world.script.as_deref() else {
         return Vec::new();
     };
@@ -186,7 +217,7 @@ pub fn mine_zones(world: &World, member: EntityId) -> Vec<AvoidZone> {
         .traps
         .iter()
         .filter(|(id, t)| t.armed && (t.flagged || t.laid) && world.entities.contains_key(id))
-        .filter(|(id, _)| world.trap_would_fire_on(**id, member))
+        .filter(|(id, _)| Some(**id) != except && world.trap_would_fire_on(**id, member))
         .filter_map(|(id, _)| {
             let poly = state.polygons.get(id)?;
             AvoidZone::new(
@@ -279,20 +310,21 @@ fn may_leave(world: &World, member: EntityId, foes: &[(EntityId, Position)]) -> 
 }
 
 /// The found mines a way of `member` round somebody keeps out of, as
-/// [`zones_for_route`] gives them. Empty for one whose walks the tactician
-/// does not plan.
+/// [`zones_for_route`] gives them. Empty for a walk that goes over them.
 pub(crate) fn mines_on_the_way(
     world: &World,
     member: EntityId,
     start: Position,
     corners: &[Position],
+    errand: Option<Errand>,
 ) -> Vec<AvoidZone> {
-    if world.traps.traps.is_empty() || !moves_for(world, member) {
+    if world.traps.traps.is_empty() || !keeps_out(world, member, errand) {
         return Vec::new();
     }
+    let zones = mine_zones(world, member, errand.and_then(|e| e.target));
     corners
         .last()
-        .and_then(|&goal| zones_for_route(mine_zones(world, member), start, goal))
+        .and_then(|&goal| zones_for_route(zones, start, goal))
         .unwrap_or_default()
 }
 
@@ -323,6 +355,27 @@ impl World {
         !self.ai.safety.is_empty() && retreating(self, member) && moves_for(self, member)
     }
 
+    /// The errand of the walk `walker` is on, as far as found mines matter:
+    /// `None` unless it leads to what the player ordered.
+    pub(crate) fn errand_of(&self, walker: EntityId) -> Option<Errand> {
+        let Some(MoveCause::Action(id)) = self.entities.get(&walker)?.locomotion.cause() else {
+            return None;
+        };
+        if !ordered_walk(self, walker, id) {
+            return None;
+        }
+        let queue = &self.script.as_deref()?.objects.get(&walker)?.actions;
+        let target = queue.iter().find_map(|q| match &q.action {
+            Action::Skill(a) if q.id == id => Some(a.target),
+            _ => None,
+        });
+        Some(Errand {
+            target,
+            reach: None,
+            is_ordered: true,
+        })
+    }
+
     /// Drops what the tactician kept of members that left or died;
     /// everything when the setting is not Smart.
     pub(crate) fn prune_safety(&mut self) {
@@ -346,9 +399,9 @@ impl World {
     }
 
     /// (ADR-0056 phase 4) [`World::plan_move`] for a path the core plans for
-    /// a party member: for a member the tactician decides for, it keeps out
-    /// of the found mines' areas when it can (see the module docs). For
-    /// anyone else, the same as `plan_move`.
+    /// a party member: for a member the tactician decides for, and on the way
+    /// to what the player ordered, it keeps out of the found mines' areas when
+    /// it can (see the module docs). For anyone else, the same as `plan_move`.
     pub(crate) fn plan_move_party(
         &mut self,
         entity: EntityId,
@@ -363,13 +416,15 @@ impl World {
         &mut self,
         entity: EntityId,
         target: Position,
-        errand: Option<crate::interact::Errand>,
+        errand: Option<Errand>,
     ) -> Result<PlannedMove, RejectReason> {
         let planned = self.plan_move_for(entity, target, errand)?;
-        if !planned.on_mesh || self.traps.traps.is_empty() || !moves_for(self, entity) {
+        if !planned.on_mesh || self.traps.traps.is_empty() || !keeps_out(self, entity, errand) {
             return Ok(planned);
         }
-        let zones = mine_zones(self, entity);
+        // What the tactician did is counted, not the player's orders.
+        let counted = u64::from(moves_for(self, entity));
+        let zones = mine_zones(self, entity, errand.and_then(|e| e.target));
         let Some(start) = self.entities.get(&entity).map(|e| e.position) else {
             return Ok(planned);
         };
@@ -383,7 +438,7 @@ impl World {
         };
         match way {
             Some(corners) => {
-                self.ai.stats.tactics_mine_detours += 1;
+                self.ai.stats.tactics_mine_detours += counted;
                 let goal = corners.last().copied().unwrap_or(planned.goal);
                 Ok(PlannedMove {
                     corners,
@@ -392,7 +447,7 @@ impl World {
                 })
             }
             None => {
-                self.ai.stats.tactics_mine_kept += 1;
+                self.ai.stats.tactics_mine_kept += counted;
                 Ok(planned)
             }
         }
@@ -549,7 +604,7 @@ impl World {
         if let Some(away) = facing_to(mid, here) {
             candidates.extend(fan(here, away, RETREAT_STEP_MM));
         }
-        let zones = mine_zones(self, member);
+        let zones = mine_zones(self, member, None);
         let now = nearest(here);
         let mut best: Option<(i128, Position)> = None;
         for p in candidates {
