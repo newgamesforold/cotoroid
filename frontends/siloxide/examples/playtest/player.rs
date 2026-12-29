@@ -22,6 +22,7 @@ use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
 use crate::hands::{self, Change};
+use crate::session::Session;
 
 pub type Result<T = ()> = std::result::Result<T, BoxError>;
 
@@ -105,6 +106,8 @@ pub struct Player {
     pub step: String,
     /// Something to know about a step that passed.
     pub note: String,
+    /// The game goes on from one step to the next, instead of beginning anew.
+    pub session: Option<Session>,
     pictures: usize,
     clock: Instant,
 }
@@ -121,6 +124,7 @@ impl Player {
             has_begun: false,
             step: String::new(),
             note: String::new(),
+            session: None,
             pictures: 0,
             clock: Instant::now(),
         };
@@ -249,19 +253,26 @@ impl Player {
             }
             let is_free = play.stepper.control().camera == CameraOwner::Player;
             let asks = play.stepper.dialogue_awaiting_reply();
+            let count = play.stepper.dialogue().map_or(0, |talk| talk.replies.len());
+            let leaves = self.session.is_some() && count > 0;
             if is_film || self.robot.sees("#message") {
                 self.robot.press("Escape")?;
             } else if now == Shown::Talk {
                 // An answer given at once is not taken.
                 self.robot.pass(0.5)?;
+                // The first answer lets a scene go on. In a long game someone may offer the next race, and the last answer declines.
+                let answer = if leaves { count } else { 1 };
                 // Space would stop the clock if the talk ended just now.
-                self.key(if asks {
-                    "dialogue_reply_1"
+                self.key(&if asks {
+                    format!("dialogue_reply_{answer}")
                 } else {
-                    "dialogue_continue"
+                    "dialogue_continue".to_owned()
                 })?;
             } else if now == Shown::PartySelection {
                 self.robot.click("Confirm")?;
+            } else if now == Shown::Store {
+                // Some answers lead there.
+                self.robot.click("Close")?;
             } else if now == Shown::Over {
                 return Err("the player died on the way".into());
             }
@@ -301,10 +312,14 @@ impl Player {
     }
 
     /// Take what one plays with into the hand.
-    fn take_controls(&mut self) -> Result {
+    pub fn take_controls(&mut self) -> Result {
         match self.style {
             Style::MouseLook => {
                 self.touch(Style::MouseLook)?;
+                if settings::choice(self.robot.tree(), "controls.style") == "cursor" {
+                    self.key("switch_control_style")?;
+                    self.robot.expect("Mouse look controls")?;
+                }
                 self.wait_for_mouse(MouseMode::Captured)?;
             }
             Style::Cursor => {
@@ -491,6 +506,13 @@ impl Player {
                 modifiers: Modifiers::default(),
             });
         }
+        Ok(())
+    }
+
+    /// Hold the right button of the mouse, or let it go.
+    pub fn hold_right(&mut self, pressed: bool) -> Result {
+        self.robot.game().mouse_button(MouseButton::Right, pressed);
+        self.robot.frame()?;
         Ok(())
     }
 
@@ -776,8 +798,8 @@ impl Player {
         wanted: &str,
         mut find: impl FnMut(&mut Self) -> Result<NodeId>,
     ) -> Result {
-        // What was tried from where, so as not to go round in circles.
-        let mut tried: Vec<(Option<NodeId>, PadButton)> = Vec::new();
+        // What was tried from where, and where it led, so as not to go round in circles.
+        let mut tried: Vec<(Option<NodeId>, PadButton, Option<NodeId>)> = Vec::new();
         for _ in 0..80 {
             let node = find(self)?;
             let tree = self.robot.tree();
@@ -812,12 +834,13 @@ impl Player {
             } else {
                 [tall[0], wide[0], wide[1], tall[1]]
             };
-            let next = ways
-                .into_iter()
-                .find(|way| !tried.contains(&(focused, *way)));
-            let Some(way) = next else { break };
-            tried.push((focused, way));
+            let Some(way) = untried(&tried, focused, ways) else {
+                break;
+            };
             self.tap(way)?;
+            let led = self.robot.tree().focused();
+            tried.retain(|one| (one.0, one.1) != (focused, way));
+            tried.push((focused, way, led));
         }
         Err(format!("the gamepad does not get to {wanted}").into())
     }
@@ -1020,6 +1043,70 @@ impl Player {
         Ok(())
     }
 
+    /// Walk to a place, straight on, with the camera turned there. It ends sooner if something is so. Returns whether it was.
+    pub fn go_to(&mut self, place: Vec3, mut ends: impl FnMut(&mut Self) -> bool) -> Result<bool> {
+        let level = |place: Vec3| Vec2::new(place.x, place.z);
+        let far = |player: &mut Self| -> Result<f32> {
+            Ok(level(player.stands()?).distance(level(place)))
+        };
+        if far(self)? < 0.7 {
+            return Ok(ends(self));
+        }
+        let is_pad = self.style == Style::Gamepad;
+        let (mut least, mut waited) = (f32::INFINITY, 0.0);
+        let mut result = Err("nobody gets there on foot".into());
+        while waited < 4.0 {
+            if ends(self) {
+                result = Ok(true);
+                break;
+            }
+            let now = far(self)?;
+            if now < 0.7 {
+                result = Ok(false);
+                break;
+            }
+            if now < least - 0.1 {
+                (least, waited) = (now, 0.0);
+            }
+            self.go_on()?;
+            // Only to the side: the picture goes on looking level.
+            let at = self.stands()?;
+            let ahead = Vec3::new(place.x, at.y + 1.0, place.z);
+            let off = self.off(ahead)?;
+            self.turn(Vec2::new(off.x, 0.0))?;
+            if off.x.abs() < self.window().x * 0.12 {
+                if is_pad {
+                    self.push(PadAxis::LeftY, -1.0)?;
+                } else {
+                    self.hold("move_forward", true)?;
+                }
+            } else if is_pad {
+                self.push(PadAxis::LeftY, 0.0)?;
+            } else {
+                self.hold("move_forward", false)?;
+            }
+            self.robot.pass(0.05)?;
+            waited += 0.05;
+        }
+        self.let_go()?;
+        result
+    }
+
+    /// Go to the side for a moment, away from what one is stuck at.
+    pub fn step_aside(&mut self, right: bool) -> Result {
+        let key = if right { "strafe_right" } else { "strafe_left" };
+        for is_down in [true, false] {
+            if self.style == Style::Gamepad {
+                let far = if right { 1.0 } else { -1.0 };
+                self.push(PadAxis::LeftX, if is_down { far } else { 0.0 })?;
+            } else {
+                self.hold(key, is_down)?;
+            }
+            self.robot.pass(0.5)?;
+        }
+        Ok(())
+    }
+
     /// Walk ahead or back for a moment, whichever is free. Returns how far that was.
     pub fn walk(&mut self) -> Result<f32> {
         let from = self.stands()?;
@@ -1049,5 +1136,59 @@ impl Player {
         let play = self.play()?;
         let leader = play.stepper.leader_index().ok_or("nobody leads")?;
         Ok(play.position(leader))
+    }
+}
+
+/// What to press next: a way that was not tried from here, or else the first step to the nearest place that has one.
+fn untried<T: Copy + PartialEq>(
+    tried: &[(T, PadButton, T)],
+    here: T,
+    ways: [PadButton; 4],
+) -> Option<PadButton> {
+    let new = |from: T| {
+        let mut ways = ways.into_iter();
+        ways.find(|way| !tried.iter().any(|one| (one.0, one.1) == (from, *way)))
+    };
+    if let Some(way) = new(here) {
+        return Some(way);
+    }
+    let mut seen = vec![here];
+    let from_here = tried.iter().filter(|one| one.0 == here);
+    let mut next: std::collections::VecDeque<_> = from_here.map(|one| (one.2, one.1)).collect();
+    while let Some((place, first)) = next.pop_front() {
+        if seen.contains(&place) {
+            continue;
+        }
+        if new(place).is_some() {
+            return Some(first);
+        }
+        seen.push(place);
+        let further = tried.iter().filter(|one| one.0 == place);
+        next.extend(further.map(|one| (one.2, first)));
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cross_goes_back_to_where_a_way_was_not_tried() {
+        use PadButton::{DpadDown, DpadLeft, DpadRight, DpadUp};
+        let ways = [DpadLeft, DpadUp, DpadDown, DpadRight];
+        assert_eq!(untried(&[], 1, ways), Some(DpadLeft));
+        // Everything was tried from 1, and nothing but one way from 2, to the right of it.
+        let mut tried = vec![
+            (1, DpadLeft, 1),
+            (1, DpadUp, 1),
+            (1, DpadDown, 1),
+            (1, DpadRight, 2),
+            (2, DpadLeft, 1),
+        ];
+        assert_eq!(untried(&tried, 1, ways), Some(DpadRight));
+        assert_eq!(untried(&tried, 2, ways), Some(DpadUp));
+        tried.extend([DpadUp, DpadDown, DpadRight].map(|way| (2, way, 2)));
+        assert_eq!(untried(&tried, 1, ways), None);
     }
 }

@@ -8,6 +8,7 @@ use cotoroid_siloxide::play::Play;
 
 use crate::plan;
 use crate::player::{NotRun, Player, Result};
+use crate::session;
 
 /// How many ways around a thing are tried.
 const WAYS: u32 = 16;
@@ -116,6 +117,9 @@ pub fn mines(play: &Play) -> Vec<EntityId> {
 
 /// Begin an area anew, and wait until the player has control in it.
 pub fn enter(player: &mut Player, module: &str) -> Result {
+    if player.session.is_some() && player.has_begun {
+        return session::travel(player, module);
+    }
     let is_there = player.robot.tree().resource::<Play>().is_some();
     if player.has_begun {
         let program = player.robot.tree().resource_mut::<Program>();
@@ -137,6 +141,19 @@ pub fn enter(player: &mut Player, module: &str) -> Result {
 
 /// The story takes the party to another area of the same game.
 pub fn move_on(player: &mut Player, module: &str) -> Result {
+    if player.session.is_some() {
+        return session::travel(player, module);
+    }
+    leave(player, module)?;
+    player.robot.wait(0.3)?;
+    player.arrive()?;
+    player.take_control()?;
+    player.tell(&format!("the party is in {module}"));
+    Ok(())
+}
+
+/// The story takes the party to another area of the same game. It is not there yet when this is done.
+pub fn leave(player: &mut Player, module: &str) -> Result {
     let play = player.play_mut()?;
     play.stepper.world.force_transition(module, "");
     let is_there = |play: &Play| {
@@ -152,10 +169,6 @@ pub fn move_on(player: &mut Player, module: &str) -> Result {
     if !is_there(player.play()?) {
         return Err(format!("the party does not get to {module}").into());
     }
-    player.robot.wait(0.3)?;
-    player.arrive()?;
-    player.take_control()?;
-    player.tell(&format!("the party is in {module}"));
     Ok(())
 }
 
@@ -289,6 +302,9 @@ pub fn away(player: &mut Player, npc: i32) -> Result {
 /// These people are in the party. Where the area does not know them, the people nearest to the leader take their places. The interface
 /// knows them from the next area on.
 pub fn join(player: &mut Player, friends: &[(i32, &str)]) -> Result {
+    if player.play()?.stepper.party_members().len() > friends.len() {
+        return Ok(());
+    }
     available(player, friends)?;
     let play = player.play()?;
     let leader = play.stepper.leader_index().ok_or("nobody leads")?;
@@ -334,7 +350,10 @@ pub fn bike(player: &mut Player) -> Result {
 
 /// Begin an area without waiting for control, which a race never gives.
 pub fn begin(player: &mut Player, module: &str) -> Result {
-    if player.has_begun {
+    if player.session.is_some() {
+        leave(player, module)?;
+        player.robot.wait(0.3)?;
+    } else if player.has_begun {
         let program = player.robot.tree().resource_mut::<Program>();
         let program = program.ok_or("there is no program")?;
         module.clone_into(&mut program.options.module);

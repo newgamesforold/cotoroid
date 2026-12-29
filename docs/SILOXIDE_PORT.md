@@ -146,11 +146,25 @@ Only the way to where a step begins is not played: `examples/playtest/setup.rs` 
 
 Each page is also looked at: whatever can be pressed has to be in the window. The way to a page is set up where the story would lead there: a script of the area opens the shop, the table for Pazaak and the choice of companions, and lets one travel. In KotOR II people of the area take the places of the companions, as no area there can make them without their story.
 
-It cannot play these, and says so. A mine cannot be laid: the core can do it, but neither frontend offers it. A gamepad has no button for stealth, in either frontend. KotOR I has no page for swoop parts. The map of the galaxy in KotOR II opens only later in the story.
+The pages have gaps, which are reported as not run. A mine cannot be laid: the core can do it, but neither frontend offers it. A gamepad has no button for stealth, in either frontend. KotOR I has no page for swoop parts. The map of the galaxy in KotOR II opens only later in the story.
 
-Only the usual layout of keys is changed, not the one of the original game, and no key together with Ctrl or Alt. One of the ways found that at 150 % the buttons of four pages were below the window: a gamepad could still press them, unseen. A gamepad may now press only what is in sight.
+**One long game** (`--part session`) is there for what one thing leaves over for the next. It plays 23 stops in one process, without a new game in between: most of the steps above, five saves and loads, and a way out of an area on foot, with mouse look, gamepad and cursor in turn. The party changes the area about 15 times. Right before that, and before a load, the player is in the middle of something:
 
-None of it covers walking far, character creation, the journal, the map and the log, making things out of parts, throwing or using anything but a grenade and a medpac, armour, laying mines, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
+| In the middle of | Changes of the area or loads in the plan |
+|---|---|
+| An aimed grenade | 3 |
+| An enemy chosen as the target | 3 |
+| An open menu over the world | 1 |
+| Orders that are not carried out yet | 1 |
+| A held key or stick, for walking or for the camera | 8 |
+| The open wheel with the powers | 2 |
+| A stopped clock | 1 |
+
+Afterwards nobody may be chosen, nothing aimed, no menu, wheel, page or message open and no order left. No key may still act, the leader and the camera stand still by themselves, and the mouse belongs to what the player has in the hand. What could not be tried is named in the result of the stop, such as an enemy as the target where there is none.
+
+Only the usual layout of keys is changed, not the one of the original game, and no key together with Ctrl or Alt. The changed settings showed that at 150 % the buttons of four pages were below the window: a gamepad could still press them, unseen. A gamepad may now press only what is in sight.
+
+None of it covers character creation, the journal, the map and the log, making things out of parts, throwing or using anything but a grenade and a medpac, armour, laying mines, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
 
 It found six errors in this frontend, all mended, each with a test except the last: letting go of the button chose an entry from the menu that the click had just opened; a click on a mine went to a door beside it; what is exactly in the middle lost to what is beside it; enemies behind walls were aimed at; the key that takes everything left the container open; and with a gamepad the panel could name another target than the one a press attacks.
 
@@ -158,10 +172,14 @@ It also showed something in the core, so in both frontends, which is mended: dis
 
 It also showed that a click could meet a force field behind the leader. The camera goes through what glows, so with the leader right before a field, or beside one, it stands on the other side, and the field took each click meant for what lies ahead. A click now means a field only where it is between the leader's head and what is behind it. There it can be clicked as ever, as some are opened or broken that way. And whoever was chosen as a target stayed chosen in the next area or game, where the same number is someone else, who then took the clicks. Now nobody is chosen there at first.
 
-The sweep, the changed settings and the pages found more, all mended, each with a test:
+The other parts found more, all mended, each with a test:
 
+- A closed door at the edge of a room was not drawn, so that its doorway led into nothing, if the bounds of a room far off were around it as well. The Godot frontend chooses in the same way and is not changed. Other doors came late, up to four seconds after the leader entered the next room.
 - Loading an area could last for ever. A model that someone in the last area had just asked for was waited for, and nobody asked for it any more. It happened when an area was left soon after someone appeared there.
 - The picture ended with an error in the docks of Nar Shaddaa. When someone with hair that swings changes clothes, the frontend counted the parts of the new body wrong and let the teeth or the shadow swing, which have nothing that could.
+- The menu for a locked door or a mine stayed open over the next area after a load, and over a conversation that began meanwhile. Its entries were about something that was not there any more.
+- The action bar stayed over a conversation for a moment after a fight, and all the time if it was pinned.
+- Putting on or taking off one of several equal weapons was never confirmed on the page, as one out of a stack is another thing once it is worn.
 - The lead could not be handed on past a companion who had fallen (both frontends).
 - A gamepad could not aim the guns of a turret (the Godot frontend cannot either, and that is still so), and could neither use nor close the page for swoop parts.
 - Whoever was clicked stayed the target after the player looked at something else. A field beside the leader took clicks. A mine or a grenade went to a floor that nobody sees. A box that can only be forced was not selected with mouse look and a gamepad. At 150 % the buttons of four pages were below the window.

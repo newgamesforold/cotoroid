@@ -55,6 +55,16 @@ fn is_called(play: &Play, id: EntityId, tag: &str) -> bool {
     own.is_some_and(|own| own.eq_ignore_ascii_case(tag))
 }
 
+/// The enemies there with whom one can have a fight.
+pub fn enemies(play: &Play, plan: &Plan) -> Vec<EntityId> {
+    there(play)
+        .into_iter()
+        .filter(|one| one.hostile == Some(true) && one.action == Some(DefaultAction::Attack))
+        .map(|one| one.target)
+        .filter(|id| plan.enemy.is_empty() || is_called(play, *id, plan.enemy))
+        .collect()
+}
+
 /// Stand before the first of these at which one can stand.
 pub fn stand_before_one(
     player: &mut Player,
@@ -307,13 +317,7 @@ pub fn orders(play: &Play) -> Vec<ActionRow> {
 fn fight(player: &mut Player, plan: &Plan) -> Result {
     setup::enter(player, plan.fight)?;
     setup::give(player, plan.grenade, 5)?;
-    let play = player.play()?;
-    let enemies: Vec<_> = there(play)
-        .into_iter()
-        .filter(|one| one.hostile == Some(true) && one.action == Some(DefaultAction::Attack))
-        .map(|one| one.target)
-        .filter(|id| plan.enemy.is_empty() || is_called(play, *id, plan.enemy))
-        .collect();
+    let enemies = enemies(player.play()?, plan);
     let enemy = stand_before_one(player, "enemies", &enemies, &[8.0, 6.0, 10.0])?;
     let health = |player: &mut Player| -> Result<i32> {
         let bars = player.play()?.stepper.hp_bars();
@@ -548,7 +552,11 @@ fn work_on(player: &mut Player, id: EntityId, deed: TrapAction) -> Result {
     })?;
     player.robot.pass(0.5)?;
     player.look("after")?;
-    if hurt(player)? > before {
+    // What is told says whether it was this one. On the way to it the leader may walk over another.
+    let went_well = player.robot.sees("The mine is disarmed");
+    if hurt(player)? > before && went_well {
+        player.note = "on the way the leader walked over another mine that was found".into();
+    } else if hurt(player)? > before {
         let far = middle.distance(player.stands()?);
         return Err(format!("the mine went off {far:.1} m from the leader").into());
     }

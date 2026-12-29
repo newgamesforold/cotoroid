@@ -17,10 +17,12 @@ mod hands;
 mod pages;
 mod plan;
 mod player;
+mod session;
 mod setup;
 mod steps;
 mod survey;
 mod sweep;
+mod walk;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
@@ -119,6 +121,9 @@ enum Part {
     /// The pages and what one does with them: things, levels, shops, the workbench, the party, mines, stealth, the map of the
     /// galaxy, Pazaak, races and turrets.
     Pages,
+    /// One long game: several areas, fights, conversations, pages, leaders, saves and loads, one after the other in the same game. After
+    /// each change of the area and each load nothing may be left over from before.
+    Session,
     /// Everything in every area is pointed at, and nothing is clicked.
     Sweep,
 }
@@ -127,6 +132,7 @@ impl Arguments {
     fn steps(&self) -> Vec<&'static str> {
         let all: &[&str] = match self.part {
             Part::Pages => &pages::STEPS,
+            Part::Session => return session::steps(&self.step),
             _ => &STEPS,
         };
         let is_wanted =
@@ -136,10 +142,11 @@ impl Arguments {
 
     /// The ways to play, each with what the player has changed for it.
     fn hands(&self) -> Vec<(Change, Style)> {
-        let all: Vec<_> = if self.part == Part::Settings {
-            hands::RUNS.to_vec()
-        } else {
-            Style::ALL.map(|style| (Change::Nothing, style)).to_vec()
+        let all: Vec<_> = match self.part {
+            Part::Settings => hands::RUNS.to_vec(),
+            // What is in the hand changes on the way.
+            Part::Session => vec![(Change::Nothing, Style::MouseLook)],
+            _ => Style::ALL.map(|style| (Change::Nothing, style)).to_vec(),
         };
         let is_wanted = |(change, style): &(Change, Style)| {
             (self.change.is_empty() || self.change.contains(change))
@@ -315,6 +322,7 @@ fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
     let file = out.join(match arguments.part {
         Part::Settings => "settings.json",
         Part::Pages => "pages.json",
+        Part::Session => "session.json",
         _ => "report.json",
     });
     std::fs::write(&file, serde_json::to_vec_pretty(&report)?)?;
@@ -374,7 +382,8 @@ fn watch(
     let part = part.ok_or("the part has no name")?;
     let part = part.get_name();
     let mut outcomes: Vec<(&'static str, Outcome)> = Vec::new();
-    let limit = Duration::from_secs(arguments.limit);
+    let limit = arguments.limit;
+    let limit = Duration::from_secs(limit);
     while outcomes.len() < steps.len() {
         let left = &steps[outcomes.len()..];
         let log = std::fs::File::create(out.join(format!("{name}-{}.log", left[0])))?;
@@ -418,7 +427,7 @@ fn watch(
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    break format!("it took longer than {} s", arguments.limit);
+                    break format!("it took longer than {} s", limit.as_secs());
                 }
                 Err(RecvTimeoutError::Disconnected) => {
                     break "the program ended".to_owned();
@@ -496,6 +505,7 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
     let places = plan::places(&arguments.profile).ok_or("there is no plan")?;
     let begins = match arguments.part {
         Part::Pages => pages::area(&plan, &places, first),
+        Part::Session => session::area(&plan, &places, first),
         _ => plan.area(first),
     };
     let is_sweep = arguments.part == Part::Sweep;
@@ -544,6 +554,7 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
         player.begin(step);
         let result = match arguments.part {
             Part::Pages => pages::run(&mut player, &plan, &places, step),
+            Part::Session => session::run(&mut player, &plan, &places, step),
             _ => steps::run(&mut player, &plan, step),
         };
         let seconds = clock.elapsed().as_secs_f64();
@@ -555,6 +566,7 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
         if result.is_err() {
             player.let_go()?;
             outcome.picture = player.look("wrong")?;
+            player.tell(&outcome.why);
         }
         println!("{MARK}{}", outcome.json());
         for line in ear.take() {

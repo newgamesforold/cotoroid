@@ -114,6 +114,16 @@ parts of a swoop bike. It takes about five minutes for a game. `--step shop,benc
 Some of it cannot be played yet and is reported as not run, so it ends with 2 even if nothing fails.
 `--supplies <module>` says which things and companions an area can give, for choosing where a step is played.
 
+```sh
+cargo run --example playtest -- --part session --profile k1-patched
+```
+
+**One long game** plays 23 stops in one process and without a new game in between: things, a shop, orders, a fight, a conversation, a door, a
+container, a workbench, a level, Pazaak, a race, walking out of an area on foot, and five saves and loads. The stops take turns with mouse
+look, gamepad and cursor. Each time the party leaves an area, or a save is loaded, the player is in the middle of something, such as an aimed
+grenade, an open menu or a held key, and on the other side nothing of that may be left. It takes about five minutes for a game. If a stop
+fails, the next ones are still played. The results are in `session.json`.
+
 ## Speed next to the Godot frontend
 
 ```sh

@@ -99,6 +99,8 @@ pub struct Places {
     pub pazaak: (&'static str, &'static str),
     /// There is a page for the parts of a swoop bike.
     pub has_bike: bool,
+    /// Areas with a way out on foot, one of which is walked. The later ones are for when there is none in the first.
+    pub ways: [&'static str; 3],
 }
 
 const K1_PLACES: Places = Places {
@@ -124,6 +126,7 @@ const K1_PLACES: Places = Places {
     turret: "m12ab",
     pazaak: ("danm13", "k_pdan_sol07"),
     has_bike: false,
+    ways: ["danm14aa", "danm13", "tar_m02aa"],
 };
 
 const K2_PLACES: Places = Places {
@@ -149,6 +152,7 @@ const K2_PLACES: Places = Places {
     turret: "107per",
     pazaak: ("601dan", "a_pato_pazaak"),
     has_bike: true,
+    ways: ["303nar", "602dan", "601dan"],
 };
 
 /// What is played on the pages for a profile, if it is known.
