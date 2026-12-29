@@ -474,7 +474,10 @@ impl Behavior for Interface {
             Shown::Container if closes => {
                 with_play(tree, |play| _ = play.stepper.close_container())
             }
-            Shown::Container if takes_all => with_play(tree, |play| _ = play.stepper.take_all()),
+            Shown::Container if takes_all => with_play(tree, |play| {
+                _ = play.stepper.take_all();
+                _ = play.stepper.close_container();
+            }),
             Shown::Pazaak if closes => pazaak::think_again(tree),
             Shown::GalaxyMap if closes => galaxy::cancel(tree),
             Shown::Workbench if closes => workbench::close(tree),

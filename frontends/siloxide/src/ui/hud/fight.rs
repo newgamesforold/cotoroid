@@ -21,6 +21,7 @@ use super::plan::Sequence;
 use super::quick::{AtHand, Kind};
 use super::{alignment, soft};
 use crate::area::View;
+use crate::menu::aim;
 use crate::play::Play;
 use crate::ui::choices::Choices;
 
@@ -363,7 +364,8 @@ impl Fight {
         let uses_pad = input.is_some_and(|input| input.last_used().is_pad());
         self.shows_terms = input.is_some_and(|input| input.actions.down("show_hit_terms"));
         if uses_pad && self.is_played {
-            let found = soft::target(tree, play, self.target.as_ref().map(|target| target.index));
+            // The same as a click means.
+            let found = soft::target(tree, play, aim::target(tree));
             if let Some(view) = tree.resource_mut::<View>() {
                 view.hovered = found.and_then(|index| stepper.entity_id(index));
             }

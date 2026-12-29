@@ -124,7 +124,40 @@ fn a_mine_that_was_found_glows_on_the_floor_and_tells_its_name() -> Checked {
 
 #[test]
 fn a_mine_can_be_disarmed_while_the_mouse_looks() -> Checked {
+    disarm_with_mouse_look(&mined()?)
+}
+
+#[test]
+fn a_box_beside_a_mine_does_not_take_the_click() -> Checked {
     let content = mined()?;
+    content.change("syn_area.git", |area| {
+        let boxes = area
+            .fields
+            .iter_mut()
+            .find(|field| field.label == "Placeable List");
+        let Some(Value::List(boxes)) = boxes.map(|field| &mut field.value) else {
+            return;
+        };
+        for field in boxes.iter_mut().flat_map(|one| &mut one.fields) {
+            match field.label.as_str() {
+                "X" => field.value = Value::Float(3.0),
+                "Y" => field.value = Value::Float(3.0),
+                _ => {}
+            }
+        }
+    })?;
+    // Something that one can click.
+    content.change("syn_p.utp", |chest| {
+        for (name, value) in [("Useable", 1), ("HasInventory", 1)] {
+            chest.fields.retain(|field| field.label != name);
+            chest.push(name, Value::Byte(value));
+        }
+    })?;
+    disarm_with_mouse_look(&content)
+}
+
+/// Look at the mine, click, and be offered to disarm it.
+fn disarm_with_mouse_look(content: &common::Content) -> Checked {
     let mut robot = content.robot()?;
     robot.wait_until("the mine", |robot| trap(robot).is_some())?;
     let center = metres(trap(&mut robot).ok_or("no mine")?.center);

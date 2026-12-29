@@ -179,15 +179,29 @@ pub fn spawn(tree: &mut Tree, parent: NodeId, is_allowed: bool) {
             painter.canvas.fill_circle(middle, radius, color);
         });
     let dot = tree.add(parent, dot);
-    tree.attach(dot, Looker);
+    tree.attach(dot, Looker::default());
 }
 
-#[derive(Debug)]
-struct Looker;
+#[derive(Debug, Default)]
+struct Looker {
+    /// The left button went down while the mouse was held, and is down still.
+    is_down: bool,
+}
 
 impl Behavior for Looker {
     /// While the mouse is held, nothing of it is for the interface.
     fn input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
+        // A menu that this click has opened is not for the rest of it: letting go would choose what happens to be below the
+        // pointer, which is free again.
+        if let InputEvent::MouseButton {
+            button: MouseButton::Left,
+            pressed: false,
+            ..
+        } = event
+            && std::mem::take(&mut self.is_down)
+        {
+            return true;
+        }
         if !tree.resource::<Aim>().is_some_and(|aim| aim.holds_mouse) {
             return false;
         }
@@ -203,6 +217,7 @@ impl Behavior for Looker {
                 ..
             } => {
                 if *button == MouseButton::Left && *pressed {
+                    self.is_down = true;
                     act(tree, *modifiers);
                 }
                 true
