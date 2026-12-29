@@ -583,6 +583,31 @@ fn a_swoop_gets_another_engine() -> Checked {
 }
 
 #[test]
+fn a_part_that_has_no_words_for_players_is_named_by_its_number() -> Checked {
+    let mut module = swoop()?;
+    let columns = ["label", "template", "level", "group"].map(String::from);
+    let mut parts = TwoDa::new(columns.to_vec());
+    for row in [
+        ["Default_Engine", "", "0"],
+        ["Bad StrRef 12", "syn_none", "1"],
+        ["Fast", "syn_fast", "1"],
+    ] {
+        let [name, template, level] = row;
+        let cells = [name, template, level, "0"];
+        let cells = cells.map(|cell| (!cell.is_empty()).then(|| cell.to_owned()));
+        parts.push_row(cells.to_vec());
+    }
+    module.file("swoopupgrade.2da", parts.to_binary()?);
+    let (_content, mut robot) = robot(&module, None)?;
+    robot
+        .expect("#Engine > Stock part")?
+        .expect("#Engine > Part 1")?
+        .expect("#Engine > Fast")?;
+    assert!(!robot.sees("Default_Engine") && !robot.sees("Bad StrRef"));
+    Ok(())
+}
+
+#[test]
 fn a_gamepad_reaches_the_parts_of_a_swoop_and_closes_the_page() -> Checked {
     let (_content, mut robot) = robot(&swoop()?, None)?;
     robot.expect("#swoop upgrades")?;
