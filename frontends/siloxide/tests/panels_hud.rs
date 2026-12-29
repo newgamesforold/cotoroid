@@ -3,10 +3,11 @@
 
 use crate::common;
 use crate::interact_common;
+use crate::look_support::edit;
 use crate::scripts_common::{E, TestModule, call, d, s};
 use crate::use_common;
 use cotoroid_formats::gff::{FileType, Gff, LocString, LocSubstring, ResRef, Struct, Value};
-use cotoroid_protocol::EntityKind;
+use cotoroid_protocol::{EntityKind, Position};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::aim;
 use cotoroid_siloxide::play::Play;
@@ -467,5 +468,91 @@ fn a_click_means_what_is_below_the_pointer_when_the_interface_is_scaled() -> Che
     robot.hover_at(at)?.wait(0.1)?;
     robot.click_at(MouseButton::Left, at)?;
     assert_eq!(doing(&mut robot)?, ["attack"]);
+    Ok(())
+}
+
+/// The leader stands right before a force field, with an enemy further on.
+fn field_behind() -> Result<(common::Content, Robot, [usize; 2]), BoxError> {
+    let mut module = use_common::module();
+    module.set("syn_c.utc", "MaxHitPoints", Value::Short(400));
+    module.set("syn_c.utc", "CurrentHitPoints", Value::Short(400));
+    module.set("syn_c.utc", "HitPoints", Value::Short(400));
+    use_common::locked_door(&mut module);
+    interact_common::move_object(&mut module, "Creature List", 0, 7.0, 1.0);
+    interact_common::move_object(&mut module, "Door List", 0, 3.0, 0.3);
+    interact_common::move_object(&mut module, "Placeable List", 0, 9.0, 5.0);
+    let mut content = common::Content::furnished(module.files(), Some("beta:2"), &[])?;
+    content.size = Vec2::new(640.0, 360.0);
+    edit(&content, "syn_md", |document| {
+        for material in document["materials"].as_array_mut().into_iter().flatten() {
+            material["extras"]["kotor"]["blending"] = "additive".into();
+        }
+    })?;
+    let mut robot = content.robot()?;
+    robot.game().delta = 0.05;
+    robot.patience = std::time::Duration::from_secs(20);
+    let play = play(&mut robot)?;
+    let leader = play.stepper.leader_id().ok_or("nobody leads")?;
+    let at = Position {
+        x_mm: 3600,
+        y_mm: 1000,
+        z_mm: 0,
+    };
+    assert!(play.stepper.world.test_set_position(leader, at));
+    let find = |kind| {
+        let mut all = 0..play.stepper.entity_count();
+        all.find(|index| play.stepper.entity_kind(*index) == Some(kind))
+            .ok_or("it is not there")
+    };
+    let both = [find(EntityKind::Creature)?, find(EntityKind::Door)?];
+    robot.wait(0.3)?;
+    Ok((content, robot, both))
+}
+
+/// Turn the camera with the mouse until something is in the middle.
+fn look_at(robot: &mut Robot, content: &common::Content, index: usize) -> Checked {
+    look_with_mouse(robot)?;
+    robot.wait_until("one looks at it", |robot| {
+        let view = robot.tree().resource::<View>().map(|view| view.camera);
+        let place = play(robot).map(|play| play.position(index) + Vec3::Y);
+        let at = view
+            .zip(place.ok())
+            .and_then(|(camera, place)| camera.project(place, content.size));
+        let off = at.map_or(Vec2::X * 100.0, |at| at - content.size / 2.0);
+        aim::push(robot.tree(), off * 0.3, "controls.mouse_sensitivity");
+        off.length() < 6.0
+    })?;
+    robot.wait(0.1)?;
+    Ok(())
+}
+
+#[test]
+fn a_force_field_behind_the_leader_does_not_take_the_click() -> Checked {
+    let (content, mut robot, [enemy, field]) = field_behind()?;
+    look_at(&mut robot, &content, enemy)?;
+    look(&mut robot, "field behind")?;
+    let camera = robot.tree().resource::<View>().ok_or("no view")?.camera;
+    let eye = Vec3::from(camera.transform.translation);
+    let (at, own) = {
+        let play = play(&mut robot)?;
+        let leader = play.stepper.leader_index().ok_or("nobody leads")?;
+        (play.position(field), play.position(leader))
+    };
+    assert!(
+        eye.x < at.x && at.x < own.x,
+        "the field at {at} is not between the camera at {eye} and the leader at {own}"
+    );
+    assert_eq!(aim::target(robot.tree()), Some(enemy));
+    Ok(())
+}
+
+#[test]
+fn a_force_field_before_the_leader_can_be_clicked() -> Checked {
+    let (content, mut robot, [_, field]) = field_behind()?;
+    look_at(&mut robot, &content, field)?;
+    assert_eq!(aim::target(robot.tree()), Some(field));
+    robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
+    sees_ways(&mut robot)?;
+    look(&mut robot, "field before")?;
     Ok(())
 }
