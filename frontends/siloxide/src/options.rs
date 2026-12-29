@@ -76,9 +76,6 @@ pub struct Options {
     /// How many seconds the area may take to load before there is no measurement.
     #[arg(long, default_value_t = 90.0)]
     pub bench_load_timeout: f32,
-    /// Another table of the views behind the menu.
-    #[arg(long, hide = true)]
-    pub title_shots: Option<PathBuf>,
     /// Whether the mouse may turn the camera without a button, if the settings want it to.
     #[arg(long, hide = true)]
     pub mouse_look: Option<bool>,

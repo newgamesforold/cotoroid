@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What is behind the menu: the scene of the game, or the place of the last save.
+//! What is behind the menu: the scene of the game, whatever was saved.
 
 use crate::common::Content;
 use crate::common::Loads;
 use crate::common::install::Install;
-use cotoroid_core::synthetic::SYNTHETIC_MODULE;
 use cotoroid_siloxide::menu::loading;
-use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::saving;
 use siloxide::prelude::*;
@@ -49,27 +47,18 @@ fn the_scene_of_the_menu_is_behind_it() -> Checked {
 }
 
 #[test]
-fn the_place_of_the_last_save_is_behind_the_menu() -> Checked {
+fn a_save_does_not_change_what_is_behind_the_menu() -> Checked {
     let install = Install::of(Content::hall()?)?;
-    let table = install.folder().join("shots.json");
-    let shot = serde_json::json!({
-        "module": SYNTHETIC_MODULE, "covers": [], "eye": [3.0, 1.6, -0.6], "subject": [3.0, 1.0, -6.0],
-    });
-    std::fs::write(&table, serde_json::json!({ "shots": [shot] }).to_string())?;
-    let options = || Options {
-        title_shots: Some(table.clone()),
-        ..install.options()
-    };
-    let mut robot = install.robot_with(options())?;
+    let mut robot = install.robot()?;
     robot.click("New Game")?;
     robot.wait_for_load("the game", |robot| {
         let tree = robot.tree();
         tree.resource::<Play>().is_some() && !loading::is_covering(tree)
     })?;
     saving::save(robot.tree(), "one")?;
-    let mut robot = install.robot_with(options())?;
+    let mut robot = install.robot()?;
     at_title(&mut robot)?.expect("Continue")?.wait(1.0)?;
-    let share = seen(&mut robot, "backdrop_place.png")?;
-    assert!(share > 0.8, "{share}");
+    let share = seen(&mut robot, "backdrop_saved.png")?;
+    assert!((0.02..0.5).contains(&share), "{share}");
     Ok(())
 }

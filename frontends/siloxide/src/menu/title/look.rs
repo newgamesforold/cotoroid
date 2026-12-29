@@ -10,7 +10,7 @@ use super::{Item, Page, Title, What, cards, choose, items};
 use crate::menu::games::Game;
 use crate::menu::{creation, first_run, mods, noise, patch_page, settings_page};
 use crate::ui::saves;
-use crate::ui::theme::{SIZE, box_style};
+use crate::ui::theme::{ERROR, GOOD, SIZE, box_style};
 
 /// How high a bar is, how far they are apart, and how much room the small line under one takes.
 const BAR: f32 = 3.1 * SIZE;
@@ -53,6 +53,8 @@ struct Seen {
     size: Vec2,
     items: Vec<Item>,
     message: String,
+    /// Whether that is nothing but good news.
+    is_good: bool,
     profile: String,
     /// Whether a page is over it, which it would otherwise shine through.
     is_behind: bool,
@@ -69,12 +71,14 @@ fn seen(tree: &Tree) -> Option<Seen> {
     let notice = (!title.notice.is_empty()).then(|| title.notice.clone());
     let profile = title.profile.as_ref();
     let warning = profile.and_then(|profile| mods::warning(tree, &profile.profile));
+    let is_good = title.is_good && problem.is_none() && warning.is_none();
     let lines: Vec<String> = notice.into_iter().chain(problem).chain(warning).collect();
     Some(Seen {
         size: tree.ui_size(),
         items: items(tree),
         is_behind: title.page != Page::Menu,
         message: lines.join("\n"),
+        is_good,
         profile: title.profile.as_ref().map_or_else(
             || "no profile".to_owned(),
             |profile| profile.profile.clone(),
@@ -229,10 +233,12 @@ fn menu(tree: &mut Tree) -> Element<Plain> {
     let rows = rows.then(move |tree, rows| tree.defer(move |tree| join(tree, rows, chosen)));
 
     let message_top = (size.y * 0.8).max(top + 0.5 * SIZE);
+    let color = if seen.is_good { GOOD } else { ERROR };
     let message = label(&seen.message)
         .wrap(Wrap::WordSmart)
         .text_align(Align::Center)
         .style("SmallError")
+        .look(Style::new().text(color))
         .name("message")
         .at(layout.left, message_top, layout.width, 2.0 * SIZE);
     all.child(logo).child(rows).child(message).child(foot)

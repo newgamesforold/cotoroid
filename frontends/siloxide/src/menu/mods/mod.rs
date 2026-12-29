@@ -441,9 +441,13 @@ pub fn process(tree: &mut Tree, delta: f32) {
         return;
     }
     mods.end(doing, job);
+    let has_applied = doing == Doing::Applying && is_done;
     let is_for_patch = doing == Doing::Applying && std::mem::take(&mut mods.is_for_patch);
     if is_for_patch && is_done {
         applied_for_patch(tree);
+    }
+    if has_applied && is_open && leave_applied(tree) {
+        return;
     }
     if doing != Doing::Checking {
         // A patch may have come into the list or left it. Whatever is open meanwhile stays so.
@@ -499,6 +503,33 @@ pub fn leave(tree: &mut Tree) {
     } else {
         title::reload(tree, "");
     }
+}
+
+/// Back to the menu after everything was applied, which says so there. It is not left if the mods would not be played with:
+/// the switch for that is on the page.
+fn leave_applied(tree: &mut Tree) -> bool {
+    let Some(mods) = tree.resource_mut::<Mods>() else {
+        return false;
+    };
+    let has_some = mods.model.as_ref().is_some_and(|model| model.enabled() > 0);
+    let note = mods.note.as_ref().map(|line| line.0.clone());
+    let note = note.unwrap_or_default();
+    let conflicts = mods.plan.as_ref().map_or(0, |plan| plan.conflict_count);
+    if has_some && !settings::is_on(tree, USE) {
+        let text = format!("{note} Turn on Play with mods to use them.");
+        act(tree, |mods| mods.say(text, GOOD));
+        return false;
+    }
+    // The menu has room only for what matters most.
+    log::info!("the mods: {note}");
+    let news = if conflicts > 0 {
+        format!("Mods applied. {conflicts} conflicts.")
+    } else {
+        "Mods applied.".to_owned()
+    };
+    // What the title has read is of what was applied before.
+    title::reload_after(tree, &news);
+    true
 }
 
 /// The folder to offer if none is chosen: beside the program, as it is installed for the players.
