@@ -11,6 +11,13 @@
 #                     camera's side; the wall's face is at 1.95 m
 #   wall_in_front     the camera stays on the target's side of the wall
 #   pulled_in_at_once the camera was pulled in on the first frames
+#   tight_distance    the same with the wall's face 0.25 m from the target, nearer than the
+#                     camera's own least distance: it still stays in front
+#   window_distance   how far the camera may go from a target 1.4 m before an additive surface with
+#                     a wall of the core and no drawn one before it: the glass of a window
+#   glow_distance     the same beside that wall, where the surface is a glow: all of the 3 m
+#   beside_window     the same when the camera looks past the leader's head from behind that wall
+#   glass_hides_bar   a point behind the glass is hidden from the hit-point bars
 #   eased_out         one frame after the wall is gone the camera is not yet
 #                     back at the wanted distance (no pop)
 #   back_gap          |distance minus the wanted distance| 1.5 s later (~0)
@@ -208,6 +215,39 @@ func _check_soft_target(door: int) -> void:
 	_say("soft_off", "centre=%s target=%d" % [_main.POINTER.centre, control.target])
 
 
+# An additive surface across the first room of the synthetic module, 0.4 m behind the wall that its
+# walkmesh has and nobody draws, and beside that wall too.
+func _check_window() -> void:
+	var room := Node3D.new()
+	var mesh := PlaneMesh.new()
+	mesh.orientation = PlaneMesh.FACE_X
+	mesh.size = Vector2(4.0, 4.0)
+	var material := StandardMaterial3D.new()
+	material.set_meta("extras", {"kotor": {"blending": "additive"}})
+	mesh.material = material
+	var glass := MeshInstance3D.new()
+	glass.mesh = mesh
+	room.add_child(glass)
+	_main.add_child(room)
+	room.position = Vector3(3.9, 1.2, -2.5)
+	_main._add_camera_collision(room, _main.CAMERA_LAYER_ROOM)
+	_main._add_camera_collision(room, _main.CAMERA_LAYER_GLOW)
+	await _frames(2)
+	for row in [["window_distance", -1.5], ["glow_distance", -3.5]]:
+		_main._camera_limit = INF
+		var head := Vector3(2.5, 1.2, row[1])
+		_say(row[0], "%.3f" % _main._camera_clearance(head, head, Vector3.RIGHT, 3.0))
+	# Aimed beside the head, already past the wall: 0.2 m before the glass.
+	_main._camera_limit = INF
+	_say("beside_window", "%.3f" % _main._camera_clearance(Vector3(3.2, 1.2, -1.5), Vector3(3.6, 1.2, -1.5), Vector3.RIGHT, 3.0))
+	var camera: Camera3D = _main.camera
+	var previous := camera.global_transform
+	camera.global_position = Vector3(3.0, 1.2, -1.5)
+	_say("glass_hides_bar", not _main._camera_sees(Vector3(4.5, 1.2, -1.5)))
+	camera.global_transform = previous
+	room.free()
+
+
 func _run() -> void:
 	await _frames(SETTLE_FRAMES)
 	if not _main.get("loaded"):
@@ -238,12 +278,18 @@ func _run() -> void:
 	_say("wall_in_front", pulled < 2.0)
 	_say("pulled_in_at_once", pulled < WANTED - 1.0)
 
+	wall.global_position = _target() + dir * 0.3
+	await _frames(2)
+	_say("tight_distance", "%.3f" % _gap())
+
 	wall.free()
 	await _frames(1)
 	_say("eased_out", _gap() < WANTED - 0.5)
 	await get_tree().create_timer(1.5).timeout
 	_say("back_gap", "%.3f" % absf(_gap() - WANTED))
 	_say("wanted_kept", is_equal_approx(float(_main.get("_distance")), WANTED))
+
+	await _check_window()
 
 	# The door: blocks while closed, not once the core has opened it.
 	var door := -1

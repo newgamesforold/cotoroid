@@ -3,6 +3,7 @@
 //! seen. The middle of the picture points at things in its place, as it always does with a gamepad, and a dot marks it.
 
 use cotoroid_frontend::input::click_command;
+use cotoroid_frontend::stepper::Stepper;
 use cotoroid_protocol::EntityId;
 use siloxide::app::{MouseMode, Window};
 use siloxide::asset::Ray;
@@ -11,7 +12,7 @@ use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
 
 use crate::area::View;
-use crate::area::orbit::{DOOR, ROOM};
+use crate::area::orbit::stops;
 use crate::play::Play;
 use crate::settings;
 use crate::ui::hud::{self, soft};
@@ -84,7 +85,7 @@ pub fn take_turn(tree: &mut Tree) -> Vec2 {
 }
 
 /// How far beside the leader's head the camera looks, if it looks along `yaw`. `area` is a node of the world.
-pub fn shoulder(tree: &Tree, area: NodeId, head: Vec3, yaw: f32) -> Vec3 {
+pub fn shoulder(tree: &Tree, area: NodeId, stepper: &Stepper, head: Vec3, yaw: f32) -> Vec3 {
     let share = tree.resource::<Aim>().map_or(0.0, |aim| aim.shoulder);
     if share <= 0.0 {
         return Vec3::ZERO;
@@ -94,7 +95,8 @@ pub fn shoulder(tree: &Tree, area: NodeId, head: Vec3, yaw: f32) -> Vec3 {
     let far = to.length();
     let ray = Ray::new(head, to / far);
     // Beside a wall it stays nearer.
-    let met = tree.cast_ray(area, &ray, far * 1.4, ROOM | DOOR);
+    let mask = stops(tree, area, stepper, head, [head, head + to * 1.4]);
+    let met = tree.cast_ray(area, &ray, far * 1.4, mask);
     let free = met.map_or(1.0, |met| {
         ((met.hit.distance - WALL_ROOM) / far).clamp(0.0, 1.0)
     });

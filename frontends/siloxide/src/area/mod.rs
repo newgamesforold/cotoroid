@@ -56,7 +56,7 @@ use halo::Halo;
 use leaving::Leaving;
 use light::{BAKED, Fill, Lamps};
 use models::{AreaModel, Asked, Models};
-use orbit::{DOOR, Orbit, ROOM, SWINGING, TARGET_HEIGHT};
+use orbit::{DOOR, GLOW, Orbit, ROOM, SWINGING, TARGET_HEIGHT};
 use room_light::{Around, Person, RoomLight};
 use rooms::Sights;
 use shadows::{Seen, Shadows};
@@ -535,7 +535,7 @@ impl Area {
             self.lamps.add(tree, node, &model);
             self.flares.add(tree, node, &model);
             sprites::attach(tree, node, &model, BAKED);
-            model.stand(tree, node, ROOM);
+            model.stand(tree, node, ROOM | GLOW);
             let loops = start_loops(tree, node, &model);
             self.sights.add(tree, self.stage, index, node, loops);
             room.model = Some(Part { node, model });
@@ -640,9 +640,13 @@ impl Area {
                     self.orbit.yaw = cotoroid_frontend::stepper::facing_to_yaw(facing) as f32;
                 }
             }
-            let target = leader.unwrap_or(Vec3::ZERO) + Vec3::Y * TARGET_HEIGHT;
-            let target = target + aim::shoulder(tree, self.camera, target, self.orbit.yaw);
-            (Shot::Orbit(self.orbit.shot(target, FOV.to_radians())), NEAR)
+            let head = leader.unwrap_or(Vec3::ZERO) + Vec3::Y * TARGET_HEIGHT;
+            let stepper = &play.stepper;
+            let target = head + aim::shoulder(tree, self.camera, stepper, head, self.orbit.yaw);
+            let wanted = target + self.orbit.direction() * self.orbit.distance;
+            let stops = orbit::stops(tree, self.camera, stepper, head, [target, wanted]);
+            let shot = self.orbit.shot(target, FOV.to_radians(), stops);
+            (Shot::Orbit(shot), NEAR)
         };
         let is_cut = was_shot != self.before_shot.is_some() || std::mem::take(&mut self.is_away);
         if let Some(Camera3d(camera)) = tree.get_mut(self.camera) {

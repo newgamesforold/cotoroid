@@ -102,6 +102,8 @@ mod pazaak;
 // Objects made at run time by `CreateObject` (protocol v11, ADR-0012 amendment 5).
 mod created;
 
+// Where the player's camera would go through a wall of the core.
+mod camera_walls;
 // The content camera directive in force (protocol v11, ADR-0029 amendment 1).
 mod camera_track;
 
