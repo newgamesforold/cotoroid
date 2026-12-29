@@ -6,8 +6,6 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
-- Both games: the trail of a moving lightsaber no longer sticks out of the tip of the blade like a second, pale point. It was as long as the blade with its glow.
-
 ## 0.9.1
 
 Fixes and better gamepad support. Saves from 0.9.0 load without conversion.
@@ -38,6 +36,7 @@ Fixes and better gamepad support. Saves from 0.9.0 load without conversion.
 - KotOR II: the summary of character creation names the feats you picked, and counts the main character's own starting feats as granted. It listed those as "feat 5", "feat 8" and so on.
 - Both games: indoor shadows at the High and Ultra graphics presets are steady. They are short and soft under the feet and shift gently as you pass a lamp, where they faded out and came back at another angle at every lamp. On streets with lamps the shadow stays with the sun, and turning the camera no longer moves it ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 9).
 - Both games: the health bars over hostile creatures are always on. The setting "Show enemy health bars" is gone, and a settings file that turned them off no longer does.
+- Both games: the trail of a moving lightsaber no longer sticks out of the tip of the blade like a second, pale point. It was as long as the blade with its glow.
 - Both games: the Mods screen no longer fails with "cannot replace" when another program, such as a virus scanner, has the mod list open for a moment.
 
 ### For contributors
