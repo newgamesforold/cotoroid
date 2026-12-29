@@ -5,6 +5,7 @@
 # ///
 """Tests tooling/frontend-bench.py without a game or a frontend: `uv run tooling/frontend-bench-test.py`."""
 
+import argparse
 import contextlib
 import copy
 import importlib.util
@@ -54,6 +55,16 @@ class Bench(unittest.TestCase):
         one["phases_ms"] = {name: {"mean": ms} for name, ms in (("physics", 2), ("process", 9), ("draw", 16))}
         one["render_cpu_ms"] = {"mean": 1.5}
         self.assertEqual(bench.cpu_of(one), 12.5)
+
+    def test_godot_is_told_which_card_to_use(self):
+        given = argparse.Namespace(
+            out="out", config="paths.toml", siloxide="cotoroid", godot="godot", warm=4, span=6, load_timeout=60, godot_card=None
+        )
+        scene = ("k1-patched", "hall", "High", "1280x720")
+        self.assertNotIn("--gpu-index", bench.command_of("godot", given, Path("project"), scene, Path("result")))
+        given.godot_card = 0
+        command = bench.command_of("godot", given, Path("project"), scene, Path("result"))
+        self.assertEqual(command[command.index("--gpu-index") + 1], "0")
 
     def test_a_summary_says_what_was_left_out(self):
         with tempfile.TemporaryDirectory() as folder:

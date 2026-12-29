@@ -21,7 +21,8 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - For contributors: in the Siloxide frontend, a force field between the camera and the leader no longer takes the clicks meant for what is ahead of them, and a target chosen before entering another area or loading a game no longer passes to someone else there.
 - Both games: the start arguments `--resolution`, `-w`, `-f`, `--position`, `--disable-vsync` and `--max-fps` win over the settings, as documented. The settings undid them, so the game went to full screen with VSync.
 - Both games: the picture no longer stutters as someone walks where nobody has been yet. The light around each person comes from the walls and floors near them, and each new one held up a frame by 20 to 40 ms; it is now read while the area loads.
-- For contributors: `tooling/frontend-bench.py` compares the speed of the two frontends with an installed game.
+- For contributors: `tooling/frontend-bench.py` compares the speed of the two frontends with an installed game. On a computer with several graphics cards, `--card` and `--godot-card` choose one.
+- Siloxide frontend: a frame takes the processor up to 2 ms less in areas with many people. The pictures of their clothes were looked for on the disk in every frame.
 - KotOR II: the summary of character creation names the feats you picked, and counts the main character's own starting feats as granted. It listed those as "feat 5", "feat 8" and so on.
 - For contributors: Cotoroid is built with Rust 1.101, the version pinned by `rust-toolchain.toml`. It was 1.98.
 - Both games: indoor shadows at the High and Ultra graphics presets are steady. They are short and soft under the feet and shift gently as you pass a lamp, where they faded out and came back at another angle at every lamp. On streets with lamps the shadow stays with the sun, and turning the camera no longer moves it ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 9).

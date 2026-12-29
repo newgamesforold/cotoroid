@@ -92,7 +92,18 @@ Next to the Godot frontend, measured on 28 December 2026 with the engine as it i
 | `tar_m02ab` | 20.4 ms | 24.6 ms | 23.4 ms | 32.2 ms |
 | `manm26ac` | 25.7 ms | 29.2 ms | 29.5 ms | 37.0 ms |
 
-Other presets, sizes and graphics cards, and KotOR II, have not been compared. [What is left to do for the speed](#what-is-left-to-do-for-the-speed) has the rest.
+The same on 29 December 2026 on a Ryzen 7 9800X3D, once on an RTX 5080 and once on the Radeon that is built into the processor, with KotOR II as well. The engine is Siloxide after 0.4.3, with effects that cost less (its branch `card-speed`, not in a release yet). In brackets: with 0.4.3 and before the fix for the pictures of clothes below.
+
+| Area | RTX 5080, a frame here | With Godot | Radeon, a frame here | With Godot |
+|---|---|---|---|---|
+| `danm13` | 2.5 ms (4.4) | 4.1 ms | 21.8 ms (23.4) | 27.6 ms |
+| `tar_m02ab` | 4.4 ms (5.5) | 12.7 ms | 22.4 ms (24.0) | 25.4 ms |
+| `manm26ac` | 3.0 ms (5.8) | 6.0 ms | 26.2 ms (27.7) | 28.8 ms |
+| `202tel`, KotOR II | 1.8 ms (3.1) | 4.3 ms | 33.0 ms (35.7) | 38.0 ms |
+
+On the RTX 5080 the processor decides: the card is done after 0.5 to 0.7 ms. On the Radeon the card does.
+
+Other presets and sizes, and other makes of fast cards, have not been compared. [What is left to do for the speed](#what-is-left-to-do-for-the-speed) has the rest.
 
 The program also opens its window there, runs steadily and closes by itself. What the window showed was not captured, only what is drawn without one.
 
@@ -127,7 +138,7 @@ Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, oth
 
 ### What is left to do for the speed
 
-As of 28 December 2026. All numbers are from the comparison above: one computer with an integrated Intel graphics card, which is what limits both frontends there.
+As of 28 December 2026. All numbers are from the first comparison above unless a row says otherwise: one computer with an integrated Intel graphics card, which is what limits both frontends there.
 
 | What | What is known | Next step |
 |---|---|---|
@@ -135,8 +146,9 @@ As of 28 December 2026. All numbers are from the comparison above: one computer 
 | The tests here at the first run after such a change | they failed by the dozen with `NotTrue("the area")`, because up to 15 tests of a program compiled the same shaders at once and loading had a limit of 20 s. Now the first game of a test run loads alone, and loading may take 240 s. `fx_powers` with every shader changed, on an integrated AMD card: 19 s in place of 101 s, the longest load 4 s in place of 84 s | nothing; a run no longer has to be repeated |
 | Depth, still 5 ms of the graphics card in each area | with several samples per pixel. Siloxide 0.4.3 takes it from the samples only as often as something reads it, so what is left is mostly the drawing itself | see what ambient occlusion needs of it: without that and what it needs, a frame took 9 ms less |
 | Solid surfaces in `manm26ac` | 9.5 ms, against about 6 ms in the other two. Before 0.4.3 the materials of this frontend (`area/materials.rs`) were 4.4 ms of a frame there, and nearly nothing in `danm13` | measure again with `--bench-without`, then look at what the water and the shiny surfaces do for each pixel |
-| Characters on the processor | `area: actors` is 2.7 to 3.6 ms, most of the area's own work; the rules of the game are under 1 ms | matters where the graphics card is faster, or the picture smaller |
-| Not compared | KotOR II, the other presets and sizes, other graphics cards, Linux | `tooling/frontend-bench.py` does it |
+| Characters on the processor | `area: actors` was 2.7 to 3.6 ms, most of the area's own work, and as long on a much faster processor: the pictures of everyone's clothes were looked for on the disk in each frame. That is done once now, and it is 0.3 to 0.5 ms on the Ryzen above | measure again on the computer with the Intel card |
+| Processor in `tar_m02ab` | 4.3 ms on the Ryzen above, in many small parts. The largest: models and particles 1.2 ms, what the mouse points at 0.6 ms | nothing for now |
+| Not compared | the other presets and sizes, Linux | `tooling/frontend-bench.py` does it |
 
 Found in Siloxide on the way, and open there:
 
