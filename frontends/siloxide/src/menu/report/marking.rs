@@ -10,8 +10,8 @@ use siloxide::asset::{ImageData, ImageFormat, ImageShape};
 use siloxide::canvas::TextureId;
 use siloxide::gpu::{Gpu, Image};
 use siloxide::input::{MouseButton, PadAxis, PadButton, PadId};
+use siloxide::pictures::upload_picture;
 use siloxide::prelude::*;
-use siloxide::world::upload_image;
 
 use super::{Report, with};
 use crate::ui::theme::SIZE;
@@ -90,7 +90,7 @@ pub fn upload(tree: &Tree, image: &Image) -> Result<TextureId, BoxError> {
         1,
         image.rgba.clone(),
     )?;
-    Ok(upload_image(gpu, &image)?)
+    Ok(upload_picture(gpu, &image)?)
 }
 
 /// Where a picture of this size is in a widget: as large as fits, in the middle.
