@@ -18,8 +18,10 @@ type Checked = Result<(), BoxError>;
 
 /// Someone who starts the program for the first time.
 fn robot(install: &Install) -> Result<Robot, BoxError> {
+    // The file that the setup is going to write. With none at all, the title would show the game of this computer meanwhile.
+    let file = "setup/Local/Cotoroid/config/paths.toml";
     install.robot_with(Options {
-        config: None,
+        config: Some(install.folder().join(file)),
         first_run: true,
         ..install.options()
     })

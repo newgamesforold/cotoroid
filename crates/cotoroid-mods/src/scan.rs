@@ -109,7 +109,8 @@ fn save_cache(cache_root: &Path, cache: &HashCache) -> Result<(), ScanError> {
     let tmp = path.with_extension("json.tmp");
     let text = serde_json::to_vec_pretty(cache).unwrap_or_default();
     fs::write(&tmp, text).map_err(io_err(format!("cannot write {}", tmp.display())))?;
-    fs::rename(&tmp, &path).map_err(io_err(format!("cannot replace {}", path.display())))
+    crate::list::replace_file(&tmp, &path)
+        .map_err(io_err(format!("cannot replace {}", path.display())))
 }
 
 fn mtime_millis(meta: &fs::Metadata) -> u64 {

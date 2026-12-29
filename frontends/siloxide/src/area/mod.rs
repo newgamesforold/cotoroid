@@ -48,6 +48,7 @@ use crate::keys;
 use crate::menu::{aim, pad};
 use crate::play::{Play, from_core};
 use crate::settings;
+use crate::ui::hud;
 use actors::{Actor, Scene, set_layers};
 use cast::{Cast, Member, Part, Place};
 use flares::Flares;
@@ -246,7 +247,7 @@ impl Behavior for Area {
                 position,
                 ..
             } => {
-                let position = *position;
+                let position = hud::in_pixels(tree, *position);
                 tree.with_resource::<Play, _>(|play, tree| self.click(tree, play, position));
                 true
             }

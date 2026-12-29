@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What the buttons do in the world.
 
-use siloxide::input::PadButton;
+use siloxide::input::{Modifiers, PadButton};
 use siloxide::prelude::*;
 
 use super::{Pad, Side, hub, press as press_action, press_with};
@@ -44,7 +44,7 @@ pub fn press(tree: &mut Tree, button: PadButton) {
     match button {
         PadButton::DpadRight if right => press_action(tree, "quick_shield"),
         PadButton::DpadUp if left && has_forms(tree) => press_action(tree, "open_forms"),
-        PadButton::South => aim::act(tree),
+        PadButton::South => aim::act(tree, Modifiers::default()),
         PadButton::Start => hub::open(tree),
         PadButton::RightStick => {
             if let Some(pad) = tree.resource_mut::<Pad>() {

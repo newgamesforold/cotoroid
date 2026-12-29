@@ -16,10 +16,12 @@ mod use_common;
 use cotoroid_formats::gff::{FileType, Gff, LocString, LocSubstring, ResRef, Struct, Value};
 use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::area::View;
+use cotoroid_siloxide::menu::aim;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::hud::fight::visible_enemies;
 use scripts_common::{E, TestModule, call, d, s};
-use siloxide::input::{Key, MouseButton};
+use siloxide::app::MouseMode;
+use siloxide::input::{Key, MouseButton, PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -219,5 +221,233 @@ fn a_locked_box_can_be_opened_in_several_ways() -> Checked {
     robot.wait_until("it is bashed", |robot| {
         play(robot).is_ok_and(|play| play.stepper.object_actions(place).is_empty())
     })?;
+    Ok(())
+}
+
+/// A locked door beside the player, and nobody near who would start a fight. Which of all things it is comes with it.
+fn locked_door() -> Result<(common::Content, Robot, usize), BoxError> {
+    let (content, mut robot) = fighting(|module| {
+        use_common::locked_door(module);
+        // Whoever tries opens it.
+        module.set("syn_d.utd", "OpenLockDC", Value::Byte(1));
+        interact_common::move_object(module, "Creature List", 0, 11.0, 5.0);
+        interact_common::move_object(module, "Door List", 0, 2.5, 1.0);
+        interact_common::move_object(module, "Placeable List", 0, 9.0, 1.0);
+    })?;
+    robot.patience = std::time::Duration::from_secs(20);
+    let stepper = &play(&mut robot)?.stepper;
+    let is_door = |index: &usize| stepper.entity_kind(*index) == Some(EntityKind::Door);
+    let door = (0..stepper.entity_count()).find(is_door);
+    Ok((content, robot, door.ok_or("no door")?))
+}
+
+/// Turn until the middle of the picture points at something.
+fn turn_to(robot: &mut Robot, wanted: usize) -> Checked {
+    robot
+        .hold(Key::KeyE, true)?
+        .wait_until("it is in the middle", |robot| {
+            aim::target(robot.tree()) == Some(wanted)
+        })?;
+    robot.hold(Key::KeyE, false)?;
+    Ok(())
+}
+
+fn look_with_mouse(robot: &mut Robot) -> Checked {
+    aim::allow(robot.tree(), true);
+    robot.wait_until("the mouse looks", |robot| {
+        robot.game().window().mouse_mode() == MouseMode::Captured
+    })?;
+    Ok(())
+}
+
+fn tap(robot: &mut Robot, button: PadButton) -> Checked {
+    for pressed in [true, false] {
+        let pad = PadId(0);
+        robot.game().event(InputEvent::PadButton {
+            pad,
+            button,
+            pressed,
+        });
+        robot.frame()?.frame()?;
+    }
+    robot.wait(0.1)?;
+    Ok(())
+}
+
+fn is_unlocked(robot: &mut Robot, door: usize) -> Checked {
+    robot.wait_until("it is unlocked", |robot| {
+        play(robot).is_ok_and(|play| play.stepper.object_actions(door).is_empty())
+    })?;
+    Ok(())
+}
+
+/// The ways to open what is locked, all of them there.
+fn sees_ways(robot: &mut Robot) -> Checked {
+    for way in [
+        "The door is locked",
+        "Try to open",
+        "Security",
+        "Bash",
+        "Cancel",
+    ] {
+        robot.expect(way)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_click_on_a_locked_door_offers_the_ways_to_open_it() -> Checked {
+    let (content, mut robot, door) = locked_door()?;
+    let mut at = None;
+    robot
+        .hold(Key::KeyE, true)?
+        .wait_until("the door is seen", |robot| {
+            let view = robot.tree().resource::<View>().map(|view| view.camera);
+            let place = play(robot).map(|play| play.position(door) + Vec3::Y);
+            at = view
+                .zip(place.ok())
+                .and_then(|(camera, place)| camera.project(place, content.size))
+                .filter(|at| (at.x / content.size.x - 0.5).abs() < 0.2);
+            at.is_some()
+        })?;
+    robot.hold(Key::KeyE, false)?;
+    let at = at.ok_or("the door cannot be seen")?;
+    robot
+        .hover_at(at)?
+        .wait(0.2)?
+        .click_at(MouseButton::Left, at)?;
+    sees_ways(&mut robot)?;
+    look(&mut robot, "door cursor")?;
+    // The menu begins where one clicked, however large the interface is.
+    let tree = robot.tree();
+    assert!((tree.ui_scale() - 1.0).abs() > 0.1, "nothing is scaled");
+    let menu = tree.focused().and_then(|menu| tree.window_rect(menu));
+    let off = menu.map(|menu| menu.min.distance(at));
+    assert!(off.is_some_and(|off| off < 4.0), "{off:?} from {at}");
+    robot.click("Security")?;
+    is_unlocked(&mut robot, door)?;
+    Ok(())
+}
+
+#[test]
+fn a_locked_door_offers_them_too_while_the_mouse_looks() -> Checked {
+    let (_content, mut robot, door) = locked_door()?;
+    look_with_mouse(&mut robot)?;
+    turn_to(&mut robot, door)?;
+    robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
+    sees_ways(&mut robot)?;
+    // One needs the pointer to choose.
+    robot.wait(0.1)?;
+    assert_eq!(robot.game().window().mouse_mode(), MouseMode::Free);
+    look(&mut robot, "door mouse look")?;
+    robot.click("Security")?;
+    is_unlocked(&mut robot, door)?;
+    assert_eq!(robot.game().window().mouse_mode(), MouseMode::Captured);
+    robot.expect_gone("The door is locked")?;
+    Ok(())
+}
+
+#[test]
+fn a_locked_door_offers_them_too_to_a_gamepad() -> Checked {
+    let (_content, mut robot, door) = locked_door()?;
+    let name = "a gamepad".to_owned();
+    let pad = PadId(0);
+    robot.game().event(InputEvent::PadConnected { pad, name });
+    // Any button, so that it is what was used last.
+    tap(&mut robot, PadButton::RightStick)?;
+    let held = |pressed| InputEvent::PadAxis {
+        pad,
+        axis: siloxide::input::PadAxis::RightX,
+        value: if pressed { 1.0 } else { 0.0 },
+    };
+    robot.game().event(held(true));
+    robot.wait_until("it is in the middle", |robot| {
+        aim::target(robot.tree()) == Some(door)
+    })?;
+    robot.game().event(held(false));
+    robot.frame()?;
+    tap(&mut robot, PadButton::South)?;
+    sees_ways(&mut robot)?;
+    look(&mut robot, "door gamepad")?;
+    // The right button leaves it, and nothing is done.
+    tap(&mut robot, PadButton::East)?;
+    robot.expect_gone("The door is locked")?;
+    assert!(doing(&mut robot)?.is_empty());
+    tap(&mut robot, PadButton::South)?;
+    sees_ways(&mut robot)?;
+    // "Try to open" is the first, and this the second.
+    tap(&mut robot, PadButton::DpadDown)?;
+    tap(&mut robot, PadButton::DpadDown)?;
+    look(&mut robot, "door gamepad second")?;
+    tap(&mut robot, PadButton::South)?;
+    robot.expect_gone("The door is locked")?;
+    is_unlocked(&mut robot, door)?;
+    Ok(())
+}
+
+#[test]
+fn what_is_aimed_is_thrown_while_the_mouse_looks() -> Checked {
+    let (_content, mut robot, door) = locked_door()?;
+    look_with_mouse(&mut robot)?;
+    turn_to(&mut robot, door)?;
+    robot.press("KeyG")?.expect("#saying")?;
+    robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
+    robot.wait(0.2)?;
+    robot.expect_gone("The door is locked")?;
+    assert_eq!(doing(&mut robot)?, ["item"]);
+    Ok(())
+}
+
+#[test]
+fn an_enemy_is_attacked_in_other_ways_with_shift_and_ctrl_while_the_mouse_looks() -> Checked {
+    let (_content, mut robot) = fighting(|_| ())?;
+    robot.patience = std::time::Duration::from_secs(20);
+    look_with_mouse(&mut robot)?;
+    let enemy = {
+        let stepper = &play(&mut robot)?.stepper;
+        let mut all = 0..stepper.entity_count();
+        all.find(|index| stepper.is_attackable(*index))
+            .ok_or("no enemy")?
+    };
+    turn_to(&mut robot, enemy)?;
+    let click = |robot: &mut Robot, key: Key| -> Checked {
+        robot.hold(key, true)?;
+        robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
+        robot.hold(key, false)?;
+        Ok(())
+    };
+    click(&mut robot, Key::ShiftLeft)?;
+    click(&mut robot, Key::ShiftLeft)?;
+    assert_eq!(doing(&mut robot)?, ["attack", "attack"]);
+    click(&mut robot, Key::ControlLeft)?;
+    robot.expect("Computer Use")?.press("Escape")?;
+    robot.expect_gone("Computer Use")?;
+    assert!(!robot.sees("#pause"));
+    Ok(())
+}
+
+#[test]
+fn a_click_means_what_is_below_the_pointer_when_the_interface_is_scaled() -> Checked {
+    let (content, mut robot) = fighting(|_| ())?;
+    robot.patience = std::time::Duration::from_secs(20);
+    robot
+        .hold(Key::KeyE, true)?
+        .wait_until("one is seen", |robot| {
+            let tree = &*robot.tree();
+            let play = tree.resource::<Play>();
+            play.is_some_and(|play| !visible_enemies(tree, play).is_empty())
+        })?;
+    robot.hold(Key::KeyE, false)?.wait(0.2)?;
+    let tree = &*robot.tree();
+    assert!((tree.ui_scale() - 1.0).abs() > 0.1, "nothing is scaled");
+    let view = tree.resource::<View>().ok_or("no view")?;
+    let play = tree.resource::<Play>().ok_or("no game")?;
+    let enemy = visible_enemies(tree, play)[0];
+    let at = play.position(enemy) + Vec3::Y;
+    let at = view.camera.project(at, content.size);
+    let at = at.ok_or("it cannot be seen")?;
+    robot.hover_at(at)?.wait(0.1)?;
+    robot.click_at(MouseButton::Left, at)?;
+    assert_eq!(doing(&mut robot)?, ["attack"]);
     Ok(())
 }

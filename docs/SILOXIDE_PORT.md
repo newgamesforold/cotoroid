@@ -98,6 +98,8 @@ The program also opens its window there, runs steadily and closes by itself. Wha
 
 This found eleven errors in this frontend and one in the shared character creation, which no synthetic module had shown. The worst: nobody could walk, pause or open a page while anyone said a line in passing; and the program ended when someone with a lightsaber disappeared. All are mended, and those that a synthetic module can show have a test.
 
+The playtest bot does not use a frontend: it sends commands straight to the core, and a replay here shows what those commands did. Neither can notice that a click or a menu is missing. The tests with a robot do click and press, but until 29 December 2026 the ones that click in the world used only the cursor, not mouse look, which is the default. That hid that locked doors offered no menu with mouse look or a gamepad. `tests/panels_hud.rs` now opens a locked door with all three. A new way to act on the world needs a test with each of them.
+
 Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, other graphics cards, Linux with a real installation, original saves of KotOR II, and patching an installation.
 
 ### What is left to do for the speed
