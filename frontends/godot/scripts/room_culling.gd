@@ -26,8 +26,8 @@
 #   - A room that leaves the set stays drawn for HIDE_DELAY seconds (the original's 0.25 s fade-out, as a
 #     delay rather than a fade), so a quick turn at a doorway does not blink it out and in.
 #   - An object's room is its walkmesh room (creatures every ROOM_SECONDS, others every
-#     STILL_SECONDS); off the walkmesh, every room whose bounds hold it, and outside every room's
-#     bounds it is always drawn. It is shown when any of its rooms is.
+#     STILL_SECONDS); off the walkmesh, every room whose bounds hold it or end within MARGIN of it, and
+#     away from every room it is always drawn. It is shown when any of its rooms is.
 #   - A shown-again object takes the core's state at once: a cue seeks to the core's elapsed time,
 #     a loop starts at its own phase (module.gd _drive_player); the original's behaviour here is unknown.
 extends RefCounted
@@ -35,8 +35,9 @@ extends RefCounted
 const HIDE_DELAY := 0.25
 const ROOM_SECONDS := 0.25
 const STILL_SECONDS := 2.0
-## Room bounds are grown by this much (metres) for the camera test, so a camera at a wall counts.
-const CAMERA_MARGIN := 0.5
+## Room bounds are grown by this much (metres) for the camera and for what stands beside the floor: a camera at a
+## wall counts, and so does a door, which stands at the edge of its room or a little outside.
+const MARGIN := 0.5
 ## A room encloses another when this much of the other's bounds is within its own.
 const ENCLOSED := 0.99
 
@@ -132,7 +133,7 @@ func update(world: Object, camera: Camera3D, leader: int, delta: float, hold: bo
 	if hold and not _clash.is_empty() and enabled and camera != null:
 		var spoken := int(world.entity_room(speaker)) if speaker >= 0 else -1
 		var here := _camera_room(camera.global_position, spoken)
-		if here >= 0 and _bounds[here].grow(CAMERA_MARGIN).has_point(camera.global_position):
+		if here >= 0 and _bounds[here].grow(MARGIN).has_point(camera.global_position):
 			other_set = _clash.get(here, [])
 	var shown := 0
 	for i in _rooms.size():
@@ -195,7 +196,7 @@ func _camera_room(at: Vector3, leader_room: int) -> int:
 	var best_volume := INF
 	for i in _bounds.size():
 		var box: AABB = _bounds[i]
-		if box.size == Vector3.ZERO or not box.grow(CAMERA_MARGIN).has_point(at):
+		if box.size == Vector3.ZERO or not box.grow(MARGIN).has_point(at):
 			continue
 		if i == leader_room:
 			return i
@@ -214,7 +215,7 @@ func _rooms_of(world: Object, i: int, position: Vector3) -> PackedInt32Array:
 		return out
 	for r in _bounds.size():
 		var box: AABB = _bounds[r]
-		if box.size != Vector3.ZERO and box.has_point(position):
+		if box.size != Vector3.ZERO and box.grow(MARGIN).has_point(position):
 			out.append(r)
 	return out
 

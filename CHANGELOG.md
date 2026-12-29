@@ -14,6 +14,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - Both games: stealth can be reached with a gamepad. It is on the wheel that the left trigger and the right stick open, after the Force powers, and the wheel opens for it alone when your character has no powers.
 - Both games: a gamepad aims the guns of a turret, with either stick.
 - Both games: Start on a gamepad opens the pause menu in a race and at a turret. No button did.
+- Both games: closed doors at the edge of a room are always drawn. Some were missing from one side, as on the Endar Spire.
 - For contributors: in the Siloxide frontend, the right button of a gamepad no longer pauses a race; Start does. The hints of character creation, of conversations and for skipping a scene name the buttons when you use a gamepad, Y opens "Customise" on the page with the classes, and the first entry of a page and the first answer of a conversation are marked at once.
 - KotOR II: music and voices that are there only as `.mp3` files are heard. Two pieces of music and 21 spoken lines that come with the patches were silent. A save of yours made in an area with such a line is offered to be brought forward when you load it ([ADR-0007](docs/adr/0007-resource-precedence.md) amendment 7).
 - Both games: someone in a cage or behind bars stays put when a fight breaks out nearby, and no longer walks up to the bars. In the first conversation with Atton the camera missed him because of it ([ADR-0015](docs/adr/0015-locomotion-and-steering.md) amendment 38).
