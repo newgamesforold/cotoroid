@@ -66,7 +66,7 @@ func _run() -> void:
 	var results: Array[String] = []
 	# Turn the orbit camera away from every facing, so a snap behind a leader would show.
 	_main.set("_yaw", 2.0)
-	_main.set("_pitch", -0.5)
+	_main.set("_pitch", -0.4)
 	_main.set("_distance", 4.5)
 	var before := [_main.get("_yaw"), _main.get("_pitch"), _main.get("_distance")]
 	for n in 3:
