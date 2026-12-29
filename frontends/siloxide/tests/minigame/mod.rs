@@ -252,6 +252,41 @@ fn a_stick_turns_the_guns_of_a_turret() -> Checked {
 }
 
 #[test]
+fn a_gamepad_pauses_a_race_with_start_and_not_with_the_button_beside_the_gears() -> Checked {
+    let content = made::race()?;
+    let mut robot = content.robot()?;
+    robot.expect("#hull > Hull  100 / 100")?.wait(0.5)?;
+    let pad = PadId(0);
+    let name = "Pad".to_owned();
+    robot.game().event(InputEvent::PadConnected { pad, name });
+    let tap = |robot: &mut Robot, button: PadButton| -> Checked {
+        for pressed in [true, false] {
+            robot.game().event(InputEvent::PadButton {
+                pad,
+                button,
+                pressed,
+            });
+            robot.wait(0.1)?;
+        }
+        Ok(())
+    };
+    let tick = view(&mut robot)?.clock_ticks;
+    tap(&mut robot, PadButton::East)?;
+    assert!(!robot.sees("Paused"));
+    assert!(view(&mut robot)?.clock_ticks > tick);
+    tap(&mut robot, PadButton::Start)?;
+    robot.expect("Paused")?;
+    let tick = view(&mut robot)?.clock_ticks;
+    robot.wait(0.3)?;
+    assert_eq!(view(&mut robot)?.clock_ticks, tick);
+    // In the menu it goes back, as everywhere.
+    tap(&mut robot, PadButton::East)?;
+    robot.expect_gone("Paused")?.wait(0.3)?;
+    assert!(view(&mut robot)?.clock_ticks > tick);
+    Ok(())
+}
+
+#[test]
 fn whoever_does_not_want_to_play_is_not_made_to() -> Checked {
     let content = made::race()?;
     let mut robot = content.robot_after(|tree| {

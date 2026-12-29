@@ -9,6 +9,7 @@ use crate::common::install::Install;
 use cotoroid_protocol::CharacterSheetView;
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::Play;
+use siloxide::input::{PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -133,6 +134,34 @@ fn a_code_brings_a_character_back() -> Checked {
     robot.fill("First name", "Ben")?.expect("Ben Vale")?;
     robot.click("#code")?.click("Load  Ann Vale")?;
     robot.expect("Ann Vale")?;
+    Ok(())
+}
+
+#[test]
+fn with_a_gamepad_its_buttons_are_named_and_one_of_them_customises() -> Checked {
+    let install = install()?;
+    let mut robot = robot(&install)?;
+    robot.expect("#keys > Esc  Back    Left / Right  Class    Enter  Start as Ranger")?;
+    let tap = |robot: &mut Robot, button: PadButton| -> Checked {
+        for pressed in [true, false] {
+            robot.game().event(InputEvent::PadButton {
+                pad: PadId(0),
+                button,
+                pressed,
+            });
+            robot.wait(0.1)?;
+        }
+        Ok(())
+    };
+    let (pad, name) = (PadId(0), "a gamepad".to_owned());
+    robot.game().event(InputEvent::PadConnected { pad, name });
+    tap(&mut robot, PadButton::DpadLeft)?;
+    robot.expect("#keys > B  Back    D-pad  Class    Y  Customise    Start  Start as Guard")?;
+    tap(&mut robot, PadButton::North)?;
+    robot.expect("RECOMMENDED BUILD")?;
+    assert!(!robot.sees("Q / E"), "a key is named");
+    // The keys are back with the next one.
+    robot.press("Tab")?.expect("Q / E")?;
     Ok(())
 }
 

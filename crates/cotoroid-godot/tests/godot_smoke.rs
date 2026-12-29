@@ -5159,6 +5159,8 @@ fn godot_headless_inventory_screen_stand_in_world() {
     assert_eq!(value("slot_off_tab"), "all -1");
     assert_eq!(value("other_tab_clears_slot"), "gear -1");
     assert_eq!(value("use_disabled_for_non_leader"), "true");
+    assert_eq!(value("use_button"), "Use");
+    assert_eq!(value("mine_button"), "Lay it here");
     assert_eq!(value("use_emitted"), "[105]");
     assert!(value("wide_layout").contains("overlay=false card=true auto_selected=true"));
     assert_eq!(

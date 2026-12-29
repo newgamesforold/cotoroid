@@ -2227,7 +2227,9 @@ impl World {
             let gate = Blockers::new(index, &active, &bodies, walker)
                 .with_room(self.walking_room_of(walker));
             // Nor over a mine the party has found (ADR-0056 phase 4).
-            let mines = crate::ai::safety::mines_on_the_way(self, walker, e.position, corners);
+            let errand = self.errand_of(walker);
+            let mines =
+                crate::ai::safety::mines_on_the_way(self, walker, e.position, corners, errand);
             crate::detour::round_bodies(mesh, &gate, &mines, e.position, corners, extra)
         };
         if let Some(way) = way()

@@ -7,6 +7,7 @@
 #     delay, not before, its animation players stop and its lights go too; it comes back at once
 #   - an actor in a hidden room is hidden; a marker never is; an object off the walkmesh is in the
 #     rooms whose bounds hold it, and outside every room it is always drawn
+#   - a door a little outside a drawn room is drawn with it, though a hidden room's bounds hold it
 #   - the camera's room and the leader's room both count (the camera pulled back through a wall)
 #   - nothing is culled while held (content camera, minigame) or without a VIS file, but for two rooms in
 #     that cut into each other, one of them left out of the VIS file: a scene draws the one it plays in
@@ -126,6 +127,19 @@ func _ready() -> void:
 	camera.global_position = Vector3(5.0, 2.0, 0.0)
 	culling.update(world, camera, 0, 0.0, true, 5)
 	_check(_drawn(ship) and _drawn(rooms[2]), "a scene elsewhere: nothing culled")
+
+	# A door beside the floor, a little outside its room, and the bounds of a room far off around both.
+	var wide := _room(5.0)
+	wide.scale = Vector3(5.0, 5.0, 5.0)
+	world.table = {"ok": true, "sets": [PackedInt32Array([0, 1]), PackedInt32Array([0, 1, 2]), PackedInt32Array([1, 2]), PackedInt32Array([3])],
+		"unknown_names": 0, "rooms_without_block": 0}
+	world.rooms = {0: 0}
+	culling.setup(world, rooms + [wide])
+	culling.update(world, camera, 0, 1.0, false)
+	_check(_drawn(rooms[0]) and not _drawn(wide), "the wide room is not drawn")
+	_check(culling.entity_shown(world, 6, 1, Vector3(5.0, 1.0, -5.2), 0.0), "a door at the edge of a drawn room is drawn with it")
+	_check(not culling.entity_shown(world, 7, 1, Vector3(5.0, 1.0, -8.0), 0.0), "what is only in the hidden room is not")
+	culling.update(world, camera, 0, 0.0, true)
 
 	# No VIS file: nothing culled.
 	world.table = {"ok": false, "reason": "no_vis"}

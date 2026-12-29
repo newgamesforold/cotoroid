@@ -88,10 +88,12 @@ var _fire_mouse := false
 var _jump_key := false
 var _steer_sent := 0  # the steer last sent to the core, -1000..1000 (the race craft's lean follows it)
 var _bank := 0.0  # the race craft's drawn lean, radians, positive to the right (_lean)
-## The pad: a Callable returning {"steer": -1..1, "fire": bool}; null-callable reads the first connected pad (left stick X, A or RT). Tests set it.
+## The pad: a Callable returning {"steer": -1..1, "aim": Vector2, "fire": bool}; null-callable reads the first connected pad (left stick X, either stick, A or RT). Tests set it.
 var pad_source := Callable()
 var _pad_context := false
 const PAD_DEADZONE := 0.25
+## A stick at full tilt turns a turret's guns like the mouse moved by so many pixels a second (gamepad.gd LOOK_PIXELS).
+const PAD_AIM_PIXELS := 700.0
 var _batch := 0  # one per batch of events taken from the core (clip lanes, _sweep_lanes)
 var _touched := {}  # model AnimationPlayer -> true when a clip was played on it in this batch
 
@@ -149,7 +151,7 @@ func _process(delta: float) -> void:
 	_camera(view)
 	_fx.audio = _audio()
 	_fx.step(view, delta, _base_fov)
-	_send_input()
+	_send_input(str(view["kind"]) == "turret", delta)
 	_hud.show_view(view)
 
 
@@ -953,7 +955,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _send_input() -> void:
+func _send_input(turret: bool, delta: float) -> void:
 	var steer := 0
 	if _steer_left:
 		steer -= 1000
@@ -961,7 +963,17 @@ func _send_input() -> void:
 		steer += 1000
 	var pad := _pad_state()
 	steer += int(round(float(pad["steer"]) * 1000.0))
+	if turret and not world.audio_clock_held():
+		_aim_with_pad(pad.get("aim", Vector2.ZERO), delta)
 	_set_input(clampi(steer, -1000, 1000), _fire_key or _fire_mouse or bool(pad["fire"]), _jump_key or bool(pad.get("jump", false)), false)
+
+
+# Turns the guns by a stick: fine near the middle and quick at the edge, as the right stick turns the camera.
+func _aim_with_pad(stick: Vector2, delta: float) -> void:
+	if stick.length() <= PAD_DEADZONE:
+		return
+	var turned := stick * stick.length() * PAD_AIM_PIXELS * delta * float(SETTINGS.get_value(SETTINGS.MINIGAME_AIM_SENSITIVITY))
+	world.minigame_aim(-turned.y, -turned.x)
 
 
 func _set_input(steer: int, fire: bool, jump: bool, release: bool) -> void:
@@ -997,7 +1009,7 @@ static func _free_lane(lane: AnimationPlayer) -> void:
 		lib.remove_animation(old)
 
 
-# ---- the gamepad (controller interface): the left stick steers, A or RT fires or shifts gear, X jumps ----
+# ---- the gamepad (controller interface): the left stick steers, either stick aims, A or RT fires or shifts gear, X jumps ----
 
 # Takes or gives back the pad for the MINIGAME context (pad_input.gd), so gamepad.gd presses nothing
 # in the world while a session runs.
@@ -1014,17 +1026,19 @@ func _hold_pad_context(on: bool) -> void:
 		pad.pop_context(self)
 
 
-# {"steer": -1..1, "fire": bool, "jump": bool} from the pad: the left stick's X beyond a dead zone, A or the
-# right trigger, X.
+# {"steer": -1..1, "aim": Vector2, "fire": bool, "jump": bool} from the pad: the left stick's X beyond a dead zone,
+# the stick that is pushed further, A or the right trigger, X.
 func _pad_state() -> Dictionary:
 	if pad_source.is_valid():
 		return pad_source.call()
 	var pads := Input.get_connected_joypads()
 	if pads.is_empty():
-		return {"steer": 0.0, "fire": false, "jump": false}
+		return {"steer": 0.0, "aim": Vector2.ZERO, "fire": false, "jump": false}
 	var d := int(pads[0])
-	var x := Input.get_joy_axis(d, JOY_AXIS_LEFT_X)
+	var left := Vector2(Input.get_joy_axis(d, JOY_AXIS_LEFT_X), Input.get_joy_axis(d, JOY_AXIS_LEFT_Y))
+	var right := Vector2(Input.get_joy_axis(d, JOY_AXIS_RIGHT_X), Input.get_joy_axis(d, JOY_AXIS_RIGHT_Y))
+	var x := left.x
 	if absf(x) < PAD_DEADZONE:
 		x = 0.0
 	var fire := Input.is_joy_button_pressed(d, JOY_BUTTON_A) or Input.get_joy_axis(d, JOY_AXIS_TRIGGER_RIGHT) > 0.5
-	return {"steer": x, "fire": fire, "jump": Input.is_joy_button_pressed(d, JOY_BUTTON_X)}
+	return {"steer": x, "aim": left if left.length() > right.length() else right, "fire": fire, "jump": Input.is_joy_button_pressed(d, JOY_BUTTON_X)}

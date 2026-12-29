@@ -5,10 +5,12 @@
 //! ones the party can see in `WorldSnapshot::traps` and validates the
 //! `DisarmTrap` and `RecoverTrap` commands; this module turns the list into
 //! rows with a ground area the frontend can draw and builds the two commands
-//! for the leader. Engine-free, like the rest of the stepper;
+//! for the leader, and `SetTrap` for the mines in the pack. Engine-free, like the rest of the stepper;
 //! `world/traps_api.rs` forwards these calls to GDScript.
 
-use cotoroid_protocol::{CommandId, CoreCommand, EntityId, Position, QueueMode, TrapView};
+use std::collections::BTreeMap;
+
+use cotoroid_protocol::{CommandId, CoreCommand, EntityId, ItemId, Position, QueueMode, TrapView};
 
 use super::{ActionUiError, Stepper, core_to_frontend_m};
 
@@ -19,6 +21,21 @@ const FALLBACK_HALF_MM: i64 = 1_000;
 /// The name shown for a trap. `traps.2da` names its types, but the table is
 /// not carried to the adapter yet, so every trap reads as this.
 pub const FALLBACK_NAME: &str = "Mine";
+
+/// A type of mine in the party's pack.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MineRow {
+    /// The lowest item id of the type.
+    pub item: ItemId,
+    /// Its row of `traps.2da`.
+    pub trap_type: i32,
+    /// How many the party has.
+    pub count: u32,
+    /// The item's name.
+    pub name: String,
+    /// The icon resref, if any.
+    pub icon_resref: Option<String>,
+}
 
 /// What the player may ask of a detected trap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,6 +159,57 @@ impl Stepper {
             .collect()
     }
 
+    /// Whether `item` is a mine that can be laid: what `lay_mine` takes.
+    #[must_use]
+    pub fn is_mine(&self, item: ItemId) -> bool {
+        self.world.kit_trap_type(item).is_some()
+    }
+
+    /// The mines in the party's pack, one line for each type, by type.
+    #[must_use]
+    pub fn mines(&self) -> Vec<MineRow> {
+        let mut found: BTreeMap<i32, (ItemId, u32)> = BTreeMap::new();
+        for holder in self.world.party_pack_holders() {
+            for &id in self.world.inventory_of(holder) {
+                let (Some(trap_type), Some(item)) =
+                    (self.world.kit_trap_type(id), self.world.item(id))
+                else {
+                    continue;
+                };
+                let line = found.entry(trap_type).or_insert((id, 0));
+                line.0 = line.0.min(id);
+                line.1 = line.1.saturating_add(item.stack_size);
+            }
+        }
+        found
+            .into_iter()
+            .map(|(trap_type, (item, count))| MineRow {
+                item,
+                trap_type,
+                count,
+                name: Some(self.mine_name(item))
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| FALLBACK_NAME.to_owned()),
+                icon_resref: self.item_icon_resref(item),
+            })
+            .collect()
+    }
+
+    /// Queues `SetTrap` of the leader: the mine `item` is laid where the
+    /// leader stands. The core decides (held, trained, the check).
+    ///
+    /// # Errors
+    ///
+    /// No leader.
+    pub fn lay_mine(&mut self, item: ItemId) -> Result<CommandId, ActionUiError> {
+        let actor = self.leader_or()?;
+        Ok(self.queue(CoreCommand::SetTrap {
+            actor,
+            item,
+            queue: QueueMode::Replace,
+        }))
+    }
+
     /// Queues `DisarmTrap` or `RecoverTrap` of the leader on the trap at
     /// entity index `index`. The core decides (detected, skill, reach).
     ///
@@ -161,13 +229,13 @@ impl Stepper {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
     use std::sync::Arc;
 
-    use cotoroid_core::load_module;
+    use cotoroid_core::items::store::{Item, ItemLocation};
     use cotoroid_core::synthetic::{self, SYNTHETIC_MODULE};
+    use cotoroid_core::{ItemProp, load_module};
     use cotoroid_formats::gff::{Gff, Value};
-    use cotoroid_protocol::CommandOutcome;
+    use cotoroid_protocol::{CommandOutcome, RejectReason};
     use cotoroid_resources::{
         MemoryProvider, ProviderKind, ResourceKey, ResourceManager, SharedProvider,
     };
@@ -269,11 +337,85 @@ mod tests {
             };
             p.push(ResourceKey::parse(&name).unwrap(), bytes);
         }
+        let kinds = cotoroid_rules::testing::table(
+            &["label", "setdc", "detectdcmod", "disarmdcmod"],
+            &[&["Small", "5", "5", "5"], &["Big", "5", "5", "5"]],
+        );
+        p.push(
+            ResourceKey::parse("traps.2da").unwrap(),
+            kinds.to_binary().unwrap(),
+        );
         let mut layers: BTreeMap<ProviderKind, Vec<SharedProvider>> = BTreeMap::new();
         layers.insert(ProviderKind::Override, vec![Arc::new(p)]);
         let manager = ResourceManager::from_layers(layers).unwrap();
         let loaded = load_module(&manager, SYNTHETIC_MODULE, 0).unwrap();
         Stepper::with_world(loaded.world, StepperConfig::new(0))
+    }
+
+    /// Puts `stack` items of `base_item` with these properties into the leader's pack.
+    fn put(s: &mut Stepper, base_item: i32, stack: u32, props: Vec<ItemProp>) -> ItemId {
+        let owner = s.leader_id().expect("someone leads");
+        let item = Item {
+            template: None,
+            tag: "SYN_KIT".into(),
+            base_item,
+            stack_size: stack,
+            charges: 0,
+            plot: false,
+            identified: true,
+            stolen: false,
+            droppable: true,
+            non_equippable: false,
+            properties: 1,
+            props,
+            model_variation: 1,
+            texture_variation: 0,
+            value: 0,
+            text: None,
+            upgrades: Vec::new(),
+            arrived: 0,
+            location: ItemLocation::Inventory(owner),
+        };
+        s.world.add_item(item).expect("the leader holds items")
+    }
+
+    #[test]
+    fn the_mines_of_the_pack_are_one_line_for_each_type_and_one_is_laid_by_the_leader() {
+        let is_trap = |subtype| {
+            vec![ItemProp {
+                name: 46,
+                subtype,
+                ..Default::default()
+            }]
+        };
+        let mut s = trapped_stepper();
+        let other = put(&mut s, 0, 1, Vec::new());
+        assert!(s.mines().is_empty() && !s.is_mine(other));
+        let big = put(&mut s, 58, 1, is_trap(1));
+        let small = put(&mut s, 58, 2, is_trap(0));
+        let more = put(&mut s, 58, 3, is_trap(0));
+        assert!([big, small, more].into_iter().all(|item| s.is_mine(item)));
+        let rows: Vec<_> = s
+            .mines()
+            .into_iter()
+            .map(|mine| (mine.item, mine.trap_type, mine.count, mine.name))
+            .collect();
+        let name = || FALLBACK_NAME.to_owned();
+        assert_eq!(rows, [(small, 0, 5, name()), (big, 1, 1, name())]);
+
+        let id = s.lay_mine(big).unwrap();
+        for _ in 0..6 {
+            s.advance(1.0 / 60.0);
+        }
+        // The core heard which mine it is, and says why this leader may not lay it.
+        assert!(matches!(
+            s.result(id),
+            Some((
+                _,
+                CommandOutcome::Accepted { .. }
+                    | CommandOutcome::Rejected(RejectReason::CannotTrap(_))
+            ))
+        ));
     }
 
     #[test]

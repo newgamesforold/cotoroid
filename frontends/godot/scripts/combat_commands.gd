@@ -126,6 +126,13 @@ func item(item_id: int, index: int, hostile: bool) -> int:
 	return _sent(world.use_item(item_id, index), "item")
 
 
+## Lays the mine `item_id` where the leader stands. Not watched here: whoever sends it says why it was
+## refused, in the words of the trap menu.
+func lay(item_id: int) -> int:
+	last_item_id = int(world.lay_mine(item_id))
+	return last_item_id
+
+
 ## Removes one order of the leader (the action id of its chip), or -1 for all.
 func clear_order(action: int, actor: int = -1) -> int:
 	if not world.has_method("clear_orders"):

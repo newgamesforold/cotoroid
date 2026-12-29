@@ -9,11 +9,11 @@
 #   WHEEL      the Force wheel (force_wheel.gd, a child made here) owns the buttons; this node only
 #              keeps the trigger state, feeds the wheel the right stick and tells it LT came up
 #   DIALOGUE   (or `in_dialogue` true)  A continue, B / Start skip
-#   MINIGAME   nothing (minigame_view.gd reads the left stick, A and RT itself)
+#   MINIGAME   Start opens the pause menu, nothing else (minigame_view.gd reads the sticks, A, X and RT itself)
 #   SCREEN / HUB / TEXT   nothing
 #
 #   Left stick      move (camera-relative, like WASD; a light push walks)
-#   Right stick     turn the camera; with LT held and powers known, opens the Force wheel
+#   Right stick     turn the camera; with LT held and powers known or Stealth at hand, opens the Force wheel
 #   A               act on the soft target (talk, open, use, attack); confirm an aimed power or throw; in a conversation, continue
 #   B               cancel: close the open panel or the aim, else remove the last queued order
 #   X               attack the target / confirm an aimed use (Enter)
@@ -114,6 +114,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_press(KEYMAP.DIALOGUE_CONTINUE)
 			elif button == JOY_BUTTON_B or button == JOY_BUTTON_START:
 				_press(KEYMAP.SKIP_CUTSCENE)
+		return
+	if route == &"minigame":
+		if event.pressed and button == JOY_BUTTON_START:
+			_press(KEYMAP.CLOSE_PANEL)
 		return
 	if route != &"world":
 		return
@@ -315,7 +319,7 @@ func _process(delta: float) -> void:
 	if route != &"world":
 		return
 	_tick_holds(delta)
-	# LT held with powers known: the right stick opens the wheel instead of turning the camera.
+	# LT held with something on the wheel: the right stick opens the wheel instead of turning the camera.
 	if _lt and _can_wheel():
 		if look.length() > WHEEL_PUSH:
 			_open_wheel()
@@ -356,9 +360,9 @@ func _tick_holds(delta: float) -> void:
 			_press(KEYMAP.CLEAR_ALL_ORDERS)
 
 
-# Whether the leader knows any power (the wheel has something to show).
+# Whether the wheel has something to show: a power the leader knows, or Stealth.
 func _can_wheel() -> bool:
-	return world != null and hud != null and not (world.leader_powers() as Array).is_empty()
+	return world != null and hud != null and not FORCE_WHEEL.offered(world, hud).is_empty()
 
 
 func _open_wheel() -> void:

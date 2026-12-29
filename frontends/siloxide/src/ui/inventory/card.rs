@@ -21,6 +21,7 @@ struct Shown {
     member: String,
     is_leader: bool,
     is_usable: bool,
+    is_mine: bool,
     /// Where it is worn.
     worn: Option<u8>,
     /// Whether it is something to wear at all.
@@ -55,6 +56,7 @@ fn shown(tree: &Tree) -> Option<Shown> {
         member: hud::name_of(play, member),
         is_leader: shelf.is_leader,
         is_usable: thing.good.is_usable,
+        is_mine: play.stepper.is_mine(id),
         worn: worn.map(|(slot, _)| slot),
         is_gear: thing.good.slots != 0,
         legal: shelf.legal.clone(),
@@ -211,7 +213,8 @@ fn deeds(shown: &Shown) -> Vec<Child> {
     }
     if shown.is_usable {
         let id = shown.id;
-        let deed = button("Use")
+        let words = if shown.is_mine { "Lay it here" } else { "Use" };
+        let deed = button(words)
             .style("Primary")
             .disabled(!shown.is_leader || shown.worn.is_some())
             .expand_x()

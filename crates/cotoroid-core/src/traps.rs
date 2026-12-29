@@ -552,6 +552,14 @@ impl World {
         self.traps.forced.extend(faces);
     }
 
+    /// **Test-only.** The party has found this trap.
+    #[doc(hidden)]
+    pub fn test_find_trap(&mut self, trap: EntityId) {
+        if let Some(t) = self.traps.traps.get_mut(&trap) {
+            t.flagged = true;
+        }
+    }
+
     /// The Awareness value of a party member.
     pub(crate) fn awareness_value(&self, who: EntityId) -> i32 {
         let row = self.script_constant("SKILL_AWARENESS", 3);

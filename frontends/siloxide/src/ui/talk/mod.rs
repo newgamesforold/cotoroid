@@ -18,6 +18,7 @@ use super::choices::Choices;
 use super::kit::u;
 use super::with_play;
 use crate::keys;
+use crate::menu::pad::uses_pad;
 use crate::play::Play;
 use crate::sound::Spoken;
 
@@ -243,13 +244,13 @@ pub fn panel() -> Element<Plain> {
                 // The behaviour hears of a new line in the next frame.
                 let is_new = own.is_some_and(|own| own.node != Some(line.node));
                 let is_typing = line.is_terminal && (is_new || own.is_some_and(Talk::is_typing));
-                (line, is_typing, Reading::of(tree))
+                (line, is_typing, Reading::of(tree), uses_pad(tree))
             };
-            let shown = follow(watch, move |tree, (line, is_typing, reading)| {
+            let shown = follow(watch, move |tree, (line, is_typing, reading, is_pad)| {
                 if line.is_terminal {
-                    Child::from(terminal::terminal(talk, line, *is_typing, tree))
+                    Child::from(terminal::terminal(talk, line, (*is_typing, *is_pad), tree))
                 } else {
-                    shown(talk, line, *reading).into()
+                    shown(talk, line, *reading, *is_pad).into()
                 }
             });
             tree.add(talk, shown.fill().mouse(MouseFilter::Ignore));
@@ -257,7 +258,7 @@ pub fn panel() -> Element<Plain> {
 }
 
 /// The panel at the lower edge, with what was said before over it if that is wanted.
-fn shown(talk: NodeId, line: &Line, reading: Reading) -> Element<Plain> {
+fn shown(talk: NodeId, line: &Line, reading: Reading, is_pad: bool) -> Element<Plain> {
     let watch = move |tree: &Tree| {
         let talk = tree.behavior::<Talk>(talk)?;
         talk.shows_history.then(|| talk.history.clone())
@@ -272,14 +273,23 @@ fn shown(talk: NodeId, line: &Line, reading: Reading) -> Element<Plain> {
         .child(before.mouse(MouseFilter::Ignore));
     // A line without words can still show the rest of the voice before it.
     if line.has_words || !line.text.is_empty() {
-        all = all.child(spoken::spoken(talk, line, reading));
+        all = all.child(spoken::spoken(talk, line, reading, is_pad));
     }
     // What stands in a container cannot choose its place.
     plain().mouse(MouseFilter::Ignore).child(all)
 }
 
 /// What can be pressed.
-fn hint(line: &Line) -> String {
+fn hint(line: &Line, is_pad: bool) -> String {
+    if is_pad {
+        return match line.replies.len() {
+            0 | 1 if line.awaits_reply => "A: answer",
+            _ if line.awaits_reply => "D-pad: choose \u{b7} A: answer",
+            _ if line.can_skip => "A: skip line",
+            _ => "",
+        }
+        .to_owned();
+    }
     let mut parts = Vec::new();
     if line.awaits_reply {
         parts.push(match line.replies.len() {

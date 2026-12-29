@@ -32,7 +32,12 @@ pub fn speed(letters: usize, is_answered: bool) -> f32 {
     letters as f32 / (letters as f32 / SPEED).min(longest).max(0.001)
 }
 
-pub fn terminal(talk: NodeId, line: &Line, is_typing: bool, tree: &Tree) -> Element<Plain> {
+pub fn terminal(
+    talk: NodeId,
+    line: &Line,
+    (is_typing, is_pad): (bool, bool),
+    tree: &Tree,
+) -> Element<Plain> {
     let scale = tree
         .resource::<Choices>()
         .map_or(1.0, |choices| choices.text_scale);
@@ -127,9 +132,14 @@ pub fn terminal(talk: NodeId, line: &Line, is_typing: bool, tree: &Tree) -> Elem
         );
     }
     let hint = if is_typing {
-        "any key or click: show all".to_owned()
+        let all = if is_pad {
+            "A: show all"
+        } else {
+            "any key or click: show all"
+        };
+        all.to_owned()
     } else {
-        hint(line)
+        hint(line, is_pad)
     };
     let words = column()
         .gap(u(0.5))

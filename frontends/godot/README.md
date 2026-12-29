@@ -385,7 +385,10 @@ rings and step icons) and `bar_picker.gd`.
 - **Quick items (bottom right):** one slot per group the core names in
   `quickbar()` (healing V, stims B, grenades G, shields H, others with no key),
   each showing its default item: the player's choice, else the first in stock.
-  A slot offers only what the leader's body can use (droid or living).
+  A slot offers only what the leader's body can use (droid or living). The mines
+  of the pack (`mines()`) have a slot too, with no key: pressing it lays one
+  where the leader stands (`lay_mine`), as "Lay it here" on the inventory page
+  does.
 - **Visible:** party frames and quick items whenever the world is in play; the
   bar, strip and target panel fade out when no party member is in combat.
   Everything hides in a conversation or cutscene, with a menu or panel open and
@@ -434,8 +437,11 @@ it, the **Key presets** (Modern, Classic). They combine freely.
 - **Gamepad** (`scripts/gamepad.gd`, in-world only): uses the soft target in
   either system. The left stick holds the movement actions and the right stick
   looks. Other buttons press the bound key of a key-map action
-  (`KEYMAP.key_event`), so a rebind moves the pad too. The full layout is in the
-  file header.
+  (`KEYMAP.key_event`), so a rebind moves the pad too. The wheel (left trigger
+  held, right stick) has a line of powers in each part and stealth as the last
+  one, for a leader who can sneak; it opens for that alone as well. In a race and
+  at a turret Start opens the pause menu, B does nothing, and either stick aims a
+  turret. The full layout is in the file header.
 
 Tests: `godot_headless_soft_target_and_control_style` and the play run of
 `godot_headless_controls_page_rebind_conflicts_presets_and_settings_file`.

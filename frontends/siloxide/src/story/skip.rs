@@ -5,6 +5,7 @@
 use siloxide::prelude::*;
 
 use super::{Part, Telling};
+use crate::menu::pad::uses_pad;
 use crate::play::Play;
 use crate::ui::theme::SIZE;
 use crate::ui::{Shown, shown};
@@ -102,6 +103,9 @@ pub fn spawn(tree: &mut Tree, root: NodeId) {
         let skipping = tree.behavior::<Skipping>(node);
         let asks = skipping.is_some_and(|skipping| matches!(skipping.0, Skip::Asked(_)));
         asks.then(|| {
+            if uses_pad(tree) {
+                return "B".to_owned();
+            }
             tree.resource::<Input>()
                 .map(|input| input.label("skip_cutscene"))
                 .unwrap_or_default()

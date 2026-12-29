@@ -203,6 +203,30 @@ func _ready() -> void:
 	_check(not wheel.is_open() and not turned.is_empty(), "with no powers known LT + stick turns the camera")
 	_axis(pad, JOY_AXIS_TRIGGER_LEFT, 0.0)
 
+	# Stealth, for a leader who knows no power: the wheel opens for it alone, and LT let go uses the skill.
+	axes[JOY_AXIS_RIGHT_X] = 0.0
+	world.stealth = {"stealthed": false, "generator": true, "refusal": ""}
+	world.calls.clear()
+	_open(pad, axes, 0.0, -1.0)
+	_check(wheel.is_open() and wheel.page_lines().size() == 1 and wheel.selected() == 0, "a stealth field generator alone opens the wheel")
+	_btn(pad, JOY_BUTTON_RIGHT_SHOULDER)
+	_axis(pad, JOY_AXIS_TRIGGER_LEFT, 0.0)
+	_check(world.calls == [["use_skill", 2, -1]], "it goes into stealth: %s" % [world.calls])
+	world.stealth = {"stealthed": true, "generator": true, "refusal": ""}
+	world.calls.clear()
+	_open(pad, axes, 0.0, -1.0)
+	_check(str(wheel.page_lines()[0]["members"][0]["label"]) == "Leave stealth", "and says that it leads out again")
+	_axis(pad, JOY_AXIS_TRIGGER_LEFT, 0.0)
+	_check(world.calls == [["use_skill", 2, -1]], "it leaves stealth: %s" % [world.calls])
+	# Refused: the reason is said and nothing is sent. Beside powers it is the last one.
+	world.stealth = {"stealthed": false, "generator": true, "refusal": "in_combat"}
+	world.powers = [_power(11, "Heal", false)]
+	world.calls.clear()
+	_open(pad, axes, 0.0, 1.0)
+	_check(wheel.page_lines().size() == 2 and wheel.selected_line() == wheel.STEALTH_LINE, "after the powers")
+	_axis(pad, JOY_AXIS_TRIGGER_LEFT, 0.0)
+	_check(world.calls.is_empty() and not wheel.is_open(), "refused in combat: %s" % [world.calls])
+
 	pad.queue_free()
 	hud.queue_free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEMP_BARS))

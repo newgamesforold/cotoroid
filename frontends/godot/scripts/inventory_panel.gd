@@ -1074,6 +1074,7 @@ func _rebuild_card() -> void:
 	_show_stats(shown, worn.is_empty())
 	if shown.get("usable", false):
 		_use_button.visible = true
+		_use_button.text = "Lay it here" if shown.get("mine", false) else "Use"
 		var leader_ok: bool = _member_row().get("leader", false)
 		_use_button.disabled = not leader_ok or not worn.is_empty()
 		_use_button.tooltip_text = "" if leader_ok else "Only the controlled character uses items."

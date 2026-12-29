@@ -184,6 +184,27 @@ fn start_opens_the_pages_and_the_shoulders_turn_them() -> Checked {
 }
 
 #[test]
+fn a_page_begins_with_something_marked_for_the_gamepad() -> Checked {
+    let install = Install::of(Content::hall()?)?;
+    let mut robot = robot(&install)?;
+    tap(&mut robot, PadButton::Start)?;
+    for _ in 0..3 {
+        robot.wait(0.2)?;
+        let page = ui::shown(robot.tree());
+        assert!(robot.tree().focused().is_some(), "nothing on {page:?}");
+        tap(&mut robot, PadButton::RightShoulder)?;
+    }
+    // Not in the world, where the same button acts, and not for the mouse.
+    tap(&mut robot, PadButton::Start)?;
+    robot.wait(0.2)?;
+    assert!(robot.tree().focused().is_none());
+    robot.press("KeyC")?.wait(0.3)?;
+    assert_eq!(ui::shown(robot.tree()), Shown::Page(Page::Character));
+    assert!(robot.tree().focused().is_none());
+    Ok(())
+}
+
+#[test]
 fn the_title_is_left_and_entered_with_buttons() -> Checked {
     let install = Install::new()?;
     let mut robot = install.robot()?;

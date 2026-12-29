@@ -199,6 +199,17 @@ The other parts found more, all mended, each with a test:
 - A gamepad could not aim the guns of a turret (the Godot frontend cannot either, and that is still so), and could neither use nor close the page for swoop parts.
 - Whoever was clicked stayed the target after the player looked at something else. A field beside the leader took clicks. A mine or a grenade went to a floor that nobody sees. A box that can only be forced was not selected with mouse look and a gamepad. At 150 % the buttons of four pages were below the window.
 
+What it left open was mended afterwards, in both frontends where both had it, each with a test:
+
+- Whoever is sent somewhere walks round the other mines that were found (core, ADR-0056 amendment 4).
+- Mines in the pack are laid from the bar and from the inventory (`Stepper::mines`, `lay_mine`). A gamepad does it on the page.
+- Stealth is the last entry on the gamepad's wheel, which opens for it alone too.
+- In a race and at a turret only Start pauses. The Godot frontend had no button for it, and none to aim the guns, which either stick does now.
+- The Godot frontend draws closed doors with every room that they are at the edge of. In `end_m01aa` one was missing from the room beside it.
+- Hints name buttons while a gamepad is used, Y customises on the page with the classes, and with a gamepad the first entry of a page and the first answer that is awaited have the focus at once. The Godot frontend did the last already.
+- Parts of a swoop bike without words for players are called "Stock part" or by their number.
+- A shut door with lamps or a pane before what is solid of it was taken for a force field, so that the click went through it where the leader stood close by. It is a field only where the look meets nothing solid of the door itself.
+
 Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, other graphics cards, Linux with a real installation, original saves of KotOR II, and patching an installation.
 
 ### What is left to do for the speed

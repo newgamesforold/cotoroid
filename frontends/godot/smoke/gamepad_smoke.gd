@@ -291,7 +291,11 @@ func _ready() -> void:
 	pad_input.push_context(pad_input.MINIGAME, self)
 	_btn(pad, JOY_BUTTON_A)
 	_btn(pad, JOY_BUTTON_X)
-	_check(_keys.is_empty() and seen["act"] == acts, "in a minigame the pad presses no attack")
+	_btn(pad, JOY_BUTTON_B)
+	_check(_keys.is_empty() and seen["act"] == acts, "in a minigame the pad presses no attack, and B does not pause")
+	_btn(pad, JOY_BUTTON_START)
+	_check(_keys == [KEYMAP.CLOSE_PANEL] and seen["hub"] == 1, "in a minigame Start pauses: %s" % [_keys])
+	_keys.clear()
 	pad_input.pop_context(self)
 	axes[JOY_AXIS_LEFT_Y] = 0.0
 	pad._process(0.016)
