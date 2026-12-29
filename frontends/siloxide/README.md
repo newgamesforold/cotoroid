@@ -32,7 +32,8 @@ draws on the processor is enough. All files in `tests` are modules of one test p
 thirty: a new file is added to `tests/integration.rs`, and `cargo test --test integration <file>::` runs one of them.
 
 Four tests run at once (`.cargo/config.toml`), since each takes about 0.7 GB. They share a file of prepared shaders in
-`target/tmp`, also with the next run, which saves some 4 seconds a test; `COTOROID_TEST_SHADERS=none` goes without it.
+`target/tmp`, also with the next run, which saves a quarter of the time or more, and most when the graphics driver
+has not kept them itself; `COTOROID_TEST_SHADERS=none` goes without it.
 
 To look at what they show:
 

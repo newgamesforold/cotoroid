@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 [env]
-# Each test plays the game on a graphics device of its own and takes about 0.7 GB while it runs. More at once were not faster:
-# 4 took 59 s and 3 GB, 8 took 110 s and 6 GB, 16 took 74 s and 10 GB (16 threads, other builds beside them).
+# Each test plays the game on a graphics device of its own and takes about 0.7 GB while it runs. More at once save little:
+# on a quiet computer with 16 threads, 4 took 25 s and 3.6 GB, 8 took 22 s and 6.2 GB, 16 took 22 s and 11.1 GB. Beside other
+# builds, 8 and 16 were slower than 4.
 # A variable that is set already wins, and so does `cargo test -- --test-threads=8`.
 RUST_TEST_THREADS = "4"
