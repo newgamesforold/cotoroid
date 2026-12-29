@@ -502,6 +502,17 @@ fn stays_wrong(player: &mut Player, pixel: Vec2, thing: Thing) -> Result<Option<
         }
         why = eye.instead(pixel, thing.id, found);
     }
+    // It may have changed since the place was found to be one from which it can be used.
+    if !is_usable(player, thing)? {
+        let why = "just then nothing can be done with it";
+        return Ok(Some(Try::new("not run", why)));
+    }
+    let stepper = &player.play()?.stepper;
+    let index = stepper.index_of(thing.id);
+    if index.is_some_and(|index| stepper.entity_is_staged(index)) {
+        let why = "it is a figure of a scene that goes on";
+        return Ok(Some(Try::new("not run", why)));
+    }
     Ok(Some(Try::new("failed", why)))
 }
 

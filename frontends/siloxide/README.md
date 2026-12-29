@@ -104,6 +104,16 @@ largest interface, and with a player who changes from the mouse to the gamepad, 
 minutes for a game. `--change keys,inverted` plays only some of them. The settings are written to a temporary file. The results are in
 `settings.json`.
 
+```sh
+cargo run --example playtest -- --part pages --profile k1-patched
+```
+
+**Pages and actions** plays fifteen more things in the three ways: using and wearing things, a level, a shop, the workbench, choosing who
+comes along, leading and orders to companions, laying and recovering mines, stealth, the map of the galaxy, Pazaak, a race, a turret, and the
+parts of a swoop bike. It takes about five minutes for a game. `--step shop,bench` plays only some. The results are in `pages.json`.
+Some of it cannot be played yet and is reported as not run, so it ends with 2 even if nothing fails.
+`--supplies <module>` says which things and companions an area can give, for choosing where a step is played.
+
 ## Speed next to the Godot frontend
 
 ```sh

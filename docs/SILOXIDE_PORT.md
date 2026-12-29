@@ -126,15 +126,45 @@ Only the way to where a step begins is not played: `examples/playtest/setup.rs` 
 | The interface at 75 % and at 150 % | all three | something that cannot be reached, or a click that lands beside what is meant |
 | In the middle of each step the player goes on with the gamepad in place of the mouse, or the other way round | mouse look, gamepad | a menu, an aimed grenade or a page that belongs to the other one |
 
+**Pages and actions** (`--part pages`) plays what the six steps leave out, in the three ways:
+
+| Step | What has to come of it |
+|---|---|
+| Things | a weapon is taken into the hand and put back, and nothing else is taken off; a medpac heals and is used up |
+| A level | each page is gone through, one point is given by hand, and the level and the point are there afterwards |
+| A shop | something is bought and sold, and the page shows the credits that the core has |
+| The workbench | a part goes into a weapon and out again |
+| Who comes along | companions are chosen and left out, the page counts them, and exactly those are there afterwards |
+| Leading | each of three leads in turn and walks, a click on a picture does the same, and a way to fight is chosen |
+| Orders | with the clock stopped, a companion is told to attack, keeps the order when another leads, and hurts the enemy |
+| Mines | one is recovered and is in the pack |
+| Stealth | a belt is put on, the leader goes into stealth, walks and comes out |
+| The map of the galaxy | it opens on the ship, and the planet that is chosen is the one that the core travels to |
+| Pazaak | a match with a stake and a card from the hand is played to its end, and the credits are right |
+| A race, a turret | the bike shifts, goes to both sides and arrives; the guns turn and fire |
+| The parts of a swoop bike | KotOR II: the page opens and closes |
+
+Each page is also looked at: whatever can be pressed has to be in the window. The way to a page is set up where the story would lead there: a script of the area opens the shop, the table for Pazaak and the choice of companions, and lets one travel. In KotOR II people of the area take the places of the companions, as no area there can make them without their story.
+
+It cannot play these, and says so. A mine cannot be laid: the core can do it, but neither frontend offers it. A gamepad has no button for stealth, in either frontend. KotOR I has no page for swoop parts. The map of the galaxy in KotOR II opens only later in the story.
+
 Only the usual layout of keys is changed, not the one of the original game, and no key together with Ctrl or Alt. One of the ways found that at 150 % the buttons of four pages were below the window: a gamepad could still press them, unseen. A gamepad may now press only what is in sight.
 
-The six steps do not cover walking far, character creation, shops, the workbench, the other pages, party changes, races and Pazaak, companions, stealth, recovering or laying mines, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
+None of it covers walking far, character creation, the journal, the map and the log, making things out of parts, throwing or using anything but a grenade and a medpac, armour, laying mines, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
 
 It found six errors in this frontend, all mended, each with a test except the last: letting go of the button chose an entry from the menu that the click had just opened; a click on a mine went to a door beside it; what is exactly in the middle lost to what is beside it; enemies behind walls were aimed at; the key that takes everything left the container open; and with a gamepad the panel could name another target than the one a press attacks.
 
 It also showed something in the core, so in both frontends, which is mended: disarming a mine often set it off. The leader stopped 1.5 m from its middle, and the mines measured reach just that far at their corners and less between them, so a few centimetres decided. Whoever works on a mine now stops before its edge (ADR-0030 amendment 32). In five areas `--survey` counted 16 mines gone off and 6 disarmed before, and 20 disarmed and none gone off after; the others were not tried to the end, as the leader was in a fight, dead or could not get there. The step for a mine now fails if it goes off.
 
 It also showed that a click could meet a force field behind the leader. The camera goes through what glows, so with the leader right before a field, or beside one, it stands on the other side, and the field took each click meant for what lies ahead. A click now means a field only where it is between the leader's head and what is behind it. There it can be clicked as ever, as some are opened or broken that way. And whoever was chosen as a target stayed chosen in the next area or game, where the same number is someone else, who then took the clicks. Now nobody is chosen there at first.
+
+The sweep, the changed settings and the pages found more, all mended, each with a test:
+
+- Loading an area could last for ever. A model that someone in the last area had just asked for was waited for, and nobody asked for it any more. It happened when an area was left soon after someone appeared there.
+- The picture ended with an error in the docks of Nar Shaddaa. When someone with hair that swings changes clothes, the frontend counted the parts of the new body wrong and let the teeth or the shadow swing, which have nothing that could.
+- The lead could not be handed on past a companion who had fallen (both frontends).
+- A gamepad could not aim the guns of a turret (the Godot frontend cannot either, and that is still so), and could neither use nor close the page for swoop parts.
+- Whoever was clicked stayed the target after the player looked at something else. A field beside the leader took clicks. A mine or a grenade went to a floor that nobody sees. A box that can only be forced was not selected with mouse look and a gamepad. At 150 % the buttons of four pages were below the window.
 
 Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, other graphics cards, Linux with a real installation, original saves of KotOR II, and patching an installation.
 

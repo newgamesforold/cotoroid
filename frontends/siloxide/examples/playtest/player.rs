@@ -15,7 +15,7 @@ use cotoroid_siloxide::menu::loading;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::settings;
 use cotoroid_siloxide::story::film;
-use cotoroid_siloxide::ui::{Shown, shown};
+use cotoroid_siloxide::ui::{Page, Shown, hud, shown};
 use siloxide::app::MouseMode;
 use siloxide::input::{Modifiers, MouseButton, PadAxis, PadButton, PadId};
 use siloxide::prelude::*;
@@ -280,6 +280,26 @@ impl Player {
         Err("the player never got control".into())
     }
 
+    /// End a conversation, always with the last answer: that is the one with which one goes.
+    pub fn take_leave(&mut self) -> Result {
+        for _ in 0..60 {
+            if self.shown() != Shown::Talk {
+                return Ok(());
+            }
+            // An answer given at once is not taken.
+            self.robot.pass(0.5)?;
+            let stepper = &self.play()?.stepper;
+            let count = stepper.dialogue().map_or(0, |talk| talk.replies.len());
+            if stepper.dialogue_awaiting_reply() && count > 0 {
+                self.key(&format!("dialogue_reply_{count}"))?;
+            } else {
+                self.key("dialogue_continue")?;
+            }
+            self.robot.pass(0.25)?;
+        }
+        Err("the conversation has no end".into())
+    }
+
     /// Take what one plays with into the hand.
     fn take_controls(&mut self) -> Result {
         match self.style {
@@ -408,8 +428,9 @@ impl Player {
     /// Turn the camera for one frame, by about so many pixels of the picture.
     fn turn(&mut self, by: Vec2) -> Result {
         let by = self.turned(by);
+        let has_pointer = self.has_pointer();
         match self.style {
-            Style::MouseLook => {
+            Style::MouseLook if !has_pointer => {
                 let position = self.robot.game().input().pointer().unwrap_or_default();
                 self.robot.game().event(InputEvent::MouseMotion {
                     position,
@@ -426,7 +447,7 @@ impl Player {
                 self.push(PadAxis::RightX, value(by.x))?;
                 self.push(PadAxis::RightY, value(by.y))?;
             }
-            Style::Cursor => {
+            Style::Cursor | Style::MouseLook => {
                 // Enough if it is somewhere in the picture.
                 let far = by.x.abs() > self.window().x * 0.3;
                 self.hold("camera_rotate_right", far && by.x > 0.0)?;
@@ -547,15 +568,24 @@ impl Player {
         Ok(at.map_or(Vec2::X * size.x, |at| at - size / 2.0))
     }
 
+    /// Whether one points with the pointer. While the clock stands, the mouse does so in mouse look as well.
+    fn has_pointer(&mut self) -> bool {
+        self.style == Style::Cursor
+            || (self.style == Style::MouseLook
+                && self.robot.game().window().mouse_mode() == MouseMode::Free)
+    }
+
     /// Look at a place, as near to the middle of the picture as the camera goes.
     pub fn look_at(&mut self, place: Vec3) -> Result {
+        let has_pointer = self.has_pointer();
         let near = self.window().y * 0.015;
         let (mut still, mut before) = (0, Vec2::INFINITY);
         for _ in 0..900 {
             let off = self.off(place)?;
-            let is_there = match self.style {
-                Style::Cursor => off.x.abs() < self.window().x * 0.3,
-                _ => off.length() < near,
+            let is_there = if has_pointer {
+                off.x.abs() < self.window().x * 0.3
+            } else {
+                off.length() < near
             };
             // The camera does not go up or down for ever.
             let stands = off.x.abs() < near && off.distance(before) < 0.5;
@@ -599,7 +629,7 @@ impl Player {
     fn point_once(&mut self, index: usize) -> Result {
         let place = self.place(index)?;
         self.look_at(place)?;
-        if self.style == Style::Cursor {
+        if self.has_pointer() {
             for high in [1.0, 1.4, 0.7, 0.4, 0.2, 0.1] {
                 let feet = self.play()?.position(index);
                 let at = self.off(feet + Vec3::Y * high)? + self.window() / 2.0;
@@ -651,7 +681,7 @@ impl Player {
 
     /// The entries of the menu over the world, the first of which is its title.
     pub fn menu(&mut self) -> Result<Vec<Entry>> {
-        if !cotoroid_siloxide::ui::hud::menu::is_open(self.robot.tree()) {
+        if !hud::menu::is_open(self.robot.tree()) {
             return Err("no menu has opened".into());
         }
         let tree = self.robot.tree();
@@ -694,7 +724,7 @@ impl Player {
             self.tap(PadButton::South)?;
         }
         self.robot.wait_until("the menu has closed", |robot| {
-            !cotoroid_siloxide::ui::hud::menu::is_open(robot.tree())
+            !hud::menu::is_open(robot.tree())
         })?;
         Ok(())
     }
@@ -705,8 +735,51 @@ impl Player {
             self.robot.click(wanted)?;
             return Ok(());
         }
-        let node = self.robot.node(wanted)?;
-        for _ in 0..30 {
+        self.go_and_press(wanted, |player| Ok(player.robot.node(wanted)?))
+    }
+
+    /// The first of all things below a part of a page that are called so and can be pressed.
+    fn first_below(&mut self, part: &str, called: Option<&str>) -> Result<Option<NodeId>> {
+        let part = self.robot.node(part)?;
+        let tree = self.robot.tree();
+        let is_it = |node: &NodeId| {
+            let control = tree.get::<Control>(*node);
+            let takes = control.is_some_and(|one| one.focus == FocusMode::All && !one.disabled);
+            let is_so = || called.is_none() || tree.label_of(*node).as_deref() == called;
+            takes && tree.can_reach(*node) && is_so()
+        };
+        Ok(tree.descendants(part).into_iter().find(is_it))
+    }
+
+    /// Press the first of all things below a part of a page that are called so and can be pressed. Returns whether there is one.
+    pub fn press_below(&mut self, part: &str, called: Option<&str>) -> Result<bool> {
+        let Some(node) = self.first_below(part, called)? else {
+            return Ok(false);
+        };
+        if self.style == Style::Gamepad {
+            let name = called.unwrap_or("it");
+            self.go_and_press(name, |player| {
+                let found = player.first_below(part, called)?;
+                found.ok_or_else(|| format!("{name} is gone").into())
+            })?;
+            return Ok(true);
+        }
+        let tree = self.robot.tree();
+        let seen = tree.visible_rect(node).ok_or("it is out of sight")?;
+        self.robot.click_at(MouseButton::Left, seen.center())?;
+        Ok(true)
+    }
+
+    /// Go somewhere with the cross, and press it. A page may be built anew on the way, so what is wanted is looked for each time.
+    fn go_and_press(
+        &mut self,
+        wanted: &str,
+        mut find: impl FnMut(&mut Self) -> Result<NodeId>,
+    ) -> Result {
+        // What was tried from where, so as not to go round in circles.
+        let mut tried: Vec<(Option<NodeId>, PadButton)> = Vec::new();
+        for _ in 0..80 {
+            let node = find(self)?;
             let tree = self.robot.tree();
             let focused = tree.focused();
             if focused == Some(node) {
@@ -719,27 +792,207 @@ impl Player {
             let to = tree.window_rect(node).ok_or("it is not shown")?.center();
             let from = focused.and_then(|focused| tree.window_rect(focused));
             let by = from.map_or(Vec2::Y, |from| to - from.center());
-            let ways = [
-                if by.y > 0.0 {
-                    PadButton::DpadDown
-                } else {
-                    PadButton::DpadUp
-                },
-                if by.x > 0.0 {
-                    PadButton::DpadRight
-                } else {
-                    PadButton::DpadLeft
-                },
-            ];
-            let first = usize::from(by.y.abs() < 8.0);
-            for way in [first, 1 - first] {
-                self.tap(ways[way])?;
-                if self.robot.tree().focused() != focused {
-                    break;
-                }
-            }
+            let (up, down) = (PadButton::DpadUp, PadButton::DpadDown);
+            let (left, right) = (PadButton::DpadLeft, PadButton::DpadRight);
+            let tall = if by.y > 0.0 { [down, up] } else { [up, down] };
+            let wide = if by.x > 0.0 {
+                [right, left]
+            } else {
+                [left, right]
+            };
+            // Nobody goes through a list to leave it: that chooses another line.
+            let list = |node| {
+                let mut above = tree.ancestors(node);
+                above.find(|above| tree.get::<Scroll>(*above).is_some())
+            };
+            let own = focused.and_then(list);
+            let leaves = own.is_some() && own != list(node);
+            let ways = if leaves || by.y.abs() < 8.0 {
+                [wide[0], tall[0], tall[1], wide[1]]
+            } else {
+                [tall[0], wide[0], wide[1], tall[1]]
+            };
+            let next = ways
+                .into_iter()
+                .find(|way| !tried.contains(&(focused, *way)));
+            let Some(way) = next else { break };
+            tried.push((focused, way));
+            self.tap(way)?;
         }
         Err(format!("the gamepad does not get to {wanted}").into())
+    }
+
+    /// The name of the first thing in a part of a page that can be pressed.
+    pub fn first_in(&mut self, wanted: &str) -> Result<String> {
+        let list = self.robot.node(wanted)?;
+        let tree = self.robot.tree();
+        let is_one = |node: &NodeId| {
+            let control = tree.get::<Control>(*node);
+            let takes = control.is_some_and(|one| one.focus == FocusMode::All && !one.disabled);
+            takes && tree.can_reach(*node) && !tree.name(*node).is_empty()
+        };
+        let first = tree.descendants(list).into_iter().find(is_one);
+        let first = first.ok_or_else(|| format!("nothing in {wanted} can be pressed"))?;
+        Ok(tree.name(first).to_owned())
+    }
+
+    /// Look at a page, and check that everything on it that can be pressed is in the window or in a part that scrolls.
+    pub fn whole(&mut self, what: &str) -> Result {
+        let file = self.look(what)?;
+        let tree = self.robot.tree();
+        let mut cut = Vec::new();
+        for (node, control) in tree.iter::<Control>() {
+            let takes = control.focus == FocusMode::All && !control.disabled;
+            let mut above = tree.ancestors(node);
+            if !takes
+                || !tree.can_reach(node)
+                || above.any(|above| tree.get::<Scroll>(above).is_some())
+            {
+                continue;
+            }
+            let Some(whole) = tree.window_rect(node).map(|rect| rect.size()) else {
+                continue;
+            };
+            let seen = tree.visible_rect(node);
+            let seen = seen.map_or(Vec2::ZERO, |rect| rect.size());
+            if (whole - seen).max_element() > 2.0 {
+                cut.push(tree.label_of(node).unwrap_or_default());
+            }
+        }
+        if cut.is_empty() {
+            return Ok(());
+        }
+        Err(format!("cut off on {file}: {}", cut.join(", ")).into())
+    }
+
+    /// Open a page: with its key, or by going through all of them with the shoulder buttons.
+    pub fn open(&mut self, page: Page) -> Result {
+        if self.style == Style::Gamepad {
+            self.tap(PadButton::Start)?;
+            for _ in 0..8 {
+                if self.shown() == Shown::Page(page) {
+                    break;
+                }
+                self.tap(PadButton::RightShoulder)?;
+            }
+        } else {
+            self.key(match page {
+                Page::Inventory => "open_inventory",
+                Page::Character => "open_character",
+                Page::Party => "open_party",
+                Page::Map => "open_map",
+                Page::Journal => "open_journal",
+                _ => return Err(format!("the run knows no key for {page:?}").into()),
+            })?;
+        }
+        self.robot.wait(0.3)?;
+        if self.shown() != Shown::Page(page) {
+            return Err(format!("{page:?} does not open").into());
+        }
+        Ok(())
+    }
+
+    /// One step back: Escape, or the button to the right.
+    pub fn back(&mut self) -> Result {
+        if self.style == Style::Gamepad {
+            self.tap(PadButton::East)?;
+        } else {
+            self.robot.press("Escape")?;
+        }
+        self.robot.wait(0.2)?;
+        Ok(())
+    }
+
+    /// Go back until the world is there again.
+    pub fn close(&mut self) -> Result {
+        for _ in 0..3 {
+            if self.shown() == Shown::World {
+                return Ok(());
+            }
+            self.back()?;
+        }
+        match self.shown() {
+            Shown::World => Ok(()),
+            other => Err(format!("{other:?} does not close").into()),
+        }
+    }
+
+    /// Stop the clock.
+    pub fn pause_clock(&mut self) -> Result {
+        if self.style == Style::Gamepad {
+            self.tap(PadButton::Back)?;
+        } else {
+            self.key("tactical_pause")?;
+        }
+        self.robot.wait(0.1)?;
+        if !self.play()?.stepper.tactical_pause() {
+            return Err("the clock does not stop".into());
+        }
+        Ok(())
+    }
+
+    /// Let the next of the party lead.
+    pub fn next_leader(&mut self) -> Result {
+        if self.style == Style::Gamepad {
+            self.tap(PadButton::North)?;
+        } else {
+            self.key("next_party_member")?;
+        }
+        self.robot.wait(0.8)?;
+        Ok(())
+    }
+
+    pub fn is_film(&mut self) -> bool {
+        film::is_showing(self.robot.tree())
+    }
+
+    /// Take up what one plays with, for a race or a turret.
+    pub fn take_up(&mut self) -> Result {
+        self.touch(self.style)
+    }
+
+    /// Steer to the right or to the left, or straight on.
+    pub fn steer(&mut self, right: Option<bool>) -> Result {
+        if self.style == Style::Gamepad {
+            let value = right.map_or(0.0, |right| if right { 1.0 } else { -1.0 });
+            return self.push(PadAxis::LeftX, value);
+        }
+        self.robot.hold(Key::KeyD, right == Some(true))?;
+        self.robot.hold(Key::KeyA, right == Some(false))?;
+        Ok(())
+    }
+
+    /// Hold the trigger, or let it go: Space, the mouse, or the lower button.
+    pub fn fire(&mut self, pressed: bool) -> Result {
+        match self.style {
+            Style::Cursor => _ = self.robot.hold(Key::Space, pressed)?,
+            Style::MouseLook => {
+                self.robot.game().mouse_button(MouseButton::Left, pressed);
+                self.robot.frame()?;
+            }
+            Style::Gamepad => {
+                let (pad, button) = (PAD, PadButton::South);
+                self.robot.game().event(InputEvent::PadButton {
+                    pad,
+                    button,
+                    pressed,
+                });
+                self.robot.frame()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Move the mouse, whatever it does just now.
+    pub fn move_by(&mut self, by: Vec2) -> Result {
+        let position = self.robot.game().input().pointer().unwrap_or_default();
+        self.robot.game().event(InputEvent::MouseMotion {
+            position,
+            delta: by,
+            modifiers: Modifiers::default(),
+        });
+        self.robot.frame()?;
+        Ok(())
     }
 
     /// Let go of whatever is held, after something went wrong.

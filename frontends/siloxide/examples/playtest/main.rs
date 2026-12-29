@@ -14,6 +14,7 @@
 //! but one could not be tried.
 
 mod hands;
+mod pages;
 mod plan;
 mod player;
 mod setup;
@@ -29,7 +30,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use cotoroid_frontend::session::resolve_config;
 use cotoroid_resources::{ResolvedConfig, find_config_file, installed_config_file, process_env};
 use cotoroid_siloxide::options::Options;
@@ -65,7 +66,7 @@ struct Arguments {
     #[arg(long, value_enum, value_delimiter = ',')]
     style: Vec<Style>,
     /// Only these steps.
-    #[arg(long, value_delimiter = ',', value_parser = STEPS)]
+    #[arg(long, value_delimiter = ',')]
     step: Vec<String>,
     /// What to play.
     #[arg(long, value_enum, default_value_t = Part::Steps)]
@@ -90,6 +91,12 @@ struct Arguments {
     /// Say what these areas have for the steps, and play nothing.
     #[arg(long, value_delimiter = ',')]
     survey: Vec<String>,
+    /// Say which things of the steps with pages these areas can give, and play nothing.
+    #[arg(long, value_delimiter = ',')]
+    supplies: Vec<String>,
+    /// Supplies: ask for these templates instead.
+    #[arg(long, value_delimiter = ',')]
+    thing: Vec<String>,
     /// Play here, for another process of this program.
     #[arg(long, hide = true)]
     child: bool,
@@ -109,15 +116,22 @@ enum Part {
     /// The same with other settings: other keys, another way to look, the smallest and the largest interface, and a player who goes
     /// from the mouse to the gamepad and back in the middle of each step.
     Settings,
+    /// The pages and what one does with them: things, levels, shops, the workbench, the party, mines, stealth, the map of the
+    /// galaxy, Pazaak, races and turrets.
+    Pages,
     /// Everything in every area is pointed at, and nothing is clicked.
     Sweep,
 }
 
 impl Arguments {
     fn steps(&self) -> Vec<&'static str> {
+        let all: &[&str] = match self.part {
+            Part::Pages => &pages::STEPS,
+            _ => &STEPS,
+        };
         let is_wanted =
-            |step: &&str| self.step.is_empty() || self.step.iter().any(|own| own == step);
-        STEPS.into_iter().filter(is_wanted).collect()
+            |step: &&&str| self.step.is_empty() || self.step.iter().any(|own| own == **step);
+        all.iter().filter(is_wanted).copied().collect()
     }
 
     /// The ways to play, each with what the player has changed for it.
@@ -206,6 +220,17 @@ fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
         survey::survey(&options, &arguments.survey)?;
         return Ok(ExitCode::SUCCESS);
     }
+    if !arguments.supplies.is_empty() {
+        let places = plan::places(&arguments.profile).ok_or("there is no plan")?;
+        let things: Vec<&str> = if arguments.thing.is_empty() {
+            places.things().to_vec()
+        } else {
+            arguments.thing.iter().map(String::as_str).collect()
+        };
+        let options = options(arguments, file);
+        survey::supplies(&options, &arguments.supplies, &things, &places)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let logs = || config.playtest_logs.join("siloxide-ui");
     let out = arguments.out.clone().unwrap_or_else(logs);
     let out = std::path::absolute(out)?.join(&arguments.profile);
@@ -219,6 +244,9 @@ fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
     std::fs::create_dir_all(&out)?;
     if arguments.part == Part::Sweep {
         return sweep::lead(arguments, &file, &config, &out);
+    }
+    if arguments.steps().is_empty() {
+        return Err("there is no such step in this part".into());
     }
     let clock = Instant::now();
     let hands = arguments.hands();
@@ -286,6 +314,7 @@ fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
     });
     let file = out.join(match arguments.part {
         Part::Settings => "settings.json",
+        Part::Pages => "pages.json",
         _ => "report.json",
     });
     std::fs::write(&file, serde_json::to_vec_pretty(&report)?)?;
@@ -341,6 +370,9 @@ fn watch(
 ) -> Result<Vec<(&'static str, Outcome)>, BoxError> {
     let steps = arguments.steps();
     let name = change.of(style);
+    let part = arguments.part.to_possible_value();
+    let part = part.ok_or("the part has no name")?;
+    let part = part.get_name();
     let mut outcomes: Vec<(&'static str, Outcome)> = Vec::new();
     let limit = Duration::from_secs(arguments.limit);
     while outcomes.len() < steps.len() {
@@ -349,7 +381,7 @@ fn watch(
         let mut child = Command::new(std::env::current_exe()?)
             .args(["--child", "--profile", &arguments.profile])
             .args(["--style", style.name(), "--step", &left.join(",")])
-            .args(["--change", change.name()])
+            .args(["--change", change.name(), "--part", part])
             .args(["--seed", &arguments.seed.to_string()])
             .arg("--config")
             .arg(file)
@@ -373,10 +405,12 @@ fn watch(
         let why = loop {
             match said.recv_timeout(end.saturating_duration_since(Instant::now())) {
                 Ok(line) => {
-                    outcomes.push((
+                    let (step, outcome) = (
                         steps[outcomes.len()],
                         Outcome::read(&serde_json::from_str(&line)?),
-                    ));
+                    );
+                    eprintln!("{name} {step}: {}", outcome.result);
+                    outcomes.push((step, outcome));
                     began = Instant::now();
                     end = began + limit;
                     if outcomes.len() == steps.len() {
@@ -414,8 +448,8 @@ fn options(arguments: &Arguments, file: PathBuf) -> Options {
         pc_class: words(&["jediconsular:8"]),
         pc_power: words(powers),
         pc_force_points: "200".to_owned(),
-        // Demolitions, awareness and security.
-        pc_skill: words(&["1:40", "3:40", "6:40"]),
+        // Demolitions, stealth, awareness and security.
+        pc_skill: words(&["1:40", "2:10", "3:40", "6:40"]),
         ..Options::default()
     }
 }
@@ -458,11 +492,16 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
         &paths,
         with_saves(&std::fs::read_to_string(file)?, &own.path().join("saves")),
     )?;
-    let first = arguments.steps()[0];
+    let first = *arguments.steps().first().ok_or("there is no such step")?;
+    let places = plan::places(&arguments.profile).ok_or("there is no plan")?;
+    let begins = match arguments.part {
+        Part::Pages => pages::area(&plan, &places, first),
+        _ => plan.area(first),
+    };
     let is_sweep = arguments.part == Part::Sweep;
     let module = arguments.module.first().filter(|_| is_sweep);
     let options = Options {
-        module: module.map_or_else(|| plan.area(first).to_owned(), Clone::clone),
+        module: module.map_or_else(|| begins.to_owned(), Clone::clone),
         pc_abilities: plan::abilities(first).to_owned(),
         setup_root: Some(own.path().join("setup")),
         ..options(arguments, paths)
@@ -503,7 +542,10 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
     for step in arguments.steps() {
         let clock = Instant::now();
         player.begin(step);
-        let result = steps::run(&mut player, &plan, step);
+        let result = match arguments.part {
+            Part::Pages => pages::run(&mut player, &plan, &places, step),
+            _ => steps::run(&mut player, &plan, step),
+        };
         let seconds = clock.elapsed().as_secs_f64();
         let mut outcome = match &result {
             Ok(()) => Outcome::new("passed", player.note.clone(), seconds),

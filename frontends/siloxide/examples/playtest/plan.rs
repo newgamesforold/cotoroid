@@ -58,6 +58,127 @@ const K2: Plan = Plan {
     powers: STUN_DROID_AND_SHOCK,
 };
 
+/// Where the pages are opened, and with what.
+#[derive(Debug, Clone, Copy)]
+pub struct Places {
+    /// An area without enemies near the beginning.
+    pub quiet: &'static str,
+    /// One with enemies.
+    pub fight: &'static str,
+    /// One in which everything of [`Places::things`] can be had but the card. An area knows only the things that its scripts and people
+    /// name.
+    pub market: &'static str,
+    /// The same for the thing with places for parts, and a part.
+    pub smith: &'static str,
+    /// One with a shop, and a script there that opens it.
+    pub shop: (&'static str, &'static str),
+    /// One where there are people to join.
+    pub camp: &'static str,
+    /// Who can come along: their places in the party and their templates.
+    pub friends: &'static [(i32, &'static str)],
+    /// The ship, and the workbench there by its tag.
+    pub ship: &'static str,
+    pub bench: &'static str,
+    /// The answer that opens it, if it asks something first.
+    pub answer: usize,
+    /// Where one is asked who comes along, and the script that asks. In the camp it is one that brings back the first of the friends, who was away.
+    pub crew: (&'static str, &'static str),
+    /// An area with a script that lets one travel, then the ship with the map of the galaxy, by its tag. Without a ship the script opens
+    /// the map itself.
+    pub planets: (&'static str, &'static str),
+    pub map: (&'static str, &'static str),
+    /// Something for the right hand, something with places for parts, a part for it, a mine, and a belt for stealth.
+    pub weapon: &'static str,
+    pub host: &'static str,
+    pub part: &'static str,
+    pub trap: &'static str,
+    pub belt: &'static str,
+    pub race: &'static str,
+    pub turret: &'static str,
+    /// An area, and a script there that begins a match of Pazaak.
+    pub pazaak: (&'static str, &'static str),
+    /// There is a page for the parts of a swoop bike.
+    pub has_bike: bool,
+}
+
+const K1_PLACES: Places = Places {
+    quiet: "danm13",
+    fight: "danm14aa",
+    market: "tar_m04aa",
+    smith: "danm14ae",
+    shop: ("danm13", "k_pdan_generals"),
+    camp: "danm13",
+    friends: &[(0, "p_bastilla"), (2, "p_carth")],
+    ship: "ebo_m12aa",
+    bench: "RepairTable1",
+    answer: 1,
+    crew: ("danm13", "k_pdan_addbast"),
+    planets: ("danm13", "k_pdan_vandar03"),
+    map: ("ebo_m12aa", "GalaxyMap"),
+    weapon: "g_w_vbroswrd01",
+    host: "g_w_lghtsbr01",
+    part: "g_w_sbrcrstl01",
+    trap: "g_i_trapkit001",
+    belt: "g_i_belt010",
+    race: "tar_m03mg",
+    turret: "m12ab",
+    pazaak: ("danm13", "k_pdan_sol07"),
+    has_bike: false,
+};
+
+const K2_PLACES: Places = Places {
+    quiet: "203tel",
+    fight: "232tel",
+    market: "003ebo",
+    smith: "003ebo",
+    shop: ("602dan", "a_adum_store"),
+    camp: "203tel",
+    friends: &[(0, "p_atton"), (6, "p_kreia")],
+    ship: "003ebo",
+    bench: "Workbench",
+    answer: 2,
+    crew: ("301nar", "a_start_party"),
+    planets: ("003ebo", "a_galaxymap"),
+    map: ("", ""),
+    weapon: "w_melee_02",
+    host: "w_blaste_08",
+    part: "u_r_targ_01",
+    trap: "g_i_trapkit001",
+    belt: "a_belt_03",
+    race: "211tel",
+    turret: "107per",
+    pazaak: ("601dan", "a_pato_pazaak"),
+    has_bike: true,
+};
+
+/// What is played on the pages for a profile, if it is known.
+pub fn places(profile: &str) -> Option<Places> {
+    match profile.split_once('-')?.0 {
+        "k1" => Some(K1_PLACES),
+        "k2" => Some(K2_PLACES),
+        _ => None,
+    }
+}
+
+impl Places {
+    /// All things that the steps give the leader.
+    pub fn things(&self) -> [&'static str; 7] {
+        [
+            self.weapon,
+            self.host,
+            self.part,
+            self.trap,
+            self.belt,
+            MEDPAC,
+            CARD,
+        ]
+    }
+}
+
+/// What heals, and a card for Pazaak, in both games.
+pub const MEDPAC: &str = "g_i_medeqpmnt01";
+pub const CARD: &str = "g_i_pazcard_001";
+
 /// What is played for a profile, if it is known.
 pub fn of(profile: &str) -> Option<Plan> {
     match profile.split_once('-')?.0 {

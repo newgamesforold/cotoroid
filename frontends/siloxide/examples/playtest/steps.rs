@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use cotoroid_frontend::stepper::ActionRow;
+use cotoroid_frontend::stepper::{ActionRow, TrapAction};
 use cotoroid_protocol::{
     Affordance, CoreCommand, DefaultAction, EntityId, EntityKind, ItemId, ObjectAction,
 };
@@ -26,7 +26,7 @@ use crate::setup;
 pub const STEPS: [&str; 6] = ["door", "container", "talk", "fight", "mine", "save"];
 
 /// How far from someone a talk or a use begins, in metres.
-const NEAR: [f64; 3] = [2.2, 3.0, 4.0];
+pub const NEAR: [f64; 3] = [2.2, 3.0, 4.0];
 
 pub fn run(player: &mut Player, plan: &Plan, step: &str) -> Result {
     match step {
@@ -34,14 +34,14 @@ pub fn run(player: &mut Player, plan: &Plan, step: &str) -> Result {
         "container" => container(player, plan),
         "talk" => talk(player, plan),
         "fight" => fight(player, plan),
-        "mine" => mine(player, plan),
+        "mine" => mine(player, plan, TrapAction::Disarm),
         "save" => save(player, plan),
         _ => Err(format!("there is no step {step}").into()),
     }
 }
 
 /// Everything that can be used, the nearest first.
-fn there(play: &Play) -> Vec<Affordance> {
+pub fn there(play: &Play) -> Vec<Affordance> {
     let mut all = play.stepper.affordances();
     all.sort_by_key(|one| one.distance_mm);
     all
@@ -56,7 +56,7 @@ fn is_called(play: &Play, id: EntityId, tag: &str) -> bool {
 }
 
 /// Stand before the first of these at which one can stand.
-fn stand_before_one(
+pub fn stand_before_one(
     player: &mut Player,
     what: &str,
     all: &[EntityId],
@@ -288,14 +288,14 @@ fn talk(player: &mut Player, plan: &Plan) -> Result {
 }
 
 /// How much of this there is in the pack.
-fn count_of(play: &Play, item: ItemId) -> u32 {
+pub fn count_of(play: &Play, item: ItemId) -> u32 {
     let pack = play.stepper.party_pack();
     let own = pack.iter().find(|(_, one)| one.item == item);
     own.map_or(0, |(_, one)| one.stack)
 }
 
 /// What the leader does now and will do.
-fn orders(play: &Play) -> Vec<ActionRow> {
+pub fn orders(play: &Play) -> Vec<ActionRow> {
     let rows = play.stepper.combat_status();
     let leader = rows.into_iter().find(|row| row.leader);
     leader.map_or_else(Vec::new, |row| {
@@ -452,7 +452,7 @@ fn fight(player: &mut Player, plan: &Plan) -> Result {
 }
 
 /// 5. A mine is found, shows itself, and can be disarmed.
-fn mine(player: &mut Player, plan: &Plan) -> Result {
+pub fn mine(player: &mut Player, plan: &Plan, deed: TrapAction) -> Result {
     setup::enter(player, plan.mine)?;
     let mines = setup::mines(player.play()?);
     let mut spots: Vec<(EntityId, setup::Spot)> = Vec::new();
@@ -482,7 +482,7 @@ fn mine(player: &mut Player, plan: &Plan) -> Result {
             Ok(seen.iter().any(|one| one.entity == *id && one.disarmable))
         });
         if is_found.is_ok() {
-            return disarm(player, *id);
+            return work_on(player, *id, deed);
         }
     }
     let tried = spots.len().min(10);
@@ -492,8 +492,12 @@ fn mine(player: &mut Player, plan: &Plan) -> Result {
     )))
 }
 
-/// Disarm a mine that was found.
-fn disarm(player: &mut Player, id: EntityId) -> Result {
+/// Disarm a mine that was found, or take it up.
+fn work_on(player: &mut Player, id: EntityId, deed: TrapAction) -> Result {
+    let deed = match deed {
+        TrapAction::Disarm => "Disarm",
+        TrapAction::Recover => "Recover",
+    };
     let hurt = |player: &mut Player| -> Result<i32> {
         let rows = player.play()?.stepper.combat_status();
         let leader = rows.iter().find(|row| row.leader);
@@ -527,13 +531,18 @@ fn disarm(player: &mut Player, id: EntityId) -> Result {
     }
     if !entries
         .iter()
-        .any(|one| one.text == "Disarm" && !one.is_disabled)
+        .any(|one| one.text == deed && !one.is_disabled)
     {
-        return Err("the mine cannot be disarmed".into());
+        return Err(format!("the menu does not offer {deed}").into());
     }
     player.swap()?;
-    player.choose("Disarm")?;
-    player.until("the mine is disarmed", 30.0, |player| {
+    let things = |player: &mut Player| -> Result<u32> {
+        let pack = player.play()?.stepper.party_pack();
+        Ok(pack.iter().map(|(_, item)| item.stack).sum())
+    };
+    let had = things(player)?;
+    player.choose(deed)?;
+    player.until("the mine is no longer armed", 30.0, |player| {
         let info = player.play()?.stepper.world.trap_info(id);
         Ok(info.is_none_or(|info| !info.armed))
     })?;
@@ -546,6 +555,9 @@ fn disarm(player: &mut Player, id: EntityId) -> Result {
     let seen = player.play()?.stepper.detected_traps();
     if seen.iter().any(|one| one.entity == id) {
         return Err("the mine is still shown".into());
+    }
+    if deed == "Recover" && things(player)? != had + 1 {
+        return Err("the mine was taken up and is not in the pack".into());
     }
     Ok(())
 }
