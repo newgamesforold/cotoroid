@@ -394,6 +394,7 @@ impl Area {
         if let Some(view) = tree.resource_mut::<View>() {
             (view.hovered, view.middle, view.selected) = (None, None, None);
         }
+        aim::lock(tree, None);
         self.sights = Sights::enter(tree, self.stage, play);
         let Some(module) = play.module() else { return };
         let name = module.lighting.default_envmap.as_deref();

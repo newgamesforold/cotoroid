@@ -768,6 +768,7 @@ pub fn step_target(tree: &mut Tree, step: isize) {
         if let Some(view) = tree.resource_mut::<View>() {
             view.selected = id;
         }
+        aim::lock(tree, id);
     });
 }
 

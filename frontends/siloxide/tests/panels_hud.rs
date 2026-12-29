@@ -588,3 +588,50 @@ fn nobody_stays_chosen_in_another_game() -> Checked {
     assert_eq!(selected(&mut robot), None);
     Ok(())
 }
+
+/// Whoever was clicked is attacked, but the middle of the picture points at something else as soon as the player looks there.
+#[test]
+fn whoever_was_clicked_is_not_meant_when_one_looks_at_something_else() -> Checked {
+    let mut module = use_common::module();
+    module.set("syn_c.utc", "MaxHitPoints", Value::Short(400));
+    module.set("syn_c.utc", "CurrentHitPoints", Value::Short(400));
+    module.set("syn_c.utc", "HitPoints", Value::Short(400));
+    use_common::locked_door(&mut module);
+    interact_common::move_object(&mut module, "Creature List", 0, 7.0, 1.0);
+    interact_common::move_object(&mut module, "Door List", 0, 6.5, 2.6);
+    interact_common::move_object(&mut module, "Placeable List", 0, 9.0, 5.0);
+    let mut content = common::Content::furnished(module.files(), Some("beta:2"), &[])?;
+    content.size = Vec2::new(640.0, 360.0);
+    let mut robot = content.robot()?;
+    robot.game().delta = 0.05;
+    robot.patience = std::time::Duration::from_secs(20);
+    let find = |robot: &mut Robot, kind| {
+        let stepper = &play(robot)?.stepper;
+        let mut all = 0..stepper.entity_count();
+        let found = all.find(|index| stepper.entity_kind(*index) == Some(kind));
+        found.ok_or_else(|| BoxError::from("it is not there"))
+    };
+    let enemy = find(&mut robot, EntityKind::Creature)?;
+    let door = find(&mut robot, EntityKind::Door)?;
+    look_at(&mut robot, &content, enemy)?;
+    robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
+    robot.wait(0.1)?;
+    assert_eq!(doing(&mut robot)?, ["attack"]);
+    look_at(&mut robot, &content, door)?;
+    look(&mut robot, "another target")?;
+    assert_eq!(aim::target(robot.tree()), Some(door));
+    // Whoever was chosen with the key for the next enemy is meant, though the door is in the middle, until one looks away.
+    robot.press("KeyF")?.wait(0.1)?;
+    assert_eq!(aim::target(robot.tree()), Some(enemy));
+    for way in [1.0, -1.0] {
+        aim::push(
+            robot.tree(),
+            Vec2::X * 100.0 * way,
+            "controls.mouse_sensitivity",
+        );
+        robot.wait(0.1)?;
+    }
+    look_at(&mut robot, &content, door)?;
+    assert_eq!(aim::target(robot.tree()), Some(door));
+    Ok(())
+}

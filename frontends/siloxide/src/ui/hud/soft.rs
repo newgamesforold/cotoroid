@@ -94,7 +94,7 @@ pub fn target(tree: &Tree, play: &Play, before: Option<usize>) -> Option<usize> 
         });
         there.collect::<Vec<_>>()
     });
-    let locked = view.selected.and_then(|id| stepper.index_of(id));
+    let locked = aim::locked(tree).and_then(|id| stepper.index_of(id));
     // Those who follow the leader walk through the middle more often than they are meant.
     let party = &stepper.control().party;
     let exact = view.middle.filter(|id| !party.contains(id));
