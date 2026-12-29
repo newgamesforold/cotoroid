@@ -544,13 +544,20 @@ fn an_enemy_is_attacked_in_other_ways_with_shift_and_ctrl_while_the_mouse_looks(
 fn a_click_means_what_is_below_the_pointer_when_the_interface_is_scaled() -> Checked {
     let (content, mut robot) = fighting(|_| ())?;
     robot.patience = std::time::Duration::from_secs(20);
-    robot
-        .hold(Key::KeyE, true)?
-        .wait_until("one is seen", |robot| {
+    robot.hold(Key::KeyE, true)?.wait_until(
+        "one is seen near the middle, with no door before it",
+        |robot| {
             let tree = &*robot.tree();
-            let play = tree.resource::<Play>();
-            play.is_some_and(|play| !visible_enemies(tree, play).is_empty())
-        })?;
+            let (Some(play), Some(view)) = (tree.resource::<Play>(), tree.resource::<View>())
+            else {
+                return false;
+            };
+            let enemy = visible_enemies(tree, play).first().copied();
+            let at = enemy.map(|enemy| play.position(enemy) + Vec3::Y);
+            let at = at.and_then(|at| view.camera.project(at, content.size));
+            at.is_some_and(|at| (at.x / content.size.x - 0.5).abs() < 0.15)
+        },
+    )?;
     robot.hold(Key::KeyE, false)?.wait(0.2)?;
     let tree = &*robot.tree();
     assert!((tree.ui_scale() - 1.0).abs() > 0.1, "nothing is scaled");

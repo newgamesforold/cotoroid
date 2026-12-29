@@ -66,8 +66,6 @@ use sky::Surroundings;
 use suns::Suns;
 use tiers::{Level, Tiers};
 
-/// The angle of view while the player has the camera, which is that of the Godot frontend.
-const FOV: f32 = 75.0;
 const NEAR: f32 = 0.1;
 /// The skies of some areas are this far away.
 const FAR: f32 = 6000.0;
@@ -221,7 +219,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
 
 fn player_camera() -> Camera {
     let projection = Projection::Perspective {
-        fov_y: FOV.to_radians(),
+        fov_y: orbit::DEFAULT_FOV.to_radians(),
     };
     Camera {
         projection,
@@ -674,9 +672,9 @@ impl Area {
             let head = leader.unwrap_or(Vec3::ZERO) + Vec3::Y * TARGET_HEIGHT;
             let stepper = &play.stepper;
             let target = head + aim::shoulder(tree, self.camera, stepper, head, self.orbit.yaw);
-            let wanted = target + self.orbit.direction() * self.orbit.distance;
+            let wanted = target + self.orbit.direction() * self.orbit.reach();
             let stops = orbit::stops(tree, self.camera, stepper, head, [target, wanted]);
-            let shot = self.orbit.shot(target, FOV.to_radians(), stops);
+            let shot = self.orbit.shot(target, stops);
             (Shot::Orbit(shot), NEAR)
         };
         let is_cut = was_shot != self.before_shot.is_some() || std::mem::take(&mut self.is_away);
@@ -704,13 +702,14 @@ impl Area {
             let is_down = is_down || pad::holds(tree, name);
             play.controller.action_event(name, is_down);
         }
-        let highest = if aim::is_soft(tree) {
+        let aims = aim::is_soft(tree);
+        let highest = if aims {
             aim::HIGHEST
         } else {
             // Back from where only the middle of the picture may look.
             orbit::HIGHEST.max(self.orbit.pitch - delta)
         };
-        self.orbit.turn_below(aim::take_turn(tree), highest);
+        self.orbit.turn_below(aim::take_turn(tree), highest, aims);
         if pad::take_goes_behind(tree) {
             self.go_behind(play);
         }

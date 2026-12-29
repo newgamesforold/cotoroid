@@ -26,6 +26,16 @@ const CREATURE_CAMERA_HEIGHT: f32 = 1.6;
 const DEFAULT_PITCH: f32 = -0.3;
 const DEFAULT_DISTANCE: f32 = 3.0;
 const PITCHES: (f32, f32) = (-1.5, HIGHEST);
+/// The angle of view, in degrees from top to bottom, of an area that names none: the usual one of `camerastyle.2da`.
+pub const DEFAULT_FOV: f32 = 55.0;
+/// An angle of view outside these is not one to look through.
+const FOVS: (f32, f32) = (20.0, 120.0);
+/// How far below the `pitch` of the camera style the player may look, in degrees: `fl_lookdown` of the usual style.
+const LOOK_DOWN: f32 = 20.0;
+/// The `pitch` of the usual camera style, in degrees. 90 is level, and less looks down.
+const STYLE_PITCH: f32 = 83.0;
+/// How far the player may go away, as a multiple of the area's own distance.
+const ZOOM_OUT: f32 = 1.25;
 /// How far up the camera usually looks, in radians.
 pub const HIGHEST: f32 = -0.1;
 const DISTANCES: (f32, f32) = (2.0, 80.0);
@@ -67,6 +77,10 @@ pub struct Orbit {
     pub distance: f32,
     default_pitch: f32,
     default_distance: f32,
+    /// As far down as the player may look, in radians.
+    lowest: f32,
+    /// The angle of view from top to bottom, in radians.
+    fov_y: f32,
 }
 
 impl Default for Orbit {
@@ -77,14 +91,28 @@ impl Default for Orbit {
             distance: DEFAULT_DISTANCE,
             default_pitch: DEFAULT_PITCH,
             default_distance: DEFAULT_DISTANCE,
+            lowest: lowest(None, DEFAULT_PITCH),
+            fov_y: DEFAULT_FOV.to_radians(),
         }
     }
+}
+
+/// As far down as the player may look, in radians, where the camera is usually at `usual`: never above that.
+fn lowest(style: Option<&AreaCameraStyleView>, usual: f32) -> f32 {
+    let pitch = style.map(|style| style.pitch_millideg as f32 / 1000.0);
+    let pitch = pitch.filter(|pitch| *pitch > 0.0 && *pitch <= 90.0);
+    (pitch.unwrap_or(STYLE_PITCH) - 90.0 - LOOK_DOWN)
+        .to_radians()
+        .clamp(PITCHES.0, usual)
 }
 
 impl Orbit {
     /// Take the camera that the area asks for as the usual one.
     pub fn set_style(&mut self, style: Option<&AreaCameraStyleView>) {
         (self.default_pitch, self.default_distance) = (DEFAULT_PITCH, DEFAULT_DISTANCE);
+        let fov = style.map(|style| style.view_angle_millideg as f32 / 1000.0);
+        let fov = fov.filter(|fov| (FOVS.0..=FOVS.1).contains(fov));
+        self.fov_y = fov.unwrap_or(DEFAULT_FOV).to_radians();
         if let Some(style) = style {
             let back = style.distance_mm as f32 / 1000.0;
             let up = style.height_mm as f32 / 1000.0 + CREATURE_CAMERA_HEIGHT - TARGET_HEIGHT;
@@ -93,6 +121,7 @@ impl Orbit {
                 self.default_pitch = (-up.atan2(back.max(1e-4))).clamp(PITCHES.0, PITCHES.1);
             }
         }
+        self.lowest = lowest(style, self.default_pitch);
         (self.pitch, self.distance) = (self.default_pitch, self.default_distance);
     }
 
@@ -104,18 +133,38 @@ impl Orbit {
     }
 
     pub fn turn(&mut self, by: Vec2) {
-        self.turn_below(by, HIGHEST);
+        self.turn_below(by, HIGHEST, false);
     }
 
-    /// Turn it, but no further up than this.
-    pub fn turn_below(&mut self, by: Vec2, highest: f32) {
+    /// Turn it, but no further up than this. `aims` is whether the middle of the picture points at things: then it may look at
+    /// the floor before the leader's feet, and comes nearer for it, see [`Self::reach`]. Else it goes no lower than the area's
+    /// limit, or than it is already.
+    pub fn turn_below(&mut self, by: Vec2, highest: f32, aims: bool) {
+        let lowest = if aims {
+            PITCHES.0
+        } else {
+            self.lowest.min(self.pitch)
+        };
         self.yaw = (self.yaw - by.x + PI).rem_euclid(TAU) - PI;
-        self.pitch = (self.pitch - by.y).clamp(PITCHES.0, highest);
+        self.pitch = (self.pitch - by.y).clamp(lowest, highest);
+    }
+
+    /// How far away the camera is, in metres. Where it looks further down than the area's limit it comes nearer, so that it is
+    /// never higher than at that limit, and stays under most ceilings.
+    #[must_use]
+    pub fn reach(&self) -> f32 {
+        if self.pitch < self.lowest {
+            self.distance * self.lowest.sin() / self.pitch.sin()
+        } else {
+            self.distance
+        }
     }
 
     /// Go nearer or further away. One step of a mouse wheel is 1.
     pub fn zoom(&mut self, steps: f32) {
-        self.distance = (self.distance * 0.9_f32.powf(steps)).clamp(DISTANCES.0, DISTANCES.1);
+        let nearest = DISTANCES.0.min(self.default_distance);
+        let farthest = DISTANCES.1.min(self.default_distance * ZOOM_OUT);
+        self.distance = (self.distance * 0.9_f32.powf(steps)).clamp(nearest, farthest);
     }
 
     /// From the target to the camera.
@@ -132,7 +181,7 @@ impl Orbit {
     /// The same for the engine, which brings the camera in at once if one of the things that [`stops`] says is in the way, and lets
     /// it out again slowly.
     #[must_use]
-    pub fn shot(&self, target: Vec3, fov_y: f32, stops: u32) -> Shot {
+    pub fn shot(&self, target: Vec3, stops: u32) -> Shot {
         Shot {
             height: 0.0,
             yaw: self.yaw,
@@ -143,8 +192,8 @@ impl Orbit {
                 ..KeepClear::new(stops)
             }),
             seconds: 0.0,
-            fov_y: Some(fov_y),
-            ..Shot::new(target, self.distance)
+            fov_y: Some(self.fov_y),
+            ..Shot::new(target, self.reach())
         }
     }
 }
@@ -165,6 +214,76 @@ mod tests {
         assert!((orbit.distance - 3.0_f32.hypot(1.0)).abs() < 1e-4);
         let eye = orbit.direction() * orbit.distance;
         assert!((eye - Vec3::new(0.0, 1.0, 3.0)).length() < 1e-3, "{eye}");
+    }
+
+    #[test]
+    fn the_area_says_how_wide_the_camera_sees() {
+        let mut orbit = Orbit::default();
+        let mut seen = |view_angle_millideg| {
+            orbit.set_style(Some(&AreaCameraStyleView {
+                distance_mm: 3000,
+                view_angle_millideg,
+                ..Default::default()
+            }));
+            orbit
+                .shot(Vec3::ZERO, ROOM)
+                .fov_y
+                .unwrap_or(0.0)
+                .to_degrees()
+        };
+        assert!((seen(60_000) - 60.0).abs() < 1e-3);
+        // A table without the column says 0.
+        assert!((seen(0) - DEFAULT_FOV).abs() < 1e-3);
+        orbit.set_style(None);
+        assert!((orbit.fov_y - DEFAULT_FOV.to_radians()).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_player_stays_near_the_camera_of_the_area() {
+        let mut orbit = Orbit::default();
+        // The last one is usually further down than its pitch allows.
+        for (distance_mm, height_mm, pitch, lowest) in [
+            (1300, 150, 78, -32.0),
+            (3200, 450, 0, -27.0),
+            (3000, 2600, 80, -45.0_f32),
+        ] {
+            orbit.set_style(Some(&AreaCameraStyleView {
+                distance_mm,
+                height_mm,
+                pitch_millideg: pitch * 1000,
+                ..Default::default()
+            }));
+            let usual = orbit;
+            orbit.zoom(-100.0);
+            assert!((orbit.distance - usual.distance * ZOOM_OUT).abs() < 1e-3);
+            orbit.zoom(100.0);
+            assert!((orbit.distance - usual.distance.min(2.0)).abs() < 1e-3);
+            orbit.turn(Vec2::new(0.0, 10.0));
+            assert!((orbit.pitch - lowest.to_radians()).abs() < 1e-3);
+            orbit.turn(Vec2::new(0.0, -10.0));
+            assert!((orbit.pitch - HIGHEST).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn who_aims_looks_at_the_floor_without_going_higher() {
+        let mut orbit = Orbit::default();
+        orbit.set_style(None);
+        let height = |orbit: &Orbit| orbit.direction().y * orbit.reach();
+        orbit.turn(Vec2::new(0.0, 10.0));
+        let (lowest, highest) = (orbit.pitch, height(&orbit));
+        assert!((orbit.reach() - orbit.distance).abs() < 1e-6);
+        for _ in 0..20 {
+            orbit.turn_below(Vec2::new(0.0, 0.1), HIGHEST, true);
+            assert!((height(&orbit) - highest).abs() < 1e-3);
+        }
+        assert!((orbit.pitch - PITCHES.0).abs() < 1e-6);
+        // The mouse pointer is back: the camera does not jump, but only goes up from there.
+        orbit.turn(Vec2::new(0.0, 0.1));
+        assert!((orbit.pitch - PITCHES.0).abs() < 1e-6);
+        orbit.turn(Vec2::new(0.0, -1.4));
+        orbit.turn(Vec2::new(0.0, 10.0));
+        assert!((orbit.pitch - lowest).abs() < 1e-6);
     }
 
     #[test]

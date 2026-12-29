@@ -144,3 +144,16 @@ Tests: `frontends/godot/smoke/baked_light_look.gd` (pictures, needs a window), `
 - **Against the original.** Its quality table allows more than one shadow light at once only at the best quality, and in a recording of an interior of KotOR I the shadows are short, faint and close to the feet. How it goes from one lamp to the next is unknown, so all of this is provisional.
 
 Tests: `frontends/godot/smoke/fx_atmosphere.gd` `_check_shadow_direction`, `_check_lean`, `_check_focus`; `smoke/area_lighting.gd` `_check_sun_stops_at_a_roof`.
+
+## Amendment 10: the play camera's angle of view and limits (2026-12-29)
+
+- **Status:** Accepted. Both games, both frontends. Presentation only: `AreaCameraStyleView` is unchanged, and its `view_angle_millideg` and `pitch_millideg` are now used.
+- **Context.** Amendment 3 took distance and height from the area's row of `camerastyle.2da` and kept the frontend's own field of view, 75 degrees against the table's 55. The camera stood where the row says, but things in the middle of the picture were a third smaller, as if it stood half as far away again. The wheel went out to 80 m and the tilt almost straight down, which indoors took the camera into the ceiling.
+- **Angle of view.** While the player has the camera its vertical field of view is the row's view angle. An area without a usable one (none, or outside 20 to 120 degrees) gets 55, the table's usual value. That the table means the vertical angle is provisional. Conversations and minigames keep their own.
+- **Zoom.** The wheel goes out to 1.25 times the row's distance and in to 2 m, or to the row's distance where that is less.
+- **Tilt.** The player looks down to 20 degrees below the row's `pitch` (83 in the default row, where 90 is level, so 27 degrees below level), which is how the original limits free look. The 20 degrees are the look-down limit of the default row and serve all rows: the table's own column is not in the view. An area whose usual view is lower keeps that as its limit. The limits upward are unchanged.
+- **Aiming down.** In Mouse look and with a gamepad the middle of the picture points at things, and a mine or a force field at the leader's feet is below that limit. There the player may go on looking down, as before, and the camera comes nearer in place of going higher: it is never further above its target than at the limit.
+- **Ceilings.** Measured over the places of characters and objects in eight areas of KotOR I, the camera at its lowest tilt clears the ceiling at 79% of the roofed places from the usual distance (2.7 m up) and at 66% when zoomed out as far as it goes (3.1 m up). At the usual tilt it is 92%. Elsewhere the ceiling still pulls the camera in.
+- **Where.** `frontends/godot/scripts/camera_style.gd` and `frontends/siloxide/src/area/orbit.rs`, with the same numbers.
+
+Tests: `cotoroid-godot` `godot_headless_module_orbit_camera_takes_the_area_camera_style`; `cotoroid-siloxide` `area::orbit::tests`, `tests/screens.rs`.

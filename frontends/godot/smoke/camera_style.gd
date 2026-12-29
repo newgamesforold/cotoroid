@@ -9,6 +9,12 @@
 #   styled, fallback     how many area entries took a row / kept the BEHIND_ framing
 #   behind_pitch, behind_distance   after the player zoomed out and the camera was put behind
 #                        the leader (the end of a conversation): the area's framing again
+#   fov, fov_after_shot  the camera's field of view, and after something else had changed it
+#   wheel_out, wheel_in  how far away the wheel takes the camera at most and at least
+#   drag_down            the lowest pitch that a drag of the right button reaches
+#   look_down            the lowest pitch that Mouse look reaches
+#   rise_drag, rise_look how high over the leader's head the camera is at each of the two
+#   fov_missing_ok       a row without a usable view angle gets the usual one
 #   zoom_floor_ok        the wheel can zoom in at least to the default
 #   empty_is_empty, extreme_clamped, bad_is_empty   the pure mapping on made-up rows
 extends Node
@@ -34,6 +40,20 @@ func _say(name: String, value: Variant) -> void:
 	print("camera_style: %s=%s" % [name, value])
 
 
+# Turns the wheel much further than it takes the camera.
+func _wheel(button: MouseButton) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = true
+	for i in 60:
+		_main.call("_unhandled_input", event)
+
+
+# How high the camera is over the leader's head (module.gd's orbit target without the shoulder).
+func _rise(camera: Camera3D) -> float:
+	return camera.global_position.y - _world.interpolated_position(_main.call("_focus")).y - CAMERA_STYLE.TARGET_HEIGHT
+
+
 func _run() -> void:
 	await _frames(8)
 	if not _main.get("loaded"):
@@ -48,6 +68,34 @@ func _run() -> void:
 	_say("fallback", stats["fallback"])
 	_say("clamped", stats["clamped"])
 	_say("view_row", _world.area_camera_style().get("row", -1))
+	var camera: Camera3D = _main.get_node("Camera3D")
+	_say("fov", camera.fov)
+	camera.fov = 30.0
+	await _frames(3)
+	_say("fov_after_shot", camera.fov)
+	_wheel(MOUSE_BUTTON_WHEEL_DOWN)
+	_say("wheel_out", _main.get("_distance"))
+	_wheel(MOUSE_BUTTON_WHEEL_UP)
+	_say("wheel_in", _main.get("_distance"))
+	_main.set("_orbiting", true)
+	var drag := InputEventMouseMotion.new()
+	drag.relative = Vector2(0.0, 1000.0)
+	_main.call("_unhandled_input", drag)
+	_main.set("_orbiting", false)
+	_say("drag_down", _main.get("_pitch"))
+	await _frames(3)
+	_say("rise_drag", _rise(camera))
+	_main.get("_control").force_soft = true
+	await _frames(3)
+	_main.call("_turn_camera", Vector2(0.0, -10.0))
+	_say("look_down", _main.get("_pitch"))
+	# Until it looks past the shoulder.
+	await _frames(60)
+	_say("rise_look", _rise(camera))
+	_main.get("_control").force_soft = false
+	_say("fov_missing_ok", CAMERA_STYLE.field_of_view({}) == CAMERA_STYLE.DEFAULT_FOV \
+			and CAMERA_STYLE.field_of_view({"view_angle": 0.0}) == CAMERA_STYLE.DEFAULT_FOV \
+			and CAMERA_STYLE.field_of_view({"view_angle": 60.0}) == 60.0)
 	# The end of a conversation puts the camera behind the leader: the player's zoom is cut to
 	# the area's default, the pitch is the area's.
 	_main.set("_distance", 40.0)
