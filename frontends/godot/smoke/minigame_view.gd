@@ -61,6 +61,7 @@ class StandIn:
 	var bullets: Array = []
 	var inputs: Array = []
 	var aims: Array = []
+	var held := false
 	var events: Array = []
 
 	func has_module() -> bool:
@@ -79,7 +80,7 @@ class StandIn:
 		return 1.0
 
 	func audio_clock_held() -> bool:
-		return false
+		return held
 
 	func minigame_scene() -> Dictionary:
 		var followers := [
@@ -350,6 +351,21 @@ func _run() -> void:
 	view._unhandled_input(motion)
 	var per_px := float(SETTINGS.get_value(SETTINGS.MINIGAME_AIM_SENSITIVITY))
 	_check(world.aims.size() == 1 and is_equal_approx(world.aims[0][0], 4.0 * per_px) and is_equal_approx(world.aims[0][1], -10.0 * per_px), "mouse aim: %s" % [world.aims])
+	# A stick does so for as long as it is pushed, right and down like the mouse; not while the game is paused.
+	var per_frame := per_px * 700.0 * view.get_process_delta_time()
+	world.aims.clear()
+	view.pad_source = func() -> Dictionary: return {"steer": 0.0, "aim": Vector2(0.0, 1.0), "fire": false}
+	await get_tree().process_frame
+	view.pad_source = func() -> Dictionary: return {"steer": 0.5, "aim": Vector2(0.5, 0.0), "fire": false}
+	await get_tree().process_frame
+	_check(world.aims.size() == 2 and is_equal_approx(world.aims[0][0], -per_frame) and is_equal_approx(world.aims[1][1], -per_frame * 0.25), "stick aim: %s" % [world.aims])
+	world.held = true
+	await get_tree().process_frame
+	world.held = false
+	view.pad_source = func() -> Dictionary: return {"steer": 0.0, "aim": Vector2(0.1, 0.1), "fire": false}
+	await get_tree().process_frame
+	_check(world.aims.size() == 2, "no stick aim while paused or in the dead zone: %s" % [world.aims])
+	view.pad_source = Callable()
 	_check(camera.global_position.distance_to(view._craft.position + Vector3(0.0, 0.5, 0.6)) < 0.01, "turret camera on the hook: %s" % [camera.global_position])
 	_check(camera.global_basis.z.is_equal_approx(Vector3(0, 0, 1)), "turret camera looks along the aim: %s" % [camera.global_basis.z])
 	_check(view._hud._clock.visible, "the turret game keeps the HUD clock")

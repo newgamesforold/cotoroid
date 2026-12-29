@@ -32,6 +32,8 @@ const TRIGGERS: [f32; 2] = [0.5, 0.3];
 /// Longer than this, a button is held and not tapped: the left stick, and down on the cross.
 const STICK_HELD: Duration = Duration::from_millis(250);
 const DOWN_HELD: Duration = Duration::from_millis(400);
+/// How often it is seen to that something has the focus where one chooses with the gamepad.
+const LOOKS: f32 = 0.1;
 
 /// What a stick does in place of keys, in the order in which [`Pad::held`] has it.
 const MOVES: [&str; 5] = [
@@ -241,6 +243,8 @@ struct Listener {
     owner: Option<Owner>,
     stick: Held,
     down: Held,
+    /// Since it was last seen to that something has the focus.
+    looked: f32,
 }
 
 impl Behavior for Listener {
@@ -301,6 +305,11 @@ impl Behavior for Listener {
                 PadButton::East | PadButton::Start => press(tree, "skip_cutscene"),
                 _ => return look_for_focus(tree, button),
             },
+            // In a race the right button is too near to those that one needs.
+            Owner::Screen if shown(tree) == Shown::Minigame => match button {
+                PadButton::Start => press_key(tree, Key::Escape),
+                _ => return false,
+            },
             Owner::Screen => match button {
                 PadButton::East => press_key(tree, Key::Escape),
                 PadButton::West if shown(tree) == Shown::Container => press(tree, "loot_take_all"),
@@ -319,12 +328,17 @@ impl Behavior for Listener {
             self.enter(tree, owner);
         }
         hub::update(tree);
+        self.looked += delta;
+        if self.looked >= LOOKS {
+            self.looked = 0.0;
+            mark_first(tree, owner);
+        }
         let is_world = owner == Owner::World;
         let moves_on = is_world && tree.resource::<Play>().is_some_and(Play::takes_world_input);
         let [left, right] = sticks(tree);
         let is_pulled = tree.resource::<Pad>().is_some_and(|pad| pad.triggers[0]);
         // The camera stays where it is while the stick could open the wheel.
-        let could_choose = is_world && is_pulled && world::knows_powers(tree);
+        let could_choose = is_world && is_pulled && wheel::has_choices(tree);
         if let Some(pad) = tree.resource_mut::<Pad>() {
             pad.held = if moves_on {
                 moves(left, pad.walks)
@@ -388,7 +402,8 @@ impl Listener {
 }
 
 /// Whether a gamepad was used last.
-fn uses_pad(tree: &Tree) -> bool {
+#[must_use]
+pub fn uses_pad(tree: &Tree) -> bool {
     tree.resource::<Input>()
         .is_some_and(|input| input.last_used().is_pad())
 }
@@ -424,7 +439,39 @@ fn pull(tree: &mut Tree, side: Side, value: f32, owner: Owner) {
     }
 }
 
-/// A page that was opened has no focus until an arrow is pressed.
+/// Whoever uses a gamepad sees at once what the lower button would press, on a page and among the answers.
+fn mark_first(tree: &mut Tree, owner: Owner) {
+    if !uses_pad(tree) || tree.is_modal() || hud::menu::is_open(tree) {
+        return;
+    }
+    let within = match (owner, shown(tree)) {
+        (Owner::Talk, _) => {
+            let play = tree.resource::<Play>();
+            if play.is_some_and(|play| play.stepper.dialogue_awaiting_reply()) {
+                "talk"
+            } else {
+                // The lower button goes on, and does not press an answer that was given.
+                tree.release_focus();
+                return;
+            }
+        }
+        // A title and the making of a character see to it themselves, and nothing is chosen in a race.
+        (Owner::Screen, Shown::Loading | Shown::Minigame) => return,
+        (Owner::Screen, _) => "interface",
+        _ => return,
+    };
+    if tree.focused().is_some() {
+        return;
+    }
+    let first = tree
+        .find_anywhere(tree.root(), within)
+        .and_then(|within| first_in(tree, within));
+    if let Some(first) = first {
+        tree.grab_focus(first);
+    }
+}
+
+/// A page that was opened has no focus until an arrow is pressed, if the gamepad was not used last.
 fn look_for_focus(tree: &mut Tree, button: PadButton) -> bool {
     let is_arrow = matches!(
         button,
@@ -445,7 +492,7 @@ fn look_for_focus(tree: &mut Tree, button: PadButton) -> bool {
     first.is_some()
 }
 
-/// The first that can have the focus, in the last part that has one: that is the part on top.
+/// The first that can have the focus and is not for writing, in the last part that has one: that is the part on top.
 fn first_in(tree: &Tree, within: NodeId) -> Option<NodeId> {
     let parts = tree.children(within).to_vec();
     parts
@@ -460,7 +507,8 @@ fn first_of(tree: &Tree, node: NodeId) -> Option<NodeId> {
     }
     let takes = tree
         .get::<Control>(node)
-        .is_some_and(|control| control.focus == FocusMode::All && !control.disabled);
+        .is_some_and(|control| control.focus == FocusMode::All && !control.disabled)
+        && tree.get::<LineEdit>(node).is_none();
     if takes {
         return Some(node);
     }

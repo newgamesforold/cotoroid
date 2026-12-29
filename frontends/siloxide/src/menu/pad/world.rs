@@ -73,14 +73,6 @@ fn press_slot(tree: &mut Tree, side: Side, face: usize) {
     }
 }
 
-pub fn knows_powers(tree: &Tree) -> bool {
-    let play = tree.resource::<Play>();
-    play.is_some_and(|play| {
-        let leader = play.stepper.leader_id();
-        leader.is_some_and(|leader| !play.stepper.powers(leader).is_empty())
-    })
-}
-
 fn has_forms(tree: &Tree) -> bool {
     let play = tree.resource::<Play>();
     play.is_some_and(|play| {

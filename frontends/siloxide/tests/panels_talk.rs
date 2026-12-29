@@ -7,6 +7,7 @@ use cotoroid_formats::dlg::Dlg;
 use cotoroid_protocol::{DialogueKind, EntityKind};
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::{Shown, shown};
+use siloxide::input::{PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -91,6 +92,44 @@ fn a_check_is_a_tag_and_what_was_said_is_kept() -> Checked {
     // Escape closes only what was said before.
     robot.press("Escape")?.expect_gone("#history")?;
     assert_eq!(shown(robot.tree()), Shown::Talk);
+    Ok(())
+}
+
+/// What has the focus, by its name.
+fn marked(robot: &mut Robot) -> Option<String> {
+    let tree = robot.tree();
+    tree.focused().map(|node| tree.name(node).to_owned())
+}
+
+#[test]
+fn with_a_gamepad_the_first_answer_is_marked_and_buttons_are_named() -> Checked {
+    let (_content, mut robot) = talk(&common::conversation())?;
+    wait_for_answers(&mut robot)?;
+    robot.expect("H: history")?;
+    assert_eq!(marked(&mut robot), None, "with the mouse nothing is");
+    let tap = |robot: &mut Robot, button: PadButton| -> Checked {
+        for pressed in [true, false] {
+            robot.game().event(InputEvent::PadButton {
+                pad: PadId(0),
+                button,
+                pressed,
+            });
+            robot.wait(0.1)?;
+        }
+        Ok(())
+    };
+    let (pad, name) = (PadId(0), "a gamepad".to_owned());
+    robot.game().event(InputEvent::PadConnected { pad, name });
+    // Any button, so that it is what was used last.
+    tap(&mut robot, PadButton::RightStick)?;
+    robot
+        .wait(0.2)?
+        .expect("A: answer")?
+        .expect_gone("H: history")?;
+    assert_eq!(marked(&mut robot).as_deref(), Some("reply 1"));
+    look(&mut robot, "talk gamepad")?;
+    tap(&mut robot, PadButton::South)?;
+    robot.expect("#line > Then come closer.")?;
     Ok(())
 }
 

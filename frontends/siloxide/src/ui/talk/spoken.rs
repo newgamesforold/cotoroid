@@ -57,7 +57,7 @@ pub fn below(line: &Line, reading: Reading) -> f32 {
     bar * HEIGHT + reading.size * 0.7
 }
 
-pub fn spoken(talk: NodeId, line: &Line, reading: Reading) -> Element<Panel> {
+pub fn spoken(talk: NodeId, line: &Line, reading: Reading, is_pad: bool) -> Element<Panel> {
     let mut words = column().gap(u(0.4));
     if !line.speaker.is_empty() || line.tag.is_some() {
         let mut head = row().gap(u(0.5));
@@ -87,7 +87,7 @@ pub fn spoken(talk: NodeId, line: &Line, reading: Reading) -> Element<Panel> {
             .child(separator(Axis::X))
             .child(scroll_down().fit().max_height(HEIGHT * 0.5).child(rows));
     }
-    let hint = hint(line);
+    let hint = hint(line, is_pad);
     if !hint.is_empty() {
         words = words.child(reading.words(&hint, "Faint", 0.8).name("hint"));
     }
