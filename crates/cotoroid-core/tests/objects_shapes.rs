@@ -538,7 +538,7 @@ fn the_area_lists_the_creatures_in_handle_order_and_ends_with_invalid() {
     assert_eq!(stats.area_unknown, 0);
 }
 
-/// ADR-0012 amendment 38 (`AREA-DEAD-001`): a dead creature is not in the
+/// ADR-0012 amendment 38: a dead creature is not in the
 /// area's list, from its death on. The death script of the last foe counts the
 /// hostile creatures left, and the battle is won at none.
 #[test]
