@@ -606,6 +606,33 @@ fn a_partly_used_item_is_sold_as_its_own_entry() {
     assert_eq!(w.stock_view(store_of(&w)).len(), before + 1);
 }
 
+/// A plain item sold does not grow an entry of upgraded ones, where it would
+/// be bought back with their parts.
+#[test]
+fn a_sold_item_does_not_join_an_upgraded_one_in_the_stock() {
+    let (mut w, _) = world_of(DEFAULT);
+    let medpac = pack_item(&w, MEDPAC);
+    // Its charges keep it apart from the entry without end.
+    let part = w.item(medpac).unwrap().clone();
+    w.update_item(medpac, |i| i.charges += 1);
+    let before = w.stock_view(store_of(&w)).len();
+    accepted(&mut w, sell(medpac, 1));
+    let sold = w.stock_view(store_of(&w)).last().unwrap().item.item;
+    w.update_item(sold, |i| {
+        i.upgrades
+            .push(cotoroid_core::items::upgrades::InstalledUpgrade {
+                row: 0,
+                item: Box::new(part),
+            });
+    });
+    accepted(&mut w, sell(medpac, 1));
+    assert_eq!(w.stock_view(store_of(&w)).len(), before + 2);
+    assert_eq!(w.item(sold).unwrap().stack_size, 1);
+    // Two plain ones are one entry.
+    accepted(&mut w, sell(medpac, 1));
+    assert_eq!(w.stock_view(store_of(&w)).len(), before + 2);
+}
+
 #[test]
 fn a_sold_item_becomes_stock_and_can_be_bought_back_at_the_selling_markup() {
     let (mut w, _) = world_of(DEFAULT);

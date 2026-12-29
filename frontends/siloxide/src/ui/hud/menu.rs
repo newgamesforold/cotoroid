@@ -231,6 +231,9 @@ pub fn offer_trap(tree: &mut Tree, owner: NodeId, at: Vec2) -> bool {
     let found = tree
         .resource::<Play>()
         .and_then(|play| trap_at(tree, play, at));
+    let is_trained = tree
+        .resource::<Play>()
+        .is_some_and(|play| play.stepper.leader_works_on_mines());
     let Some((trap, index)) = found.and_then(|trap| Some((trap.clone(), trap.slot?))) else {
         return false;
     };
@@ -241,10 +244,11 @@ pub fn offer_trap(tree: &mut Tree, owner: NodeId, at: Vec2) -> bool {
     };
     let mut menu = Menu::new(name);
     let disarm = Deed::Trap(TrapAction::Disarm, index);
-    menu.add("Disarm", "", trap.disarmable, disarm);
+    let can = trap.disarmable && is_trained;
+    menu.add("Disarm", "", can, disarm);
     if trap.recoverable {
         let recover = Deed::Trap(TrapAction::Recover, index);
-        menu.add("Recover", "", trap.disarmable, recover);
+        menu.add("Recover", "", can, recover);
     }
     let place = in_units(tree, at);
     menu.open(tree, owner, place);

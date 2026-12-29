@@ -428,3 +428,12 @@ A behaviour description (`specs/skills.md` section 4) ranks above the reference 
 - **Rule.** Who disarms, recovers, flags or examines a trap with an area on the ground has arrived when within 1.5 m of its middle, as before, **or** nearer than 0.5 m to its area, whichever comes first. The 0.5 m is what companions keep from a found mine (`ai::safety::MINE_MARGIN_MM`), and several times what the fastest runner covers in a tick. Without an area (a trapped door or placeable) only the 1.5 m counts.
 - **Not changed.** A bad failure sets the mine off from there. Walking over a mine without such an order sets it off. Another found mine on the way did so too, until ADR-0056 amendment 4. Laying a mine and putting one on a lock keep their own reach.
 - **Tests.** `traps::who_disarms_or_recovers_a_mine_stops_before_its_edge`, `traps::who_disarms_or_recovers_a_mine_stops_before_its_corner`, `traps::a_bad_failure_beside_a_mine_still_sets_it_off`, `traps::a_walk_over_a_found_mine_still_sets_it_off`.
+
+## Amendment 33 (2026-12-29): the bench works on one weapon of a stack
+
+- **Status:** Accepted, both games. No protocol or save-schema change.
+- **Context.** A stack is one item. One part or colour crystal fitted to a stack changed every weapon in it, and taking the part out gave one back for all of them. An item made by a script, and one sold to a store, joined a stack of upgraded ones of its kind and had their parts for nothing. A transfer already kept the two apart (ADR-0025).
+- **Rule.** Fitting, recolouring and taking out work on one unit. The item of the command stays that unit, so the screen keeps showing it, and the others become an item of their own beside it, unchanged. A refused command splits nothing. An item with parts joins no stack and none joins it: made, moved or sold.
+- **Older saves.** A stack that got one part for all of its weapons keeps them: nothing in a save tells it from one that was paid for.
+- **Mines.** The menu over a mine greys out Disarm and Recover for a leader without the training (`World::demolitions_untrained`), whom the core refuses.
+- **Tests.** `upgrades::a_part_goes_into_one_weapon_of_a_stack`, `upgrades::a_part_comes_out_of_one_weapon_of_a_stack`, `upgrades::a_colour_goes_into_one_lightsaber_of_a_stack`, `items::a_new_item_does_not_join_an_upgraded_stack`, `stores::a_sold_item_does_not_join_an_upgraded_one_in_the_stock`, `traps::disarm_refusals`, the Godot check `actions_menu`.

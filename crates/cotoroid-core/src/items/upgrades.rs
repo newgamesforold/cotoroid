@@ -43,6 +43,7 @@ use cotoroid_protocol::{
 };
 use serde::{Deserialize, Serialize};
 
+use super::ops::Arrival;
 use super::{Item, ItemLocation};
 use crate::use_actions::ItemProp;
 use crate::world::World;
@@ -1429,6 +1430,33 @@ impl World {
         }
     }
 
+    /// The bench works on one weapon (ADR-0030 amendment 33): of a stack in
+    /// a pack, `host` stays as the one unit that is changed, and the others
+    /// become an item of their own beside it, as they were.
+    fn split_host(&mut self, host: ItemId) {
+        let Some(it) = self.items.store.get_mut(host) else {
+            return;
+        };
+        let ItemLocation::Inventory(owner) = it.location else {
+            return;
+        };
+        if it.stack_size <= 1 {
+            return;
+        }
+        let mut rest = it.clone();
+        rest.stack_size -= 1;
+        it.stack_size = 1;
+        let arrived = rest.arrived;
+        let rest = self.items.store.insert(rest);
+        self.settle_in_pack(rest, owner, Arrival::Gained);
+        // It was in the pack all along: it is no new arrival.
+        if let Some(it) = self.items.store.get_mut(rest) {
+            it.arrived = arrived;
+        }
+        self.items.stats.created += 1;
+        self.count_upgrade("upgrade:stack_split".to_owned());
+    }
+
     fn command_install(
         &mut self,
         actor: EntityId,
@@ -1487,6 +1515,7 @@ impl World {
         }
         // Validated: take one unit out of the pack and keep it in the host.
         let (base_item, one) = self.take_one_unit(upgrade)?;
+        self.split_host(host);
         let owner = self
             .items
             .store
@@ -1570,6 +1599,7 @@ impl World {
             .map(|c| c.crystal.clone());
         // Validated: the crystal in, the old crystal back, the saber changed.
         let (base_item, _) = self.take_one_unit(upgrade)?;
+        self.split_host(host);
         if let Some(old) = old_crystal
             && self.create_item_on(&old, actor, 1).is_err()
         {
@@ -1616,6 +1646,7 @@ impl World {
                 self.slot_occupant(h, &slots, usize::from(slot))
             })
             .ok_or(refuse(UpgradeRefusal::SlotEmpty))?;
+        self.split_host(host);
         let Some(installed) = self
             .upgrade_host_mut(host)
             .map(|h| h.upgrades.remove(index))

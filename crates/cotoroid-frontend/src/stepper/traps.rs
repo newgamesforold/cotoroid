@@ -210,6 +210,14 @@ impl Stepper {
         }))
     }
 
+    /// Whether the leader has the training to disarm and recover mines
+    /// (`false` without a leader). The core refuses the order otherwise.
+    #[must_use]
+    pub fn leader_works_on_mines(&self) -> bool {
+        self.leader_or()
+            .is_ok_and(|leader| !self.world.demolitions_untrained(leader))
+    }
+
     /// Queues `DisarmTrap` or `RecoverTrap` of the leader on the trap at
     /// entity index `index`. The core decides (detected, skill, reach).
     ///

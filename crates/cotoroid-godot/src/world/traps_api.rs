@@ -54,6 +54,15 @@ impl CotoroidWorld {
         out
     }
 
+    /// Whether the leader has the training to disarm and recover mines: the
+    /// menu over a mine greys both out otherwise.
+    #[func]
+    fn leader_works_on_mines(&self) -> bool {
+        self.stepper
+            .as_ref()
+            .is_some_and(|s| s.leader_works_on_mines())
+    }
+
     /// Queues `DisarmTrap` (`word` is `"disarm"`) or `RecoverTrap`
     /// (`"recover"`) of the leader on the trap at entity index `id`
     /// (replacing the leader's queue). Returns the command's id, or -1. The

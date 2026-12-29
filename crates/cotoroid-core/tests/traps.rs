@@ -764,8 +764,10 @@ fn disarm_refusals() {
     assert_eq!(refusal(o), TrapRefusal::NotDetected);
     // Untrained: the synthetic Demolitions cannot be used without ranks.
     let (mut world, trap) = found_trap_world(0);
+    assert!(world.demolitions_untrained(player()));
     let (o, _) = send(&mut world, 1, disarm(trap));
     assert_eq!(refusal(o), TrapRefusal::Untrained);
+    assert!(!found_trap_world(1).0.demolitions_untrained(player()));
     // Found but not disarmable.
     let mut m = trap_module();
     creature_away(&mut m);

@@ -343,6 +343,7 @@ impl World {
                 };
                 if it.template.as_deref() == Some(key.as_str())
                     && it.base_item == uti.base_item
+                    && it.upgrades.is_empty()
                     && it.stack_size < max
                     && stacks_with((it.charges, &it.props), (made.charges, &made.props), now)
                 {
@@ -491,7 +492,7 @@ impl World {
     /// (`GameTraits::unequipped_items_go_by_name`). In any other creature's
     /// pack and in a container the newest item comes first. A store keeps the
     /// order of its stock.
-    fn settle_in_pack(&mut self, id: ItemId, owner: EntityId, how: Arrival) {
+    pub(super) fn settle_in_pack(&mut self, id: ItemId, owner: EntityId, how: Arrival) {
         let arrived = if self.holds_party_pack(owner) {
             let pack = self.items.store.inventory(owner).iter();
             let last = pack

@@ -146,6 +146,52 @@ fn installing_from_a_stack_takes_one_unit() {
     );
 }
 
+/// The other items of the pack that are like `host`.
+fn others_like(w: &World, host: ItemId) -> Vec<ItemId> {
+    let base = w.item(host).unwrap().base_item;
+    pack(w)
+        .into_iter()
+        .filter(|i| *i != host && w.item(*i).unwrap().base_item == base)
+        .collect()
+}
+
+#[test]
+fn a_part_goes_into_one_weapon_of_a_stack() {
+    let mut w = world();
+    let host = give_host(&mut w, player(), pistol_props());
+    w.update_item(host, |i| i.stack_size = 3);
+    let up = give_upgrade(&mut w, player(), CRYSTAL_A);
+    open_screen(&mut w);
+    // A refused part leaves the stack as it is.
+    let wrong = give_upgrade(&mut w, player(), SCOPE);
+    refusal(&mut w, install(host, 0, wrong));
+    assert_eq!(w.item(host).unwrap().stack_size, 3);
+    accepted(&mut w, install(host, 0, up));
+    let it = w.item(host).unwrap();
+    assert_eq!((it.stack_size, it.upgrades.len()), (1, 1));
+    let rest = others_like(&w, host);
+    assert_eq!(rest.len(), 1);
+    let it = w.item(rest[0]).unwrap();
+    assert_eq!((it.stack_size, it.upgrades.len()), (2, 0));
+}
+
+/// A save may hold a stack that got one part for all of it.
+#[test]
+fn a_part_comes_out_of_one_weapon_of_a_stack() {
+    let mut w = world();
+    let host = give_host(&mut w, player(), pistol_props());
+    let up = give_upgrade(&mut w, player(), CRYSTAL_A);
+    open_screen(&mut w);
+    accepted(&mut w, install(host, 0, up));
+    w.update_item(host, |i| i.stack_size = 2);
+    accepted(&mut w, remove(host, 0));
+    let it = w.item(host).unwrap();
+    assert_eq!((it.stack_size, it.upgrades.len()), (1, 0));
+    let rest = others_like(&w, host);
+    let it = w.item(rest[0]).unwrap();
+    assert_eq!((it.stack_size, it.upgrades.len()), (1, 1));
+}
+
 #[test]
 fn a_worn_host_can_be_upgraded() {
     let mut w = world();
@@ -1029,6 +1075,24 @@ fn a_colour_swap_changes_the_variant_and_keeps_the_item_and_its_crystals() {
             .into_iter()
             .any(|i| w.item(i).unwrap().template.as_deref() == Some("syn_cry_red"))
     );
+}
+
+#[test]
+fn a_colour_goes_into_one_lightsaber_of_a_stack() {
+    let mut w = combat_common::load(&colour_content(), 1);
+    let saber = give_colour_saber(&mut w, "syn_sbr_blue");
+    w.update_item(saber, |i| i.stack_size = 2);
+    let red = give_colour_crystal(&mut w, "syn_cry_red");
+    open_screen(&mut w);
+    accepted(&mut w, install(saber, 1, red));
+    let it = w.item(saber).unwrap();
+    assert_eq!(it.template.as_deref(), Some("syn_sbr_red"));
+    assert_eq!(it.stack_size, 1);
+    let rest = others_like(&w, saber);
+    assert_eq!(rest.len(), 1);
+    let it = w.item(rest[0]).unwrap();
+    assert_eq!(it.template.as_deref(), Some("syn_sbr_blue"));
+    assert_eq!(it.stack_size, 1);
 }
 
 #[test]

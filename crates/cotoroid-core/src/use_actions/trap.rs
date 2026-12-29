@@ -248,6 +248,14 @@ impl World {
         self.trap_row(ty).map(|_| ty)
     }
 
+    /// Whether `actor` cannot work on mines for want of training: no ranks in
+    /// Demolitions, which cannot be used untrained. A menu greys out Disarm
+    /// and Recover for them.
+    #[must_use]
+    pub fn demolitions_untrained(&self, actor: EntityId) -> bool {
+        self.skill_untrained_blocked(actor, self.demolitions_row())
+    }
+
     /// Why the act is refused for these arguments, in check order.
     pub(crate) fn trap_op_refusal(
         &self,
@@ -290,7 +298,7 @@ impl World {
                 return Some(TrapRefusal::AlreadyMined);
             }
         }
-        if self.skill_untrained_blocked(actor, self.demolitions_row()) {
+        if self.demolitions_untrained(actor) {
             return Some(TrapRefusal::Untrained);
         }
         None

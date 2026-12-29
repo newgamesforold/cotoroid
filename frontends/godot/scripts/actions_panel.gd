@@ -499,10 +499,10 @@ func offer_trap(row: Dictionary) -> bool:
 		return false
 	_choice_index = index
 	_begin_menu(str(row.get("name", "Mine")))
-	var disarmable := bool(row.get("disarmable", false))
-	_menu_button("Disarm", _on_trap_action.bind("disarm"), not disarmable)
+	var can: bool = bool(row.get("disarmable", false)) and world.leader_works_on_mines()
+	_menu_button("Disarm", _on_trap_action.bind("disarm"), not can)
 	if bool(row.get("recoverable", false)):
-		_menu_button("Recover", _on_trap_action.bind("recover"), not disarmable)
+		_menu_button("Recover", _on_trap_action.bind("recover"), not can)
 	_menu_button("Cancel", _close_choice)
 	_show_menu()
 	return true

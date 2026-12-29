@@ -44,6 +44,14 @@ class StubWorld extends Node:
 	func leader_powers() -> Array:
 		return []
 
+	var trained := true
+
+	func leader_works_on_mines() -> bool:
+		return trained
+
+	func trap_action(word: String, index: int) -> int:
+		return _record([word, index])
+
 	var locked: Array = []
 
 	func object_actions(_index: int) -> Array:
@@ -135,6 +143,21 @@ func _ready() -> void:
 	_check(world.calls.back() == ["attach_mine", 8, 4], "the entry sends the mine: %s" % [world.calls.back()])
 	_check(not panel.choice_visible(), "and closes the menu")
 	world.locked = []
+
+	# The menu over a mine: both choices are greyed out for a leader without the training, and
+	# for a mine nobody can disarm.
+	var mine := {"id": 6, "name": "Frag Mine", "disarmable": true, "recoverable": true}
+	for case in [[true, true], [false, true], [true, false]]:
+		world.trained = case[0]
+		mine["disarmable"] = case[1]
+		_check(panel.offer_trap(mine), "a mine opens the menu")
+		for text in ["Disarm", "Recover"]:
+			_check(_button(panel._choice_rows, text).disabled == not (case[0] and case[1]), "%s with training and a mine that can be disarmed: %s" % [text, case])
+	world.trained = true
+	mine["disarmable"] = true
+	panel.offer_trap(mine)
+	_button(panel._choice_rows, "Recover").pressed.emit()
+	_check(world.calls.back() == ["recover", 6], "Recover sends its command: %s" % [world.calls.back()])
 
 	# The menu over a hostile target.
 	_check(not panel.offer_attack(4), "no menu over a target that is not attackable")

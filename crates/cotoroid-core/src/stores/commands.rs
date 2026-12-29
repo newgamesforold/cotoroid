@@ -256,7 +256,8 @@ impl World {
     /// Where `count` units of `unit` go in a store's stock: nowhere when an
     /// infinite entry of the same template holds them already, onto a finite
     /// stack of it that has room (it grows in place), else a new entry. A
-    /// partly used item is not the same.
+    /// partly used item is not the same, and an upgraded one joins no stack
+    /// and is joined by none (ADR-0030 amendment 33).
     pub(crate) fn stock_place(&self, store: EntityId, unit: &Item, count: u32) -> StockPlace {
         let same = |w: &World, e: &StockEntry| {
             unit.template.is_some()
@@ -283,12 +284,13 @@ impl World {
             .find(|e| {
                 !e.infinite
                     && max > 1
+                    && unit.upgrades.is_empty()
                     && same(self, e)
                     && self
                         .items
                         .store
                         .get(e.item)
-                        .is_some_and(|x| x.stack_size + count <= max)
+                        .is_some_and(|x| x.upgrades.is_empty() && x.stack_size + count <= max)
             })
             .map_or(StockPlace::NewEntry, |e| StockPlace::Grow(e.item))
     }

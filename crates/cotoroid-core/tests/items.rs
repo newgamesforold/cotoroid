@@ -644,6 +644,18 @@ fn nothing_merges_into_an_upgraded_item() {
 }
 
 #[test]
+fn a_new_item_does_not_join_an_upgraded_stack() {
+    let mut w = content_world();
+    let upgraded = upgraded_medpac(&mut w, 1);
+    w.transfer_item(upgraded, player()).unwrap();
+    let made = w.create_item_on("syn_medpac", player(), 2).unwrap();
+    assert_ne!(made, upgraded);
+    assert_eq!(w.item(upgraded).unwrap().stack_size, 5);
+    let made = w.item(made).unwrap();
+    assert_eq!((made.stack_size, made.upgrades.len()), (2, 0));
+}
+
+#[test]
 fn units_merge_only_between_items_of_one_identified_state() {
     let mut w = content_world();
     let mine = find(&w, creature(), MEDPAC);
