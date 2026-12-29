@@ -6,6 +6,7 @@
 
 pub mod area;
 pub mod bench;
+pub mod files;
 pub mod fx;
 pub mod keys;
 pub mod menu;

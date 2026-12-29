@@ -173,3 +173,8 @@ touched. The beginning of [the script](../../tooling/frontend-bench.py) has the 
 What it runs here is `cotoroid --bench-out <file>` (`src/bench.rs`). With `--bench-without ssao,msaa` and the like, that leaves parts out
 of the picture, to see what each costs. In a profile, the parts of the area's own work are called
 `area: rules`, which is the core, `area: actors` and so on.
+
+## Loading without the asset cache
+
+`examples/direct_load.rs` loads one module with its models and textures converted in memory, and `tooling/direct-load-bench.py`
+compares that with the cache, on each graphics card. The game itself always reads the cache.

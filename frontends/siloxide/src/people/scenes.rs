@@ -15,12 +15,13 @@ use cotoroid_frontend::stunt_pairs::world_stunt_pairs;
 use cotoroid_protocol::{EntityId, StagedActorView};
 use serde_json::Value;
 use siloxide::asset::{
-    Clip, Job, Loader, LoopMode, Meeting, Model, Moment, Reach, Skeleton, StandIn, Transform,
+    Clip, Job, Loader, LoopMode, Meeting, Moment, Reach, Skeleton, StandIn, Transform,
 };
 use siloxide::prelude::*;
 use siloxide::world::{Meeting3d, Rig};
 
 use crate::area::cast::{Cast, Part};
+use crate::files;
 use crate::play::Play;
 
 /// The layer that the clips of scenes are on. Lips go above it.
@@ -59,7 +60,7 @@ struct Script {
 
 impl Script {
     fn read(path: &Path) -> Option<Self> {
-        let mut model = Model::open(path)
+        let mut model = files::model(path)
             .inspect_err(|error| log::warn!("could not read {}: {error}", path.display()))
             .ok()?;
         for clip in &mut model.clips {

@@ -1956,3 +1956,56 @@ fn a_body_that_names_no_texture_is_drawn_with_the_one_its_appearance_row_gives()
     // No row has it, so nothing textures it and it is not drawn.
     assert_eq!(shown("crate"), (0, Vec::new()));
 }
+
+/// An 8x8 24-bit TGA, whose sides are whole blocks, so it is encoded.
+fn tga_of_whole_blocks() -> Vec<u8> {
+    let mut f = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 8, 0, 24, 0x20];
+    f.extend((0..8 * 8 * 3).map(|n: u8| n));
+    f
+}
+
+#[test]
+fn converting_in_memory_gives_the_bytes_of_the_cache() {
+    use cotoroid_assets::bc::BlockEncoder;
+    use cotoroid_assets::direct::{DirectConverter, KeptTextures, Origin};
+    let dir = tempfile::tempdir().unwrap();
+    let profile = profile(&dir.path().join("install"));
+    let mut stack = Stack::new();
+    stack.add_model("child", model("child", Some("parent"), "painted", "blocks"));
+    stack.add_model("parent", model("parent", None, "gone", ""));
+    let key = |name: &str| cotoroid_resources::ResourceKey::parse(name).unwrap();
+    stack
+        .overrides
+        .push(key("painted.tga"), tga_of_whole_blocks());
+    stack.chitin.push(key("blocks.tpc"), tpc());
+
+    let root = dir.path().join("cache");
+    let manager = stack.manager();
+    let mut converter =
+        Converter::open(&manager, &profile, &root, None, TextureQuality::High).unwrap();
+    converter.build(&request(&["child"])).unwrap();
+    let cached = |file: &str| std::fs::read(converter.layout().dir().join(file)).unwrap();
+    let kept = KeptTextures {
+        root: root.join("textures"),
+        quality: converter.fingerprint().texture_quality.clone(),
+    };
+
+    for (kept, painted) in [(None, Origin::Encoded), (Some(kept), Origin::Kept)] {
+        let direct = DirectConverter::new(stack.manager(), BlockEncoder::default(), kept);
+        for name in ["child", "parent"] {
+            let glb = direct.model(name).unwrap().unwrap();
+            assert_eq!(glb, cached(&format!("models/{name}.glb")), "{name}");
+        }
+        for (name, origin) in [("painted", painted), ("blocks", Origin::Copied)] {
+            let texture = direct.texture(name).unwrap().unwrap();
+            assert_eq!(
+                texture.dds,
+                cached(&format!("textures/{name}.dds")),
+                "{name}"
+            );
+            assert_eq!(texture.origin, origin, "{name}");
+        }
+        assert!(direct.model("nobody").unwrap().is_none());
+        assert!(direct.texture("nothing").unwrap().is_none());
+    }
+}

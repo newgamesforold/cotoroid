@@ -19,6 +19,7 @@ use super::scene::Scene;
 use crate::area::cast::Part;
 use crate::area::materials::{is_glow, notes};
 use crate::area::tiers::Level;
+use crate::files;
 
 const COMES: &str = "powerup";
 const GOES: &str = "powerdown";
@@ -473,7 +474,7 @@ fn color(model: &LoadedModel, material: Option<usize>, file: Option<&Path>) -> V
         .and_then(|material| material.base_color_texture)
         .and_then(|usage| model.model.textures.get(usage.texture))
         .and_then(|texture| match &texture.source {
-            ImageSource::File(name) => std::fs::read(file?.parent()?.join(name)).ok(),
+            ImageSource::File(name) => files::read(&file?.parent()?.join(name)).ok(),
             ImageSource::Embedded(bytes) => Some(bytes.to_vec()),
         });
     picture

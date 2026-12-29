@@ -17,6 +17,7 @@
 //! * [`convert`]: resolving resources through a
 //!   [`cotoroid_resources::ResourceManager`], converting them (with the
 //!   textures and supermodels they reference) and writing the cache.
+//! * [`direct`]: the same conversion in memory, without a cache.
 //! * [`math`]: the KotOR to glTF coordinate mapping.
 //! * [`smoke_bake`]: the offline smoke-flipbook baker (a small 3D smoke
 //!   solver and six-way renderer; no game content, ADR-0004 section 30).
@@ -31,6 +32,7 @@ pub mod bc_gpu;
 pub mod cache;
 pub mod convert;
 pub mod dds;
+pub mod direct;
 #[doc(hidden)]
 pub mod fixture;
 mod glb;

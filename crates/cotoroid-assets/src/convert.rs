@@ -383,7 +383,7 @@ fn outcome_name<T>(o: &Outcome<T>) -> &'static str {
     }
 }
 
-fn parse_resref(name: &str) -> Result<ResRef, AssetError> {
+pub(crate) fn parse_resref(name: &str) -> Result<ResRef, AssetError> {
     ResRef::new(name).map_err(|_| AssetError::BadResRef(name.to_owned()))
 }
 
@@ -578,7 +578,7 @@ pub fn texture_txi(
 
 /// The facts of the textures seen so far in one build (`None`: not in the
 /// stack or unreadable), shared by the parallel model tasks.
-type TraitsMemo = Mutex<BTreeMap<String, Option<TextureFacts>>>;
+pub(crate) type TraitsMemo = Mutex<BTreeMap<String, Option<TextureFacts>>>;
 
 /// What a model needs to know about texture `resref` (see [`TextureFacts`]);
 /// `None` when the texture is not in the stack.
@@ -771,6 +771,29 @@ fn fill_texture_options(
     }
 }
 
+/// What the resource stack adds to a model before it is converted: the texture
+/// of a body that names none, the supermodels' animations and the facts of its
+/// textures.
+pub(crate) fn model_options(
+    manager: &ResourceManager,
+    memo: &TraitsMemo,
+    resref: &str,
+    mdl: &mut Mdl,
+    supermodels: &[Vec<u8>],
+) -> Result<ModelOptions, AssetError> {
+    dress_from_appearance(manager, resref, mdl);
+    let mut options = ModelOptions::default();
+    for bytes in supermodels {
+        let (header, animations) = Mdl::parse_animations(bytes)?;
+        options.supermodel_chain.push(SupermodelLevel {
+            animation_scale: header.animation_scale,
+            animations,
+        });
+    }
+    fill_texture_options(manager, memo, mdl, &mut options);
+    Ok(options)
+}
+
 fn model_task(
     manager: &ResourceManager,
     layout: &CacheLayout,
@@ -824,16 +847,7 @@ fn model_task(
             &mdl_bytes.bytes,
             mdx_bytes.as_ref().map_or(&[], |m| m.bytes.as_slice()),
         )?;
-        dress_from_appearance(manager, resref, &mut mdl);
-        let mut options = ModelOptions::default();
-        for bytes in &supermodel_mdl_bytes {
-            let (header, animations) = Mdl::parse_animations(bytes)?;
-            options.supermodel_chain.push(SupermodelLevel {
-                animation_scale: header.animation_scale,
-                animations,
-            });
-        }
-        fill_texture_options(manager, memo, &mdl, &mut options);
+        let options = model_options(manager, memo, resref, &mut mdl, &supermodel_mdl_bytes)?;
         let file = CacheLayout::model_rel(resref);
         // The model store: everything that decides the `.glb` and the entry
         // facts is in the key (see `crate::model_store`).
@@ -923,6 +937,19 @@ fn model_task(
     run().unwrap_or_else(|e| Outcome::Failed(e.to_string()))
 }
 
+/// Converts a texture as the resource stack holds it.
+pub(crate) fn convert_found(
+    found: &Resolved,
+    txi: Option<&TextureTxi>,
+    options: ConvertOptions,
+) -> Result<TextureOutput, AssetError> {
+    let txi = txi.map(|t| t.bytes.as_slice());
+    match found.key.restype {
+        ResourceType::Tga => convert_tga_with_txi(&found.bytes, txi, options),
+        _ => convert_tpc_with_txi(&found.bytes, txi, options),
+    }
+}
+
 fn texture_task(
     manager: &ResourceManager,
     layout: &CacheLayout,
@@ -997,18 +1024,7 @@ fn texture_task(
                 Lookup::Miss => {}
             }
         }
-        let out: TextureOutput = match found.key.restype {
-            ResourceType::Tga => convert_tga_with_txi(
-                &found.bytes,
-                txi.as_ref().map(|t| t.bytes.as_slice()),
-                options,
-            )?,
-            _ => convert_tpc_with_txi(
-                &found.bytes,
-                txi.as_ref().map(|t| t.bytes.as_slice()),
-                options,
-            )?,
-        };
+        let out = convert_found(&found, txi.as_ref(), options)?;
         // Stored first, so the cache file can be a hard link to the store's
         // copy (ADR-0004 section 29): the store then costs no extra disk.
         let mut stored_at = None;
