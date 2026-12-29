@@ -732,7 +732,8 @@ fn reach(player: &mut Player, id: EntityId, metres: u64) -> Result<Option<usize>
                     }
                 }
             }
-            if !(sees(player, id, near)? || is_door && is_by(player, own)?) {
+            // The place beside it from which it can be used may be a step farther away than that.
+            if !(sees(player, id, near.max(5))? || is_door && is_by(player, own)?) {
                 // There is no way there. The bot has to know at once.
                 return Err(NotRun::because(why.to_string()));
             }
