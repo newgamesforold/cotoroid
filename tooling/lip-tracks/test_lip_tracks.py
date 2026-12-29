@@ -19,6 +19,7 @@ import numpy as np
 import acoustic
 from acoustic import Aligned, Model
 from lexicon import Lexicon, number, spell
+from movement import GLIDES, SAID, STEP, Ideas, Movement, Sound, move, strength
 from track import CLOSED, LEAD, SHAPE, make_calm_track, make_track
 
 DICTIONARY = """\
@@ -156,6 +157,63 @@ class TrackTest(unittest.TestCase):
 
     def test_a_line_with_no_sound_keeps_the_mouth_shut(self) -> None:
         self.assertEqual(make_track([("sil", 0.0, 1.0)], 1.0), [(0.0, CLOSED), (1.0, CLOSED)])
+
+
+class MovementTest(unittest.TestCase):
+    """Lines of made-up sounds. The line is silent before 0.5 s."""
+
+    @staticmethod
+    def say(*names: str, held: float = 0.1, ideas: Ideas = Ideas(), louder: float = 1.0) -> Movement:
+        spoken = [Sound(name, 0.5 + held * at, 0.5 + held * (at + 1), louder) for at, name in enumerate(names)]
+        end = spoken[-1].end
+        return move([Sound("sil", 0, 0.5), *spoken, Sound("sil", end, end + 0.5)], end + 0.5, ideas)
+
+    @staticmethod
+    def at(curve: np.ndarray, time: float) -> float:
+        return float(curve[round(time / STEP)])
+
+    def test_every_sound_of_the_dictionary_is_known(self) -> None:
+        self.assertEqual(set(SHAPE) | {"AY", "AW", "OW", "EY", "OY", "HH"}, set(SAID) | set(GLIDES) | {"HH"})
+
+    def test_lips_stay_round_through_a_sound_of_the_tongue(self) -> None:
+        out = lambda own: self.at(own.parts[:, 3], 0.65)  # noqa: E731
+        self.assertGreater(out(self.say("UW", "T", "UW")), 4.5)
+        self.assertLess(out(self.say("UW", "T", "UW", ideas=Ideas(parts=False))), 3)
+
+    def test_lips_shut_for_m_p_b_however_short_or_loud(self) -> None:
+        for sound in ("M", "P", "B"):
+            for held in (0.03, 0.06, 0.12):
+                loud = self.say("AA", sound, "AA", held=held, louder=1.35)
+                around = loud.opening()[round((0.5 + held) / STEP) : round((0.5 + 2 * held) / STEP) + 1]
+                self.assertLess(around.min(), 0, (sound, held))
+
+    def test_a_closure_that_was_heard_is_when_the_lips_are_shut(self) -> None:
+        sounds = [Sound("AA", 0, 0.3), Sound("B", 0.3, 0.4, shut=(0.35, 0.42)), Sound("AA", 0.4, 0.8)]
+        opening = move(sounds, 0.8).opening()
+        self.assertLess(max(self.at(opening, 0.35), self.at(opening, 0.4), self.at(opening, 0.417)), -0.9)
+        self.assertGreater(self.at(opening, 0.6), 5)
+
+    def test_teeth_nearly_meet_for_s_between_open_vowels(self) -> None:
+        self.assertLessEqual(self.at(self.say("AA", "S", "AA").parts[:, 0], 0.65), 1.01)
+
+    def test_a_loud_vowel_opens_wider_than_a_quiet_one(self) -> None:
+        quiet, loud = (self.at(self.say("T", "AA", "T", louder=own).opening(), 0.65) for own in (0.5, 1.3))
+        self.assertGreater(loud, 1.4 * quiet)
+        self.assertGreater(strength(66, 60, 0.15, False), 1.2 * strength(54, 60, 0.05, True))
+
+    def test_lips_round_earlier_than_they_shut(self) -> None:
+        out = self.say("AA", "UW", held=0.2).parts[:, 3]
+        self.assertGreater(self.at(out, 0.65), 0.5)
+        shut = self.say("AA", "M", held=0.2).shut
+        self.assertEqual(self.at(shut, 0.6), 0)
+
+    def test_the_mouth_is_shut_and_still_before_and_after_a_line(self) -> None:
+        line = self.say("AA", "T", "AA")
+        self.assertTrue((line.opening()[[0, -1]] < -0.9).all())
+        self.assertTrue(np.isfinite(line.parts).all())
+
+    def test_a_line_of_silence_stays_shut(self) -> None:
+        self.assertTrue((move([Sound("sil", 0, 1)], 1).opening() < -0.9).all())
 
 
 if __name__ == "__main__":

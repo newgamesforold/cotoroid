@@ -16,7 +16,9 @@ A prototype for [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md). It find
 | `make_tracks.py` | Makes tracks for some voices; `--calm` for the version in between |
 | `timing.py` | Measures how long before the voice the mouth moves, from lip closures heard in the sound |
 | `mouth.py` | Measures the 16 mouth poses of a head, and makes 16 of our own |
-| `demo/` | One speaker three times, with one voice and three sets of poses, and a blind test of two at a time, on the Siloxide engine |
+| `movement.py` | Sounds and their times to curves for the jaw, the lips and the tongue, each by itself |
+| `make_movement.py` | Those curves on the bones of a head, for some voices |
+| `demo/` | One speaker three times with one voice: today's lip sync, the setting Enhanced, and separate parts; and a blind test of two at a time, on the Siloxide engine |
 | `test_lip_tracks.py` | Tests on synthetic data; needs no game |
 
 ## Running it
@@ -28,6 +30,7 @@ uv run tooling/lip-tracks/test_lip_tracks.py
 uv run tooling/lip-tracks/train.py --game <KotOR I> --game <KotOR II> --cmudict <cmudict.dict> --work <folder>
 uv run tooling/lip-tracks/measure.py --game <install> --cmudict <cmudict.dict> --model <folder>/model.npz
 uv run tooling/lip-tracks/make_tracks.py --game <install> --cmudict <cmudict.dict> --model <folder>/model.npz --voices <start of the names> [--calm] --work <folder>
+uv run tooling/lip-tracks/make_movement.py --game <install> --cmudict <cmudict.dict> --model <folder>/model.npz --head <head.glb> --voices <start of the names> --work <folder>
 uv run tooling/lip-tracks/timing.py --game <install> --cmudict <cmudict.dict> --model <folder>/model.npz --head <head.glb>
 uv run tooling/lip-tracks/mouth.py --head k1=<p_carthh.glb> --head k2=<p_attonh.glb> --work <folder>
 ```
@@ -36,15 +39,17 @@ A head is a converted model of the asset cache: `<cache>/<profile>/assets/<LATES
 
 ## The demo
 
-It needs `poses.tsv` in the work folder and a `tracks.tsv` for each game: Carth's voices for `k1` and Atton's for `k2`.
+It needs a `tracks.tsv` and a `movement.tsv` for each game: Carth's voices for `k1` and Atton's for `k2`.
 
 ```
 uv run tooling/lip-tracks/make_tracks.py --game <KotOR I> ... --calm --voices nm02aacart --work <folder>/k1
 uv run tooling/lip-tracks/make_tracks.py --game <KotOR II> ... --calm --voices 101101atton --work <folder>/k2
+uv run tooling/lip-tracks/make_movement.py --game <KotOR I> ... --head <p_carthh.glb> --voices nm02aacart --work <folder>/k1
+uv run tooling/lip-tracks/make_movement.py --game <KotOR II> ... --head <p_attonh.glb> --voices 101101atton --work <folder>/k2
 cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- k1 <folder> [config]
 ```
 
-The faces show the poses as Cotoroid reads them now, the poses where the artists keyed them, and our own. T switches between our track and the game's, Left and Right move the mouth earlier and later; the other keys are on the screen. It starts with no offset. `LIPCHART=1` shows the sixteen shapes one after another.
+From the left: as Cotoroid plays it now, the setting Enhanced, and separate parts (`movement.py`). For the last one, 1 to 4 leave out one of its four ideas, Up and Down make every movement larger or smaller, and Left and Right move it earlier or later, from 50 ms before the voice. T gives the middle face our track. `LIPDEMO_PICTURES=<folder>` takes pictures of the first line without a window; they show game content.
 
 ### The blind tests
 
@@ -59,4 +64,4 @@ Both need the `tracks.tsv` of both games. Carth and Atton take turns, twelve lin
 
 The first starts after a change of the engine or the converter may show no faces for some seconds.
 
-The trained model, the lines it was trained on, the tracks and the poses are made from game content. They go to `--work`, which must be outside the repository, and are never committed (AGENTS.md rule 1). ADR-0071 leaves open whether the model may be.
+The trained model, the lines it was trained on, the tracks and the poses are made from game content. They go to `--work`, which must be outside the repository, and are never committed (AGENTS.md rule 1). The model is the exception: it may ship with Cotoroid (ADR-0071, decided 2026-12-29), but is not in the repository yet.

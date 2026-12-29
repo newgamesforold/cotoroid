@@ -1,39 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Throwaway demo of ADR-0071: one speaker three times with one voice and one track, but three sets of mouth poses.
+// Throwaway demo of ADR-0071: one speaker three times with one voice. The first two play rows of mouth poses, as the game
+// does; the third moves the jaw, the lips and the tongue each by itself (`../movement.py`, `moves.rs`).
 // lipdemo <k1|k2> <work folder> [config]
-// The work folder holds what the tools made from the game: <k1|k2>/tracks.tsv and poses.tsv.
+// The work folder holds what the tools made from the game: <k1|k2>/tracks.tsv and <k1|k2>/movement.tsv.
 // `lipdemo blind <work folder> [config]` asks which of two mouths looks better, with both speakers: `blind.rs`.
 // `lipdemo blind-lead <work folder> [config]` looks for how early the mouth moves best: `lead.rs`.
-// LIPCHART=1 shows the sixteen shapes one after another; LIPDEMO_TRACE=1 writes the timing to trace.tsv.
+// LIPDEMO_PICTURES=<folder> takes pictures of the first line, a frame every 1/30 s, without a window or a sound.
 mod blind;
 mod lead;
+mod moves;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use cotoroid_formats::lip::{AdmittedLip, Lip};
 use cotoroid_frontend::session::{ProfileSession, open_profile_only};
 use cotoroid_siloxide::area::actors::bone;
 use cotoroid_siloxide::area::models::{AreaModel, Asked, Models};
-use cotoroid_frontend::lip_style::LipStyle;
+use cotoroid_frontend::lip_style::{LipStyle, follow, shut_in_pauses};
 use cotoroid_siloxide::people::lips;
 use cotoroid_siloxide::{fx, ui};
-use siloxide::asset::{AnimationPlayer, Clip, LoopMode, TrackValues, Transform};
+use siloxide::asset::{LoopMode, Transform};
 use siloxide::audio::Voice;
 use siloxide::prelude::*;
 use siloxide::render::Light;
 use siloxide::world::Rig;
 
+use crate::moves::Moves;
+
 const LAYER: &str = "mouth";
-const SHAPES: usize = 16;
+/// How early the third mouth moves, in seconds. Its curves already start towards a sound before it is heard, so this is
+/// little: people take a picture slightly ahead of the voice for in time, and one behind it not.
+const LEAD: f32 = 0.05;
+const IDEAS: [&str; 5] = ["", "separate parts", "priority of lips and teeth", "strength from the voice", "overlap"];
 
-struct Setup { profile: &'static str, module: &'static str, body: &'static str, head: &'static str, shift: f32, title: &'static str }
+struct Setup { profile: &'static str, module: &'static str, body: &'static str, head: &'static str, title: &'static str }
 
-const K1: Setup = Setup { profile: "k1-patched", module: "tar_m02aa", body: "p_carthbb", head: "p_carthh", shift: 0.0, title: "KotOR I: Carth" };
-const K2: Setup = Setup { profile: "k2-patched", module: "101per", body: "p_attonbb", head: "p_attonh", shift: 0.0, title: "KotOR II: Atton" };
+const K1: Setup = Setup { profile: "k1-patched", module: "tar_m02aa", body: "p_carthbb", head: "p_carthh", title: "KotOR I: Carth" };
+const K2: Setup = Setup { profile: "k2-patched", module: "101per", body: "p_attonbb", head: "p_attonh", title: "KotOR II: Atton" };
 
-struct Line { name: String, sound: Sound, lip: Arc<AdmittedLip>, calm: Arc<AdmittedLip>, silences: Vec<(f32, f32)> }
+struct Line { name: String, sound: Sound, lip: Arc<AdmittedLip>, calm: Arc<AdmittedLip>, silences: Vec<(f32, f32)>, moves: Moves }
 
 /// A track made from a voice and its words: name, length, then time,shape pairs.
 fn made_track(row: &str) -> Option<AdmittedLip> {
@@ -51,64 +58,29 @@ struct Demo {
     lines: Vec<Line>,
     line: usize,
     voice: Option<Voice>,
-    /// Frames since the voice began.
-    frames: u32,
     gap: f32,
+    /// Frame time since the voice began, which the first mouth goes by as the game does.
     clock: f32,
-    shift: f32,
+    /// Where the voice is.
+    heard: f32,
+    lead: f32,
+    /// How far the third mouth moves, of what was meant.
+    amount: f32,
+    /// Which of the four ideas the third mouth does without. 0: none.
+    without: usize,
     paused: bool,
-    /// All three faces play the original's track, not ours.
-    is_original: bool,
-    /// Shows one shape after another, all three kinds of pose side by side.
-    is_chart: bool,
+    /// The second mouth plays our track, not the original's.
+    is_ours: bool,
     people: [Person; 3],
     ready: bool,
     holders: [NodeId; 3],
-    camera: NodeId,
-    trace: Option<Vec<String>>,
-}
-
-/// Our own poses: game, shape, bone, what of it, and its value.
-static POSES: OnceLock<String> = OnceLock::new();
-
-fn made(player: &mut AnimationPlayer, game: &str, shape: usize) -> Option<String> {
-    let name = format!("made mouth {shape}");
-    if player.clip(&name).is_some() { return Some(name); }
-    let talk = player.clip("talk")?;
-    let mut tracks = Vec::new();
-    for row in POSES.get()?.lines() {
-        let part: Vec<&str> = row.split('\t').collect();
-        if part[0] != game || part[1] != shape.to_string() { continue; }
-        let v: Vec<f32> = part[4].split(',').filter_map(|own| own.parse().ok()).collect();
-        let is_turn = part[3] == "rotation";
-        let like = talk.tracks.iter().find(|track| (track.target == part[2] || track.target.ends_with(&format!("/{}", part[2]))) && matches!(track.values, TrackValues::Rotation(_)) == is_turn && matches!(track.values, TrackValues::Rotation(_) | TrackValues::Translation(_)));
-        let Some(like) = like else { continue };
-        let mut still = like.clone();
-        still.times = vec![0.0];
-        still.values = if is_turn { TrackValues::Rotation(vec![Quat::from_xyzw(v[0], v[1], v[2], v[3])]) } else { TrackValues::Translation(vec![Vec3::new(v[0], v[1], v[2])]) };
-        tracks.push(still);
-    }
-    if tracks.len() < 6 { return None; }
-    player.insert(Arc::new(Clip { name: name.clone(), tracks, ..Clip::default() }));
-    Some(name)
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Poses { Now, Keyed, Made }
-
-fn start(player: &mut AnimationPlayer, lip: &AdmittedLip, poses: Poses, game: &str) -> bool {
-    let style = if poses == Poses::Now { LipStyle::Original } else { LipStyle::Enhanced };
-    let shapes: Option<Vec<_>> = (0..SHAPES).filter(|_| poses == Poses::Made).map(|own| made(player, game, own)).collect();
-    let Some(shapes) = shapes.filter(|own| own.len() == SHAPES) else { return lips::start(player, lip, style) };
-    let row: Vec<_> = lip.times.iter().zip(&lip.shapes)
-        .map(|(time, shape)| (*time, shapes[usize::from(*shape).min(SHAPES - 1)].as_str())).collect();
-    player.layer(LAYER).set_release(None);
-    player.play_shapes(LAYER, &row, 0.0).is_ok()
+    /// Takes pictures: goes on by itself without a voice.
+    is_silent: bool,
 }
 
 fn stand(tree: &mut Tree, node: NodeId) {
     if let Some(rig) = tree.get_mut::<Rig>(node) {
-        for clip in if std::env::var_os("LIPCHART").is_some() { ["", ""] } else { ["tlknorm", "pause1"] } {
+        for clip in ["tlknorm", "pause1"] {
             if rig.player.clip(clip).is_some() {
                 _ = rig.player.set_looping(clip, LoopMode::Loop);
                 _ = rig.player.play(clip);
@@ -140,14 +112,31 @@ impl Demo {
         let audio = tree.resource::<Audio>().expect("sound").clone();
         if let Some(voice) = self.voice.take() { voice.stop(); }
         self.voice = Some(audio.play(&self.lines[self.line].sound));
-        (self.frames, self.gap, self.clock) = (0, 0.0, 0.0);
-        let lips = std::array::from_fn::<_, 3, _>(|_| Arc::clone(if self.is_original { &self.lines[self.line].lip } else { &self.lines[self.line].calm }));
-        for (index, (person, lip)) in self.people.iter_mut().zip(&lips).enumerate() {
+        (self.gap, self.clock, self.heard, self.paused) = (0.0, 0.0, 0.0, false);
+        let line = &self.lines[self.line];
+        let (times, shapes) = shut_in_pauses(&line.lip.times, &line.lip.shapes, &line.silences);
+        let enhanced = if self.is_ours { Arc::clone(&line.calm) } else { Arc::new(AdmittedLip { length: line.lip.length, times, shapes }) };
+        for (person, (lip, style)) in self.people.iter_mut().zip([(&line.lip, LipStyle::Original), (&enhanced, LipStyle::Enhanced)]) {
             (person.at, person.rest) = (0.0, 1.0);
             for part in &person.parts {
                 if let Some(rig) = tree.get_mut::<Rig>(*part) {
                     rig.player.remove_layer(LAYER);
-                    start(&mut rig.player, lip, [Poses::Now, Poses::Keyed, Poses::Made][index], &self.setup.profile[..2]);
+                    lips::start(&mut rig.player, lip, style);
+                }
+            }
+        }
+        (self.people[2].at, self.people[2].rest) = (0.0, 1.0);
+        self.pose(tree);
+    }
+
+    /// Gives the third mouth its curves, which can change in the middle of a line.
+    fn pose(&self, tree: &mut Tree) {
+        for part in &self.people[2].parts {
+            if let Some(rig) = tree.get_mut::<Rig>(*part) {
+                rig.player.remove_layer(LAYER);
+                if let Some(clip) = rig.player.clip("talk").and_then(|talk| self.lines[self.line].moves.clip(talk, self.without, self.amount)) {
+                    rig.player.insert(Arc::new(clip));
+                    _ = rig.player.layer(LAYER).play(moves::NAME);
                 }
             }
         }
@@ -159,18 +148,33 @@ impl Demo {
             let node = tree.find_anywhere(tree.root(), name);
             if let Some(label) = node.and_then(|node| tree.get_mut::<Label>(node)) { label.text = text; }
         };
-        set(tree, "shift", if self.shift.abs() < 0.001 { format!("{}, no offset", if self.is_original { "Original track" } else { "Our in-between track" }) } else { format!("{}, mouth {:.0} ms {}", if self.is_original { "Original track" } else { "Our in-between track" }, self.shift.abs() * 1000.0, if self.shift > 0.0 { "earlier" } else { "later" }) });
+        let without = if self.without == 0 { "all four ideas".to_owned() } else { format!("WITHOUT {}", IDEAS[self.without]) };
+        set(tree, "second", if self.is_ours { "our track, artists' poses" } else { "the game's track, artists' poses" }.to_owned());
+        set(tree, "third", without.clone());
+        set(tree, "state", format!("Right face: {without}, movement {:.0} %, {:.0} ms {}", self.amount * 100.0, self.lead.abs() * 1000.0, if self.lead >= 0.0 { "early" } else { "late" }));
         set(tree, "line", format!("{}  -  line {} of {}  ({})", self.setup.title, self.line + 1, self.lines.len(), line.name));
+    }
+
+    fn change(&mut self, tree: &mut Tree, event: &InputEvent) -> bool {
+        if event.is_press(Key::ArrowUp) { self.amount = (self.amount + 0.1).min(1.6); }
+        else if event.is_press(Key::ArrowDown) { self.amount = (self.amount - 0.1).max(0.4); }
+        else if let Some(idea) = [Key::Digit1, Key::Digit2, Key::Digit3, Key::Digit4].into_iter().position(|key| event.is_press(key)) {
+            self.without = if self.without == idea + 1 { 0 } else { idea + 1 };
+        }
+        else if event.is_press(Key::Digit0) { (self.lead, self.amount, self.without) = (LEAD, 1.0, 0); }
+        else { return false; }
+        if self.ready && self.voice.is_some() { self.pose(tree); }
+        true
     }
 }
 
 impl Behavior for Demo {
     fn input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
         let count = self.lines.len();
-        if event.is_press(Key::ArrowLeft) { self.shift += 0.01; }
-        else if event.is_press(Key::ArrowRight) { self.shift -= 0.01; }
-        else if event.is_press(Key::Digit0) { self.shift = self.setup.shift; }
-        else if event.is_press(Key::KeyT) { self.is_original = !self.is_original; if self.ready { self.begin(tree); } }
+        if self.change(tree, event) {}
+        else if event.is_press(Key::ArrowLeft) { self.lead += 0.01; }
+        else if event.is_press(Key::ArrowRight) { self.lead -= 0.01; }
+        else if event.is_press(Key::KeyT) { self.is_ours = !self.is_ours; if self.ready { self.begin(tree); } }
         else if event.is_press(Key::KeyR) { if self.ready { self.begin(tree); } }
         else if event.is_press(Key::KeyN) { self.line = (self.line + 1) % count; if self.ready { self.begin(tree); } }
         else if event.is_press(Key::KeyB) { self.line = (self.line + count - 1) % count; if self.ready { self.begin(tree); } }
@@ -191,54 +195,19 @@ impl Behavior for Demo {
             return;
         }
         tree.with_resource::<Models, _>(|models, _| models.begin_frame(true));
-        if self.is_chart {
-            let at = (self.gap / 0.4) as usize;
-            let is_new = self.frames != at as u32 + 1;
-            self.gap += delta;
-            if is_new && at < SHAPES {
-                self.frames = at as u32 + 1;
-                let still = AdmittedLip { length: 1.0, times: vec![0.0, 1.0], shapes: vec![at as u8, at as u8] };
-                for (index, person) in self.people.iter().enumerate() {
-                    for part in &person.parts {
-                        if let Some(rig) = tree.get_mut::<Rig>(*part) {
-                            rig.player.remove_layer(LAYER);
-                            if start(&mut rig.player, &still, [Poses::Now, Poses::Keyed, Poses::Made][index], &self.setup.profile[..2]) {
-                                let mut layer = rig.player.layer(LAYER);
-                                layer.pause();
-                                layer.seek(0.5);
-                                layer.set_strength(1.0, 0.0);
-                            }
-                        }
-                    }
-                }
-                let sign = tree.find_anywhere(tree.root(), "silence");
-                if let Some(label) = sign.and_then(|node| tree.get_mut::<Label>(node)) { label.text = format!("shape {at}."); }
-            }
-            return;
-        }
         let Some(voice) = &self.voice else {
             self.gap += delta;
             if self.gap > 1.0 { self.begin(tree); }
             return;
         };
         if self.paused { return; }
-        // Today: the lips see the voice one frame after it began, and count frame time from the next one on.
-        self.frames += 1;
-        if self.frames > 1 { self.clock += delta; }
-        let heard = voice.audible_position() as f32;
-        let finished = voice.is_finished();
-        let length = self.lines[self.line].lip.length;
-        // After the end the voice tells no more, so frame time goes on from there.
-        let is_silent = self.lines[self.line].silences.iter().any(|(from, to)| (*from..*to).contains(&heard));
-        let sign = tree.find_anywhere(tree.root(), "silence");
-        if let Some(label) = sign.and_then(|node| tree.get_mut::<Label>(node)) { label.text = if is_silent { "silence" } else { " " }.to_owned(); }
-        let shown = &mut self.people;
-        shown[0].at = self.clock + self.shift;
-        shown[1].at = self.clock + self.shift;
-        shown[2].at = self.clock + self.shift;
-        if let Some(trace) = &mut self.trace && self.frames % 6 == 0 {
-            trace.push(format!("{}\t{:.3}\t{heard:.3}\t{:.3}\t{:.3}", self.lines[self.line].name, self.clock, shown[0].at, shown[1].at));
-        }
+        let (finished, length) = (if self.is_silent { self.heard > self.lines[self.line].lip.length } else { voice.is_finished() }, self.lines[self.line].lip.length);
+        // After its end the voice tells no more, so frame time goes on from there.
+        self.heard = if finished || self.is_silent { self.heard + delta } else { follow(self.heard, delta, voice.audible_position() as f32) };
+        self.clock += delta;
+        if self.is_silent { tree.insert_resource(moves::At(self.heard)); }
+        let ats = [if self.is_silent { self.heard } else { self.clock }, self.heard, self.heard + self.lead];
+        for (person, at) in self.people.iter_mut().zip(ats) { person.at = at; }
         for person in &mut self.people {
             if person.at >= length { person.rest = (person.rest - delta / 0.5).max(0.0); }
             for part in &person.parts {
@@ -255,13 +224,11 @@ impl Behavior for Demo {
             self.gap = 0.0;
             self.line = (self.line + 1) % self.lines.len();
             self.say(tree);
-            if let Some(trace) = &self.trace { _ = std::fs::write("trace.tsv", trace.join("\n")); }
         }
-        let _ = self.camera;
     }
 }
 
-fn lines(session: &mut ProfileSession, setup: &Setup, tracks: &str) -> Vec<Line> {
+fn lines(session: &mut ProfileSession, setup: &Setup, tracks: &str, mut moves: BTreeMap<String, Moves>) -> Vec<Line> {
     if let Err(error) = session.audio.set_module(setup.module) { eprintln!("module: {error}"); }
     let mut found = Vec::new();
     for row in tracks.lines() {
@@ -277,7 +244,8 @@ fn lines(session: &mut ProfileSession, setup: &Setup, tracks: &str) -> Vec<Line>
         let silences = lips::pauses_of(&sound);
         if silences.is_empty() { continue; }
         let Some(calm) = made_track(row) else { continue };
-        found.push(Line { name, sound, lip: Arc::new(lip), calm: Arc::new(calm), silences });
+        let moves = moves.remove(&name).unwrap_or_default();
+        found.push(Line { moves, name, sound, lip: Arc::new(lip), calm: Arc::new(calm), silences });
         if found.len() == 12 { break; }
     }
     found
@@ -289,8 +257,10 @@ fn open(setup: &Setup, work: &Path, config: Option<&str>) -> Result<(Vec<Line>, 
     // The configuration named, else that of an installed copy, else the one found from here upward.
     let installed = std::env::var_os("LOCALAPPDATA").map(|folder| PathBuf::from(folder).join("Cotoroid/config/paths.toml"));
     let file = config.map(PathBuf::from).or(installed.filter(|file| file.is_file()));
+    // The blind tests need no movement.
+    let moves = Moves::read(&work.join(&setup.profile[..2]).join("movement.tsv")).unwrap_or_default();
     let mut session = open_profile_only(file.as_deref(), Path::new("."), setup.profile)?;
-    let lines = lines(&mut session, setup, &tracks);
+    let lines = lines(&mut session, setup, &tracks, moves);
     println!("{}: {} lines", setup.title, lines.len());
     if lines.is_empty() { return Err(format!("{}: no lines", setup.title).into()); }
     Ok((lines, session.models.clone()))
@@ -317,10 +287,12 @@ fn main() -> Result<(), BoxError> {
     let is_second = arguments.get(1).is_none_or(|game| game != "k1");
     let setup: &'static Setup = if is_second { &K2 } else { &K1 };
     let work = PathBuf::from(arguments.get(2).ok_or("usage: lipdemo <k1|k2> <work folder> [config]")?);
-    _ = POSES.set(std::fs::read_to_string(work.join("poses.tsv")).unwrap_or_default());
     let (lines, paths) = open(setup, &work, config)?;
-    let config = Config { title: "Lip sync: the poses".to_owned(), size: Vec2::new(1280.0, 720.0), ..Config::default() };
-    siloxide::run(config, move |tree, fonts| {
+    if lines.iter().any(|line| line.moves.is_empty()) { return Err("no movement.tsv for these lines: make it with make_movement.py".into()); }
+    let pictures = std::env::var_os("LIPDEMO_PICTURES").map(PathBuf::from);
+    let (is_silent, length) = (pictures.is_some(), lines[0].lip.length);
+    let config = Config { title: "Lip sync: a mouth of separate parts".to_owned(), size: Vec2::new(1280.0, 720.0), ..Config::default() };
+    let start = move |tree: &mut Tree, fonts: &mut Fonts| {
         ui::look(tree, fonts)?;
         fx::prepare(tree, fonts)?;
         let models = Models::new(paths)?;
@@ -346,18 +318,16 @@ fn main() -> Result<(), BoxError> {
         screen.environment.ambient = Vec3::splat(0.22);
         tree.insert(root, screen);
         let side = |title: &str, below: Element<Label>| column().child(label(title).style("Title")).child(below);
-        tree.add(root, side("Cotoroid now", label("poses read between the keys")).place(Place::TopLeft, 32.0));
-        tree.add(root, side("Artists' poses", label("read as they were keyed")).place(Place::Top, 32.0));
-        tree.add(root, side("Our poses", label("made for each sound")).place(Place::TopRight, 32.0));
-        tree.add(root, label(" ").name("silence").style("Title").place(Place::Bottom, 112.0));
-        tree.add(root, panel().child(column().child(label("").name("line")).child(label("").name("shift")).child(label(
-            "Left / Right: mouth earlier / later    0: no offset    T: track    Space: pause    R: again    N / B: next / previous line    Esc: close",
-        ))).place(Place::Bottom, 12.0));
-        let trace = std::env::var_os("LIPDEMO_TRACE").map(|_| Vec::new());
-        let demo = Demo { setup, lines, line: 0, voice: None, frames: 0, gap: 0.0, clock: 0.0, shift: setup.shift, paused: false, is_original: false, is_chart: std::env::var_os("LIPCHART").is_some(), people: Default::default(), ready: false, holders, camera, trace };
+        tree.add(root, side("Original", label("as Cotoroid plays it now")).place(Place::TopLeft, 32.0));
+        tree.add(root, side("Enhanced", label(" ").name("second")).place(Place::Top, 32.0));
+        tree.add(root, side("Separate parts", label(" ").name("third")).place(Place::TopRight, 32.0));
+        tree.add(root, panel().child(column().child(label("").name("line")).child(label("").name("state")).child(label(
+            "1 parts   2 priority   3 strength   4 overlap: off and on    Up / Down: more / less movement    Left / Right: earlier / later    0: reset",
+        )).child(label("Space: pause    R: again    N / B: next / previous line    T: track of the middle face    Esc: close"))).place(Place::Bottom, 12.0));
+        let demo = Demo { setup, lines, line: 0, voice: None, gap: 0.0, clock: 0.0, heard: 0.0, lead: LEAD, amount: 1.0, without: 0, paused: false, is_ours: false, people: Default::default(), ready: false, holders, is_silent };
         let node = tree.spawn(root, "demo");
         tree.attach(node, demo);
         Ok(())
-    })?;
-    Ok(())
+    };
+    match pictures { Some(folder) => moves::pictures(config, start, &folder, length), None => siloxide::run(config, start).map_err(Into::into) }
 }

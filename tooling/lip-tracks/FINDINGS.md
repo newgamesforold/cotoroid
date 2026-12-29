@@ -2,7 +2,7 @@
 
 # Lip sync: what was found, and what is next
 
-State on 2026-12-28. The design is in [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md) (a draft); this page has the measurements, what looked right to the maintainer, and how to go on. **No generated track is built in the game.** What needs no track of ours is there as the setting "Lip sync: Enhanced", which is off (ADR-0034 amendment 8): the poses at `s / 15`, the clock of the voice, and the mouth shut in pauses.
+State on 2026-12-29. The design is in [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md) (a draft); this page has the measurements, what looked right to the maintainer, and how to go on. **No generated track is built in the game.** What needs no track of ours is there as the setting "Lip sync: Enhanced", which is off (ADR-0034 amendment 8): the poses at `s / 15`, the clock of the voice, and the mouth shut in pauses.
 
 ## In short
 
@@ -69,13 +69,31 @@ On 113 lines of Atton, with the poses as shown today:
 
 The last looked much worse than `make_track` and was dropped. Of [JALI](https://dgp.toronto.edu/~elf/JALISIG16.pdf) (Edwards et al., 2016) what stayed is that sounds of the tongue alone and short weak vowels leave the lips where they are.
 
+## Separate parts
+
+The maintainer was still not happy with the shapes and movements, so `movement.py` has no row of poses. The jaw, the lips and the tongue have a curve each, for 14 kinds of sound and rest:
+
+1. **Parts.** A sound asks only something of what makes it: a T between two "oo" leaves the lips round.
+2. **Priority.** Lips shut for m p b, the lower lip under the teeth for f v, and the teeth together for s sh always win. The closures of p and b are at the times heard in the sound, where they can be heard.
+3. **Strength.** A vowel opens the mouth by how loud, long and stressed it is.
+4. **Overlap.** Lips begin to round some 150 ms before "oo" and shut within 70 ms.
+
+| Ten lines each, Carth / Atton | Travel, mm a second | Top speed, mm a second |
+|---|---|---|
+| `make_calm_track`, keyed poses | 37 / 49 | 289 / 430 |
+| Separate parts | 32 / 27 | 272 / 260 |
+
+Measured on the skin, the lips were shut in all of 120 m, p and b (60 of each man).
+
+The mouth leads the voice by 50 ms, which the maintainer chose by eye: lips are shut 50 ms before the closure is heard, and the way there starts earlier by itself. The 130 ms of the games' tracks do not carry over, as those have no overlap of their own. The maintainer found it much better than the other two faces of the demo. It uses the bones the heads have (the jaw, the upper lip, two of the lower lip, two corners and the tip of the tongue), and was tried on two heads only.
+
 ## Next
 
-1. **The blind test of the lead** (`lipdemo blind-lead`, see the README), not done yet. The mouth of the game's track shuts 130 ms before the voice does; that is measured from the tracks, not known to look best. The test starts with leads far apart and narrows them by the answers, with the keyed poses, then compares the lead found with the games'. Simulated viewers who slip once in ten answers got their own best lead within 20 ms nine times of ten, in 16 to 19 questions on average; a real one may be less steady. It comes first, since a wrong lead spoils every way of the next test alike. If another one wins, Enhanced may play the games' tracks by it, and `LEAD` changes with it.
+1. **The blind test of the lead** (`lipdemo blind-lead`, see the README), done once on 2026-12-29 and set aside: the viewer was not sure of the answers. The search went to about 250 ms early, but in its ten checks 130 ms was picked eight times, 250 ms once and neither once. The mouth of the game's track shuts 130 ms before the voice does; that is measured from the tracks, not known to look best. The test starts with leads far apart and narrows them by the answers, with the keyed poses, then compares the lead found with the games'. Simulated viewers who slip once in ten answers got their own best lead within 20 ms nine times of ten, in 16 to 19 questions on average; a real one may be less steady. It comes first, since a wrong lead spoils every way of the next test alike. If another one wins, Enhanced may play the games' tracks by it, and `LEAD` changes with it.
 2. **The blind comparison of poses** (`lipdemo blind`, see the README), not done yet. Two faces say a line and the viewer picks one, 48 times: 24 with Carth, 24 with Atton. It compares the game's track with today's poses, with the poses at `s / 15`, and with those and the mouth shut in pauses (the setting Enhanced), and the track in between with the poses at `s / 15`. All four are on the clock of the voice.
 3. **The default of the setting**, by the result of both.
 4. **The check in the original game** under Poses.
-5. Then the open questions of ADR-0071, the first being whether the trained model may be committed.
+5. Then the open questions of ADR-0071. The first is answered: the trained model may ship.
 
 ## Going on from another PC
 

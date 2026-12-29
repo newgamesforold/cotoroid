@@ -57,7 +57,7 @@ In a silence of at least 0.25 s inside a line, the games' own track is overridde
 
 1. The subtitle becomes sounds: a list of names written for Cotoroid, then CMUdict, then rules for endings, compounds and spelling.
 2. An acoustic model aligns the sounds to the voice: three states for each of 39 sounds, one for silence, mixtures of Gaussians, 0.6 MB. It is not a neural network and needs no library.
-3. Rules turn the times into (time, shape) keys: 115 ms early, lips held shut through m, p and b, two shapes for a diphthong, the mouth shut in silences. Short sounds of the tongue alone and short weak vowels are left out (`make_calm_track`), which looked better than keying every sound. The result plays through the same path as a LIP.
+3. *Superseded by decision 6.* Rules turn the times into (time, shape) keys: 115 ms early, lips held shut through m, p and b, two shapes for a diphthong, the mouth shut in silences. Short sounds of the tongue alone and short weak vowels are left out (`make_calm_track`), which looked better than keying every sound. The result plays through the same path as a LIP.
 
 ### 3. Made ahead, not live
 
@@ -72,6 +72,12 @@ The mouth moves before the sound, and a line is aligned best as a whole, so a tr
 ### 5. It is a player setting
 
 The original's own lip sync stays available. Which one is the default is open.
+
+### 6. The parts of the mouth move each by themselves (2026-12-29)
+
+Instead of a row of the 16 poses, the jaw, the lips and the tongue get a curve each from the times of the sounds and the loudness of the voice (`tooling/lip-tracks/movement.py`; FINDINGS.md, "Separate parts"). The models stay as they are: the curves move the bones that `talk` moves. The mouth leads the voice by 50 ms. The maintainer found this much better than the poses, on Carth and Atton.
+
+Such a line does not use its LIP file. The file stays what is played wherever decision 4 says so, for a head without those bones, and for the original's lip sync.
 
 ## Evidence for the prototype
 
@@ -89,9 +95,10 @@ Speed: 40 lines, 242 s of speech, took 9.7 s one at a time in Python on one thre
 
 ## Open questions
 
-1. **May the trained model be committed?** It is statistics of the games' voices: no sound can be played from it, but it is made from game content (AGENTS.md rule 1). The alternatives are training on openly licensed speech, or on the player's machine (half an hour in Python). Until this is decided the model stays out of the repository.
+1. **May the trained model be committed?** *Decided 2026-12-29 by the maintainer: it may ship with Cotoroid.* AGENTS.md rule 1 has to name the exception in the change that adds the file. It is statistics of the games' voices: no sound can be played from it, but it is made from game content (AGENTS.md rule 1). The alternatives are training on openly licensed speech, or on the player's machine (half an hour in Python).
 2. **CMUdict** is under a BSD-style licence that names the dictionary's contents. If it ships, it needs its notice and an entry in `docs/THIRD_PARTY.md`.
 3. **KotOR II's alien voices** are not tested: few could be tied to a subtitle. Many of the voices in its `AVO` folder have no LIP at all.
-4. **How long before the sound the mouth should move.** The sound gives the offset of a track exactly, but not which lead looks best.
+4. **How long before the sound the mouth should move.** *Decided 2026-12-29: 50 ms, for decision 6.*
 5. **The knowledge base** should get what was measured here about the games' LIP files, reviewed as its rules ask.
-6. **Decoding.** The prototype uses the MP3 codec of Windows. The game would use the voices its frontends already decode.
+6. **Which heads have the bones** that decision 6 moves, and whether its movement suits faces other than two men's.
+7. **Decoding.** The prototype uses the MP3 codec of Windows. The game would use the voices its frontends already decode.
