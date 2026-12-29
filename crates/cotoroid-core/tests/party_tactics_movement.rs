@@ -45,7 +45,7 @@ const HP: i16 = 200;
 const HEAL: i32 = 0;
 
 /// Room 0 as an open floor of 1 m squares, `w` by `h`, at the origin.
-fn open_room(w: u32, h: u32) -> Vec<u8> {
+pub(crate) fn open_room(w: u32, h: u32) -> Vec<u8> {
     let mut m = Walkmesh::new(WalkmeshKind::Area);
     for y in 0..=h {
         for x in 0..=w {

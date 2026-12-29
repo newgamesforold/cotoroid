@@ -56,6 +56,8 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 use serde::{Deserialize, Serialize};
 
+use crate::ai::safety::MINE_MARGIN_MM;
+use crate::detour::AvoidZone;
 use crate::geometry::Point2;
 use crate::script::{EventData, Job, ObjState};
 use crate::world::World;
@@ -482,6 +484,17 @@ impl World {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// Whether `at` is in the trap's area or nearer than [`MINE_MARGIN_MM`] to
+    /// it, on the ground; never for a trap without an area (a door or
+    /// placeable).
+    pub(crate) fn beside_trap(&self, id: EntityId, at: Position) -> bool {
+        let area = self.trap_area(id);
+        let outline = area.iter().map(|p| [p.x_mm, p.y_mm]).collect();
+        let at = [at.x_mm, at.y_mm];
+        AvoidZone::new(outline, MINE_MARGIN_MM)
+            .is_some_and(|zone| zone.near_segment(at, at, zone.margin))
     }
 
     /// Whether disarming the trap can give a kit back (its type has a kit

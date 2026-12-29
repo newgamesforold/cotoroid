@@ -114,27 +114,6 @@ pub fn mines(play: &Play) -> Vec<EntityId> {
     .collect()
 }
 
-/// How far an area reaches from its middle, in the direction of a place.
-pub fn reach_mm(area: &[Position], middle: Position, towards: Position) -> i64 {
-    let at = |one: Position| {
-        let (x, y) = (one.x_mm - middle.x_mm, one.y_mm - middle.y_mm);
-        (x as f64, y as f64)
-    };
-    let cross = |one: (f64, f64), other: (f64, f64)| one.0 * other.1 - one.1 * other.0;
-    let far = ground(middle, towards).max(1.0);
-    let way = at(towards);
-    let way = (way.0 / far, way.1 / far);
-    let next = area.iter().cycle().skip(1);
-    let reaches = area.iter().zip(next).filter_map(|(from, to)| {
-        let (from, to) = (at(*from), at(*to));
-        let side = (to.0 - from.0, to.1 - from.1);
-        let turn = cross(way, side);
-        let (reach, along) = (cross(from, side) / turn, cross(from, way) / turn);
-        (turn.abs() > 1e-6 && reach >= 0.0 && (0.0..=1.0).contains(&along)).then_some(reach)
-    });
-    reaches.fold(0.0, f64::max) as i64
-}
-
 /// Begin an area anew, and wait until the player has control in it.
 pub fn enter(player: &mut Player, module: &str) -> Result {
     let is_there = player.robot.tree().resource::<Play>().is_some();
