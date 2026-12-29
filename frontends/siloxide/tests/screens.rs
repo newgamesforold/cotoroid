@@ -2,6 +2,7 @@
 //! What is drawn over the world, used the way a player does.
 
 use crate::common;
+use crate::common::Loads;
 use cotoroid_frontend::session_save::{SaveListing, list_saves};
 use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::area::View;
@@ -245,7 +246,7 @@ fn a_game_that_was_loaded_takes_the_place_of_the_other() -> Checked {
     let before = play.stepper.tick().0;
     play.replace(session);
     robot.frame()?;
-    robot.wait_until("the area is there again", |robot| {
+    robot.wait_for_load("the area is there again", |robot| {
         robot
             .tree()
             .resource::<View>()

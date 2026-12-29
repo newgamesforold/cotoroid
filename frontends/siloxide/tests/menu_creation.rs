@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use crate::common::Content;
+use crate::common::Loads;
 use crate::common::install::Install;
 use cotoroid_protocol::CharacterSheetView;
 use cotoroid_siloxide::options::Options;
@@ -26,7 +27,7 @@ fn robot(install: &Install) -> Result<Robot, BoxError> {
     // With the key, since the mouse would come to be over one of the classes.
     robot
         .expect("New Game")?
-        .wait(0.5)?
+        .wait_for_title()?
         .press("Enter")?
         .expect("Customise")?
         .wait(0.5)?;
@@ -35,7 +36,7 @@ fn robot(install: &Install) -> Result<Robot, BoxError> {
 
 /// What the game knows about the player, once it has begun.
 fn sheet(robot: &mut Robot) -> Result<CharacterSheetView, BoxError> {
-    robot.wait_until("the game", |robot| {
+    robot.wait_for_load("the game", |robot| {
         robot.tree().resource::<Play>().is_some()
     })?;
     let play = robot.tree().resource_mut::<Play>().ok_or("no game")?;

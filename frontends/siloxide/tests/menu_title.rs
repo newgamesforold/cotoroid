@@ -2,6 +2,7 @@
 //! The title, the way into a game and back, played by a robot.
 
 use crate::common;
+use crate::common::Loads;
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::options::Options;
@@ -23,10 +24,7 @@ fn is_playing(robot: &mut Robot) -> bool {
 
 /// Wait until the title takes what is typed.
 fn at_title(robot: &mut Robot) -> Result<&mut Robot, BoxError> {
-    robot.wait_until("the title", |robot| {
-        robot.tree().resource::<Title>().is_some()
-    })?;
-    Ok(robot.wait(0.5)?)
+    Ok(robot.wait_for_title()?)
 }
 
 #[test]
@@ -38,7 +36,7 @@ fn a_game_begins_at_the_title_and_leads_back_to_it() -> Checked {
         .expect_gone("Continue")?
         .expect("No saves yet")?
         .click("New Game")?;
-    robot.wait_until("the game", is_playing)?;
+    robot.wait_for_load("the game", is_playing)?;
     assert!(robot.tree().resource::<Title>().is_none());
     robot
         .press("Escape")?
@@ -59,7 +57,7 @@ fn a_game_begins_at_the_title_and_leads_back_to_it() -> Checked {
         .press("Escape")?
         .expect_gone("#load page")?;
     robot.expect("Continue")?.click("Continue")?;
-    robot.wait_until("the saved game", is_playing)?;
+    robot.wait_for_load("the saved game", is_playing)?;
     let play = robot.tree().resource::<Play>().ok_or("no game")?;
     assert!(play.save_origin.run.is_some());
     Ok(())
@@ -131,7 +129,7 @@ fn a_save_can_be_named_on_the_command_line() -> Checked {
         ..install.options()
     };
     let mut robot = install.robot_with(options)?;
-    robot.wait_until("the module", is_playing)?;
+    robot.wait_for_load("the module", is_playing)?;
     robot.press("F5")?;
     let saves = cotoroid_siloxide::saving::list(robot.tree())?;
     assert_eq!(saves.len(), 1);
@@ -141,7 +139,7 @@ fn a_save_can_be_named_on_the_command_line() -> Checked {
         ..install.options()
     };
     let mut robot = install.robot_with(options)?;
-    robot.wait_until("the save", is_playing)?;
+    robot.wait_for_load("the save", is_playing)?;
     Ok(())
 }
 
@@ -167,7 +165,7 @@ fn pictures() -> Checked {
     robot
         .wait(0.7)?
         .save_picture(folder.join("title_loading.png"))?;
-    robot.wait_until("the game", is_playing)?;
+    robot.wait_for_load("the game", is_playing)?;
     robot.press("F5")?.press("Escape")?;
     robot.click("Save")?.wait(0.2)?;
     robot.save_picture(folder.join("save.png"))?;

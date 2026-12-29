@@ -2,6 +2,7 @@
 //! The first setup, on a computer that the program was just put on: the game is found, its files are converted, and it
 //! can be played. The game is one that these tests write.
 
+use crate::common::Loads;
 use crate::common::install::Install;
 use cotoroid_siloxide::menu::setup;
 use cotoroid_siloxide::menu::title::Title;
@@ -199,7 +200,8 @@ fn versions_of_the_game_are_known_wherever_the_program_is_started() -> Checked {
 fn leaving_the_setup_is_asked_about() -> Checked {
     let install = Install::new()?;
     let mut robot = robot(&install)?;
-    robot.expect("Welcome")?.wait(0.5)?.press("Escape")?;
+    robot.expect("Welcome")?.wait_for_title()?;
+    robot.press("Escape")?;
     robot.expect("Quit Cotoroid?")?.click("Continue setup")?;
     robot.expect_gone("Quit Cotoroid?")?.expect("Welcome")?;
     Ok(())

@@ -2,6 +2,7 @@
 //! Reporting a problem from the menu of the game. Nothing leaves the computer: the browser only gets an address, which the
 //! tests look at.
 
+use crate::common::Loads;
 use std::fs;
 use std::path::PathBuf;
 
@@ -19,7 +20,7 @@ type Checked = Result<(), BoxError>;
 fn robot(install: &Install) -> Result<Robot, BoxError> {
     let mut robot = install.robot()?;
     robot.click("New Game")?;
-    robot.wait_until("the game", |robot| {
+    robot.wait_for_load("the game", |robot| {
         let tree = robot.tree();
         tree.resource::<Play>().is_some() && !loading::is_covering(tree)
     })?;
@@ -140,7 +141,7 @@ fn the_picture_shows_what_the_window_did() -> Checked {
     let install = Install::of(Content::hall()?)?;
     let mut robot = install.robot()?;
     robot.click("New Game")?;
-    robot.wait_until("the game", |robot| {
+    robot.wait_for_load("the game", |robot| {
         let tree = robot.tree();
         tree.resource::<Play>().is_some() && !loading::is_covering(tree)
     })?;
