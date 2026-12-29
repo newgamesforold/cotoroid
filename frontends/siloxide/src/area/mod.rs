@@ -390,6 +390,10 @@ impl Area {
         self.before_shot = None;
         self.is_ready = false;
         models.forget_unused(tree);
+        // In another area or game the same number is someone else.
+        if let Some(view) = tree.resource_mut::<View>() {
+            (view.hovered, view.middle, view.selected) = (None, None, None);
+        }
         self.sights = Sights::enter(tree, self.stage, play);
         let Some(module) = play.module() else { return };
         let name = module.lighting.default_envmap.as_deref();
@@ -757,6 +761,12 @@ impl Area {
         let shut = tree.cast_ray(self.stage, &pick.ray, pick.max_distance, DOOR | SWINGING);
         let shut = shut.map_or(f32::INFINITY, |met| met.hit.distance);
         let followers = |id: EntityId| stepper.control().party.contains(&id);
+        let is_behind = |at: Vec3| {
+            let leader = self.actors.get(stepper.leader_index()?)?;
+            let feet = Vec3::from(tree.global_transform(leader.holder).translation);
+            let ahead = pick.ray.direction().with_y(0.0);
+            Some(ahead.dot(at - feet) < 0.0)
+        };
         let mut best = None;
         for found in tree.pick_models(self.stage, &pick) {
             let Some(index) = self.owner(tree, found.node) else {
@@ -764,6 +774,11 @@ impl Area {
             };
             let is_door = stepper.entity_kind(index) == Some(EntityKind::Door);
             if !is_pickable(stepper, index) || (found.distance > shut && !is_door) {
+                continue;
+            }
+            // A force field lets the camera through, and then is between it and the leader. One can turn round to mean it.
+            let is_field = is_door && found.distance < shut - 0.05;
+            if is_field && is_behind(found.point) == Some(true) {
                 continue;
             }
             let Some(id) = stepper.entity_id(index) else {
