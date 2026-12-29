@@ -28,8 +28,8 @@ use std::collections::BTreeSet;
 
 use cotoroid_core::dialogue::text::substitute_name;
 use cotoroid_protocol::{
-    CommandId, CoreCommand, CoreEvent, EntityId, ItemId, ModuleView, PartySelectionView,
-    PlayContext, Query, QueryResult,
+    CommandId, CoreCommand, CoreEvent, DialogueText, EntityId, ItemId, ModuleView,
+    PartySelectionView, PlayContext, Query, QueryResult,
 };
 
 use super::Stepper;
@@ -160,6 +160,18 @@ impl Stepper {
             .text(strref)
             .map(|t| t.trim().to_owned())
             .filter(|t| !t.is_empty())
+    }
+
+    /// What a voice says with an entry's text, for `speech::Speech`: of a line of the conversation if it is the node
+    /// being spoken. `None` when the talk table is not in English, the only language that is understood.
+    #[must_use]
+    pub fn voice_text(&self, text: DialogueText) -> Option<String> {
+        const ENGLISH: u32 = 0;
+        if self.world.talk_table()?.language_id() != ENGLISH {
+            return None;
+        }
+        let own = text.strref.and_then(|strref| self.talk_text(strref));
+        own.or_else(|| self.dialogue_text().filter(|_| text.embedded)?.entry)
     }
 
     /// A resource's own text for display: as [`Self::talk_text`], without the

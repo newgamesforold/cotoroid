@@ -58,12 +58,13 @@ pub fn add(list: SettingsList) -> SettingsList {
             Setting::choice(
                 "dialogue.lip_sync",
                 "Lip sync",
-                &[("original", "Original"), ("enhanced", "Enhanced")],
-                "original",
+                &[("enhanced", "Enhanced"), ("original", "Original")],
+                "enhanced",
             )
             .help(
-                "Original: mouths move as in the original game. Enhanced: each mouth shape is shown as its artist made it, lips \
-                 keep time with the voice you hear, and they close when a speaker pauses. Takes effect from the next line.",
+                "Enhanced: jaw, lips and tongue follow the words of the voice you hear. Alien speech, and speech that is not \
+                 English, uses the game's own mouth shapes. Original: mouths move as in the original game. Takes effect from \
+                 the next line.",
             ),
         )
         .add(

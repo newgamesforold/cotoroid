@@ -12,14 +12,16 @@
 // not implement `Debug`; that is not ours to fix.
 #![allow(missing_debug_implementations)]
 
+use cotoroid_frontend::join_on_drop::JoinOnDrop;
 use cotoroid_frontend::lip_style::{self, LipStyle};
+use cotoroid_frontend::speech::{self, Heard};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use cotoroid_assets::audio::{AudioCache, AudioOutputEncoding};
 use cotoroid_core::PlayerSpec;
 use cotoroid_protocol::{
-    CameraOwner, EntityDescriptor, EntityId, EntityKind, Facing, ModuleView, Position,
+    CameraOwner, DialogueText, EntityDescriptor, EntityId, EntityKind, Facing, ModuleView, Position,
 };
 use godot::classes::{Engine, INode, Node, ProjectSettings};
 use godot::prelude::*;
@@ -216,6 +218,8 @@ pub struct CotoroidWorld {
     audio_cache: Option<AudioCache>,
     audio_runtime: AudioRuntime,
     lip_cache: BTreeMap<String, Option<CachedLip>>,
+    /// The voices that are listened to, and what was found in them, by the key the mouth script gave.
+    voices: BTreeMap<String, Listened>,
     /// Bumps whenever a complete session is installed, including same-module
     /// native save restores, so the frontend can rebuild presentation state.
     audio_install_serial: u64,
@@ -288,6 +292,13 @@ struct CachedLip {
     length_seconds: f32,
     times: PackedFloat32Array,
     shapes: PackedByteArray,
+}
+
+/// A voice that is listened to for its lips.
+#[derive(Debug)]
+enum Listened {
+    Under(JoinOnDrop<Heard>),
+    Done(Heard),
 }
 
 fn lip_to_dict(lip: &CachedLip) -> VarDictionary {
@@ -372,6 +383,7 @@ impl INode for CotoroidWorld {
             audio_cache: None,
             audio_runtime: AudioRuntime::default(),
             lip_cache: BTreeMap::new(),
+            voices: BTreeMap::new(),
             audio_install_serial: 0,
             models: BTreeMap::new(),
             models_serial: 0,
@@ -1439,18 +1451,104 @@ impl CotoroidWorld {
         f64::from(lip_style::follow(phase as f32, delta as f32, heard as f32))
     }
 
-    /// Enhanced lip sync: the pauses inside a voice (x from, y to, seconds), of its decoded stereo `frames`.
+    /// Enhanced lip sync: what the voice of a line says, for `hear_voice`. Empty when that is not known.
     #[func]
-    fn voice_pauses(&self, frames: PackedVector2Array, rate: i64) -> PackedVector2Array {
-        let samples = frames
+    fn voice_text(&self, strref: i64, embedded: bool) -> GString {
+        let text = DialogueText {
+            strref: u32::try_from(strref).ok(),
+            embedded,
+        };
+        let own = self.stepper.as_ref().and_then(|own| own.voice_text(text));
+        own.map_or_else(GString::new, |own| GString::from(own.as_str()))
+    }
+
+    /// Enhanced lip sync: listens to a voice on a thread of its own (`cotoroid_frontend::speech`). `frames` is its
+    /// decoded sound, `text` what it says, and `files` the converted models of who speaks. `key` names it from then on.
+    #[func]
+    fn hear_voice(
+        &mut self,
+        key: GString,
+        frames: PackedVector2Array,
+        rate: i64,
+        text: GString,
+        files: PackedStringArray,
+    ) {
+        let samples: Vec<f32> = frames
             .as_slice()
             .iter()
-            .map(|frame| (frame.x + frame.y) / 2.0);
-        let found = lip_style::pauses(samples, u32::try_from(rate).unwrap_or(0));
-        found
-            .into_iter()
-            .map(|(from, to)| Vector2::new(from, to))
-            .collect()
+            .map(|frame| f32::midpoint(frame.x, frame.y))
+            .collect();
+        let files: Vec<Option<PathBuf>> = files
+            .as_slice()
+            .iter()
+            .map(|file| (!file.is_empty()).then(|| PathBuf::from(file.to_string())))
+            .collect();
+        let text = Some(text.to_string()).filter(|text| !text.is_empty());
+        let rate = u32::try_from(rate).unwrap_or(0);
+        let listens =
+            std::thread::spawn(move || speech::listen(text.as_deref(), &samples, rate, &files));
+        self.voices
+            .insert(key.to_string(), Listened::Under(JoinOnDrop::new(listens)));
+    }
+
+    /// What was found in a voice: `said`, whether `mouth_pose` knows how it is said, its `length` in seconds, and else
+    /// its `pauses` (x from, y to, seconds). Empty while it is still listened to.
+    #[func]
+    fn heard_voice(&mut self, key: GString) -> VarDictionary {
+        let key = key.to_string();
+        let mut result = VarDictionary::new();
+        let own = match self.voices.remove(&key) {
+            Some(Listened::Under(listens)) if !listens.is_finished() => Listened::Under(listens),
+            Some(Listened::Under(listens)) => Listened::Done(listens.join().unwrap_or_default()),
+            Some(done) => done,
+            None => Listened::Done(Heard::default()),
+        };
+        if let Listened::Done(heard) = &own {
+            let length = heard.said.as_ref().map_or(0.0, |said| said.speech.length());
+            let pauses: PackedVector2Array = heard
+                .pauses
+                .iter()
+                .map(|(from, to)| Vector2::new(*from, *to))
+                .collect();
+            result.set("said", heard.said.is_some());
+            result.set("length", f64::from(length));
+            result.set("pauses", &pauses);
+        }
+        self.voices.insert(key, own);
+        result
+    }
+
+    /// The bones of the mouth of model `part` (its place among the files of `hear_voice`) when `seconds` of the voice were
+    /// heard: a `Vector3` for a place and a `Quaternion` for a turn, by the bone's name. Empty for a model without a mouth.
+    #[func]
+    fn mouth_pose(&self, key: GString, part: i64, seconds: f64) -> VarDictionary {
+        let mut result = VarDictionary::new();
+        let Some(Listened::Done(Heard {
+            said: Some(said), ..
+        })) = self.voices.get(&key.to_string())
+        else {
+            return result;
+        };
+        let part = usize::try_from(part)
+            .ok()
+            .and_then(|part| said.heads.get(part));
+        let Some(head) = part.and_then(Option::as_ref) else {
+            return result;
+        };
+        for pose in said.speech.pose(head, seconds as f32) {
+            if let Some([x, y, z]) = pose.place {
+                result.set(&*pose.bone, Vector3::new(x, y, z));
+            } else if let Some([x, y, z, w]) = pose.turn {
+                result.set(&*pose.bone, Quaternion::new(x, y, z, w));
+            }
+        }
+        result
+    }
+
+    /// Forgets every voice, such as when another module may have others of the same names.
+    #[func]
+    fn forget_voices(&mut self) {
+        self.voices.clear();
     }
 
     /// Enhanced lip sync: the keys of a LIP (`times`, `shapes`) with the mouth shut in `pauses`.

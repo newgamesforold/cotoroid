@@ -3,18 +3,23 @@
 //!
 //! A LIP file has a row of times with a shape for each. The converter bakes the shapes from the clip `talk`, one clip for
 //! each. The lips have a clock of their own: they begin with the voice, and do not mind if it ends sooner. That is the
-//! original's way; what the setting for enhanced lips changes is in `cotoroid_frontend::lip_style`.
+//! original's way.
+//!
+//! With the setting for enhanced lips the file has no part in it: the jaw, the lips and the tongue follow the voice and its
+//! words (`cotoroid_frontend::speech`), which are worked out on a thread when a line begins. Where that cannot be, such as
+//! for alien speech, the file is played with what `cotoroid_frontend::lip_style` changes.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use cotoroid_formats::lip::{AdmittedLip, Lip};
 use cotoroid_frontend::lip_style::{self, LipStyle, SHAPES, Span};
+use cotoroid_frontend::speech::{self, Head, Heard, Said, Speech};
 use cotoroid_frontend::stepper::Stepper;
 use cotoroid_protocol::{
     ConversationId, CoreEvent, DialogueEndReason, DialogueKind, DialogueNodeId, DialoguePhase,
-    EntityId, PresentationChange,
+    DialogueText, EntityId, PresentationChange,
 };
 use siloxide::asset::{AnimationPlayer, Clip, Track, TrackValues, Transform};
 use siloxide::prelude::*;
@@ -34,6 +39,11 @@ const BAKED: &str = "__cotoroid_lip_pose_";
 const GLOW: &str = "illum";
 /// How long the mouth takes to rest once all is said, in seconds.
 const REST: f32 = 0.5;
+/// How long the mouth takes to join in once it is known how a line is said, in seconds.
+const JOIN: f32 = 0.08;
+/// How the clip of what a voice says is called, and how many poses it has in a second.
+const SAID: &str = "said";
+const POSES: f32 = 60.0;
 /// How many frames the lips wait for a voice that does not come.
 const PATIENCE: u32 = 2;
 
@@ -48,8 +58,8 @@ enum State {
     LetGo,
 }
 
-/// The rate at which a voice is decoded for its pauses, in samples a second.
-const RATE: u32 = 12_000;
+/// The rate at which a voice is decoded, in samples a second.
+const RATE: u32 = 24_000;
 
 /// The lips of one speaker.
 #[derive(Debug)]
@@ -58,13 +68,17 @@ struct Mouth {
     style: LipStyle,
     /// The name of its voice, which is told apart by it from what else is heard.
     voice: Option<String>,
-    /// Where the pauses of that voice are looked for.
-    pauses: Option<JoinHandle<Vec<Span>>>,
+    /// Where that voice is listened to.
+    listens: Option<JoinHandle<Heard>>,
+    said: Option<Said>,
+    /// How much the mouth has joined in with what is said, from 0 to 1.
+    joined: f32,
     /// The row of shapes has changed since the players were given it.
     is_new: bool,
     /// `None` for a remark in passing.
     conversation: Option<ConversationId>,
-    lip: Arc<AdmittedLip>,
+    /// Without a file there may still be a voice.
+    lip: Option<Arc<AdmittedLip>>,
     state: State,
     at: f32,
     /// How much the head and the body have of it, and how much of the time until they are let go is left.
@@ -110,16 +124,17 @@ fn read(play: &mut Play, names: &[String]) -> Option<Arc<AdmittedLip>> {
     })
 }
 
-/// The pauses of the voice in a file. This decodes all of it, so it belongs on a thread of its own.
-fn pauses(file: PathBuf) -> Vec<Span> {
-    let sound = std::fs::read(&file)
+/// Listens to the voice in a file. This decodes all of it, so it belongs on a thread of its own. `models` are the files of
+/// the head and the body.
+fn listen(file: &Path, text: Option<&str>, models: &[Option<PathBuf>]) -> Heard {
+    let sound = std::fs::read(file)
         .map_err(BoxError::from)
         .and_then(|bytes| Ok(Sound::from_bytes(bytes)?));
     match sound {
-        Ok(sound) => pauses_of(&sound),
+        Ok(sound) => speech::listen(text, &samples_of(&sound), RATE, models),
         Err(error) => {
-            log::warn!("the pauses of {}: {error}", file.display());
-            Vec::new()
+            log::warn!("the voice {}: {error}", file.display());
+            Heard::default()
         }
     }
 }
@@ -127,13 +142,81 @@ fn pauses(file: PathBuf) -> Vec<Span> {
 /// The pauses between the words of a voice.
 #[must_use]
 pub fn pauses_of(sound: &Sound) -> Vec<Span> {
+    lip_style::pauses(samples_of(sound), RATE)
+}
+
+/// A sound at `RATE`, as one channel.
+fn samples_of(sound: &Sound) -> Vec<f32> {
     let (audio, mut out) = Audio::offline(RATE);
     let _voice = audio.play(sound);
     let frames = out.render((sound.duration() * f64::from(RATE)) as usize);
-    lip_style::pauses(
-        frames.iter().map(|frame| f32::midpoint(frame[0], frame[1])),
-        RATE,
-    )
+    let middle = frames.iter().map(|frame| f32::midpoint(frame[0], frame[1]));
+    middle.collect()
+}
+
+/// Let a player say a whole line. It is told in every frame where in it the mouth is.
+pub fn say(player: &mut AnimationPlayer, speech: &Speech, head: &Head) -> bool {
+    let Some(clip) = said(player, speech, head) else {
+        return false;
+    };
+    player.insert(Arc::new(clip));
+    let mut layer = player.layer(LAYER);
+    layer.set_release(None);
+    layer.play(SAID).is_ok()
+}
+
+fn said(player: &AnimationPlayer, speech: &Speech, head: &Head) -> Option<Clip> {
+    let talk = player.clip(TALK)?;
+    let count = (speech.length() * POSES).ceil() as usize + 1;
+    let times: Vec<f32> = (0..count).map(|at| at as f32 / POSES).collect();
+    let poses: Vec<_> = times.iter().map(|time| speech.pose(head, *time)).collect();
+    let mut tracks = Vec::new();
+    for (at, bone) in poses.first()?.iter().enumerate() {
+        // Clips name a node by the way to it.
+        let is_it = |target: &str| {
+            target
+                .rsplit('/')
+                .next()
+                .is_some_and(|name| name.eq_ignore_ascii_case(&bone.bone))
+        };
+        let target = talk
+            .tracks
+            .iter()
+            .find(|track| is_it(&track.target))
+            .map(|track| track.target.clone())?;
+        let places = poses
+            .iter()
+            .filter_map(|pose| pose[at].place.map(Vec3::from_array))
+            .collect::<Vec<_>>();
+        let turns = poses
+            .iter()
+            .filter_map(|pose| pose[at].turn.map(Quat::from_array))
+            .collect::<Vec<_>>();
+        for values in [
+            TrackValues::Translation(places),
+            TrackValues::Rotation(turns),
+        ] {
+            let has_all = match &values {
+                TrackValues::Translation(own) => own.len() == count,
+                TrackValues::Rotation(own) => own.len() == count,
+                _ => false,
+            };
+            if has_all {
+                tracks.push(Track {
+                    target: target.clone(),
+                    times: times.clone(),
+                    values,
+                    step: false,
+                });
+            }
+        }
+    }
+    Some(Clip {
+        name: SAID.to_owned(),
+        duration: *times.last()?,
+        tracks,
+        ..Clip::default()
+    })
 }
 
 /// The tracks of the baked pose of a shape, read from `talk` where the artist keyed it.
@@ -209,6 +292,16 @@ pub fn start(player: &mut AnimationPlayer, lip: &AdmittedLip, style: LipStyle) -
 }
 
 impl Mouth {
+    /// How long the mouth moves, in seconds. It is not known while the voice is still listened to.
+    fn length(&self) -> f32 {
+        match (&self.said, &self.lip) {
+            (Some(said), _) => said.speech.length(),
+            (None, Some(lip)) => lip.length,
+            (None, None) if self.listens.is_some() => f32::INFINITY,
+            (None, None) => 0.0,
+        }
+    }
+
     /// Move on by some seconds. Returns whether there is still something to do. `blends` are the times that a blend into
     /// `talk` takes for the head and for the body, and `heard` is how much of its voice was heard, while that is.
     fn advance(
@@ -224,6 +317,10 @@ impl Mouth {
             }
             _ => self.at + delta,
         };
+        let length = self.length();
+        if self.said.is_some() {
+            self.joined = (self.joined + delta / JOIN).min(1.0);
+        }
         match self.state {
             State::Waits(node, frames) => {
                 if spoken != Some(node) && frames < PATIENCE {
@@ -233,8 +330,8 @@ impl Mouth {
                 self.state = State::Speaks;
             }
             State::Speaks => {
-                self.at = next.min(self.lip.length);
-                if self.at >= self.lip.length {
+                self.at = next.min(length);
+                if self.at >= length {
                     self.state = State::Rests;
                 }
             }
@@ -244,13 +341,13 @@ impl Mouth {
                 }
             }
             State::LetGo => {
-                self.at = next.min(self.lip.length);
+                self.at = next.min(length);
                 for (part, blend) in self.parts.iter_mut().zip(blends) {
                     let step = if blend > 0.0 { delta / blend } else { 1.0 };
                     part.left = (part.left - step).max(0.0);
                     part.strength = if part.left > 0.0 { 1.0 } else { 0.0 };
                 }
-                if self.at >= self.lip.length {
+                if self.at >= length {
                     // It was nearly at its end, and comes to rest from here.
                     self.state = State::Rests;
                     for part in &mut self.parts {
@@ -262,22 +359,35 @@ impl Mouth {
         self.parts.iter().any(|part| part.strength > 0.0)
     }
 
-    /// Shut the mouth in the pauses of its voice, once they are found.
-    fn shut_in_pauses(&mut self) {
-        let Some(search) = self.pauses.take_if(|search| search.is_finished()) else {
+    /// Learn how the line is said once the voice was listened to, or at least where to shut the mouth.
+    fn learn(&mut self) {
+        let Some(listens) = self.listens.take_if(|listens| listens.is_finished()) else {
             return;
         };
-        let pauses = search.join().unwrap_or_default();
-        if pauses.is_empty() {
-            return;
-        }
-        let (times, shapes) = lip_style::shut_in_pauses(&self.lip.times, &self.lip.shapes, &pauses);
-        self.lip = Arc::new(AdmittedLip {
-            length: self.lip.length,
-            times,
-            shapes,
-        });
+        let heard = listens.join().unwrap_or_default();
         self.is_new = true;
+        if heard.said.is_some() {
+            self.said = heard.said;
+        } else if let Some(lip) = &self.lip {
+            let (times, shapes) = lip_style::shut_in_pauses(&lip.times, &lip.shapes, &heard.pauses);
+            self.lip = Some(Arc::new(AdmittedLip {
+                length: lip.length,
+                times,
+                shapes,
+            }));
+        }
+    }
+
+    /// Give a player the whole line. `part` is 0 for the head and 1 for the body.
+    fn start(&self, player: &mut AnimationPlayer, part: usize) -> bool {
+        match (&self.said, &self.lip) {
+            (Some(said), _) => said.heads[part]
+                .as_ref()
+                .is_some_and(|head| say(player, &said.speech, head)),
+            // The file has to wait until it is known whether it is needed.
+            (None, Some(lip)) => self.listens.is_none() && start(player, lip, self.style),
+            (None, None) => false,
+        }
     }
 
     fn let_go(&mut self) {
@@ -288,7 +398,7 @@ impl Mouth {
 
     /// Give the head and the body the present shape.
     fn show(&self, tree: &mut Tree, parts: &[Option<Part>; 2]) {
-        for (part, hold) in parts.iter().zip(&self.parts) {
+        for (index, (part, hold)) in parts.iter().zip(&self.parts).enumerate() {
             let Some(rig) = part
                 .as_ref()
                 .and_then(|part| tree.get_mut::<Rig>(part.node))
@@ -304,13 +414,18 @@ impl Mouth {
                 continue;
             }
             // Also for a head that came later than the words.
-            if !is_there && !start(&mut rig.player, &self.lip, self.style) {
+            if !is_there && !self.start(&mut rig.player, index) {
                 continue;
             }
             let mut layer = rig.player.layer(LAYER);
             layer.pause();
             layer.seek(self.at);
-            layer.set_strength(hold.strength, 0.0);
+            let joined = if self.said.is_some() {
+                self.joined
+            } else {
+                1.0
+            };
+            layer.set_strength(hold.strength * joined, 0.0);
         }
     }
 }
@@ -353,11 +468,11 @@ impl Lips {
             talk.speaker,
             &talk.lip_resrefs,
             line,
-            talk.voice_resref,
+            (talk.voice_resref, Some(talk.text)),
         );
     }
 
-    /// Begin a line. It waits for the voice of a node if one is given.
+    /// Begin a line. It waits for the voice of a node if one is given. The last of the parameters is the voice and its words.
     fn speak(
         &mut self,
         tree: &mut Tree,
@@ -365,29 +480,38 @@ impl Lips {
         who: Option<EntityId>,
         names: &[String],
         (conversation, waits): (Option<ConversationId>, Option<DialogueNodeId>),
-        voice: Option<String>,
+        (voice, text): (Option<String>, Option<DialogueText>),
     ) {
         let Some(who) = who.filter(|who| is_there(&play.stepper, *who)) else {
             return;
         };
-        let Some(lip) = read(play, names) else { return };
+        let style = LipStyle::from_key(&settings::choice(tree, "dialogue.lip_sync"));
+        let lip = read(play, names);
+        if lip.is_none() && (style == LipStyle::Original || voice.is_none()) {
+            return;
+        }
         if self.mouths.iter().any(|mouth| mouth.who == who) {
             self.mouths.retain(|mouth| mouth.who != who);
             close(tree, who);
         }
-        let style = LipStyle::from_key(&settings::choice(tree, "dialogue.lip_sync"));
         let voice = voice.map(|name| name.trim().to_ascii_lowercase());
         let search = voice.as_ref().filter(|_| style == LipStyle::Enhanced);
-        let pauses = search.and_then(|name| {
+        let listens = search.and_then(|name| {
             let (provider, bytes) = play.audio.resolve(name).ok()??;
             let file = play.audio_cache.prepare(name, &provider, &bytes).ok()?.path;
-            Some(std::thread::spawn(move || pauses(file)))
+            let text = text.and_then(|text| play.stepper.voice_text(text));
+            let models = parts(tree, who).map(|part| Some(part?.model.file.clone()));
+            Some(std::thread::spawn(move || {
+                listen(&file, text.as_deref(), &models)
+            }))
         });
         self.mouths.push(Mouth {
             who,
             style,
             voice,
-            pauses,
+            listens,
+            said: None,
+            joined: 0.0,
             is_new: false,
             conversation,
             lip,
@@ -423,6 +547,7 @@ impl Lips {
                 speaker,
                 voice_resref,
                 lip_resrefs,
+                text,
                 ..
             } => {
                 // Without a line of its own, such as at a change of the camera, the one before goes on.
@@ -439,7 +564,7 @@ impl Lips {
                     *speaker,
                     lip_resrefs,
                     line,
-                    voice_resref.clone(),
+                    (voice_resref.clone(), Some(*text)),
                 );
             }
             CoreEvent::DialogueReplyChosen {
@@ -470,7 +595,18 @@ impl Lips {
                 let name = words.and_then(|words| talk?.sound_resref(words));
                 let names: Vec<String> = name.into_iter().collect();
                 let voice = names.first().cloned();
-                self.speak(tree, play, Some(*entity), &names, (None, None), voice);
+                let text = words.map(|words| DialogueText {
+                    strref: Some(words),
+                    embedded: false,
+                });
+                self.speak(
+                    tree,
+                    play,
+                    Some(*entity),
+                    &names,
+                    (None, None),
+                    (voice, text),
+                );
             }
             _ => {}
         }
@@ -508,7 +644,7 @@ impl Lips {
                 });
                 own.map(|line| line.position as f32)
             });
-            mouth.shut_in_pauses();
+            mouth.learn();
             let goes_on = is_there(&play.stepper, mouth.who)
                 && mouth.advance(delta, node, heard, [blend(&parts[0]), blend(&parts[1])]);
             if !goes_on {
@@ -548,14 +684,16 @@ mod tests {
             },
             style: LipStyle::Original,
             voice: None,
-            pauses: None,
+            listens: None,
+            said: None,
+            joined: 0.0,
             is_new: false,
             conversation: None,
-            lip: Arc::new(AdmittedLip {
+            lip: Some(Arc::new(AdmittedLip {
                 length: 1.0,
                 times: vec![0.0, 1.0],
                 shapes: vec![3, 0],
-            }),
+            })),
             state,
             at: 0.0,
             parts: [Hold {
@@ -612,6 +750,44 @@ mod tests {
         // Its voice is over, or it has none.
         own.advance(0.1, None, None, [0.0; 2]);
         assert!((own.at - 0.6).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_mouth_waits_for_what_is_said_and_needs_no_file() {
+        let mut own = mouth(State::Speaks);
+        own.lip = None;
+        own.style = LipStyle::Enhanced;
+        own.listens = Some(std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            Heard::default()
+        }));
+        assert!(own.advance(1.0, None, None, [0.0; 2]));
+        assert_eq!(own.state, State::Speaks, "nobody knows yet how long it is");
+        while own.listens.is_some() {
+            own.learn();
+        }
+        // Nothing is said, and there is no file either.
+        assert!(own.advance(0.1, None, None, [0.0; 2]));
+        assert_eq!(own.state, State::Rests);
+    }
+
+    #[test]
+    fn a_voice_that_says_nothing_leaves_the_file_with_its_pauses_shut() {
+        let mut own = mouth(State::Speaks);
+        own.lip = Some(Arc::new(AdmittedLip {
+            length: 3.0,
+            times: vec![0.0, 3.0],
+            shapes: vec![3, 3],
+        }));
+        own.listens = Some(std::thread::spawn(|| Heard {
+            said: None,
+            pauses: vec![(1.0, 2.0)],
+        }));
+        while own.listens.is_some() {
+            own.learn();
+        }
+        let lip = own.lip.expect("the file");
+        assert!(own.is_new && lip.shapes.contains(&11));
     }
 
     #[test]

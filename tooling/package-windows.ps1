@@ -307,8 +307,9 @@ $icon = Join-Path $projectDir 'brand\icon.ico'
 $identities = Join-Path $repoRoot 'config\install-identities.toml'
 $license = Join-Path $repoRoot 'LICENSE'
 $readme = Join-Path $repoRoot 'README.md'
+$cmudictLicense = Join-Path $repoRoot 'crates\cotoroid-frontend\data\cmudict-LICENSE.txt'
 
-foreach ($required in @($dll, $cli, $icon, $identities, $license, $readme, $issFile)) {
+foreach ($required in @($dll, $cli, $icon, $identities, $license, $readme, $cmudictLicense, $issFile)) {
     if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
         Stop-Package "Missing staging input: $required"
     }
@@ -321,6 +322,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stage 'config') | Out-Null
 Copy-Item -LiteralPath $identities -Destination (Join-Path $stage 'config\install-identities.toml')
 Copy-Item -LiteralPath $license -Destination (Join-Path $stage 'LICENSE.txt')
 Copy-Item -LiteralPath $readme -Destination (Join-Path $stage 'README.txt')
+Copy-Item -LiteralPath $cmudictLicense -Destination (Join-Path $stage 'LICENSE-cmudict.txt')
 
 # The smoke flipbooks: baked by our own code from no game content, byte-identical every run, so they
 # ship with the engine and a first run does not bake them (measured). Baked

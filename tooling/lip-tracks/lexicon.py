@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """From a subtitle to the sounds of its words.
 
-A word is looked up in ``names.txt``, then in CMUdict, then taken apart into a
+A word is looked up in ``names.txt`` of `cotoroid-frontend`, then in CMUdict, then taken apart into a
 known word and an ending, then into two known words, and last spelled out by
 rule. Sounds are CMUdict's 39, without stress marks.
 """
@@ -12,7 +12,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+NAMES = Path(__file__).resolve().parents[2] / "crates/cotoroid-frontend/data/names.txt"
 Sounds = tuple[str, ...]
 
 # Longest first; a letter that no longer spelling covers stands for itself.
@@ -124,7 +124,7 @@ _ENDINGS = [
 class Lexicon:
     """Pronunciations. ``cmudict`` is the path of a ``cmudict.dict``."""
 
-    def __init__(self, cmudict: Path, names: Path = HERE / "names.txt") -> None:
+    def __init__(self, cmudict: Path, names: Path = NAMES) -> None:
         self.said: dict[str, list[Sounds]] = defaultdict(list)
         self._weak: dict[Sounds, tuple[bool, ...]] = {}
         self._read(names)

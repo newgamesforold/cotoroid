@@ -27,10 +27,14 @@
 #   colour of shape s is the talk track at the same time, handed to mesh_fx.gd as a weighted glow.
 #
 # The above is the original's lip sync. With the setting "Lip sync" on Enhanced (ADR-0034 amendment 8,
-# crates/cotoroid-frontend/src/lip_style.rs) three things differ for a line that starts from then on:
+# crates/cotoroid-frontend/src/speech) a line that starts from then on does not use its LIP: the jaw, the
+# lips and the tongue follow the voice and its words, which a thread works out from the decoded sound and the
+# subtitle, and the phase of a conversation line follows what is heard of its voice while that plays. Where
+# that cannot be (alien speech, a model without the bones, a talk table that is not English) the LIP is
+# played with three differences (lip_style.rs):
 # - Shape s is the `talk` clip where the artist keyed it, L*s/15.
-# - The phase of a conversation line follows what is heard of its voice while that plays.
-# - The mouth shuts in the pauses of the voice, which a worker finds in the decoded sound.
+# - The phase follows the voice as above.
+# - The mouth shuts in the pauses of the voice.
 #
 # Mouth timing (KotOR I evidence only, medium confidence; KotOR II keeps the same rule until
 # its own evidence): natural end 0.5 s fade, explicit release hold then cut. A pause, a skip seen
@@ -53,8 +57,8 @@ const NATURAL_RELEASE := 0.5
 ## Frames a line waits for its voice to report playing before it starts without it (a stream
 ## that failed to start).
 const VOICE_WAIT_FRAMES := 2
-## Enhanced: the voice is decoded this many times faster than it plays; its loudness needs no more.
-const DECODE_SPEED := 4
+## Enhanced: how long the mouth takes to join in once it is known how a line is said, seconds.
+const JOIN := 0.08
 
 enum State { WAITING, RUNNING, NATURAL, RELEASE }
 
@@ -82,6 +86,8 @@ class Recipient extends RefCounted:
 	var bone_tracks: Array = []   # {"bone_idx", "type", "poses": [16]}
 	var node_tracks: Array = []   # {"node", "type", "base_pos", "base_rot", "poses": [16]}
 	var glow_tracks: Array = []   # {"m": mesh_fx bound mesh, "colours": [16 Vector3]}
+	## Its place among the models the voice was heard for: 0 the head, 1 the body.
+	var part := 0
 	var manual := false
 	## The `talk` clip's transition time, seconds.
 	var transition := 0.0
@@ -111,21 +117,31 @@ class Session extends RefCounted:
 	## The conversation node whose voice it follows; -1 when it has none.
 	var node := -1
 	var voice := ""
+	## What the world knows its voice by (`hear_voice`); "" when it is not listened to.
+	var key := ""
+	## The voice is still listened to: the mouth waits.
+	var listening := false
+	## The mouth follows what is said (`mouth_pose`), not the LIP.
+	var said := false
+	## How much it has joined in with that, 0 to 1.
+	var joined := 0.0
 
 
-## The sound of one voice, decoded on a worker for its pauses.
+## The sound of one voice, decoded on a worker.
 class Decoding extends RefCounted:
 	var stream: AudioStream
 	var rate := 0
 	var task := -1
 	var frames := PackedVector2Array()
+	var text := ""
+	var files := PackedStringArray()
 
 	func run() -> void:
 		var playback := stream.instantiate_playback()
 		if playback == null:
 			return
 		playback.start()
-		frames = playback.mix_audio(float(DECODE_SPEED), int(stream.get_length() * rate))
+		frames = playback.mix_audio(1.0, int(stream.get_length() * rate))
 
 
 var world: Object
@@ -134,16 +150,17 @@ var module: Node
 ## Set by the module: `func() -> bool`, whether the setting "Lip sync" is on Enhanced.
 var enhanced_setting: Callable
 
-## Voice resref -> Decoding under way; and -> the pauses found (x from, y to, seconds).
+## Voice key -> Decoding under way; -> true while the world listens; and -> what was found (`heard_voice`).
 var _decoding := {}
-var _pauses := {}
+var _hearing := {}
+var _heard := {}
 
 ## The live sessions, at most one per entity.
 var _sessions: Array = []
 ## Conversation id -> DialogueKind name, from DialogueStarted.
 var _kinds := {}
 ## Counters for the checks and the HUD.
-var counts := {"started": 0, "no_lip": 0, "no_recipient": 0, "natural": 0, "released": 0, "cut": 0, "barks": 0, "glow": 0}
+var counts := {"started": 0, "no_lip": 0, "no_recipient": 0, "natural": 0, "released": 0, "cut": 0, "barks": 0, "glow": 0, "said": 0}
 
 
 func setup(core_world: Object, audio: Node, mod: Node) -> void:
@@ -169,7 +186,10 @@ func _forget_voices() -> void:
 	for voice in _decoding:
 		WorkerThreadPool.wait_for_task_completion(_decoding[voice].task)
 	_decoding.clear()
-	_pauses.clear()
+	_hearing.clear()
+	_heard.clear()
+	if world != null and is_instance_valid(world):
+		world.forget_voices()
 
 
 ## Ends every session at once, putting every recipient back.
@@ -220,12 +240,12 @@ func reset_from_world() -> void:
 
 
 ## A `BarkString` (bark_bubble.gd): entity slot `entity` speaks the talk-table sound `resref`. Runs
-## whether or not its voice plays; a new bark of the same speaker replaces it.
-func start_bark(entity: int, resref: String) -> bool:
+## whether or not its voice plays; a new bark of the same speaker replaces it. `strref` is its text.
+func start_bark(entity: int, resref: String, strref := -1) -> bool:
 	if resref.is_empty() or world == null:
 		return false
 	var lip: Dictionary = world.prepare_lip(PackedStringArray([resref]))
-	if lip.is_empty():
+	if lip.is_empty() and not _is_enhanced():
 		counts.no_lip += 1
 		return false
 	var session := _bind(entity, {"index": entity, "generation": -1}, lip)
@@ -233,7 +253,7 @@ func start_bark(entity: int, resref: String) -> bool:
 		return false
 	session.bark = true
 	session.voice = resref.to_lower()
-	_find_pauses(session)
+	_listen(session, String(world.voice_text(strref, false)) if session.enhanced else "")
 	counts.barks += 1
 	return true
 
@@ -299,7 +319,7 @@ func _start_line(speaker_val: Variant, lip_val: Variant, conversation: int, is_b
 	if index < 0:
 		return
 	var lip: Dictionary = world.prepare_lip(candidates)
-	if lip.is_empty():
+	if lip.is_empty() and not (voiced and _is_enhanced()):
 		counts.no_lip += 1
 		return
 	var session := _bind(index, speaker_val, lip)
@@ -322,48 +342,85 @@ func _follow_voice(conversation: int, line: Dictionary) -> void:
 		if session.conversation == conversation and session.state in [State.WAITING, State.RUNNING] and session.voice == "":
 			session.node = int(line.get("node", -1))
 			session.voice = str(line.get("voice_resref")).to_lower()
-			_find_pauses(session)
+			var text := ""
+			if session.enhanced and line.get("text") is Dictionary:
+				var strref: Variant = line.text.get("strref")
+				text = String(world.voice_text(int(strref) if strref != null else -1, line.text.get("embedded", false) == true))
+			_listen(session, text)
 
 
-# Enhanced: looks for the pauses of the session's voice, or shuts the mouth in those known already.
-func _find_pauses(session: Session) -> void:
+# Enhanced: finds out how the session's voice says `text`, or takes what is known already.
+func _listen(session: Session, text: String) -> void:
 	if not session.enhanced or session.voice == "":
 		return
-	if _pauses.has(session.voice):
-		_shut_in_pauses(session)
+	var files := PackedStringArray()
+	for model in [world.entity_head(session.entity), world.entity_model(session.entity)]:
+		files.append("" if String(model) == "" else String(world.model_path(model)))
+	session.key = session.voice + "|" + "|".join(files)
+	if _heard.has(session.key):
+		_learn(session)
 		return
-	if _decoding.has(session.voice) or audio_frontend == null or not audio_frontend.has_method("voice_stream"):
+	if _decoding.has(session.key) or _hearing.has(session.key):
+		session.listening = true
+		return
+	if audio_frontend == null or not audio_frontend.has_method("voice_stream"):
 		return
 	var stream: AudioStream = audio_frontend.voice_stream(session.voice)
 	if stream == null:
 		return
 	var decoding := Decoding.new()
 	decoding.stream = stream
-	decoding.rate = maxi(1, int(AudioServer.get_mix_rate()) / DECODE_SPEED)
+	decoding.rate = maxi(1, int(AudioServer.get_mix_rate()))
+	decoding.text = text
+	decoding.files = files
 	decoding.task = WorkerThreadPool.add_task(decoding.run)
-	_decoding[session.voice] = decoding
+	_decoding[session.key] = decoding
+	session.listening = true
 
 
-func _collect_pauses() -> void:
-	for voice in _decoding.keys():
-		var decoding: Decoding = _decoding[voice]
+func _collect_voices() -> void:
+	for key in _decoding.keys():
+		var decoding: Decoding = _decoding[key]
 		if not WorkerThreadPool.is_task_completed(decoding.task):
 			continue
 		WorkerThreadPool.wait_for_task_completion(decoding.task)
-		_decoding.erase(voice)
-		_pauses[voice] = world.voice_pauses(decoding.frames, decoding.rate)
+		_decoding.erase(key)
+		world.hear_voice(key, decoding.frames, decoding.rate, decoding.text, decoding.files)
+		_hearing[key] = true
+	for key in _hearing.keys():
+		var heard: Dictionary = world.heard_voice(key)
+		if heard.is_empty():
+			continue
+		_hearing.erase(key)
+		_heard[key] = heard
 		for session in _sessions:
-			if session.enhanced and session.voice == voice:
-				_shut_in_pauses(session)
+			if session.key == key:
+				_learn(session)
+
+
+# The session's voice was heard: the mouth follows what it says, or its LIP with the pauses shut.
+func _learn(session: Session) -> void:
+	session.listening = false
+	var heard: Dictionary = _heard[session.key]
+	if heard.get("said", false):
+		session.said = true
+		session.length = float(heard.length)
+		counts.said += 1
+	elif not session.times.is_empty():
+		_shut_in_pauses(session)
 
 
 func _shut_in_pauses(session: Session) -> void:
-	var pauses: PackedVector2Array = _pauses[session.voice]
+	var pauses: PackedVector2Array = _heard[session.key].pauses
 	if pauses.is_empty():
 		return
 	var lip: Dictionary = world.shut_lip_in_pauses(session.times, session.shapes, pauses)
 	session.times = lip.times
 	session.shapes = lip.shapes
+
+
+func _is_enhanced() -> bool:
+	return enhanced_setting.is_valid() and bool(enhanced_setting.call())
 
 
 # Where the session's phase is after `dt`: frame time, or for the Enhanced style the voice while it is heard.
@@ -385,7 +442,8 @@ func _bind(index: int, speaker_id: Dictionary, lip: Dictionary) -> Session:
 	var times: PackedFloat32Array = lip.get("times", PackedFloat32Array())
 	var shapes: PackedByteArray = lip.get("shapes", PackedByteArray())
 	var length := float(lip.get("length_seconds", 0.0))
-	if times.is_empty() or times.size() != shapes.size() or not length > 0.0:
+	# Without a LIP only an Enhanced line can move the mouth, once its voice is heard.
+	if not lip.is_empty() and (times.is_empty() or times.size() != shapes.size() or not length > 0.0):
 		return null
 	var players: Array = []
 	for getter in ["get_entity_head_player", "get_entity_body_player"]:
@@ -398,10 +456,11 @@ func _bind(index: int, speaker_id: Dictionary, lip: Dictionary) -> Session:
 		_end(old)
 		_sessions.erase(old)
 	var session := Session.new()
-	session.enhanced = enhanced_setting.is_valid() and bool(enhanced_setting.call())
+	session.enhanced = _is_enhanced()
 	for p in players:
 		var r := _recipient(p, session.enhanced)
 		if r != null:
+			r.part = 0 if module.has_method("get_entity_head_player") and p == module.get_entity_head_player(index) else 1
 			session.recipients.append(r)
 	if session.recipients.is_empty():
 		counts.no_recipient += 1
@@ -576,8 +635,8 @@ func _release_conversation(conversation: int) -> void:
 
 
 func _process(delta: float) -> void:
-	if not _decoding.is_empty():
-		_collect_pauses()
+	if not _decoding.is_empty() or not _hearing.is_empty():
+		_collect_voices()
 	if _sessions.is_empty():
 		return
 	var held: bool = audio_frontend != null and audio_frontend.has_method("is_voice_paused") and audio_frontend.is_voice_paused()
@@ -605,7 +664,9 @@ func _step(session: Session, dt: float) -> bool:
 		State.RUNNING:
 			# Binary32 accumulation from zero at rate 1.0; clamp at D, then release.
 			session.phase = _advanced(session, dt)
-			if session.phase >= session.length:
+			# Without a LIP nobody knows how long the line is until its voice was heard.
+			var is_open := session.listening and session.times.is_empty()
+			if session.phase >= session.length and not is_open:
 				session.phase = session.length
 				session.state = State.NATURAL
 				counts.natural += 1
@@ -618,7 +679,9 @@ func _step(session: Session, dt: float) -> bool:
 				return false
 		State.RELEASE:
 			# Full strength, the pose still following the LIP, until the countdown ends.
-			session.phase = minf(_advanced(session, dt), session.length)
+			session.phase = _advanced(session, dt)
+			if not session.times.is_empty() or session.said:
+				session.phase = minf(session.phase, session.length)
 			var any := false
 			for r in session.recipients:
 				if r.transition > 0.0:
@@ -631,7 +694,7 @@ func _step(session: Session, dt: float) -> bool:
 					r.weight = 0.0   # the cut
 			if not any:
 				return false
-			if session.phase >= session.length:
+			if session.phase >= session.length and session.length > 0.0:
 				# Overrun during the countdown: the natural fade, from the remaining weight.
 				session.state = State.NATURAL
 				counts.natural += 1
@@ -639,6 +702,17 @@ func _step(session: Session, dt: float) -> bool:
 					r.weight = r.countdown
 	if session.state == State.WAITING:
 		return true
+	if session.listening:
+		for r in session.recipients:
+			_rest(r, dt)
+		return true
+	if session.said:
+		session.joined = minf(1.0, session.joined + dt / JOIN)
+		for r in session.recipients:
+			_apply_said(r, world.mouth_pose(session.key, r.part, session.phase), session.joined, dt)
+		return true
+	if session.times.is_empty():
+		return false   # no LIP, and the voice does not say its text
 	var sample: Dictionary = world.sample_lip(session.times, session.shapes, session.phase)
 	var left := mini(int(sample.get("left_shape", 0)), SHAPES - 1)
 	var right := mini(int(sample.get("right_shape", 0)), SHAPES - 1)
@@ -658,31 +732,90 @@ func _apply(r: Recipient, left: int, right: int, blend: float, dt: float) -> voi
 			else:
 				r.modifier.target_rotations[bone] = (track.poses[left] as Quaternion).slerp(track.poses[right] as Quaternion, blend)
 	if not r.node_tracks.is_empty():
+		_advance_nodes(r, dt)
 		for track in r.node_tracks:
-			var node: Variant = track.get("node")
-			if not node is Node3D or not is_instance_valid(node):
-				continue
+			var target: Variant
 			if track.type == Animation.TYPE_POSITION_3D:
-				node.position = track.base_pos
+				target = (track.poses[left] as Vector3).lerp(track.poses[right] as Vector3, blend)
 			else:
-				node.quaternion = track.base_rot
-		if r.player != null and is_instance_valid(r.player):
-			r.player.advance(dt)
-		for track in r.node_tracks:
-			var node: Variant = track.get("node")
-			if not node is Node3D or not is_instance_valid(node):
-				continue
-			if track.type == Animation.TYPE_POSITION_3D:
-				track.base_pos = node.position
-				var target: Vector3 = (track.poses[left] as Vector3).lerp(track.poses[right] as Vector3, blend)
-				node.position = track.base_pos.lerp(target, r.weight)
-			else:
-				track.base_rot = node.quaternion
-				var target: Quaternion = (track.poses[left] as Quaternion).slerp(track.poses[right] as Quaternion, blend)
-				node.quaternion = track.base_rot.slerp(target, r.weight)
+				target = (track.poses[left] as Quaternion).slerp(track.poses[right] as Quaternion, blend)
+			_move_node(track, target, r.weight)
 	for g in r.glow_tracks:
 		var colour: Vector3 = (g.colours[left] as Vector3).lerp(g.colours[right] as Vector3, blend)
 		_set_lip_glow(g.m, colour, r.weight)
+
+
+# Moves a recipient to `pose`, the bones of `mouth_pose` by name; one without them keeps its own animation.
+func _apply_said(r: Recipient, pose: Dictionary, joined: float, dt: float) -> void:
+	if pose.is_empty():
+		_rest(r, dt)
+		return
+	if r.modifier != null and is_instance_valid(r.modifier):
+		r.modifier.influence = r.weight * joined
+		r.modifier.target_positions.clear()
+		r.modifier.target_rotations.clear()
+		for track in r.bone_tracks:
+			var target: Variant = pose.get(r.skeleton.get_bone_name(track.bone_idx))
+			if target is Vector3 and track.type == Animation.TYPE_POSITION_3D:
+				r.modifier.target_positions[track.bone_idx] = target
+			elif target is Quaternion and track.type == Animation.TYPE_ROTATION_3D:
+				r.modifier.target_rotations[track.bone_idx] = target
+	if not r.node_tracks.is_empty():
+		_advance_nodes(r, dt)
+		for track in r.node_tracks:
+			if not is_instance_valid(track.node):
+				continue
+			var target: Variant = pose.get(String(track.node.name))
+			if (target is Vector3) == (track.type == Animation.TYPE_POSITION_3D) and target != null:
+				_move_node(track, target, r.weight * joined)
+			else:
+				_note_base(track)
+
+
+# Leaves a recipient to its own animation for now.
+func _rest(r: Recipient, dt: float) -> void:
+	if r.modifier != null and is_instance_valid(r.modifier):
+		r.modifier.influence = 0.0
+	if not r.node_tracks.is_empty():
+		_advance_nodes(r, dt)
+		for track in r.node_tracks:
+			_note_base(track)
+
+
+# Puts the nodes a recipient drives by hand back where its animation had them, and moves that on.
+func _advance_nodes(r: Recipient, dt: float) -> void:
+	for track in r.node_tracks:
+		var node: Variant = track.get("node")
+		if not node is Node3D or not is_instance_valid(node):
+			continue
+		if track.type == Animation.TYPE_POSITION_3D:
+			node.position = track.base_pos
+		else:
+			node.quaternion = track.base_rot
+	if r.player != null and is_instance_valid(r.player):
+		r.player.advance(dt)
+
+
+# Remembers where the animation has a node; false when the node is gone.
+func _note_base(track: Dictionary) -> bool:
+	var node: Variant = track.get("node")
+	if not node is Node3D or not is_instance_valid(node):
+		return false
+	if track.type == Animation.TYPE_POSITION_3D:
+		track.base_pos = node.position
+	else:
+		track.base_rot = node.quaternion
+	return true
+
+
+# Moves a node from where its animation has it towards `target` by `weight`.
+func _move_node(track: Dictionary, target: Variant, weight: float) -> void:
+	if not _note_base(track):
+		return
+	if track.type == Animation.TYPE_POSITION_3D:
+		track.node.position = track.base_pos.lerp(target, weight)
+	else:
+		track.node.quaternion = track.base_rot.slerp(target, weight)
 
 
 # Puts `session`'s recipients back: the modifier off, hand-driven nodes at their base, the player

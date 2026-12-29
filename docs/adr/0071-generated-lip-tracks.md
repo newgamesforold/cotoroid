@@ -2,12 +2,12 @@
 
 # ADR 0071: Lip tracks made from the voice and its words
 
-- **Title:** Lip tracks made on the player's machine from a line's voice and subtitle, as an alternative to the games' own LIP files
-- **Status:** Proposed (draft, 2026-12-28). Decision 1 is built, with the poses and the clock, as the setting of ADR-0034 amendment 8, which is off; nothing else of this is. A prototype is in `tooling/lip-tracks`; `tooling/lip-tracks/FINDINGS.md` has the measurements since the first draft and what is next.
+- **Title:** Lips that follow a line's voice and subtitle, worked out on the player's machine, instead of the games' own LIP files
+- **Status:** Accepted (2026-12-29), and built in both frontends as the Enhanced style of the setting "Lip sync", the default. The prototype and what was measured are in `tooling/lip-tracks`.
 - **Date:** 2026-12-28
 - **Protocol:** Unchanged.
-- **Save schema:** Unchanged if the choice is a host option; one field of `PlayerSettings` if it is saved.
-- **Would amend:** ADR-0034 (faithful lip sync), which stays the rule for the games' own tracks.
+- **Save schema:** Unchanged: the choice is a frontend option.
+- **Amends:** ADR-0034 (faithful lip sync), which stays the rule for the games' own tracks, and AGENTS.md rule 1, for the model of decision 2.
 
 ## Context
 
@@ -47,39 +47,46 @@ Of 873 lines (417 of KotOR I, 456 of KotOR II), the share of sounds whose own sh
 - **The poses may be.** The heads key their 16 poses at `s / 15` of the `talk` clip, and ADR-0034 amendment 2 reads them at `(s + 1) / 16`, between two keys. Read at `s / 15`, shape 0 shuts the mouth and shape 11 presses it shut on most heads. What the original shows was not compared.
 - **KotOR II seldom rests the mouth.** In silences of 0.25 s or more KotOR I mostly shows shape 0. KotOR II shows shape 2, one of the widest, more than any other, and hardly ever shape 0.
 
-## Decision (proposed)
+## Decision
 
-### 1. The mouth shuts in silences
+### 1. The voice and its words, not the LIP
 
-In a silence of at least 0.25 s inside a line, the games' own track is overridden by the closed mouth (shape 11; shape 0, as it is read now, shows the teeth on some heads). It needs the loudness of the voice and nothing else, and can be built first and alone.
+1. **Words to sounds.** The subtitle becomes sounds: a list of names written for Cotoroid, then CMUdict, then rules for endings, compounds and spelling.
+2. **When each is said.** An acoustic model aligns the sounds to the voice: three states for each of 39 sounds, one kind for silence, mixtures of Gaussians, 0.6 MB. It is not a neural network and needs no library. It was trained on the games' voices, and ships with Cotoroid (the maintainer's decision, 2026-12-29). It holds means and variances of sounds over thousands of lines; no voice and no text can be had from it.
+3. **Parts of the mouth.** The jaw, the lips and the tongue get a curve each, not a row of the 16 poses:
+   - a sound asks only something of the parts that make it, so a T between two "oo" leaves the lips round;
+   - lips shut for m p b, the lower lip under the teeth for f v and the teeth together for s sh always win. The closures of p and b are taken from the sound where they can be heard;
+   - a vowel opens the mouth by how loud, long and stressed it is;
+   - each part has its own reach in time: lips round some 150 ms before "oo", and shut within 70 ms.
+4. **The lead** is 50 ms, chosen by eye by the maintainer. The way to a shape starts earlier by itself.
+5. **The head.** The curves move the bones that the clip `talk` moves; no model or converted file changes. A head is measured once a run: some poses are tried, and the skin between the lips seen from the front gives four numbers that say how the jaw and the lips open it.
 
-### 2. Tracks from the voice and its words
+### 2. Made when a line begins
 
-1. The subtitle becomes sounds: a list of names written for Cotoroid, then CMUdict, then rules for endings, compounds and spelling.
-2. An acoustic model aligns the sounds to the voice: three states for each of 39 sounds, one for silence, mixtures of Gaussians, 0.6 MB. It is not a neural network and needs no library.
-3. *Superseded by decision 6.* Rules turn the times into (time, shape) keys: 115 ms early, lips held shut through m, p and b, two shapes for a diphthong, the mouth shut in silences. Short sounds of the tongue alone and short weak vowels are left out (`make_calm_track`), which looked better than keying every sound. The result plays through the same path as a LIP.
+A thread listens to the decoded voice when a line begins, which takes some 50 ms, and the mouth joins in over 80 ms. The generator is Rust, `cotoroid_frontend::speech`, shared by both frontends. It is presentation: no outcome or duration depends on it. The mouth follows how much of the voice was heard. Nothing is written to the disk.
 
-### 3. Made ahead, not live
+### 3. When the LIP is played
 
-The mouth moves before the sound, and a line is aligned best as a whole, so a track is made before the line plays: on a background thread when a conversation opens, and kept in the player's cache. The generator is Rust, shared by both frontends in `cotoroid-frontend`. It is presentation: no outcome or duration depends on it.
+By ADR-0034 amendment 8, with its poses at the artists' keys and the mouth shut in pauses:
 
-### 4. When it is not used
+- a voice that does not say its subtitle, mostly alien speech. The test is how much better the voice fits its sounds than the same ones the other way round, which has to be at least 1.0 a frame;
+- a model without the seven bones, or whose face the bones do not fit: droids, Selkath, masks. A missing tongue does not matter;
+- a talk table that is not English;
+- a line without a voice.
 
-- A LIP that a mod brings always wins.
-- A voice that does not say its subtitle keeps the game's track, with decision 1. The test is how much better the voice fits its own words than another line's. Of 99 KotOR I voices that stand for three or more subtitles, nearly all alien speech, 98 came out under 1.5; of 527 other lines, 10 did. In a second sample it was 99 of 100, and 12 of 500 other lines.
-- Text in a language the lexicon does not cover keeps the game's track.
+**A LIP that a mod brings is no exception** (the maintainer's decision, 2026-12-29): the voice has better times than any file. A mod's voice is used like any other.
 
-### 5. It is a player setting
+A line without a LIP file moves the mouth all the same when it has a voice.
 
-The original's own lip sync stays available. Which one is the default is open.
+### 4. It is a player setting
 
-### 6. The parts of the mouth move each by themselves (2026-12-29)
+"Lip sync": Enhanced, the default, or Original, which plays the LIP as the original does.
 
-Instead of a row of the 16 poses, the jaw, the lips and the tongue get a curve each from the times of the sounds and the loudness of the voice (`tooling/lip-tracks/movement.py`; FINDINGS.md, "Separate parts"). The models stay as they are: the curves move the bones that `talk` moves. The mouth leads the voice by 50 ms. The maintainer found this much better than the poses, on Carth and Atton.
+### Superseded
 
-Such a line does not use its LIP file. The file stays what is played wherever decision 4 says so, for a head without those bones, and for the original's lip sync.
+Rows of (time, shape) keys made from the voice (`track.py`), a cache on the disk, and mods' files going first were in the draft of 2026-12-28. The rows looked better than the games' own, and the separate parts much better than either.
 
-## Evidence for the prototype
+## Evidence
 
 The model was trained on 5,000 lines, without any timing, and tried on 873 others:
 
@@ -87,18 +94,24 @@ The model was trained on 5,000 lines, without any timing, and tried on 873 other
 - on a synthetic voice whose timing is known, half the consonants are within 10 ms and 90 % within 34 ms;
 - CMUdict has 97.1 % of the words spoken in KotOR I and 97.6 % in KotOR II. With the list of names, 97.6 % and 98.5 % of lines need no guess from spelling.
 
-Speed: 40 lines, 242 s of speech, took 9.7 s one at a time in Python on one thread, or 0.24 s for a line of 6 s. Rust is expected to be faster; it was not measured.
+**How it looks.** In side by side trials the maintainer preferred rows of keys made from the voice to the games' own, though the games' were shown 50 ms too early there, and still did not like the mouth. The separate parts of decision 1 were judged much better, in a demo and not blind.
 
-**How it looks.** In side by side trials the maintainer preferred these tracks to the games' own, and the version without the slightest sounds most. The games' tracks were shown 50 ms too early there, so the trial is to be repeated.
+**The Rust generator** (`lipdemo check`, on lines drawn by chance):
 
-**Lead.** With the 115 ms of rule 3 our mouth shuts 130 ms before the lips of the speaker do, as the games' own does. It was 90 ms with the 75 ms of the first draft.
+| | KotOR I | KotOR II |
+|---|---|---|
+| Heads with the lip bones that have a mouth | all 469 | all 275 but 2 with masks |
+| Usual voices that come out under 1.0 | 4 of 399 | 4 of 396 |
+| Voices of three or more subtitles that do | 150 of 150 | 2 of 3 |
+| Time for a line, median and 95 % | 48 and 171 ms | 44 and 123 ms |
+| The bones against the prototype's, median | under 0.7 mm | under 1.3 mm |
+
+Fifteen heads of each game, women and aliens among them, were looked at saying a line; the shapes were sound on all.
+
+**In the games** (2026-12-29): in both frontends and both games, the lines of conversations begun in play moved the mouth by their words (Dantooine and Citadel Station). An alien's line without a voice left the mouth at rest.
 
 ## Open questions
 
-1. **May the trained model be committed?** *Decided 2026-12-29 by the maintainer: it may ship with Cotoroid.* AGENTS.md rule 1 has to name the exception in the change that adds the file. It is statistics of the games' voices: no sound can be played from it, but it is made from game content (AGENTS.md rule 1). The alternatives are training on openly licensed speech, or on the player's machine (half an hour in Python).
-2. **CMUdict** is under a BSD-style licence that names the dictionary's contents. If it ships, it needs its notice and an entry in `docs/THIRD_PARTY.md`.
-3. **KotOR II's alien voices** are not tested: few could be tied to a subtitle. Many of the voices in its `AVO` folder have no LIP at all.
-4. **How long before the sound the mouth should move.** *Decided 2026-12-29: 50 ms, for decision 6.*
-5. **The knowledge base** should get what was measured here about the games' LIP files, reviewed as its rules ask.
-6. **Which heads have the bones** that decision 6 moves, and whether its movement suits faces other than two men's.
-7. **Decoding.** The prototype uses the MP3 codec of Windows. The game would use the voices its frontends already decode.
+1. **KotOR II's alien voices** were hardly tested: few could be tied to a subtitle. Many of the voices in its `AVO` folder have no LIP at all.
+2. **Other languages.** Each needs a dictionary, and probably a model.
+3. **The knowledge base** should get what was measured here about the games' LIP files, reviewed as its rules ask.

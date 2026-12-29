@@ -172,11 +172,11 @@ const TABLE := [
 		"Replies ignore clicks and keys for a moment after they appear, so a press meant to skip a line "
 		+ "cannot pick a reply by accident.",
 		[[0.0, "None"], [0.2, "Short"], [0.35, "Normal"], [0.6, "Long"]]],
-	[DIALOGUE_LIP_SYNC, "Lip sync", "choice", "original",
-		"Original: mouths move as in the original game. Enhanced: each mouth shape is shown as its artist made it, "
-		+ "lips keep time with the voice you hear, and they close when a speaker pauses. "
+	[DIALOGUE_LIP_SYNC, "Lip sync", "choice", "enhanced",
+		"Enhanced: jaw, lips and tongue follow the words of the voice you hear. Alien speech, and speech that is not "
+		+ "English, uses the game's own mouth shapes. Original: mouths move as in the original game. "
 		+ "Takes effect from the next line.",
-		[["original", "Original"], ["enhanced", "Enhanced"]]],
+		[["enhanced", "Enhanced"], ["original", "Original"]]],
 	[DIALOGUE_TYPEWRITER, "Terminal text types out", "bool", true,
 		"On: a computer terminal's text appears as if typed (any key or click shows it all). Off: at once."],
 	# The Combat page (ADR-0047, scripts/combat_pause.gd and combat_hud.gd).

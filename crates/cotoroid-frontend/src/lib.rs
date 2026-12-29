@@ -50,6 +50,7 @@ pub mod room_vis;
 pub mod session;
 pub mod session_save;
 pub mod setup_ctl;
+pub mod speech;
 pub mod stepper;
 pub mod stunt_pairs;
 pub mod voice_sets;

@@ -22,6 +22,12 @@ impl<T> JoinOnDrop<T> {
         Self(Some(handle))
     }
 
+    /// Whether the thread has ended, so that `join` need not wait.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.0.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
     /// Waits for the thread and takes its value (`Err` when it panicked).
     pub fn join(mut self) -> std::thread::Result<T> {
         match self.0.take() {

@@ -2,7 +2,7 @@
 
 # Lip sync: what was found, and what is next
 
-State on 2026-12-29. The design is in [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md) (a draft); this page has the measurements, what looked right to the maintainer, and how to go on. **No generated track is built in the game.** What needs no track of ours is there as the setting "Lip sync: Enhanced", which is off (ADR-0034 amendment 8): the poses at `s / 15`, the clock of the voice, and the mouth shut in pauses.
+State on 2026-12-29. What the game does now is in [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md): the separate parts below are its lip sync. This page has the measurements on the way there. The rows of poses and the blind tests are kept as a record; nothing in the game uses them.
 
 ## In short
 
@@ -89,11 +89,9 @@ The mouth leads the voice by 50 ms, which the maintainer chose by eye: lips are 
 
 ## Next
 
-1. **The blind test of the lead** (`lipdemo blind-lead`, see the README), done once on 2026-12-29 and set aside: the viewer was not sure of the answers. The search went to about 250 ms early, but in its ten checks 130 ms was picked eight times, 250 ms once and neither once. The mouth of the game's track shuts 130 ms before the voice does; that is measured from the tracks, not known to look best. The test starts with leads far apart and narrows them by the answers, with the keyed poses, then compares the lead found with the games'. Simulated viewers who slip once in ten answers got their own best lead within 20 ms nine times of ten, in 16 to 19 questions on average; a real one may be less steady. It comes first, since a wrong lead spoils every way of the next test alike. If another one wins, Enhanced may play the games' tracks by it, and `LEAD` changes with it.
-2. **The blind comparison of poses** (`lipdemo blind`, see the README), not done yet. Two faces say a line and the viewer picks one, 48 times: 24 with Carth, 24 with Atton. It compares the game's track with today's poses, with the poses at `s / 15`, and with those and the mouth shut in pauses (the setting Enhanced), and the track in between with the poses at `s / 15`. All four are on the clock of the voice.
-3. **The default of the setting**, by the result of both.
-4. **The check in the original game** under Poses.
-5. Then the open questions of ADR-0071. The first is answered: the trained model may ship.
+- **The blind test of the lead** was done once on 2026-12-29 and set aside: the viewer was not sure of the answers. The search went to about 250 ms early, but in its ten checks 130 ms was picked eight times, 250 ms once and neither once. It was about the games' tracks, whose poses have no overlap.
+- **The check in the original game** under Poses is still open; it matters for the setting Original only.
+- The open questions of ADR-0071.
 
 ## Going on from another PC
 

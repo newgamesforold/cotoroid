@@ -2,16 +2,17 @@
 
 # Lip tracks from a voice and its words
 
-A prototype for [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md). It finds when each sound of a voiced line is said and turns that into (time, shape) keys, the content of a LIP file. Nothing here is part of the game. [FINDINGS.md](FINDINGS.md) has what was measured, what is next, and how to go on from another PC.
+The prototype of [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md), and the tools that trained its model and measured it. The game has its own version in Rust, `cotoroid_frontend::speech`; `acoustic.py`, `lexicon.py`, `movement.py` and `make_movement.py` are where it came from. [FINDINGS.md](FINDINGS.md) has what was measured, what is next, and how to go on from another PC.
 
 | File | What it does |
 |---|---|
 | `lexicon.py` | A subtitle to words, a word to sounds |
-| `names.txt` | How names and words that CMUdict lacks are said, written for Cotoroid |
 | `acoustic.py` | What each sound is like, and where the sounds of a line are |
 | `track.py` | Sounds and their times to lip keys |
 | `gamevoice.py` | Reads voices, subtitles and LIPs of an install; writes nothing |
 | `train.py` | Learns the sounds from the voices of installed games |
+| `ship_model.py` | Writes a trained model as Cotoroid reads it |
+| `texts.py` | Voices and subtitles for `lipdemo check` |
 | `measure.py` | Measures a game's own LIPs: what shapes mean, how early keys are, what silences show |
 | `make_tracks.py` | Makes tracks for some voices; `--calm` for the version in between |
 | `timing.py` | Measures how long before the voice the mouth moves, from lip closures heard in the sound |
@@ -23,7 +24,7 @@ A prototype for [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md). It find
 
 ## Running it
 
-It needs [`uv`](https://docs.astral.sh/uv/), an installed game and CMUdict, which is not in the repository: the file `cmudict.dict` of <https://github.com/cmusphinx/cmudict>, tried at commit `74790861f652b15e4ac49015a90074ad62a27690`. Decoding a voice uses the MP3 codec of Windows.
+It needs [`uv`](https://docs.astral.sh/uv/), an installed game and CMUdict, which is not in the repository: the file `cmudict.dict` of <https://github.com/cmusphinx/cmudict>, tried at commit `74790861f652b15e4ac49015a90074ad62a27690`. Decoding a voice uses the MP3 codec of Windows. The names that CMUdict lacks are in `crates/cotoroid-frontend/data/names.txt`.
 
 ```
 uv run tooling/lip-tracks/test_lip_tracks.py
@@ -51,6 +52,16 @@ cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- k1 <fo
 
 From the left: as Cotoroid plays it now, the setting Enhanced, and separate parts (`movement.py`). For the last one, 1 to 4 leave out one of its four ideas, Up and Down make every movement larger or smaller, and Left and Right move it earlier or later, from 50 ms before the voice. T gives the middle face our track. `LIPDEMO_PICTURES=<folder>` takes pictures of the first line without a window; they show game content.
 
+### The game's own version
+
+```
+uv run tooling/lip-tracks/texts.py --game <KotOR I> --voices nm02aacart --work <folder>/k1
+cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- check k1 <folder> [config]
+cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- faces k1 <folder> <config> p_carthh,p_bastilah,n_duros
+```
+
+`check` measures every head and some hundred voices, and compares the bones with those of `make_movement.py`. `faces` shows the named heads saying Carth's or Atton's lines; N is the next one.
+
 ### The blind tests
 
 ```
@@ -64,4 +75,4 @@ Both need the `tracks.tsv` of both games. Carth and Atton take turns, twelve lin
 
 The first starts after a change of the engine or the converter may show no faces for some seconds.
 
-The trained model, the lines it was trained on, the tracks and the poses are made from game content. They go to `--work`, which must be outside the repository, and are never committed (AGENTS.md rule 1). The model is the exception: it may ship with Cotoroid (ADR-0071, decided 2026-12-29), but is not in the repository yet.
+The trained model, the lines it was trained on, the tracks and the poses are made from game content. They go to `--work`, which must be outside the repository, and are never committed (AGENTS.md rule 1). The model is the exception: `ship_model.py` puts it into `cotoroid-frontend` (ADR-0071).

@@ -18,6 +18,7 @@ use cotoroid_siloxide::people::OnStage;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::sound::Hush;
 use siloxide::prelude::*;
+use siloxide::settings::SettingsTree;
 use siloxide::testing::Robot;
 use siloxide::world::Rig;
 
@@ -87,6 +88,8 @@ fn lips_follow_what_is_said() -> Checked {
     module.file("syn_line.wav", beep(2000));
     module.file("syn_line.lip", lips);
     let (_content, mut robot) = robot(&module)?;
+    // A beep says no words, and the file is played by its own times only in this style.
+    robot.tree().set_setting("dialogue.lip_sync", "original");
     robot.wait_until("a word", |robot| {
         jaw(robot, creature()).is_ok_and(|open| open > OPENS)
     })?;
@@ -105,6 +108,24 @@ fn lips_follow_what_is_said() -> Checked {
     Ok(())
 }
 
+/// A voice that does not say its words, such as alien speech, moves the mouth by the file.
+#[test]
+fn a_beep_is_no_speech_and_the_file_moves_the_mouth() -> Checked {
+    let mut dlg = two_step();
+    let lips = spoken(&mut dlg)?;
+    let mut module = stage(&dlg);
+    module.file("syn_line.wav", beep(2000));
+    module.file("syn_line.lip", lips);
+    let (_content, mut robot) = robot(&module)?;
+    // The voice is listened to by the clock on the wall, which these frames run ahead of.
+    let opened = (0..90).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        robot.wait(0.02).is_ok() && jaw(&mut robot, creature()).is_ok_and(|open| open > OPENS)
+    });
+    assert!(opened);
+    Ok(())
+}
+
 #[test]
 fn a_line_that_is_cut_short_closes_the_mouth() -> Checked {
     let mut dlg = two_step();
@@ -113,6 +134,8 @@ fn a_line_that_is_cut_short_closes_the_mouth() -> Checked {
     module.file("syn_line.wav", beep(2000));
     module.file("syn_line.lip", lips);
     let (_content, mut robot) = robot(&module)?;
+    // A beep says no words, and the file is played by its own times only in this style.
+    robot.tree().set_setting("dialogue.lip_sync", "original");
     robot.wait_until("a word", |robot| {
         jaw(robot, creature()).is_ok_and(|open| open > OPENS)
     })?;

@@ -62,6 +62,10 @@ class MockWorld extends Node:
 	var entity_kind_override := "creature"
 	var entity_alive_override := true
 	var dialogue_state := {}
+	## What the voice says, and what is found in it instead of what the native world finds.
+	var text := ""
+	var said := {}
+	var is_heard := true
 	## resref -> prepared LIP; anything else is the default two-key LIP.
 	var lips := {}
 
@@ -98,8 +102,33 @@ class MockWorld extends Node:
 	func follow_voice(phase: float, delta: float, heard: float) -> float:
 		return _native.follow_voice(phase, delta, heard)
 
-	func voice_pauses(frames: PackedVector2Array, rate: int) -> PackedVector2Array:
-		return _native.voice_pauses(frames, rate)
+	func entity_head(_idx: int) -> String:
+		return ""
+
+	func entity_model(_idx: int) -> String:
+		return ""
+
+	func model_path(_model: String) -> String:
+		return ""
+
+	func voice_text(_strref: int, _embedded: bool) -> String:
+		return text
+
+	func hear_voice(key: String, frames: PackedVector2Array, rate: int, own: String, files: PackedStringArray) -> void:
+		_native.hear_voice(key, frames, rate, own, files)
+
+	func heard_voice(key: String) -> Dictionary:
+		if not is_heard:
+			return {}
+		return said if not said.is_empty() else _native.heard_voice(key)
+
+	func forget_voices() -> void:
+		if is_instance_valid(_native):   # freed before the scene at the end
+			_native.forget_voices()
+
+	## A mouth for the head only.
+	func mouth_pose(_key: String, part: int, seconds: float) -> Dictionary:
+		return {"jaw": Vector3(0.0, 10.0 + seconds, 0.0)} if part == 0 and not said.is_empty() else {}
 
 	func shut_lip_in_pauses(times: PackedFloat32Array, shapes: PackedByteArray, pauses: PackedVector2Array) -> Dictionary:
 		return _native.shut_lip_in_pauses(times, shapes, pauses)
@@ -150,6 +179,7 @@ func _process(_delta: float) -> void:
 		_test_enhanced_poses()
 		_test_enhanced_clock()
 		_test_enhanced_pauses()
+		_test_enhanced_said()
 		_test_restore_and_module_change()
 		_mouth.cut()
 	elif _frames == 2:
@@ -244,6 +274,8 @@ func _reset_mocks() -> void:
 	_audio.node = -1
 	_audio.heard = -1.0
 	_audio.stream = null
+	_world.said = {}
+	_world.is_heard = true
 	_mouth.enhanced_setting = Callable()
 	_world.entity_kind_override = "creature"
 	_world.entity_alive_override = true
@@ -333,10 +365,10 @@ func _test_enhanced_pauses() -> void:
 	_mouth._on_step_events(_entered(1, "synth_voice", "long_lip"))
 	var session: Object = _mouth.session_of(0)
 	for i in 200:
-		if _mouth._decoding.is_empty():
+		if _mouth._decoding.is_empty() and _mouth._hearing.is_empty():
 			break
 		OS.delay_msec(10)
-		_mouth._collect_pauses()
+		_mouth._collect_voices()
 	assert(session.shapes == PackedByteArray([4, 11, 11, 8]))
 	assert(absf(session.times[1] - 1.04) < 0.03 and absf(session.times[2] - 1.86) < 0.03)
 	# Known by now: the next line with that voice has them at once.
@@ -344,6 +376,46 @@ func _test_enhanced_pauses() -> void:
 	assert(_mouth.session_of(0).shapes.size() == 4 and _mouth._decoding.is_empty())
 	_mouth.cut()
 	f.root.queue_free()
+
+# A line whose words were found in its voice does not use its LIP, and needs none.
+func _test_enhanced_said() -> void:
+	for lip in ["synth_lip", "missing"]:
+		_reset_mocks()
+		_enhance()
+		_world.said = {"said": true, "length": 2.0, "pauses": PackedVector2Array()}
+		var wav := AudioStreamWAV.new()
+		wav.format = AudioStreamWAV.FORMAT_16_BITS
+		wav.mix_rate = 22050
+		wav.data = PackedByteArray()
+		wav.data.resize(2000)
+		_audio.stream = wav
+		var f := _speaker(0.0)
+		_mod.head_player = f.player
+		_world.is_heard = false
+		_mouth._on_step_events(_entered(1, "said_voice", lip))
+		var session: Object = _mouth.session_of(0)
+		assert(session != null and session.listening)
+		_step(0.1)
+		_step(0.5)
+		_step(2.0 if lip == "missing" else 0.1)
+		assert(_mouth.session_of(0) == session)   # it waits for the voice, however long
+		session.phase = 0.5
+		_world.is_heard = true
+		for i in 200:
+			if not session.listening:
+				break
+			OS.delay_msec(10)
+			_mouth._collect_voices()
+		assert(session.said and is_equal_approx(session.length, 2.0))
+		_step(0.5)
+		assert(absf(_jaw_y(f, session) - 11.0) < 0.001)
+		_step(1.5)
+		assert(session.state == MouthSync.State.NATURAL)
+		_step(0.6)
+		assert(_mouth.session_of(0) == null)
+		_mouth.reset()
+		f.root.queue_free()
+
 
 func _test_sample_lip() -> void:
 	var times := PackedFloat32Array([0.0, 0.5, 1.0])

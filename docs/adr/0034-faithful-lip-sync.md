@@ -201,13 +201,13 @@ Pose `s` is the `talk` clip at `L * (s + 1) / 16` with the clip's own length (am
 
 ## Amendment 8: an Enhanced style beside the original's (2026-12-28)
 
-- **Status:** Proposed. Built in both frontends behind a setting that is off; whether it becomes the default waits for a blind comparison (`tooling/lip-tracks/FINDINGS.md`). Presentation only: no protocol, save, core or converter change.
+- **Status:** Accepted (2026-12-29). Built in both frontends. Since ADR-0071 the Enhanced style, now the default, follows the voice and its words; what is written here is what it does with a LIP where that cannot be. Presentation only: no protocol, save, core or converter change.
 - **Why.** With the original's rules lips still look poor. Heads key their 16 mouth poses at `s / 15` of the `talk` clip, and amendment 2 reads them at `(s + 1) / 16`: silence and the first vowels show mostly the next shape. Of the converted models with mouth poses, 249 of 255 in KotOR I and 265 of 271 in KotOR II have a key at every `s / 15`; the others have 15 keys at the same 1/30 s, or three. What the original shows is still not compared, so the original's style stays as it is.
-- **Setting.** "Lip sync" (`dialogue/lip_sync`): Original, the default, or Enhanced. It is a frontend option, read when a line begins.
+- **Setting.** "Lip sync" (`dialogue/lip_sync`): Enhanced, the default, or Original. It is a frontend option, read when a line begins.
 - **Enhanced** plays the same LIP with three differences (`cotoroid_frontend::lip_style`):
   1. Shape `s` is the `talk` clip at `s * max(L / 15, 1/30 s)`, at most `L`. The frontends read it from the exported `talk`, for the tracks that the baked poses have. A droid's glow is read at the same time.
   2. While the line's voice is heard, the phase follows how much of it was heard, which takes off the delay of the sound device. It never goes backwards by less than 0.15 s; farther away than that it jumps. Without a voice, and after it, frame time counts as before.
-  3. In a pause of at least 0.25 s inside a line the mouth is shut (shape 11), from 0.04 s after the voice stops until 0.14 s before it goes on. A pause is 30 dB quieter than the loud parts of its line. Each frontend decodes the voice with its own engine, on another thread; until that is done the LIP plays unchanged.
-- **Mods.** A LIP of a mod is played the same way: only its pauses change.
+  3. In a pause of at least 0.25 s inside a line the mouth is shut (shape 11), from 0.04 s after the voice stops until 0.14 s before it goes on. A pause is 30 dB quieter than the loud parts of its line. Each frontend decodes the voice with its own engine, on another thread; until that is done the mouth waits.
+- **Mods.** A LIP of a mod is played only where one of the game would be (ADR-0071 decision 3), and in the same way.
 - **Differences between the frontends.** The Siloxide frontend also follows the voice of a remark in passing; in the Godot frontend such a remark keeps frame time.
-- **Tests.** `lip_style::tests`; `mouth_smoke.gd` `_test_enhanced_poses`, `_test_enhanced_clock`, `_test_enhanced_pauses`; `people::lips::tests::enhanced_*`.
+- **Tests.** `lip_style::tests`; `mouth_smoke.gd` `_test_enhanced_poses`, `_test_enhanced_clock`, `_test_enhanced_pauses`, `_test_enhanced_said`; `people::lips::tests::enhanced_*`.

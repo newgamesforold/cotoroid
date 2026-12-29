@@ -4823,9 +4823,9 @@ func _wire_bark() -> void:
 	bubble.stop_voice = func() -> void:
 		if _audio != null:
 			_audio.stop_voice_cue("voice:bark")
-	bubble.mouth_bark = func(resref: String, slot: int) -> void:
+	bubble.mouth_bark = func(resref: String, slot: int, strref: int) -> void:
 		if _mouth_sync != null:
-			_mouth_sync.start_bark(slot, resref)
+			_mouth_sync.start_bark(slot, resref, strref)
 
 
 # Metres between entity `slot` and the leader, from the nodes already placed (presentation only;
