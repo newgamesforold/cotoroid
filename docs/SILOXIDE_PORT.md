@@ -12,7 +12,7 @@ As of 29 December 2026, against Siloxide 0.4.5 (`1bcf90d`). Its own tests play s
 ## In short
 
 - The game can be played from the title to the credits: setup, character creation, areas, conversations, films, fights with their effects, all screens, races and turrets, saves, settings and gamepad.
-- **Nothing in the engine stops the port.** Five lists of wishes, W1 to W119, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. There is no new wish at the moment.
+- **Nothing in the engine stops the port.** Five lists of wishes, W1 to W119, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. There is one new wish, [W120](#open-wishes).
 - With the real games every area shows, and recorded stretches of both stories play to their end. What is left in Cotoroid is mostly detail in the looks, and the updater. The largest unknowns are the sound by ear, a gamepad in the hand, and speed on other graphics cards.
 
 ## 1. State of the port
@@ -256,8 +256,15 @@ Siloxide's page [What Cotoroid needs from Siloxide](https://github.com/newgamesf
 - The third, W101 to W113, came from putting the second to use and is built since 0.4.0. [Below](#what-the-port-uses-of-the-third-list) is what the port does with it.
 - The fourth, W114 to W117, came from putting the third to use and is built since 0.4.1. [Below](#what-the-port-uses-of-the-fourth-list) is what the port does with it.
 - The fifth, W118 and W119, came from the real games and is built since 0.4.2. [Below](#what-the-port-uses-of-the-fifth-list) is what the port does with it.
+- One is new and not on that page yet: [W120](#open-wishes).
 
 Cotoroid is GPL: none of its code may be copied into Siloxide. The files named here are there to read the *behaviour* from. They are in `frontends/siloxide/src`.
+
+### Open wishes
+
+| # | What | In the port |
+|---|---|---|
+| W120 | A surface without gloss takes no reflection from a probe. With `specular_disabled` the light of a probe is added in full, instead of not at all: `sx_shade` in `lighting.wgsl` weighs it only `if SPECULAR`, but always adds it. People and trees turned white in every room with a probe | `area/materials.rs` leaves the gloss on and sets it to 0, which costs a little for each lamp; `tests/look_depth.rs` checks it |
 
 ### What the port uses of the second list
 

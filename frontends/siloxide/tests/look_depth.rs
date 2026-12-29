@@ -41,6 +41,35 @@ fn rooms_are_reflected_if_the_player_wants_much() -> Checked {
     Ok(())
 }
 
+/// The reflections are for what shines. Nobody's skin and clothes do, nor do walls.
+#[test]
+fn reflections_do_not_shine_on_what_is_dull() -> Checked {
+    let content = common::Content::hall()?;
+    let mut robot = content.robot()?;
+    show_all(&mut robot);
+    robot.wait(0.5)?;
+    let with = robot.picture()?;
+    let tree = robot.tree();
+    let probes: Vec<NodeId> = tree.iter::<Probe3d>().map(|(node, _)| node).collect();
+    assert!(!probes.is_empty());
+    for node in probes {
+        if let Some(Probe3d(probe)) = tree.get_mut(node) {
+            probe.visible = false;
+        }
+    }
+    robot.frame()?;
+    let without = robot.picture()?;
+    // Someone who breathes moves a little from one frame to the next, so this is about all pixels, and not about each.
+    let places = (0..with.height).flat_map(|y| (0..with.width).map(move |x| (x, y)));
+    let off = places.map(|(x, y)| {
+        let (a, b) = (with.pixel(x, y), without.pixel(x, y));
+        (0..3).map(|i| f64::from(a[i].abs_diff(b[i]))).sum::<f64>()
+    });
+    let off = off.sum::<f64>() / f64::from(with.width * with.height);
+    assert!(off < 0.1, "{off}");
+    Ok(())
+}
+
 /// The first room with a vent whose smoke fills it, and a pipe with a little steam.
 fn smoky() -> Result<common::Content, BoxError> {
     let content = common::Content::hall()?;

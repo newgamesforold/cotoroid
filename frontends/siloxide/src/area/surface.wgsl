@@ -401,6 +401,7 @@ fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
 #else
     s.roughness = params.roughness;
     s.metallic = params.metallic;
+    s.specular = 0.0;
     var baked = vec3f(0.0);
     var lit_amount = globals.around_light;
 #if LIGHT_MAP
@@ -418,7 +419,6 @@ fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
     baked = srgb_to_linear(linear_to_srgb(color) * light) / color * globals.light_gain;
     lit_amount = dot(stored, vec3f(0.3333)) * globals.light_gain;
     s.roughness = 1.0;
-    s.specular = 0.0;
 #endif
 #if WATER
     if level >= 1.0 {

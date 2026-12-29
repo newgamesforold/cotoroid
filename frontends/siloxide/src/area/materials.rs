@@ -281,8 +281,10 @@ fn surface(
         made.state.alpha = AlphaMode::Blend;
     }
     made.state.unshaded |= kind == Kind::Sky;
-    made.state.specular = is_lit && (is_water || around == Some("ENV_SKY"));
     made.state.ambient = !is_mapped && !is_water;
+    let shines = is_water || around == Some("ENV_SKY");
+    // What does not shine has a gloss of 0 in the shader. See `standard` for why it is not switched off.
+    made.state.specular = is_lit && (shines || made.state.ambient);
     if material.double_sided {
         made.state.cull = Cull::None;
     }
@@ -296,7 +298,9 @@ fn standard(material: &ModelMaterial, textures: &ModelTextures, fogged: bool) ->
     // The texture there is a light map, whatever glTF says.
     standard.ao_map = None;
     standard.state.fog = fogged;
-    standard.state.specular = false;
+    // No gloss. It must not be switched off: the engine then adds the whole reflection of a room to whatever takes ambient light.
+    standard.specular = 0.0;
+    standard.metallic = 0.0;
     standard.state.lambert = true;
     if is_glow(material) {
         standard.state.unshaded = true;
