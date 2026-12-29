@@ -10,6 +10,7 @@ use super::commands::Use;
 use super::fight::{self, Fight, stealth_refusal, with_fight};
 use super::quick::{self, Kind, Thing};
 use crate::keys;
+use crate::menu::pad;
 use crate::play::Play;
 use crate::ui::theme::{self, CYAN, DEEP, ERROR, GOLD, LINE, SIZE, draw_box};
 use crate::ui::tips::Tip;
@@ -47,6 +48,15 @@ impl Face {
             let left = (size.x - icon) / 2.0;
             content = content.child(picture.tint(faint).at(left, SIZE * 0.55, icon, icon));
         }
+        if !face.key.is_empty() {
+            // Over the picture, which a button with its trigger reaches into.
+            let key = face.key.clone();
+            let cap = plain().untouchable().draw(move |_, _, painter| {
+                let corner = painter.rect().min + Vec2::splat(SIZE * 0.15);
+                kit::key_cap(painter, corner, &key);
+            });
+            content = content.child(cap.at(0.0, 0.0, size.x, size.y));
+        }
         button_box(content)
             .style("Bare")
             .focus(FocusMode::None)
@@ -72,7 +82,6 @@ impl Face {
                 let mut style = kit::letters(painter, "HudCaption");
                 style.color.a = alpha;
                 caption(painter, room, &face.caption, style);
-                kit::key_cap(painter, room.min + Vec2::splat(SIZE * 0.15), &face.key);
                 if face.is_hostile {
                     let from = Vec2::new(room.max.x - SIZE * 0.55, room.min.y + 1.0);
                     let to = Vec2::new(room.max.x - 1.0, room.min.y + SIZE * 0.55);
@@ -132,16 +141,24 @@ pub fn key_text(tree: &Tree, action: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The key for something, or the button if a gamepad was used last.
+#[must_use]
+pub fn hint_text(tree: &Tree, action: &str) -> String {
+    pad::button_text(tree, action).unwrap_or_else(|| key_text(tree, action))
+}
+
 pub fn bar() -> Element<Follow> {
     follow(
         |tree| {
             let fight = tree.resource::<Fight>()?;
             (fight.presence > 0.0).then(|| Shown {
-                keys: (0..fight.slots.len())
-                    .map(|place| key_text(tree, &keys::slot(place)))
-                    .collect(),
+                keys: pad::slot_texts(tree).unwrap_or_else(|| {
+                    (0..fight.slots.len())
+                        .map(|place| key_text(tree, &keys::slot(place)))
+                        .collect()
+                }),
                 slots: fight.slots.clone(),
-                edit: key_text(tree, "open_bar_picker"),
+                edit: hint_text(tree, "open_bar_picker"),
                 armed: fight.armed.as_ref().map(|armed| armed.what),
             })
         },
@@ -327,12 +344,12 @@ pub fn things() -> Element<Follow> {
                 keys: fight
                     .kinds
                     .iter()
-                    .map(|kind| kind.key.map(|key| key_text(tree, key)).unwrap_or_default())
+                    .map(|kind| kind.key.map(|key| hint_text(tree, key)).unwrap_or_default())
                     .collect(),
                 kinds: fight.kinds.clone(),
                 armed: fight.armed.as_ref().map(|armed| armed.what),
                 stealth: stealth.map(|(is_on, _, why)| (is_on, if is_on { "" } else { why })),
-                stealth_key: key_text(tree, "toggle_stealth"),
+                stealth_key: hint_text(tree, "toggle_stealth"),
             })
         },
         |tree, shown| {

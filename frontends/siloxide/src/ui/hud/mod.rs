@@ -532,7 +532,7 @@ fn paused() -> Element<Follow> {
             let fight = tree.resource::<Fight>().filter(|fight| fight.is_played)?;
             let is_paused = play.stepper.tactical_pause();
             is_paused.then(|| {
-                let key = slots::key_text(tree, "tactical_pause");
+                let key = slots::hint_text(tree, "tactical_pause");
                 let why = fight.reason.as_ref().map(|reason| reason.text.clone());
                 (key, why.unwrap_or_default())
             })
