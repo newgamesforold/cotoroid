@@ -4,6 +4,7 @@
 use crate::common::{self, Loads};
 use crate::interact_common;
 use crate::look_support::{add_node, edit};
+use crate::party_common;
 use crate::scripts_common::{E, TestModule, call, d, s};
 use crate::transition_common;
 use crate::use_common;
@@ -12,7 +13,8 @@ use cotoroid_protocol::{EntityKind, Position};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::aim;
 use cotoroid_siloxide::play::Play;
-use cotoroid_siloxide::ui::hud::fight::visible_enemies;
+use cotoroid_siloxide::ui::hud::bar::{Deed, Slot};
+use cotoroid_siloxide::ui::hud::fight::{Fight, visible_enemies};
 use cotoroid_siloxide::ui::hud::{menu, slots};
 use siloxide::app::MouseMode;
 use siloxide::input::{Key, MouseButton, PadButton, PadId};
@@ -203,6 +205,38 @@ fn what_is_shown_names_the_buttons_of_a_gamepad_while_one_is_used() -> Checked {
     // That button lets the game go on.
     tap(&mut robot, PadButton::Back)?;
     robot.expect_gone("#paused")?;
+    Ok(())
+}
+
+#[test]
+fn whoever_takes_the_lead_brings_their_own_powers_to_the_bar_at_once() -> Checked {
+    let (_content, mut robot) = fighting(|module| {
+        interact_common::move_object(module, "Creature List", 0, 40.0, 40.0);
+        party_common::add_creature(module, "syn_friend", [4.0, 1.0, 0.0]);
+        let friend = call("GetObjectByTag", vec![s("syn_friend")]);
+        let joins = d("AddPartyMember", vec![E::I(2), friend]);
+        module.script("syn_begin", vec![joins]);
+    })?;
+    robot.wait(0.5)?;
+    let seen = |robot: &mut Robot| -> Result<(bool, bool), BoxError> {
+        let stepper = &play(robot)?.stepper;
+        let leads = stepper.leader_id() == stepper.player_id();
+        let fight = robot.tree().resource::<Fight>().ok_or("no fight")?;
+        let is_power = |slot: &Slot| matches!(slot.deed, Some(Deed::Power(_)));
+        Ok((leads, fight.slots.iter().any(is_power)))
+    };
+    assert_eq!(seen(&mut robot)?, (true, true), "the player has a power");
+    // Several times, since the powers are asked for only once in so many frames.
+    for round in 0..4 {
+        for leads in [false, true] {
+            robot.press("Tab")?;
+            robot.wait_until("someone else leads", |robot| {
+                seen(robot).is_ok_and(|seen| seen.0 == leads)
+            })?;
+            robot.frame()?;
+            assert_eq!(seen(&mut robot)?, (leads, leads), "round {round}");
+        }
+    }
     Ok(())
 }
 
