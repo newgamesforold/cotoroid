@@ -24,6 +24,8 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - For contributors: the Siloxide frontend, started in `frontends/siloxide`, reads the checkout's `config/local.paths.toml`. It looked only in the folder it was started in, and then took the setup of an installed copy.
 - Both games: the health bars over hostile creatures are always on. The setting "Show enemy health bars" is gone, and a settings file that turned them off no longer does.
 - For contributors: the tests of the Siloxide frontend are one program, `cargo test --test integration <file>::` runs one file of them, and they build and run in a fraction of the time and memory. New worktrees again start with the crates that another checkout has built, which they had not since Rust 1.101. A branch that changes only the Siloxide frontend gets the short merge gate, which says that it did not run that frontend's tests.
+- Siloxide frontend: a mods folder chosen while the Mods page is still looking at the mods or checking them is taken. The button or the choice did nothing then.
+- Both games: the Mods screen no longer fails with "cannot replace" when another program, such as a virus scanner, has the mod list open for a moment.
 
 ## 0.9.0
 
