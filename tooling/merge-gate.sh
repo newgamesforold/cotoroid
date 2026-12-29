@@ -9,7 +9,9 @@
 #
 # The type comes from the files changed since main (tooling/gate-plan.sh):
 #
-#   text      fmt, deny, hakari and the leak check; builds no test, takes no lock
+#   text      fmt, deny, hakari and the leak check; builds no test, takes no lock.
+#             Also for the Siloxide frontend, which is outside the workspace: no
+#             gate runs its tests, and one with changes there says so at the end
 #   frontend  no clippy; the tests of the Godot project (the crates
 #             cotoroid-godot and cotoroid-assets) and cotoroid-conformance
 #   crates    every step, with the tests of the changed crates, of everything
@@ -296,6 +298,10 @@ step leak cargo run -q -p cotoroid-cli -- leak-check || failed=1
 
 if [ "$type" != text ] && ! godot_found; then
     echo "merge gate: NOT RUN: the tests that start Godot skipped themselves, for Godot was not found (set GODOT_BIN)"
+fi
+if [ -n "$(git diff --name-only "$(git merge-base HEAD main)" -- frontends/siloxide
+    git ls-files --others --exclude-standard -- frontends/siloxide)" ]; then
+    echo "merge gate: NOT RUN: the tests of the Siloxide frontend, which this branch changes (in frontends/siloxide: cargo clippy --all-targets -- -D warnings; cargo test)"
 fi
 if [ "$failed" -eq 0 ]; then
     echo "merge gate: PASS (type $type)"

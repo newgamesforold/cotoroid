@@ -967,7 +967,10 @@ fn manifest_places(options: &SetupOptions) -> Vec<PathBuf> {
             .fold(dir.to_path_buf(), |p, s| p.join(s))
     };
     let mut places: Vec<PathBuf> = options.identities.iter().cloned().collect();
-    places.extend(options.project_dir.ancestors().map(relative));
+    // The folders above a relative one, such as `.`, are found only from the whole path.
+    let project_dir =
+        std::path::absolute(&options.project_dir).unwrap_or_else(|_| options.project_dir.clone());
+    places.extend(project_dir.ancestors().map(relative));
     if let Some(exe_dir) = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(Path::to_path_buf))

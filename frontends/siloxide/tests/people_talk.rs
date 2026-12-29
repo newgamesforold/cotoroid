@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What people do with their bodies while they talk: lips, heads, and the clips of scenes.
 
-mod common;
-#[path = "../../../crates/cotoroid-core/tests/dialogue_common/mod.rs"]
-mod dialogue_common;
-#[path = "../../../crates/cotoroid-core/tests/interact_common/mod.rs"]
-mod interact_common;
-mod people_stage;
-#[path = "../../../crates/cotoroid-core/tests/scripts_common/mod.rs"]
-mod scripts_common;
-
-use common::Content;
+use crate::common;
+use crate::common::Content;
+use crate::dialogue_common::{
+    conversation, creature, embedded, entry, link, module_with, player, two_step,
+};
+use crate::interact_common;
+use crate::people_stage::{ARM, OPENS, PALM, actor, beep, dress, handshake, unseen};
+use crate::scripts_common::TestModule;
 use cotoroid_formats::dlg::{Dlg, DlgAnim, DlgStunt};
 use cotoroid_formats::gff::{ResRef, Value};
 use cotoroid_formats::lip::{Lip, LipKeyframe};
@@ -19,18 +17,13 @@ use cotoroid_siloxide::area::cast::{Cast, Member};
 use cotoroid_siloxide::people::OnStage;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::sound::Hush;
-use dialogue_common::{
-    conversation, creature, embedded, entry, link, module_with, player, two_step,
-};
-use people_stage::{ARM, OPENS, PALM, actor, beep, dress, handshake, unseen};
-use scripts_common::TestModule;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 use siloxide::world::Rig;
 
 type Checked = Result<(), BoxError>;
 
-/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test people_talk`.
+/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test integration people_talk::`.
 fn look(robot: &mut Robot, name: &str) -> Checked {
     if let Some(folder) = std::env::var_os("COTOROID_PICTURES") {
         let file = std::path::Path::new(&folder).join(format!("{name}.png"));

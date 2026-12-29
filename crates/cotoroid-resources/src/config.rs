@@ -1018,10 +1018,12 @@ pub fn developer_install(start: &Path, profile: ProfileId) -> Option<PathBuf> {
 
 /// Looks for `config/local.paths.toml` in `start` and each ancestor, then in
 /// the main checkout of the worktree `start` is in (see [`main_checkout`]), so
-/// every worktree reads the owner's one file.
+/// every worktree reads the owner's one file. A relative `start` counts from
+/// the working folder, whose own ancestors are searched too.
 #[must_use]
 pub fn find_config_file(start: &Path) -> Option<PathBuf> {
     let in_checkout = |dir: &Path| dir.join("config").join("local.paths.toml");
+    let start = &absolute(start);
     start
         .ancestors()
         .map(in_checkout)
@@ -1038,9 +1040,11 @@ pub fn find_config_file(start: &Path) -> Option<PathBuf> {
 /// naming `<main>/.git/worktrees/<name>`), the folder that holds that
 /// repository's `.git`. `None` outside a repository, or for a layout this does
 /// not recognise (a submodule, a bare repository). Reads only the `.git` file
-/// and the worktree's `commondir` file; never runs `git`.
+/// and the worktree's `commondir` file; never runs `git`. A relative `start`
+/// counts from the working folder.
 #[must_use]
 pub fn main_checkout(start: &Path) -> Option<PathBuf> {
+    let start = &absolute(start);
     let dir = start.ancestors().find(|d| d.join(".git").exists())?;
     let dot_git = dir.join(".git");
     if dot_git.is_dir() {
@@ -1059,6 +1063,12 @@ pub fn main_checkout(start: &Path) -> Option<PathBuf> {
         return None;
     }
     common.parent().map(Path::to_path_buf)
+}
+
+/// `path` from the root on, because [`Path::ancestors`] of a relative path such
+/// as `.` ends at the working folder. As it is when there is no working folder.
+fn absolute(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// [`normalize`], also folding `..` into the component before it, without
@@ -2109,6 +2119,25 @@ k1cp_release = \"x\"
             Some(repo.clone())
         );
         assert_eq!(main_checkout(&wt), Some(repo));
+    }
+
+    /// Tests run in the crate's folder, two below the checkout's.
+    #[test]
+    fn a_relative_start_is_searched_from_above_the_working_folder_too() {
+        let here = std::env::current_dir().expect("working folder");
+        for start in [".", "src"] {
+            let (relative, whole) = (Path::new(start), here.join(start));
+            assert!(
+                absolute(relative).starts_with(&here) && absolute(relative).is_absolute(),
+                "{start:?}"
+            );
+            assert_eq!(main_checkout(relative), main_checkout(&whole), "{start:?}");
+            assert_eq!(
+                find_config_file(relative),
+                find_config_file(&whole),
+                "{start:?}"
+            );
+        }
     }
 
     #[test]

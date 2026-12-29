@@ -9,6 +9,8 @@ rust-version = "1.101"
 authors = ["newgamesforold"]
 license = "GPL-3.0-or-later"
 publish = false
+# Every file of tests is a module of one test program (tests/integration.rs).
+autotests = false
 
 # Not part of the main workspace (ADR-0070, and `exclude` in the root Cargo.toml):
 # Siloxide is a private repository, which the workspace's CI cannot fetch.
@@ -17,6 +19,10 @@ publish = false
 [[bin]]
 name = "cotoroid"
 path = "src/main.rs"
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
 
 [dependencies]
 # Always one commit, so that a build means the same thing on every computer.
@@ -59,6 +65,40 @@ disallowed_methods = "allow"
 todo = "warn"
 unwrap_used = "warn"
 
+# Line numbers in backtraces, as in the main workspace. With all that a debugger can use, each program came with a file of
+# 760 MB, and linking several at once ran out of memory. For a debugger: CARGO_PROFILE_DEV_DEBUG=full.
+[profile.dev]
+debug = "line-tables-only"
+
 # As in Siloxide: what is compiled once is optimised, so that debug builds stay playable.
 [profile.dev.package."*"]
 opt-level = 2
+
+# That is meant for other people's crates, but "*" is every crate outside this workspace, and so our own as well. They change
+# often, and cotoroid-core alone takes minutes at level 2. Level 1 is what the main workspace gives them.
+[profile.dev.package.cotoroid-assets]
+opt-level = 1
+[profile.dev.package.cotoroid-core]
+opt-level = 1
+[profile.dev.package.cotoroid-formats]
+opt-level = 1
+[profile.dev.package.cotoroid-frontend]
+opt-level = 1
+[profile.dev.package.cotoroid-hack]
+opt-level = 1
+[profile.dev.package.cotoroid-mods]
+opt-level = 1
+[profile.dev.package.cotoroid-ncs]
+opt-level = 1
+[profile.dev.package.cotoroid-nsc]
+opt-level = 1
+[profile.dev.package.cotoroid-protocol]
+opt-level = 1
+[profile.dev.package.cotoroid-resources]
+opt-level = 1
+[profile.dev.package.cotoroid-rules]
+opt-level = 1
+[profile.dev.package.cotoroid-save]
+opt-level = 1
+[profile.dev.package.cotoroid-setup]
+opt-level = 1

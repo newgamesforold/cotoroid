@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Which rooms are drawn, and who is drawn with them.
 
-mod common;
-mod look_support;
-
+use crate::common;
+use crate::look_support::{add_file, add_node, add_panel, cast, edit, mesh};
 use cotoroid_core::synthetic::undrawn_wall;
 use cotoroid_siloxide::area::orbit::{DOOR, GLOW, ROOM, stops};
 use cotoroid_siloxide::play::Play;
-use look_support::{add_file, add_node, add_panel, cast, edit, mesh};
 use serde_json::json;
 use siloxide::asset::Ray;
 use siloxide::prelude::*;

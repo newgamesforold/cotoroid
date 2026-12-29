@@ -88,7 +88,7 @@ Run it as `tooling/merge-gate.sh`. It picks its type from the files changed sinc
 
 | Type | When | What it leaves out |
 |---|---|---|
-| `text` | only documentation, prompts, specs or scripts no test reads | clippy, every build and test |
+| `text` | only documentation, prompts, specs, scripts no test reads or `frontends/siloxide`, whose own tests no gate runs (ADR-0070): the gate then says `NOT RUN`, so run them there | clippy, every build and test |
 | `frontend` | Godot project files as well, no Rust | clippy; the tests of crates other than `cotoroid-godot`, `cotoroid-assets` and `cotoroid-conformance` |
 | `crates` | Rust sources | the tests of crates that neither changed nor depend on a changed one |
 | `full` | a manifest, the lockfile, settings, `config/`, `content/`, the gate's own scripts, any path the plan does not know, or a gate on `main` | nothing |
@@ -105,7 +105,7 @@ The quick profile is never the merge gate. If you ran only the inner loop, say s
 
 New behaviour ships with tests in the same commit. Parsers never panic on malformed input: use proptest and fuzz targets. Downloaded saves are **untrusted input**.
 
-The integration tests of `cotoroid-core`, `cotoroid-godot` and `cotoroid-cli` build as **one test binary per crate** (`tests/integration.rs`, `autotests = false`): a new `tests/<name>.rs` is added there as `pub mod <name>;`, and shared helpers are reached as `use crate::<helper>;`. Run one file with `cargo test -p <crate> --test integration <name>::`. A test that launches Godot is named `godot_*`: the quick profile skips it by name. Test names describe behaviour; they never carry tracking IDs.
+The integration tests of `cotoroid-core`, `cotoroid-godot`, `cotoroid-cli` and the Siloxide frontend build as **one test binary per crate** (`tests/integration.rs`, `autotests = false`): a new `tests/<name>.rs` is added there as `pub mod <name>;`, and shared helpers are reached as `use crate::<helper>;`. Run one file with `cargo test -p <crate> --test integration <name>::`. A test that launches Godot is named `godot_*`: the quick profile skips it by name. Test names describe behaviour; they never carry tracking IDs.
 
 ## Conventions
 

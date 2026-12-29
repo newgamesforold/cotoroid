@@ -12,6 +12,8 @@ pub mod people;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Once;
+use std::time::Duration;
 
 use cotoroid_assets::fixture::rgba8_dds;
 use cotoroid_assets::model::{ModelOptions, convert_model};
@@ -22,12 +24,13 @@ use cotoroid_formats::mdl::Mdl;
 use cotoroid_formats::twoda::TwoDa;
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::area::tiers::{Level, Tiers};
+use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::{Play, PlayConfig};
-use cotoroid_siloxide::{config, start};
+use cotoroid_siloxide::start;
 use siloxide::app::{Context, LogLevel};
 use siloxide::prelude::*;
-use siloxide::testing::Robot;
+use siloxide::testing::{Robot, RobotError};
 use tempfile::TempDir;
 
 /// The names of areas in the list of saves are only in an installed game, and most tests have none.
@@ -37,6 +40,73 @@ pub const NO_MUSIC: &str = "the title has no music";
 pub const NO_FILMS: &str = "install has no movies folder";
 /// Only the tests of character creation bring what that needs.
 pub const NO_CLASSES: &str = "no character can be made: the profile has no classes.2da";
+
+/// The longest that loading may take. The graphics driver prepares every shader anew after a change to one of them or to the
+/// driver itself, while the other tests ask the same of it. That takes half a minute and more, and a busy computer longer.
+const LOADING: Duration = Duration::from_secs(240);
+
+/// Waiting for what has to be loaded first.
+pub trait Loads {
+    /// As `wait_until`, but as patient as loading needs. Everything else keeps the patience that the robot has, so that what
+    /// is really missing is told soon.
+    fn wait_for_load(
+        &mut self,
+        what: &str,
+        is_true: impl FnMut(&mut Robot) -> bool,
+    ) -> Result<&mut Self, RobotError>;
+
+    /// Until the title takes keys and clicks. It is in the tree before that: it waits for its films, which another thread
+    /// looks for, and then fades in. How long that takes is not to be guessed.
+    fn wait_for_title(&mut self) -> Result<&mut Self, RobotError>;
+}
+
+/// The first game of a program with tests, until its area is there. The others begin after it, and then find its shaders with
+/// the graphics driver. When all ask at once, the driver prepares the same ones again for each: that took five times as long on
+/// an integrated card.
+static FIRST_LOAD: Once = Once::new();
+
+/// Wait as long as loading may take.
+fn wait_long(
+    robot: &mut Robot,
+    what: &str,
+    is_true: impl FnMut(&mut Robot) -> bool,
+) -> Result<(), RobotError> {
+    let patience = std::mem::replace(&mut robot.patience, LOADING);
+    let result = robot.wait_until(what, is_true).map(|_| ());
+    robot.patience = patience;
+    result
+}
+
+impl Loads for Robot {
+    fn wait_for_load(
+        &mut self,
+        what: &str,
+        is_true: impl FnMut(&mut Robot) -> bool,
+    ) -> Result<&mut Self, RobotError> {
+        wait_long(self, what, is_true)?;
+        Ok(self)
+    }
+
+    fn wait_for_title(&mut self) -> Result<&mut Self, RobotError> {
+        wait_long(self, "the title", |robot| {
+            let title = robot.tree().resource::<Title>();
+            title.is_some_and(Title::can_be_used)
+        })?;
+        Ok(self)
+    }
+}
+
+/// The program's own configuration, with a file of prepared shaders that all tests share, also those of the next run. Without it
+/// each test has every shader made again. A file by another version or driver is ignored and written anew.
+/// `COTOROID_TEST_SHADERS=none` goes without, as at the first start of the game.
+pub fn config() -> Config {
+    let without = std::env::var("COTOROID_TEST_SHADERS").is_ok_and(|kept| kept == "none");
+    let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("shaders.bin");
+    Config {
+        pipeline_cache: (!without).then_some(file),
+        ..cotoroid_siloxide::config()
+    }
+}
 
 /// How fast the sound is, in samples a second.
 const RATE: u32 = 48_000;
@@ -430,7 +500,7 @@ impl Content {
     /// The same, where something is done before the first frame.
     pub fn robot_after(&self, first: impl FnOnce(&mut Tree)) -> Result<Robot, BoxError> {
         let mut robot = self.robot_covered(first)?;
-        robot.wait_until("the first picture", |robot| {
+        robot.wait_for_load("the first picture", |robot| {
             let tree = robot.tree();
             let cover = tree.find(tree.root(), "loading");
             cover.is_none_or(|cover| !tree.is_shown(cover))
@@ -440,6 +510,14 @@ impl Content {
 
     /// The same as soon as the game goes on, while the cover still fades: for what is heard or said in its first moments.
     pub fn robot_covered(&self, first: impl FnOnce(&mut Tree)) -> Result<Robot, BoxError> {
+        let (mut first, mut made) = (Some(first), None);
+        let mut load = || first.take().map(|first| self.load(first));
+        // The first frame asks for shaders already, so making the robot is a part of it. If it panics, its own test tells.
+        FIRST_LOAD.call_once_force(|_| made = load());
+        made.or_else(load).ok_or("nothing was loaded")?
+    }
+
+    fn load(&self, first: impl FnOnce(&mut Tree)) -> Result<Robot, BoxError> {
         let play = PlayConfig {
             seed: 1,
             tick_limit: None,
@@ -449,7 +527,7 @@ impl Content {
         let mut robot = Robot::new_with(self.config(), |context, audio| {
             self.game_with(play, context, audio)
         })?;
-        robot.patience = std::time::Duration::from_secs(20);
+        robot.patience = Duration::from_secs(20);
         // Much that goes wrong is only logged, such as a shader that the engine refuses.
         for what in &self.allowed {
             robot.allow_logged(what);
@@ -461,7 +539,7 @@ impl Content {
             ..Tiers::default()
         });
         first(robot.tree());
-        robot.wait_until("the area", |robot| {
+        robot.wait_for_load("the area", |robot| {
             robot
                 .tree()
                 .resource::<View>()

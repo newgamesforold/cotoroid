@@ -1,25 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What is over the world while one plays: the bar, the orders, the things at hand, targets, the small map and notices.
 
-#[path = "../../../crates/cotoroid-core/tests/combat_common/mod.rs"]
-mod combat_common;
-mod common;
-#[path = "../../../crates/cotoroid-core/tests/dialogue_common/mod.rs"]
-mod dialogue_common;
-#[path = "../../../crates/cotoroid-core/tests/interact_common/mod.rs"]
-mod interact_common;
-#[path = "../../../crates/cotoroid-core/tests/scripts_common/mod.rs"]
-mod scripts_common;
-#[path = "../../../crates/cotoroid-core/tests/use_common/mod.rs"]
-mod use_common;
-
+use crate::common;
+use crate::interact_common;
+use crate::scripts_common::{E, TestModule, call, d, s};
+use crate::use_common;
 use cotoroid_formats::gff::{FileType, Gff, LocString, LocSubstring, ResRef, Struct, Value};
 use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::aim;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::hud::fight::visible_enemies;
-use scripts_common::{E, TestModule, call, d, s};
 use siloxide::app::MouseMode;
 use siloxide::input::{Key, MouseButton, PadButton, PadId};
 use siloxide::prelude::*;
@@ -100,7 +91,7 @@ fn fighting(change: impl Fn(&mut TestModule)) -> Result<(common::Content, Robot)
     Ok((content, robot))
 }
 
-/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test panels_hud`.
+/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test integration panels_hud::`.
 fn look(robot: &mut Robot, name: &str) -> Checked {
     if let Some(folder) = std::env::var_os("COTOROID_PICTURES") {
         let file = std::path::Path::new(&folder).join(format!("{name}.png"));

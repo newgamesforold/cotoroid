@@ -131,8 +131,8 @@ As of 28 December 2026. All numbers are from the comparison above: one computer 
 
 | What | What is known | Next step |
 |---|---|---|
-| The first loading after a change to the engine or its shaders is slow | up to 35 s in place of 2 to 4 s. The second time is as fast as ever. The graphics driver writes many files with compiled shaders meanwhile, so that is the likely cause. An update of the program would do the same to a player | measure how much of it is compiling, and whether the file for it (`pipeline_cache` in `src/lib.rs`) helps at the first start. Then compile ahead, say so on the loading screen, or need fewer shaders |
-| The tests here fail at the first run after such a change | dozens end with `NotTrue("the area")` or `NotTrue("the game")`, the limit of 20 s for loading. All 361 pass at the second run | goes away with the row above; until then, run them twice before believing them |
+| The first loading after a change to the engine or its shaders is slow | up to 35 s in place of 2 to 4 s on the computer above; in a small test module, about 8 s on an RTX 5080 and 5 s on an integrated AMD card. The time goes into compiling: with every shader changed, all of it comes back. The file for it (`pipeline_cache`) cannot help then, since the shaders in it are the old ones. It is there for a driver that forgets its own when only the program was replaced (not measured), and is now written as soon as an area is there, not only at the end (`src/shaders.rs`). The loading screen counts the shaders when they take longer than a second | need fewer shaders: `prepare_everything` compiles every way in which each material could be drawn, 183 in that small module. That is work for Siloxide |
+| The tests here at the first run after such a change | they failed by the dozen with `NotTrue("the area")`, because up to 15 tests of a program compiled the same shaders at once and loading had a limit of 20 s. Now the first game of a test run loads alone, and loading may take 240 s. `fx_powers` with every shader changed, on an integrated AMD card: 19 s in place of 101 s, the longest load 4 s in place of 84 s | nothing; a run no longer has to be repeated |
 | Depth, still 5 ms of the graphics card in each area | with several samples per pixel. Siloxide 0.4.3 takes it from the samples only as often as something reads it, so what is left is mostly the drawing itself | see what ambient occlusion needs of it: without that and what it needs, a frame took 9 ms less |
 | Solid surfaces in `manm26ac` | 9.5 ms, against about 6 ms in the other two. Before 0.4.3 the materials of this frontend (`area/materials.rs`) were 4.4 ms of a frame there, and nearly nothing in `danm13` | measure again with `--bench-without`, then look at what the water and the shiny surfaces do for each pixel |
 | Characters on the processor | `area: actors` is 2.7 to 3.6 ms, most of the area's own work; the rules of the game are under 1 ms | matters where the graphics card is faster, or the picture smaller |
@@ -144,7 +144,7 @@ Found in Siloxide on the way, and open there:
 - The tests of `siloxide-gpu` crashed seven times within half an hour, also without the changes of 0.4.3, and not once in more than 50 runs since. There is no trace of where. It may be the driver, while several devices start and stop at once.
 - 0.4.3 was not tried on Linux or with the Vulkan validation layer before its release. The result of its automatic checks was not looked at.
 
-In the Godot frontend, `godot_headless_synthetic_terminal_panel` failed once while the computer was busy: it waits 8 s at most for a conversation to end. If it does so again, give it longer.
+In the Godot frontend, `godot_headless_synthetic_terminal_panel` failed once while the computer was busy: it waited 8 s at most for a conversation to end. It waits up to a minute now.
 
 ## 2. Work for Siloxide
 

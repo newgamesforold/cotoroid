@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What is behind the menu: the scene of the game, or the place of the last save.
 
-mod common;
-
-use common::Content;
-use common::install::Install;
+use crate::common::Content;
+use crate::common::Loads;
+use crate::common::install::Install;
 use cotoroid_core::synthetic::SYNTHETIC_MODULE;
 use cotoroid_siloxide::menu::loading;
 use cotoroid_siloxide::options::Options;
@@ -32,7 +31,7 @@ fn seen(robot: &mut Robot, name: &str) -> Result<f32, BoxError> {
 
 fn at_title(robot: &mut Robot) -> Result<&mut Robot, BoxError> {
     robot.expect("New Game")?;
-    Ok(robot.wait_until("something behind the menu", |robot| {
+    Ok(robot.wait_for_load("something behind the menu", |robot| {
         let tree = robot.tree();
         tree.resource::<cotoroid_siloxide::menu::title::Title>()
             .is_some_and(|title| title.has_world())
@@ -63,7 +62,7 @@ fn the_place_of_the_last_save_is_behind_the_menu() -> Checked {
     };
     let mut robot = install.robot_with(options())?;
     robot.click("New Game")?;
-    robot.wait_until("the game", |robot| {
+    robot.wait_for_load("the game", |robot| {
         let tree = robot.tree();
         tree.resource::<Play>().is_some() && !loading::is_covering(tree)
     })?;

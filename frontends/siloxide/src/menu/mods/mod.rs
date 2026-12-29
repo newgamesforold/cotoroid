@@ -83,6 +83,8 @@ struct Mods {
     is_cancelling: bool,
     check: Check,
     was_check_cancelled: bool,
+    /// The folder to look at as soon as the manager is free.
+    chosen: Option<PathBuf>,
     /// Look again as soon as the manager is free.
     looks_again: bool,
     /// Apply as soon as it is known what there is.
@@ -111,6 +113,7 @@ impl Mods {
             is_cancelling: false,
             check: Check::Nothing,
             was_check_cancelled: false,
+            chosen: None,
             looks_again: true,
             applies_next: false,
             is_for_patch: false,
@@ -151,13 +154,54 @@ impl Mods {
         self.begin(Doing::Looking);
     }
 
+    /// Whether another folder can be chosen now. What only looks at the mods is no reason against it.
+    fn can_choose_folder(&self) -> bool {
+        self.doing != Some(Doing::Applying)
+    }
+
+    /// Take another folder, as soon as the manager is free.
     fn choose_folder(&mut self, folder: &Path) {
-        if self.doing.is_some() {
-            return;
+        self.chosen = Some(folder.to_owned());
+        // Nobody needs to know any more how the mods of the old one go together.
+        if self.doing == Some(Doing::Checking) {
+            self.cancel();
         }
+    }
+
+    fn begin_choosing(&mut self, folder: &Path) {
         match self.manager.start_set_folder(folder) {
-            Ok(()) => self.begin(Doing::Choosing),
+            Ok(()) => {
+                // That looks which mods there are, too.
+                self.looks_again = false;
+                self.note = None;
+                self.begin(Doing::Choosing);
+            }
             Err(error) => self.say(error, ERROR),
+        }
+    }
+
+    /// Begin what is to be done next. The manager is free.
+    fn begin_next(&mut self, is_open: bool, delta: f32) {
+        if let Some(folder) = self.chosen.take() {
+            self.begin_choosing(&folder);
+        } else if self.looks_again {
+            self.look();
+        } else if self.applies_next {
+            self.applies_next = false;
+            self.apply();
+        } else if is_open && let Check::In(rest) = self.check {
+            let has_some = self.model.as_ref().is_some_and(|model| model.enabled() > 0);
+            if !has_some {
+                self.plan = None;
+                self.check = Check::Nothing;
+                self.changes += 1;
+            } else if rest > delta {
+                self.check = Check::In(rest - delta);
+            } else if self.manager.start_plan().is_ok() {
+                self.was_check_cancelled = false;
+                self.check = Check::Running;
+                self.begin(Doing::Checking);
+            }
         }
     }
 
@@ -372,25 +416,7 @@ pub fn process(tree: &mut Tree, delta: f32) {
         }
     }
     let Some(doing) = mods.doing else {
-        if mods.looks_again {
-            mods.look();
-        } else if mods.applies_next {
-            mods.applies_next = false;
-            mods.apply();
-        } else if is_open && let Check::In(rest) = mods.check {
-            let has_some = mods.model.as_ref().is_some_and(|model| model.enabled() > 0);
-            if !has_some {
-                mods.plan = None;
-                mods.check = Check::Nothing;
-                mods.changes += 1;
-            } else if rest > delta {
-                mods.check = Check::In(rest - delta);
-            } else if mods.manager.start_plan().is_ok() {
-                mods.was_check_cancelled = false;
-                mods.check = Check::Running;
-                mods.begin(Doing::Checking);
-            }
-        }
+        mods.begin_next(is_open, delta);
         return;
     };
     let had_bar = mods.shows_bar();
@@ -508,7 +534,10 @@ fn use_suggested(tree: &mut Tree) {
 }
 
 fn ask_for_folder(tree: &mut Tree) {
-    let Some(mods) = tree.resource::<Mods>().filter(|mods| !mods.is_locked()) else {
+    let Some(mods) = tree
+        .resource::<Mods>()
+        .filter(|mods| mods.can_choose_folder())
+    else {
         return;
     };
     // Begin where the player probably wants it, or as near to that as there is something.
@@ -545,5 +574,56 @@ fn open_folder(tree: &mut Tree) {
     };
     if let Err(error) = shown {
         act(tree, |mods| mods.say(error, ERROR));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Wait for what the manager is doing.
+    fn finish(mods: &mut Mods) {
+        let doing = mods.doing.expect("it is doing something");
+        let job = loop {
+            let job: Job = read(mods.manager.poll());
+            if !job.is_running() {
+                break job;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        mods.end(doing, job);
+    }
+
+    #[test]
+    fn a_folder_chosen_while_the_manager_looks_is_taken_afterwards() -> Result<(), BoxError> {
+        let dir = tempfile::tempdir()?;
+        let folder = dir.path().join("mods");
+        std::fs::create_dir_all(folder.join("001 First/Override"))?;
+        let place = |name: &str| serde_json::json!(dir.path().join(name));
+        let config = dir.path().join("paths.toml");
+        let lines = [
+            format!("lab_root = {}", place("lab")),
+            format!("private_root = {}", place("private")),
+            format!("cache_root = {}", place("caches")),
+            format!("mod_list = {}", place("mods.toml")),
+        ];
+        std::fs::write(&config, lines.join("\n"))?;
+
+        let mut mods = Mods::new(Some(config));
+        mods.look();
+        assert_eq!(mods.doing, Some(Doing::Looking));
+        // The page asks to look again when it is opened.
+        mods.look();
+        assert!(mods.can_choose_folder());
+        mods.choose_folder(&folder);
+        finish(&mut mods);
+        mods.begin_next(true, 0.0);
+        assert_eq!(mods.doing, Some(Doing::Choosing));
+        finish(&mut mods);
+        let model = mods.model.as_ref().ok_or("nothing was found")?;
+        assert_eq!(model.folder.as_deref().map(Path::new), Some(&*folder));
+        assert_eq!(model.mods.len(), 1);
+        assert!(!mods.looks_again, "it would look twice");
+        Ok(())
     }
 }

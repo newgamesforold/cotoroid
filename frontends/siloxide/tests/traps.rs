@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The mines that the party finds, played by a robot in the module of the core's own tests.
 
-mod common;
-
+use crate::common;
 use cotoroid_formats::gff::Value;
 use cotoroid_frontend::stepper::TrapMarker;
 use cotoroid_siloxide::area::View;

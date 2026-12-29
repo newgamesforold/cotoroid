@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Every power, from the moment that someone begins to use it to the moment when what it did is over.
 
-mod common;
-mod fx_stage;
-
+use crate::fx_stage::{Stage, power};
 use cotoroid_protocol::{
     ActionId, CastFailure, CoreEvent, EffectDuration, EffectEnd, EffectKind, SaveKind, SaveResult,
     Tick,
 };
-use fx_stage::{Stage, power};
 use siloxide::prelude::*;
 
 type Checked = Result<(), BoxError>;

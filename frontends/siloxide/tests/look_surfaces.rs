@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Surfaces that shine, move, glow or are water.
 
-mod common;
-mod look_support;
-
-use look_support::{add_panel, add_picture, add_texture, cast, edit, mesh, show_all};
+use crate::common;
+use crate::look_support::{add_panel, add_picture, add_texture, cast, edit, mesh, show_all};
 use serde_json::{Value, json};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
@@ -131,7 +129,7 @@ fn surfaces_shine_glow_and_change() -> Checked {
     Ok(())
 }
 
-/// Not a check, but a way to look: `COTOROID_PICTURE=file.png cargo test --test look_surfaces -- --ignored picture`.
+/// Not a check, but a way to look: `COTOROID_PICTURE=file.png cargo test --test integration look_surfaces::picture -- --ignored`.
 #[test]
 #[ignore = "it writes a file for someone to look at"]
 fn picture() -> Checked {

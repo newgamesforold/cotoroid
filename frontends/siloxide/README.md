@@ -17,23 +17,29 @@ Profiles, asset cache, saves and mods are those of the Godot frontend. Its own s
 
 ## Working on both at once
 
-`Cargo.toml` names one commit of Siloxide. To use a checkout next to this repository instead, add this to
-`frontends/siloxide/.cargo/config.toml`, and do not commit it:
+`Cargo.toml` names one commit of Siloxide. To use a checkout next to this repository instead, write this into
+a file outside the repository, and name the file in each command, as in `cargo --config <file> run`:
 
 ```toml
 [patch."https://github.com/newgamesforold/Siloxide"]
-siloxide = { path = "../../../Siloxide/crates/siloxide" }
+siloxide = { path = "<full path>/Siloxide/crates/siloxide" }
 ```
 
 ## Tests
 
 The tests play small modules that they make themselves, without a window. They need a Vulkan driver; the one of Mesa that
-draws on the processor is enough. To look at what they show:
+draws on the processor is enough. All files in `tests` are modules of one test program, so that there is one link and not
+thirty: a new file is added to `tests/integration.rs`, and `cargo test --test integration <file>::` runs one of them.
+
+Four tests run at once (`.cargo/config.toml`), since each takes about 0.7 GB. They share a file of prepared shaders in
+`target/tmp`, also with the next run, which saves some 4 seconds a test; `COTOROID_TEST_SHADERS=none` goes without it.
+
+To look at what they show:
 
 ```sh
-COTOROID_PICTURE=hall.png cargo test --test area -- --ignored picture         # an area
-COTOROID_PICTURES=folder cargo test --test pages                              # pages with something on them
-COTOROID_FX_PICTURES=folder cargo test --test fx_powers                       # Force powers, and the other fx_ tests
+COTOROID_PICTURE=hall.png cargo test --test integration area:: -- --ignored   # an area
+COTOROID_PICTURES=folder cargo test --test integration pages::                # pages with something on them
+COTOROID_FX_PICTURES=folder cargo test --test integration fx_powers::         # Force powers, and the other fx_ tests
 ```
 
 The folder has to exist. Many other files in `tests` write pictures in one of these ways.

@@ -2,8 +2,7 @@
 //! Conversations and the screens of computers in detail: checks, what was said before, and text that appears letter by
 //! letter.
 
-mod common;
-
+use crate::common;
 use cotoroid_formats::dlg::Dlg;
 use cotoroid_protocol::{DialogueKind, EntityKind};
 use cotoroid_siloxide::play::Play;
@@ -37,7 +36,7 @@ fn play(robot: &mut Robot) -> Result<&mut Play, BoxError> {
         .ok_or_else(|| "there is no game".into())
 }
 
-/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test panels_talk`.
+/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test integration panels_talk::`.
 fn look(robot: &mut Robot, name: &str) -> Checked {
     if let Some(folder) = std::env::var_os("COTOROID_PICTURES") {
         let file = std::path::Path::new(&folder).join(format!("{name}.png"));

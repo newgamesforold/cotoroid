@@ -23,7 +23,13 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - KotOR II: the summary of character creation names the feats you picked, and counts the main character's own starting feats as granted. It listed those as "feat 5", "feat 8" and so on.
 - For contributors: Cotoroid is built with Rust 1.101, the version pinned by `rust-toolchain.toml`. It was 1.98.
 - Both games: indoor shadows at the High and Ultra graphics presets are steady. They are short and soft under the feet and shift gently as you pass a lamp, where they faded out and came back at another angle at every lamp. On streets with lamps the shadow stays with the sun, and turning the camera no longer moves it ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 9).
+- For contributors: the Siloxide frontend, started in `frontends/siloxide`, reads the checkout's `config/local.paths.toml`. It looked only in the folder it was started in, and then took the setup of an installed copy.
 - Both games: the health bars over hostile creatures are always on. The setting "Show enemy health bars" is gone, and a settings file that turned them off no longer does.
+- Siloxide frontend: the loading screen says how many shaders are prepared when that takes longer than a second, as it does at the first start and after an update. Prepared shaders are kept as soon as an area is there, also if the program is ended from outside.
+- For contributors: the tests of the Siloxide frontend pass at the first run after a change to a shader or the engine, when the graphics driver has none of the shaders yet. On a busy computer, the test of the Godot frontend's computer screen no longer gives up after 8 seconds.
+- For contributors: the tests of the Siloxide frontend are one program, `cargo test --test integration <file>::` runs one file of them, and they build and run in a fraction of the time and memory. New worktrees again start with the crates that another checkout has built, which they had not since Rust 1.101. A branch that changes only the Siloxide frontend gets the short merge gate, which says that it did not run that frontend's tests.
+- Siloxide frontend: a mods folder chosen while the Mods page is still looking at the mods or checking them is taken. The button or the choice did nothing then.
+- Both games: the Mods screen no longer fails with "cannot replace" when another program, such as a virus scanner, has the mod list open for a moment.
 
 ## 0.9.0
 

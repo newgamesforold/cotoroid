@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Saves that the game makes by itself, and the pictures that saves carry.
 
-mod common;
-
-use common::Content;
-use common::install::Install;
+use crate::common::Content;
+use crate::common::Loads;
+use crate::common::install::Install;
 use cotoroid_protocol::{CoreEvent, Tick};
 use cotoroid_siloxide::menu::loading;
 use cotoroid_siloxide::options::Options;
@@ -42,7 +41,7 @@ fn robot(install: &Install, autosave: bool) -> Result<Robot, BoxError> {
         ..install.options()
     })?;
     robot.click("New Game")?;
-    robot.wait_until("the game", |robot| {
+    robot.wait_for_load("the game", |robot| {
         let tree = robot.tree();
         tree.resource::<Play>().is_some() && !loading::is_covering(tree)
     })?;

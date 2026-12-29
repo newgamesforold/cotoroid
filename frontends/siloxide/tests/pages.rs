@@ -2,26 +2,13 @@
 //! The pages with something on them: things, a store, a level, a party and a map. The modules are those of the core's own
 //! tests.
 
-mod common;
-#[path = "../../../crates/cotoroid-core/tests/dialogue_common/mod.rs"]
-mod dialogue_common;
-#[path = "../../../crates/cotoroid-godot/tests/galaxy_fixture/mod.rs"]
-mod galaxy_fixture;
-#[path = "../../../crates/cotoroid-core/tests/interact_common/mod.rs"]
-mod interact_common;
-#[path = "../../../crates/cotoroid-core/tests/items_common/mod.rs"]
-mod items_common;
-#[path = "../../../crates/cotoroid-core/tests/k2_common/mod.rs"]
-mod k2_common;
-#[path = "../../../crates/cotoroid-core/tests/party_common/mod.rs"]
-mod party_common;
-#[path = "../../../crates/cotoroid-godot/tests/pazaak_fixture/mod.rs"]
-mod pazaak_fixture;
-#[path = "../../../crates/cotoroid-godot/tests/screens_fixture/mod.rs"]
-mod screens_fixture;
-#[path = "../../../crates/cotoroid-core/tests/scripts_common/mod.rs"]
-mod scripts_common;
-
+use crate::common;
+use crate::galaxy_fixture;
+use crate::items_common;
+use crate::k2_common::K2Module;
+use crate::pazaak_fixture;
+use crate::screens_fixture;
+use crate::scripts_common::{E, St, TestModule, call, d, s, tag};
 use cotoroid_core::items::slots;
 use cotoroid_formats::gff::{Struct, Value};
 use cotoroid_formats::twoda::TwoDa;
@@ -29,8 +16,6 @@ use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::chart::Chart;
 use cotoroid_siloxide::ui::{Page, Shown, member, shown};
-use k2_common::K2Module;
-use scripts_common::{E, St, TestModule, call, d, s, tag};
 use siloxide::canvas::TextureId;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
@@ -56,7 +41,7 @@ fn robot(module: &TestModule, class: Option<&str>) -> Result<(common::Content, R
     Ok((content, robot))
 }
 
-/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test pages`.
+/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test integration pages::`.
 fn look(robot: &mut Robot, name: &str) -> Checked {
     if let Some(folder) = std::env::var_os("COTOROID_PICTURES") {
         let file = std::path::Path::new(&folder).join(format!("{name}.png"));
