@@ -6,8 +6,10 @@ mod common;
 use cotoroid_formats::gff::Value;
 use cotoroid_frontend::stepper::TrapMarker;
 use cotoroid_siloxide::area::View;
+use cotoroid_siloxide::menu::aim;
 use cotoroid_siloxide::play::{Play, metres};
 use cotoroid_siloxide::traps::Named;
+use siloxide::input::MouseButton;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -108,10 +110,45 @@ fn a_mine_that_was_found_glows_on_the_floor_and_tells_its_name() -> Checked {
     let named = robot.tree().resource::<Named>().cloned();
     assert_eq!(named.map(|named| named.trap), Some(trap.entity));
     look(&mut robot, "trap_named")?;
+    robot.click_at(MouseButton::Left, at)?.expect("Disarm")?;
+    // Escape leaves only the menu.
+    robot.press("Escape")?.expect_gone("Disarm")?.wait(0.1)?;
+    assert!(!robot.sees("#pause"));
 
     // Below a page there is none.
     robot.press("Escape")?.wait(0.1)?;
     assert!(marks(&mut robot).is_none());
     assert!(robot.tree().resource::<Named>().is_none());
+    Ok(())
+}
+
+#[test]
+fn a_mine_can_be_disarmed_while_the_mouse_looks() -> Checked {
+    let content = mined()?;
+    let mut robot = content.robot()?;
+    robot.wait_until("the mine", |robot| trap(robot).is_some())?;
+    let center = metres(trap(&mut robot).ok_or("no mine")?.center);
+    aim::allow(robot.tree(), true);
+    // The mouse goes wherever the mine is, until that is the middle.
+    let middle = content.size / 2.0;
+    robot.wait_until("one looks at the mine", |robot| {
+        let tree = robot.tree();
+        let camera = tree.resource::<View>().map(|view| view.camera);
+        let at = camera.and_then(|camera| camera.project(center, content.size));
+        let off = at.map_or(Vec2::X * 100.0, |at| at - middle);
+        aim::push(tree, off * 0.3, "controls.mouse_sensitivity");
+        off.length() < 3.0 && aim::is_soft(tree)
+    })?;
+    // Its name is there as it is below the pointer.
+    robot.wait(0.1)?;
+    let named = robot.tree().resource::<Named>().is_some();
+    let kind = aim::target(robot.tree()).map(|index| {
+        let play = robot.tree().resource::<Play>();
+        play.and_then(|play| play.stepper.entity_kind(index))
+    });
+    assert!(named, "it has no name, and the middle is on {kind:?}");
+    robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
+    robot.expect("Disarm")?;
+    look(&mut robot, "trap_menu")?;
     Ok(())
 }
