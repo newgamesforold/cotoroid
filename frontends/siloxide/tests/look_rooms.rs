@@ -4,9 +4,12 @@
 mod common;
 mod look_support;
 
+use cotoroid_core::synthetic::undrawn_wall;
+use cotoroid_siloxide::area::orbit::{DOOR, GLOW, ROOM, stops};
 use cotoroid_siloxide::play::Play;
-use look_support::{add_file, add_node, cast, edit};
+use look_support::{add_file, add_node, add_panel, cast, edit, mesh};
 use serde_json::json;
+use siloxide::asset::Ray;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 use siloxide::world::InRoom3d;
@@ -80,5 +83,50 @@ fn without_a_list_all_rooms_are_drawn() -> Checked {
     let mut robot = content.robot()?;
     robot.wait(0.5)?;
     assert_eq!(shown(&mut robot)?, [true; 3]);
+    Ok(())
+}
+
+#[test]
+fn the_camera_stops_at_what_glows_only_where_it_would_go_through_a_wall() -> Checked {
+    let content = common::Content::hall()?;
+    // From 0 to 3 m along Y of the core, it has a wall that is not drawn.
+    for (name, bytes) in undrawn_wall() {
+        add_file(&content, &name, &bytes)?;
+    }
+    let size = 0.2;
+    edit(&content, "syn_r0", |document| {
+        for (name, z) in [("glass", 0.5), ("glow", -1.5)] {
+            let place = [3.5 - 3.0 * size, 1.2, z];
+            let material = json!({ "extras": { "kotor": { "blending": "additive" } } });
+            let own = json!({});
+            add_panel(document, "floor", (name, place, size), material, &own);
+        }
+    })?;
+    let mut robot = content.robot()?;
+    robot.wait(0.3)?;
+    let room = cast(&mut robot).rooms[0].model.clone();
+    let room = room.ok_or("there is no room")?;
+    for (name, is_glass) in [("glass", true), ("glow", false)] {
+        let part = mesh(&mut robot, &room, name);
+        let tree = robot.tree();
+        let middle = tree
+            .global_transform(part)
+            .transform_point3(Vec3::new(3.0, 0.0, 0.0));
+        // Up through it, from this side of the wall to the other one.
+        let step = Vec3::new(0.6, 0.6, 0.0);
+        let (from, to) = (middle - step, middle + step);
+        let play = tree.resource::<Play>().ok_or("nobody plays")?;
+        let mask = stops(tree, room.node, &play.stepper, from, [from, to]);
+        let expected = if is_glass {
+            ROOM | DOOR | GLOW
+        } else {
+            ROOM | DOOR
+        };
+        assert_eq!(mask, expected, "{name}");
+        let (ray, far) = Ray::between(from, to);
+        let meets = |mask| tree.cast_ray(room.node, &ray, far, mask).is_some();
+        assert_eq!(meets(mask), is_glass, "{name}");
+        assert!(!meets(ROOM), "nothing else meets the {name}");
+    }
     Ok(())
 }
