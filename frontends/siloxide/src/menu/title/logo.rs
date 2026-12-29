@@ -7,8 +7,8 @@ use cotoroid_frontend::session::{texture_alpha_test, texture_file};
 use siloxide::asset::{ImageData, ImageFormat};
 use siloxide::canvas::TextureId;
 use siloxide::gpu::Gpu;
+use siloxide::pictures::upload_picture;
 use siloxide::prelude::*;
-use siloxide::world::upload_image;
 
 use crate::files;
 
@@ -39,7 +39,7 @@ impl Logo {
                 image = without_faint(&image, cut)?;
             }
             Ok(Self {
-                texture: upload_image(gpu, &image)?,
+                texture: upload_picture(gpu, &image)?,
                 size: Vec2::new(image.width() as f32, image.height() as f32),
                 foot,
             })

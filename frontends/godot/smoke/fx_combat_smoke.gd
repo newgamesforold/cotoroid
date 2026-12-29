@@ -483,6 +483,23 @@ func _saber_weapon(with_plane := true) -> Node3D:
 	return weapon
 
 
+# A flat strip is drawn as a capsule: its trail ends where the bright part does, not where the glow does.
+func _flat_blade_trail() -> void:
+	var weapon := _saber_weapon(false)
+	var blade := weapon.get_node("blade") as MeshInstance3D
+	var strip := PlaneMesh.new()
+	strip.size = Vector2(0.2, 1.0)
+	strip.center_offset = Vector3(0.0, 0.0, -0.5)
+	strip.material = blade.mesh.surface_get_material(0)
+	blade.mesh = strip
+	add_child(weapon)
+	var rec: Dictionary = FX_SABER.attach(weapon)
+	_check((rec.base_local as Vector3).is_equal_approx(Vector3(0.0, 0.0, -0.1)) and (rec.tip_local as Vector3).is_equal_approx(Vector3(0.0, 0.0, -0.9)),
+		"the trail of a flat blade does not stick out of its tip (%s to %s)" % [rec.base_local, rec.tip_local])
+	FX_SABER.detach(rec)
+	weapon.free()
+
+
 func _sabers() -> void:
 	MODERN_FX.tier = MODERN_FX.FULL
 	var weapon := _saber_weapon()
@@ -586,6 +603,7 @@ func _run() -> void:
 	_muzzle(MODERN_FX.FULL)
 	_classes()
 	_sabers()
+	_flat_blade_trail()
 	MODERN_FX.tier = MODERN_FX.FULL
 	if _shot != "":
 		await _photograph()

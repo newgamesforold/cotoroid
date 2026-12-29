@@ -4,7 +4,7 @@
 use std::fs;
 
 use crate::common::install::Install;
-use cotoroid_siloxide::menu::title::Title;
+use cotoroid_siloxide::menu::title::{self, Page, Title};
 use cotoroid_siloxide::settings;
 use siloxide::app::Request;
 use siloxide::input::{PadButton, PadId};
@@ -30,6 +30,11 @@ fn height_of(robot: &mut Robot, name: &str) -> Result<f32, BoxError> {
     let node = robot.node(name)?;
     let rect = robot.tree().rect(node).ok_or("it is not shown")?;
     Ok(rect.min.y)
+}
+
+fn at_menu(robot: &mut Robot) -> bool {
+    let tree = robot.tree();
+    title::page(tree) == Some(Page::Menu) && title::is_armed(tree)
 }
 
 #[test]
@@ -84,12 +89,25 @@ fn mods_are_ordered_and_applied() -> Checked {
         height_of(&mut robot, "#mod 001 First")? > height_of(&mut robot, "#mod 002 Second")?;
     assert!(after, "it did not move");
     robot.click("#apply")?;
-    robot.wait_until("everything is applied", |robot| robot.sees("Applied"))?;
+    // The page stays as long as the mods would not be played with.
+    robot.wait_until("everything is applied", |robot| {
+        robot.sees("Turn on Play with mods")
+    })?;
+    assert_eq!(title::page(robot.tree()), Some(Page::Mods));
     robot.click("Play with mods")?;
     assert!(settings::is_on(robot.tree(), USE));
     picture(&mut robot, "mods_applied.png")?;
-    robot.press("Escape")?.expect("New Game")?;
+    // Now applying them leads back to the menu.
+    robot.click("#apply")?;
+    robot.wait_until("the menu is back", at_menu)?;
+    picture(&mut robot, "mods_back_at_menu.png")?;
     let title = robot.tree().resource::<Title>().ok_or("no title")?;
     assert_eq!(title.problem(), "");
+    assert_eq!(title.notice(), "Mods applied.");
+    // So do the button and the key.
+    robot.click("Mods")?.wait(0.5)?.click("Back")?;
+    robot.wait_until("the menu is back", at_menu)?;
+    robot.click("Mods")?.wait(0.5)?.press("Escape")?;
+    robot.wait_until("the menu is back", at_menu)?;
     Ok(())
 }

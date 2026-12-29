@@ -11,11 +11,10 @@
 #   startup_movies  the movies played before the menu, in order (a movie the profile does not
 #                   hold is skipped by the movie layer)
 #   logo_texture    the logo's texture resref (a cache texture)
-#   menu_model      the model of the menu scene behind the menu (the evolving backdrop's fallback)
+#   menu_model      the model of the menu scene behind the menu
 #   menu_scenes     the scene for each value of the title's Sith Lord (title.gd); [] = menu_model
 #   menu_hidden     meshes of the menu scene that are not drawn
 #   accent, text   the colours of the menu bars and their labels
-#   shot_table      the vista table (title_shots.gd) for the evolving backdrop; "" for none
 #
 # KotOR I's values are the ones the title always used (provisional where title.gd said so: the start-up movies and the music).
 # KotOR II's are chosen from the names its content
@@ -36,7 +35,6 @@ const TABLE := {
 		"menu_hidden": [],
 		"accent": Color(0.4, 0.86, 1.0),
 		"text": Color(0.5, 0.64, 0.76),
-		"shot_table": "res://data/title_shots.json",
 	},
 	# KotOR II, from its content's names (the movie files, StreamMusic, the GUI texture pack, the
 	# model archive) and from screenshots of the original's menu:
@@ -53,8 +51,6 @@ const TABLE := {
 	#  * accent, text: the green of the original's menu bars (mainmenu8x6_p.gui), the text lighter
 	#    so it reads at our size.
 	#  * logo_texture: swpc_tex_gui.erf holds kotor2logo (K2CP's override carries a larger copy).
-	#  * shot_table: no vistas are picked for KotOR II, so the evolving backdrop falls to the menu
-	#    scene.
 	"k2": {
 		"title": "Knights of the Old Republic II",
 		"menu_music": "mus_sion",
@@ -65,7 +61,6 @@ const TABLE := {
 		"menu_hidden": ["plane01"],
 		"accent": Color(0.16, 0.8, 0.62),
 		"text": Color(0.42, 0.78, 0.68),
-		"shot_table": "",
 	},
 }
 

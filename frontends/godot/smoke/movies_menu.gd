@@ -229,8 +229,6 @@ func _esc_event() -> InputEventKey:
 
 
 func _with_install(shortest: String) -> bool:
-	# The real install's evolving backdrop would load the newest save: off for this run.
-	SETTINGS.set_value(SETTINGS.EVOLVING_MENU, false)
 	SEEN.reset()
 	var probe := Probe.new()
 	add_child(probe)
@@ -330,5 +328,4 @@ func _with_install(shortest: String) -> bool:
 		return false
 	await _free(missing)
 	probe.queue_free()
-	SETTINGS.set_value(SETTINGS.EVOLVING_MENU, true)
 	return true

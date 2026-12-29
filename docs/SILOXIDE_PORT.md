@@ -7,7 +7,7 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 29 December 2026, against Siloxide 0.4.5 (`1bcf90d`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
+As of 29 December 2026, against Siloxide 0.4.6 (`a978171`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
@@ -61,7 +61,7 @@ As of 29 December 2026, against Siloxide 0.4.5 (`1bcf90d`). Its own tests play s
 | Things, containers, store, character, powers, level up, journal, messages, map, party | `inventory_panel.gd`, `store_panel.gd`, `character_sheet.gd`, … | yes | a new class is not offered at a level |
 | Galaxy map | `galaxy_map_panel.gd` | yes | without the jump between the stars and the model of the Star Forge (`star_forge_model.gd`) |
 | Pazaak, workbench, swoop upgrades | `pazaak_panel.gd`, `upgrade_panel.gd`, `swoop_upgrade_panel.gd` | yes | |
-| Title with its backdrop, loading, end of the game | `title*.gd`, `start_veil.gd`, `death_screen.gd` | yes | the backdrop has no smoke, no motes and no chooser of shots |
+| Title with its backdrop, loading, end of the game | `title*.gd`, `start_veil.gd`, `death_screen.gd` | yes | the backdrop has no smoke and no motes |
 | First setup, character creation, mods, patches, reports | `first_run.gd`, `character_creation.gd`, `mods_page.gd`, `patch_page.gd`, `report_page.gd` | yes | applying a patch from its page has no test beyond choosing its files; started with `--config`, the page for the game's files says that no game is set up, because the shared setup does not know of that file |
 | Saves: pictures, deleting, automatic ones, bringing them forward, those of the original | `save_load.gd`, `save_forward.gd`, `autosave.gd`, … | yes | original saves were converted by the command line, not from the setup page |
 | Settings, keys, gamepad with wheel and hub | `settings*.gd`, `controls_page.gd`, `gamepad.gd`, `pad_*.gd`, `force_wheel.gd` | yes | chords on a gamepad were not tried by hand; no switch back to the original's effects |
@@ -243,7 +243,7 @@ As of 28 December 2026. All numbers are from the first comparison above unless a
 Found in Siloxide on the way, and open there:
 
 - The tests of `siloxide-gpu` crashed seven times within half an hour, also without the changes of 0.4.3, and not once in more than 50 runs since. There is no trace of where. It may be the driver, while several devices start and stop at once.
-- 0.4.5 was not tried on Linux, on Intel's cards or with the Vulkan validation layer before its release, and its automatic checks did not run. Its tests pass on an RTX 5080 and an integrated Radeon.
+- 0.4.5 and 0.4.6 were not tried on Linux, on Intel's cards or with the Vulkan validation layer before their release. Their tests pass on Windows, those of 0.4.5 on an RTX 5080 and an integrated Radeon.
 
 In the Godot frontend, `godot_headless_synthetic_terminal_panel` failed once while the computer was busy: it waited 8 s at most for a conversation to end. It waits up to a minute now.
 

@@ -293,7 +293,8 @@ fn dress(scene: &mut Scene<'_>, part: &Part, file: Option<&Path>, has_lamp: bool
     }
     let ends = ends(&shape.mesh)?;
     let bone = scene.tree.bone_node(part.node, &nodes[first].name)?;
-    let streak = streak(scene.tree, scene.kit, bone, ends, color)?;
+    let edge = core(&shape.mesh, ends);
+    let streak = streak(scene.tree, scene.kit, bone, edge, color)?;
     let lamp = has_lamp.then(|| {
         let middle = (ends[0] + ends[1]) / 2.0;
         let color = super::scene::lighter(color, 0.1);
@@ -319,7 +320,7 @@ fn streak(
     tree: &mut Tree,
     kit: &mut Kit,
     bone: NodeId,
-    ends: [Vec3; 2],
+    edge: [Vec3; 2],
     color: Vec3,
 ) -> Option<NodeId> {
     if kit.level < Level::Fast {
@@ -328,7 +329,7 @@ fn streak(
     let bright = Vec4::new(1.4 * 0.85, 0.0, 0.0, 0.0);
     let material = kit.line(tree, Paint::Swing)?;
     let node = tree.spawn_3d(bone, "streak", Transform::IDENTITY);
-    let mut trail = Trail3d::new(material, ends, STREAK);
+    let mut trail = Trail3d::new(material, edge, STREAK);
     trail.values = line_values(color.extend(1.0), bright);
     trail.jump = JUMP;
     trail.emitting = false;
@@ -356,6 +357,16 @@ fn ends(mesh: &MeshData) -> Option<[Vec3; 2]> {
     } else {
         [b, a]
     })
+}
+
+/// The ends of what shines brightly in a blade. A flat piece is drawn as a rod with round ends, and beyond the rod's middle line
+/// there is only its glow. A streak as long as the whole piece would stick out of the tip.
+fn core(mesh: &MeshData, [hilt, tip]: [Vec3; 2]) -> [Vec3; 2] {
+    let Some(strip) = Strip::of(mesh) else {
+        return [hilt, tip];
+    };
+    let glow = (tip - hilt).normalize_or_zero() * strip.side.w.min(strip.way.w);
+    [hilt + glow, tip - glow]
 }
 
 /// A flat piece of a blade: its middle, its long and its short axis with half its size along them, and where in its picture the
@@ -535,5 +546,22 @@ mod tests {
         mesh.positions.push([0.0, 0.5, 0.05]);
         mesh.uvs.push([0.5, 0.5]);
         assert_eq!(Strip::of(&mesh), None);
+        let whole = [Vec3::Y * 0.1, Vec3::Y * 1.1];
+        assert_eq!(core(&mesh, whole), whole);
+    }
+
+    #[test]
+    fn a_streak_does_not_stick_out_of_the_tip() {
+        let mut mesh = MeshData::default();
+        for y in [0.1, 1.1] {
+            for (x, u) in [(-0.05, 0.0), (0.05, 1.0)] {
+                mesh.positions.push([x, y, 0.0]);
+                mesh.uvs.push([u, y]);
+            }
+        }
+        // The round ends of the glow are as long as it is wide to each side.
+        let [hilt, tip] = core(&mesh, ends(&mesh).unwrap());
+        assert!(hilt.distance(Vec3::Y * 0.15) < 1e-5);
+        assert!(tip.distance(Vec3::Y * 1.05) < 1e-5);
     }
 }
