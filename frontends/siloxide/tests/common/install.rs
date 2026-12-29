@@ -11,13 +11,13 @@ use cotoroid_formats::resref::ResRef16;
 use cotoroid_formats::rim::Rim;
 use cotoroid_formats::tlk::{Tlk, TlkRecord};
 use cotoroid_resources::ResourceType;
+use cotoroid_siloxide::launch;
 use cotoroid_siloxide::options::Options;
-use cotoroid_siloxide::{config, launch};
 use siloxide::app::LogLevel;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
-use super::{Content, NO_CLASSES, NO_FILMS, NO_MUSIC};
+use super::{Content, NO_CLASSES, NO_FILMS, NO_MUSIC, config};
 
 /// A game with one module, whose assets are converted, and where its saves go.
 pub struct Install {

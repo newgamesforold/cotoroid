@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The blade of a lightsaber.
 
-mod common;
-mod fx_stage;
-
-use fx_stage::Stage;
+use crate::fx_stage::Stage;
 use siloxide::prelude::*;
 use siloxide::world::Trail3d;
 

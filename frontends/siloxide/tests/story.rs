@@ -1,21 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What the game tells between the scenes. The module is that of the core's own tests, with a script for what is to happen.
 
-mod common;
-#[path = "../../../crates/cotoroid-core/tests/scripts_common/mod.rs"]
-mod scripts_common;
-
+use crate::common;
+use crate::scripts_common::{E, St, TestModule, d, s};
 use cotoroid_formats::tlk::{Tlk, TlkRecord};
 use cotoroid_formats::twoda::TwoDa;
 use cotoroid_resources::GameId;
 use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::story::{self, Part, film, seen};
-use scripts_common::{E, St, TestModule, d, s};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
-use common::install::Install;
+use crate::common::install::Install;
 
 type Checked = Result<(), BoxError>;
 
@@ -40,7 +37,7 @@ fn content(module: &TestModule) -> Result<common::Content, BoxError> {
     Ok(content)
 }
 
-/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test story`.
+/// Keep a picture of what is shown, if someone wants to look: `COTOROID_PICTURES=folder cargo test --test integration story::`.
 fn look(robot: &mut Robot, name: &str) -> Checked {
     if let Some(folder) = std::env::var_os("COTOROID_PICTURES") {
         let file = std::path::Path::new(&folder).join(format!("{name}.png"));
@@ -103,7 +100,12 @@ fn a_film_is_shown_before_what_comes_with_it_and_is_remembered() -> Checked {
     content.allowed.push("the film nothing cannot be shown");
     let mut robot = content.robot()?;
     wait_for(&mut robot, Part::Film)?;
-    robot.wait(0.5)?;
+    // Another thread reads its pictures, for as long as that takes.
+    robot.wait_until("the film's first picture", |robot| {
+        robot
+            .picture()
+            .is_ok_and(|picture| picture.pixel(picture.width / 2, picture.height / 5)[1] > 100)
+    })?;
     look(&mut robot, "film")?;
     let picture = robot.picture()?;
     let (width, height) = (picture.width, picture.height);

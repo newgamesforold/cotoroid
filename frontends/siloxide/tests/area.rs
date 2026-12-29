@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A small area that this repository makes itself, played without a window.
 
-mod common;
-
+use crate::common;
 use std::time::Duration;
 
 use cotoroid_core::synthetic::ROOM_MODELS;
@@ -114,7 +113,7 @@ fn the_world_does_not_depend_on_how_it_is_shown() -> Checked {
     Ok(())
 }
 
-/// Not a check, but a way to look at the area: `COTOROID_PICTURE=file.png cargo test -- --ignored picture`.
+/// Not a check, but a way to look at the area: `COTOROID_PICTURE=file.png cargo test --test integration area:: -- --ignored`.
 #[test]
 #[ignore = "it writes a file for someone to look at"]
 fn picture() -> Checked {

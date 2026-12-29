@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What is behind the menu: the scene of the game, or the place of the last save.
 
-mod common;
-
-use common::Content;
-use common::install::Install;
+use crate::common::Content;
+use crate::common::install::Install;
 use cotoroid_core::synthetic::SYNTHETIC_MODULE;
 use cotoroid_siloxide::menu::loading;
 use cotoroid_siloxide::options::Options;
