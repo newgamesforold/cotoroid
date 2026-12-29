@@ -439,28 +439,16 @@ fn fight(player: &mut Player, plan: &Plan) -> Result {
     Ok(())
 }
 
-/// How many mines are tried.
-const MINES: usize = 4;
-
 /// 5. A mine is found, shows itself, and can be disarmed.
-///
-/// The walk to a mine sometimes ends on it, which is for the core to mend (`docs/SILOXIDE_PORT.md`). Then another one is tried,
-/// and the report says so.
 fn mine(player: &mut Player, plan: &Plan) -> Result {
     setup::enter(player, plan.mine)?;
     let mines = setup::mines(player.play()?);
-    let mut spots: Vec<(EntityId, setup::Spot, i64)> = Vec::new();
+    let mut spots: Vec<(EntityId, setup::Spot)> = Vec::new();
     for id in &mines {
         let play = player.play()?;
         if let Some(middle) = play.stepper.world.trap_center(*id) {
-            let mut first = setup::around(play, middle, &[5.0, 4.0]);
-            // One stops 1.5 m from the middle, and a mine that reaches further that way goes off before it is disarmed.
-            let area = play.stepper.world.trap_area(*id);
-            first.sort_by_key(|spot| setup::reach_mm(&area, middle, spot.at) / 100);
-            spots.extend(first.into_iter().take(1).map(|spot| {
-                let reach = setup::reach_mm(&area, middle, spot.at);
-                (*id, spot, reach)
-            }));
+            let first = setup::around(play, middle, &[5.0, 4.0]);
+            spots.extend(first.into_iter().next().map(|spot| (*id, spot)));
         }
     }
     // Away from the enemies, who are meant before a mine.
@@ -473,42 +461,27 @@ fn mine(player: &mut Player, plan: &Plan) -> Result {
         .map(|view| view.position)
         .collect();
     let is_quiet = |at| enemies.iter().all(|one| setup::ground(*one, at) > 35_000.0);
-    spots.sort_by_key(|(_, spot, reach)| (!is_quiet(spot.at), reach / 100));
-    let mut gone_off = Vec::new();
-    for (id, spot, reach) in spots.iter().take(10) {
-        player.tell(&format!("a mine that reaches {reach} mm that way"));
+    spots.sort_by_key(|(_, spot)| !is_quiet(spot.at));
+    for (id, spot) in spots.iter().take(10) {
         setup::stand(player, spot.at)?;
         // Whoever stands still searches.
         let is_found = player.until("the mine is found", 5.0, |player| {
             let seen = player.play()?.stepper.detected_traps();
             Ok(seen.iter().any(|one| one.entity == *id && one.disarmable))
         });
-        if is_found.is_err() {
-            continue;
-        }
-        let Some(why) = disarm(player, *id)? else {
-            if !gone_off.is_empty() {
-                player.note = format!("before that, {}", gone_off.join(", "));
-            }
-            return Ok(());
-        };
-        gone_off.push(why);
-        if gone_off.len() == MINES {
-            break;
+        if is_found.is_ok() {
+            return disarm(player, *id);
         }
     }
-    if gone_off.is_empty() {
-        let tried = spots.len().min(10);
-        return Err(NotRun::because(format!(
-            "none of {} mines was found from {tried} places",
-            mines.len()
-        )));
-    }
-    Err(format!("no mine was disarmed: {}", gone_off.join(", ")).into())
+    let tried = spots.len().min(10);
+    Err(NotRun::because(format!(
+        "none of {} mines was found from {tried} places",
+        mines.len()
+    )))
 }
 
-/// Disarm a mine that was found. If it went off instead, how that was comes back.
-fn disarm(player: &mut Player, id: EntityId) -> Result<Option<String>> {
+/// Disarm a mine that was found.
+fn disarm(player: &mut Player, id: EntityId) -> Result {
     let hurt = |player: &mut Player| -> Result<i32> {
         let rows = player.play()?.stepper.combat_status();
         let leader = rows.iter().find(|row| row.leader);
@@ -555,13 +528,13 @@ fn disarm(player: &mut Player, id: EntityId) -> Result<Option<String>> {
     player.look("after")?;
     if hurt(player)? > before {
         let far = middle.distance(player.stands()?);
-        return Ok(Some(format!("one went off {far:.1} m from the leader")));
+        return Err(format!("the mine went off {far:.1} m from the leader").into());
     }
     let seen = player.play()?.stepper.detected_traps();
     if seen.iter().any(|one| one.entity == id) {
         return Err("the mine is still shown".into());
     }
-    Ok(None)
+    Ok(())
 }
 
 /// What a save has to bring back. The points for the Force come back by themselves all the time, so they are left out.

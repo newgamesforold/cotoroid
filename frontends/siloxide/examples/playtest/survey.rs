@@ -134,12 +134,19 @@ fn disarms(play: &mut Play, mine: EntityId) -> String {
             play.stepper.queue(command);
             is_sent = true;
         }
-        let went_off = play
-            .events
-            .iter()
-            .any(|event| matches!(event, CoreEvent::TrapTriggered { trap, .. } if *trap == mine));
-        if went_off {
-            return format!("{wide:.1} m wide, went off");
+        let victim = play.events.iter().find_map(|event| match event {
+            CoreEvent::TrapTriggered { trap, victim, .. } if *trap == mine => Some(*victim),
+            _ => None,
+        });
+        if let Some(victim) = victim {
+            let who = match victim {
+                Some(who) if who == leader => "under the leader",
+                Some(who) if play.stepper.world.control().in_party(who) => "under a companion",
+                Some(_) => "under someone else",
+                None => "by itself",
+            };
+            let when = if is_sent { "after" } else { "before" };
+            return format!("{wide:.1} m wide, went off {who} {when} the order");
         }
         if play
             .stepper
@@ -150,7 +157,17 @@ fn disarms(play: &mut Play, mine: EntityId) -> String {
             return format!("{wide:.1} m wide, disarmed");
         }
     }
-    format!("{wide:.1} m wide, found: {is_sent}, still there")
+    let world = &play.stepper.world;
+    let state = if world.is_dead(leader) {
+        ", the leader is dead"
+    } else if world.in_combat(leader) {
+        ", the leader is in a fight"
+    } else if play.stepper.dialogue_active() {
+        ", the leader is in a conversation"
+    } else {
+        ""
+    };
+    format!("{wide:.1} m wide, found: {is_sent}, still there{state}")
 }
 
 /// Whether someone who is spoken to asks something.
