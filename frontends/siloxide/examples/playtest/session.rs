@@ -3,7 +3,7 @@
 //! the hand. Right before the party leaves an area, and before a save is loaded, the player is in the middle of something: a target is
 //! chosen, a grenade is aimed, a menu is open, a key is held. On the other side nothing of that may be left.
 
-use cotoroid_protocol::Position;
+use cotoroid_protocol::{Affordance, Position};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::aim;
 use cotoroid_siloxide::menu::loading;
@@ -15,6 +15,7 @@ use siloxide::app::MouseMode;
 use siloxide::input::{PadAxis, PadButton};
 use siloxide::prelude::*;
 
+use crate::later;
 use crate::pages;
 use crate::plan::{Places, Plan};
 use crate::player::{NotRun, Player, Result, Style};
@@ -85,9 +86,11 @@ enum Deed {
     Reload(Middle),
     /// Walk out of the area on foot.
     Walk,
+    /// Something that only a later game has.
+    Later(&'static str),
 }
 
-use Deed::{Page, Reload, Step, Walk};
+use Deed::{Later, Page, Reload, Step, Walk};
 use Style::{Cursor, Gamepad, MouseLook};
 
 const ROUTE: [Stop; 23] = [
@@ -126,15 +129,33 @@ const ROUTE: [Stop; 23] = [
     ("end", Reload(Middle::Target), MouseLook, None),
 ];
 
-/// The stops that are wanted, in their order.
-pub fn steps(wanted: &[String]) -> Vec<&'static str> {
-    let all = ROUTE.iter().map(|stop| stop.0);
+/// With a save, these come before the others.
+const BEFORE: [Stop; 6] = [
+    ("load", Later("load"), MouseLook, None),
+    ("pack", Later("pack"), Cursor, None),
+    ("journal", Later("journal"), Gamepad, None),
+    ("powers", Later("powers"), MouseLook, None),
+    ("wheel", Later("wheel"), Gamepad, None),
+    ("map", Later("map"), Cursor, None),
+];
+/// And this after them. The story lets one travel by then.
+const AFTER: [Stop; 1] = [("galaxy", Page("galaxy"), Cursor, None)];
+
+/// The stops that are wanted, in their order. A later game has some more.
+pub fn steps(wanted: &[String], is_later: bool) -> Vec<&'static str> {
+    let (before, after): (&[Stop], &[Stop]) = if is_later {
+        (&BEFORE, &AFTER)
+    } else {
+        (&[], &[])
+    };
+    let all = before.iter().chain(&ROUTE).chain(after).map(|stop| stop.0);
     all.filter(|name| wanted.is_empty() || wanted.iter().any(|own| own == name))
         .collect()
 }
 
 fn stop(name: &str) -> Option<&'static Stop> {
-    ROUTE.iter().find(|stop| stop.0 == name)
+    let mut all = BEFORE.iter().chain(&ROUTE).chain(&AFTER);
+    all.find(|stop| stop.0 == name)
 }
 
 /// The area in which the game begins with a stop.
@@ -143,7 +164,7 @@ pub fn area(plan: &Plan, places: &Places, name: &str) -> &'static str {
         Some(Step(step)) => plan.area(step),
         Some(Page(step)) => pages::area(plan, places, step),
         Some(Walk) => places.ways[0],
-        Some(Reload(_)) | None => plan.fight,
+        Some(Reload(_) | Later(_)) | None => plan.fight,
     }
 }
 
@@ -152,9 +173,20 @@ pub fn run(player: &mut Player, plan: &Plan, places: &Places, name: &str) -> Res
     let session = player.session.get_or_insert_default();
     session.plan = Some(*plan);
     let (before, missed) = (session.changes, session.missed.len());
+    if player.later.is_some() && !player.has_begun {
+        later::begin(player)?;
+    }
     if player.has_begun {
         // If the stop before has failed, this one can still be tried.
-        if matches!(player.shown(), Shown::Page(_) | Shown::Container) {
+        if matches!(
+            player.shown(),
+            Shown::Page(_)
+                | Shown::Container
+                | Shown::Store
+                | Shown::Workbench
+                | Shown::GalaxyMap
+                | Shown::Swoop
+        ) {
             player.close()?;
         }
         // After a race someone may offer the next one.
@@ -172,6 +204,15 @@ pub fn run(player: &mut Player, plan: &Plan, places: &Places, name: &str) -> Res
             player.arrive()?;
             player.take_control()?;
         }
+        // A stop that failed may have left something aimed, and the next click would throw it.
+        let fight = player.robot.tree().resource::<Fight>();
+        if fight.is_some_and(|fight| fight.armed.is_some()) && player.shown() == Shown::World {
+            player.back()?;
+        }
+        // The story of a later game may go on by itself, with a film or a scene.
+        if player.later.is_some() {
+            player.take_control()?;
+        }
         // A fight that began at the end of the last stop has stopped the clock, and then the pointer is free.
         player.go_on()?;
         // Earlier fights are not what this is about.
@@ -183,12 +224,26 @@ pub fn run(player: &mut Player, plan: &Plan, places: &Places, name: &str) -> Res
     } else {
         player.style = style;
     }
-    match deed {
-        Step(step) => steps::run(player, plan, step),
-        Page(step) => pages::run(player, plan, places, step),
-        Reload(middle) => reload(player, plan, middle),
-        Walk => walk_out(player, places),
-    }?;
+    let mut result = play(player, plan, places, deed);
+    // The party of a later game may have left nothing to do there.
+    let has_places = matches!(deed, Step(_) | Page("orders" | "recover"));
+    let others = player.later.as_ref().map_or(&[][..], |later| later.plans);
+    for other in others.iter().filter(|_| has_places) {
+        match &result {
+            Err(why) if why.is::<NotRun>() => player.tell(&format!("{why}; so elsewhere")),
+            _ => break,
+        }
+        player.take_control()?;
+        let places = Places {
+            fight: other.fight,
+            ..*places
+        };
+        if let Some(session) = &mut player.session {
+            session.plan = Some(*other);
+        }
+        result = play(player, other, &places, deed);
+    }
+    result?;
     let session = player.session.as_mut().ok_or("there is no session")?;
     session.next = next;
     let mut note = format!("{} changes", session.changes - before);
@@ -200,6 +255,16 @@ pub fn run(player: &mut Player, plan: &Plan, places: &Places, name: &str) -> Res
     }
     player.note = note;
     Ok(())
+}
+
+fn play(player: &mut Player, plan: &Plan, places: &Places, deed: Deed) -> Result {
+    match deed {
+        Step(step) => steps::run(player, plan, step),
+        Page(step) => pages::run(player, plan, places, step),
+        Reload(middle) => reload(player, plan, middle),
+        Walk => walk_out(player, places),
+        Later(step) => later::run(player, step),
+    }
 }
 
 /// Let the main character lead again, with the key or the button for that.
@@ -238,13 +303,41 @@ pub fn travel(player: &mut Player, module: &str) -> Result {
     setup::toughen(player, HEALTH)
 }
 
+/// Wait until the fight is over. In a later game the leader has to help, as the others may be too weak to end it alone.
+fn end_fight(player: &mut Player) -> Result {
+    let mut result = Ok(());
+    for _ in 0..40 {
+        result = player.until("the fight is over", 6.0, |player| Ok(!is_fighting(player)?));
+        if result.is_ok() || player.shown() == Shown::Over {
+            break;
+        }
+        if player.later.is_none() || !orders(player.play()?).is_empty() {
+            continue;
+        }
+        if player.style == Style::Gamepad {
+            player.tap(PadButton::RightShoulder)?;
+            player.tap(PadButton::West)?;
+        } else {
+            player.key("next_target")?;
+            player.key("attack_target")?;
+        }
+    }
+    result
+}
+
 /// Save, be in the middle of something, and load.
 fn reload(player: &mut Player, plan: &Plan, middle: Middle) -> Result {
     if !player.has_begun {
         setup::enter(player, plan.fight)?;
     }
     let needs_enemy = matches!(middle, Middle::Target | Middle::Orders);
-    if needs_enemy && steps::enemies(player.play()?, plan).is_empty() {
+    let others = player.later.as_ref().map_or(&[][..], |later| later.plans);
+    let mut plan = plan;
+    for other in std::iter::once(plan).chain(others) {
+        if !needs_enemy || !steps::enemies(player.play()?, plan).is_empty() {
+            break;
+        }
+        plan = other;
         setup::enter(player, plan.fight)?;
     }
     let newest = |player: &mut Player| -> Result<_> {
@@ -253,9 +346,34 @@ fn reload(player: &mut Player, plan: &Plan, middle: Middle) -> Result {
     };
     let before = newest(player)?;
     // Nothing can be saved in a fight, which goes on by itself for a while.
-    player.until("the fight is over", 90.0, |player| {
-        Ok(!is_fighting(player)?)
-    })?;
+    if let Err(why) = end_fight(player) {
+        let stepper = &player.play()?.stepper;
+        let all = (0..stepper.entity_count()).filter(|index| stepper.entity_in_combat(*index));
+        let all = all.filter_map(|index| {
+            let tag = stepper.entity_descriptor(index)?.tag.clone();
+            Some(tag.unwrap_or_else(|| format!("number {index}")))
+        });
+        let all: Vec<_> = all.collect();
+        let enemies = there(player.play()?);
+        let near = |one: &Affordance| one.hostile == Some(true) && one.distance_mm < 40_000;
+        let count = enemies.iter().filter(|one| near(one)).count();
+        let rows = player.play()?.stepper.combat_status();
+        let deeds = rows
+            .iter()
+            .flat_map(|row| row.current.iter().chain(&row.orders));
+        let deeds: Vec<_> = deeds.map(|one| format!("{one:?}")).collect();
+        player.tell(&deeds.join("; "));
+        let why = format!(
+            "after 240 s in all: {why}; still in it: {}; {count} enemies near",
+            all.join(", ")
+        );
+        // Whom the story has made an enemy may be everywhere in a later game.
+        return Err(if player.later.is_some() && count > 0 {
+            NotRun::because(why)
+        } else {
+            why.into()
+        });
+    }
     player.key("quick_save")?;
     player.robot.expect("Game saved")?;
     // The key always writes to the same save of a game.
@@ -386,6 +504,11 @@ fn start(player: &mut Player, plan: &Plan, middle: Middle) -> Result {
             if !is_pad {
                 return Err(NotRun::because("only a gamepad has it"));
             }
+            let stepper = &player.play()?.stepper;
+            let leader = stepper.leader_id().ok_or("nobody leads")?;
+            if stepper.powers(leader).is_empty() && player.later.is_some() {
+                return Err(NotRun::because("the leader knows no powers"));
+            }
             player.push(PadAxis::LeftTrigger, 1.0)?;
             player.push(PadAxis::RightX, 1.0)?;
             player.robot.wait(0.3)?;
@@ -479,9 +602,10 @@ fn left_over(player: &mut Player) -> Result<Vec<String>> {
         .stepper
         .leader_index()
         .is_some_and(|own| play.stepper.entity_in_combat(own));
+    let orders: Vec<_> = orders(play).into_iter().map(|one| one.kind).collect();
     add(
-        !in_fight && !orders(play).is_empty(),
-        "the leader has orders",
+        !in_fight && !orders.is_empty(),
+        &format!("the leader has orders: {}", orders.join(", ")),
     );
     let actions = &player.robot.game().input().actions;
     for action in [
@@ -559,9 +683,18 @@ fn walk_out(player: &mut Player, places: &Places) -> Result {
             let play = player.robot.tree().resource::<Play>();
             Ok(play.is_none_or(|play| play.stepper.module_serial() != serial))
         };
-        for _ in 0..6 {
-            if walk::go(player, to, false, is_gone)? {
-                break;
+        for round in 0..6 {
+            match walk::go(player, to, false, is_gone) {
+                Ok(true) => break,
+                Ok(false) => {}
+                // Something on the way catches the leader. One goes around it.
+                Err(why) if round < 5 => {
+                    player.tell(&why.to_string());
+                    player.take_control()?;
+                    player.step_back()?;
+                    walk::go_around(player, to, round)?;
+                }
+                Err(why) => return Err(why),
             }
             // Someone speaks, or attacks. Then one walks on.
             if is_gone(player)? {

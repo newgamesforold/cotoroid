@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use cotoroid_core::items::slots;
 use cotoroid_frontend::stepper::TrapAction;
 use cotoroid_protocol::{
-    DefaultAction, EntityId, EntityKind, GalaxyMapView, ItemId, MinigameKind, PartyStance,
-    PazaakStage, PlanetView,
+    CoreEvent, DefaultAction, EntityId, EntityKind, GalaxyMapView, ItemId, MinigameKind,
+    PartyStance, PazaakStage, PlanetView,
 };
 use cotoroid_siloxide::minigame;
 use cotoroid_siloxide::play::Play;
@@ -137,7 +137,13 @@ fn items(player: &mut Player, places: &Places) -> Result {
 
     // The page closes, and the medpac works in the world.
     let (hurt, most) = leaders_health(player)?;
-    let had = count_of(player.play()?, medpac);
+    // There may be more than one heap of them.
+    let count = |player: &mut Player| -> Result<u32> {
+        let pack = player.play()?.stepper.party_pack().into_iter();
+        let own = pack.filter(|(_, one)| name_of(one) == medpac_name);
+        Ok(own.map(|(_, one)| one.stack).sum())
+    };
+    let had = count(player)?;
     player.press("#All")?;
     player.press_line("#pack", &medpac_name)?;
     player.press("Use")?;
@@ -147,7 +153,7 @@ fn items(player: &mut Player, places: &Places) -> Result {
     player.until("the medpac healed", 15.0, |player| {
         Ok(leaders_health(player)?.0 > hurt)
     })?;
-    if count_of(player.play()?, medpac) + 1 != had {
+    if count(player)? + 1 != had {
         return Err("the medpac was used and is still there".into());
     }
     let (now, _) = leaders_health(player)?;
@@ -165,7 +171,7 @@ fn persuasion(player: &mut Player) -> Result<i32> {
 }
 
 /// Open the page with what is in the pack. It may show what is worn at first.
-fn open_pack(player: &mut Player) -> Result {
+pub fn open_pack(player: &mut Player) -> Result {
     player.open(Page::Inventory)?;
     if player.robot.sees("#to the pack") {
         player.press("#to the pack")?;
@@ -229,13 +235,14 @@ pub fn take_level(player: &mut Player) -> Result {
 /// a. A level is gone through page by page, and taken.
 fn level(player: &mut Player, places: &Places) -> Result {
     setup::enter(player, places.quiet)?;
-    setup::experience(player, 10_000)?;
     let sheet = |player: &mut Player| -> Result<u32> {
         let stepper = &player.play()?.stepper;
         let leader = stepper.leader_id().ok_or("nobody leads")?;
         Ok(stepper.character_sheet(leader).ok_or("no sheet")?.level)
     };
     let before = sheet(player)?;
+    // So much is between a level and the next one.
+    setup::experience(player, i32::try_from(before)? * 1000)?;
     player.open(Page::Character)?;
     player.whole("sheet")?;
     player.press("#Level up")?;
@@ -265,6 +272,10 @@ fn level(player: &mut Player, places: &Places) -> Result {
     player.until("the level was taken", 5.0, |player| {
         Ok(sheet(player)? == before + 1)
     })?;
+    // Someone may have waited with more than one level. Then the page goes on with the next.
+    if player.later.is_some() && player.robot.sees("#level up") {
+        player.press("Cancel")?;
+    }
     player.robot.expect("#character")?;
     if let Some(had) = raised {
         let now = persuasion(player)?;
@@ -293,10 +304,10 @@ fn shop(player: &mut Player, places: &Places) -> Result {
     let credits = |player: &mut Player| -> Result<u32> { Ok(player.play()?.stepper.credits()) };
     let shows = |player: &mut Player, credits: u32| {
         let text = cotoroid_siloxide::ui::goods::grouped(credits);
-        player.robot.sees(&format!("#credits > {text}"))
+        player.says("#credits", &text)
     };
     let before = credits(player)?;
-    if !shows(player, before) {
+    if !shows(player, before)? {
         return Err(format!("the page does not show the {before} credits").into());
     }
     let first = player.first_in("#For sale")?;
@@ -313,11 +324,11 @@ fn shop(player: &mut Player, places: &Places) -> Result {
     })?;
     player.robot.wait(0.3)?;
     let after = credits(player)?;
-    if !shows(player, after) {
+    if !shows(player, after)? {
         return Err(format!("the page does not show that {after} credits are left").into());
     }
     player.whole("bought")?;
-    player.press(&format!("#Your pack > #{first}"))?;
+    player.press(&format!("#Your pack > #{first}[1]"))?;
     player.press("Sell")?;
     player.until("it was sold again", 5.0, |player| {
         Ok(things(player)? == had && credits(player)? >= after)
@@ -364,38 +375,71 @@ fn use_thing(player: &mut Player, tag: &str, answer: usize, wanted: Shown) -> Re
 fn bench(player: &mut Player, places: &Places) -> Result {
     setup::enter(player, places.smith)?;
     let given = setup::give(player, places.host, 1)?;
+    let view = player.play()?.stepper.upgrade_item_view(given);
+    let slots = view.map(|view| view.slots).unwrap_or_default();
+    // A lightsaber always has its colour.
+    if slots
+        .iter()
+        .any(|slot| slot.installed.is_some() && slot.kind.is_upgrade())
+    {
+        return Err("a weapon without parts was given, and has the parts of another now".into());
+    }
     setup::give(player, places.part, 1)?;
     let name = called(player.play()?, given)?;
     if places.smith != places.ship {
         setup::move_on(player, places.ship)?;
     }
     let pack = player.play()?.stepper.party_pack();
-    let host = pack.iter().find(|(_, one)| name_of(one) == name);
-    let host = host.ok_or("the weapon was left behind")?.1.item;
+    if !pack.iter().any(|(_, one)| name_of(one) == name) {
+        return Err("the weapon was left behind".into());
+    }
     use_thing(player, places.bench, places.answer, Shown::Workbench)?;
     player.robot.expect("#workbench")?.wait(0.5)?;
     player.whole("bench")?;
-    // The places with a part in them, counted from 1.
+    // The places with a part in them, counted from 1, in all things of the pack: there can be several that are called the same, and one
+    // out of a stack becomes a thing of its own.
     let filled = |player: &mut Player| -> Result<Vec<usize>> {
-        let view = player.play()?.stepper.upgrade_item_view(host);
-        let view = view.ok_or("the weapon has no places for parts")?;
-        let has = view.slots.iter().filter(|slot| slot.installed.is_some());
-        Ok(has.map(|slot| usize::from(slot.slot) + 1).collect())
+        let stepper = &player.play()?.stepper;
+        let mut all = Vec::new();
+        for (_, one) in stepper.party_pack() {
+            let view = stepper.upgrade_item_view(one.item);
+            let slots = view.map(|view| view.slots).unwrap_or_default();
+            for slot in slots.iter().filter(|slot| slot.installed.is_some()) {
+                let place = usize::from(slot.slot) + 1;
+                all.extend(std::iter::repeat_n(place, one.stack.max(1) as usize));
+            }
+        }
+        all.sort_unstable();
+        Ok(all)
     };
     let before = filled(player)?;
-    if !player.robot.sees("Install") {
-        player.press(&name)?;
+    // In a later game, others have weapons with places too, and theirs come first.
+    if player.later.is_some() || !player.robot.sees("Install") {
+        // The pack comes after what everyone wears.
+        let has = |player: &mut Player, count: usize| {
+            player.robot.sees(&format!("#workbench > #{name}[{count}]"))
+        };
+        let last = (1..99).take_while(|count| has(player, *count)).last();
+        let last = last.ok_or("the weapon is not on the page")?;
+        player.press(&format!("#workbench > #{name}[{last}]"))?;
         player.robot.wait(0.3)?;
         player.look("weapon")?;
     }
     player.press("Install")?;
     player.until("the part is in the weapon", 5.0, |player| {
-        Ok(filled(player)?.len() == before.len() + 1)
+        Ok(filled(player)?.len() > before.len())
     })?;
+    let count = filled(player)?.len() - before.len();
+    if count > 1 {
+        player.look("many")?;
+        return Err(format!("one part is in {count} weapons now").into());
+    }
     player.robot.wait(0.3)?;
     player.whole("installed")?;
     let now = filled(player)?;
-    let place = now.iter().find(|place| !before.contains(place));
+    let count = |all: &[usize], place: usize| all.iter().filter(|own| **own == place).count();
+    let more = |place: &&usize| count(&now, **place) > count(&before, **place);
+    let place = now.iter().find(more);
     let place = place.ok_or("a part is somewhere else now")?;
     player.press(&format!("#Slot {place}"))?;
     player.robot.wait(0.3)?;
@@ -508,7 +552,8 @@ fn leader(player: &mut Player, places: &Places) -> Result {
     let first = now(player)?;
     player.look("three")?;
     let mut seen = vec![first];
-    for _ in 0..2 {
+    let others = player.play()?.stepper.party_members().len() - 1;
+    for _ in 0..others.min(2) {
         if player.style == Style::Gamepad {
             player.tap(PadButton::North)?;
         } else {
@@ -525,7 +570,7 @@ fn leader(player: &mut Player, places: &Places) -> Result {
         }
         player.look("leads")?;
     }
-    if seen[1] == seen[2] || seen[2] == first {
+    if seen.iter().collect::<BTreeSet<_>>().len() != seen.len() {
         return Err("not everybody had a turn to lead".into());
     }
     if player.style == Style::Cursor {
@@ -581,7 +626,7 @@ fn companions_orders(player: &mut Player, places: &Places) -> Result {
     if first == second {
         return Err("nobody else leads while the clock stands".into());
     }
-    player.point_at(enemy)?;
+    let enemy = player.point_at_enemy(enemy, &enemies)?;
     player.click()?;
     player.robot.wait(0.3)?;
     let of = |player: &mut Player, who: Option<usize>| -> Result<bool> {
@@ -623,9 +668,26 @@ fn companions_orders(player: &mut Player, places: &Places) -> Result {
         Ok(bar.map_or(0, |bar| bar.hp))
     };
     let had = health(player)?;
-    player.until("the enemy was hurt or is dead", 40.0, |player| {
-        Ok(health(player)? < had)
-    })?;
+    // In a later game there are more of them, and all have shields.
+    let long = if player.later.is_some() { 200.0 } else { 40.0 };
+    // Whoever has just joined a later game may never hit. That they strike is enough there.
+    let own = second.and_then(|index| player.play().ok()?.stepper.entity_id(index));
+    let whom = player.play()?.stepper.entity_id(enemy);
+    let can_miss = player.later.is_some();
+    player.play_mut()?.heard = Some(Vec::new());
+    let result = player.until("the enemy was hurt or is dead", long, |player| {
+        let heard = player.play()?.heard.iter().flatten();
+        let mut blows = heard.filter_map(|event| match event {
+            CoreEvent::AttackResolved {
+                attacker, target, ..
+            } => Some((Some(*attacker), Some(*target))),
+            _ => None,
+        });
+        let struck = can_miss && blows.any(|blow| blow == (own, whom));
+        Ok(struck || health(player)? < had)
+    });
+    player.play_mut()?.heard = None;
+    result?;
     player.look("hurt")?;
     Ok(())
 }
@@ -775,7 +837,9 @@ fn galaxy(player: &mut Player, places: &Places) -> Result {
     );
     player.press(&format!("#{name}"))?;
     player.robot.wait(0.5)?;
-    player.robot.expect(&format!("#destination > {name}"))?;
+    if !player.says("#destination", &name)? {
+        return Err(format!("{name} was chosen, and the page names another planet").into());
+    }
     player.look("chosen")?;
     player.press("#travel")?;
     player.until("the map has closed", 5.0, |player| {

@@ -157,7 +157,7 @@ Only the way to where a step begins is not played: `examples/playtest/setup.rs` 
 
 Each page is also looked at: whatever can be pressed has to be in the window. The way to a page is set up where the story would lead there: a script of the area opens the shop, the table for Pazaak and the choice of companions, and lets one travel. In KotOR II people of the area take the places of the companions, as no area there can make them without their story.
 
-The pages have gaps, which are reported as not run. KotOR I has no page for swoop parts. The map of the galaxy in KotOR II opens only later in the story.
+The pages have gaps, which are reported as not run. KotOR I has no page for swoop parts. The map of the galaxy in KotOR II opens only later in the story; the long game from a later save tries it there.
 
 **One long game** (`--part session`) is there for what one thing leaves over for the next. It plays 23 stops in one process, without a new game in between: most of the steps above, five saves and loads, and a way out of an area on foot, with mouse look, gamepad and cursor in turn. The party changes the area about 15 times. Right before that, and before a load, the player is in the middle of something:
 
@@ -173,11 +173,13 @@ The pages have gaps, which are reported as not run. KotOR I has no page for swoo
 
 Afterwards nobody may be chosen, nothing aimed, no menu, wheel, page or message open and no order left. No key may still act, the leader and the camera stand still by themselves, and the mouse belongs to what the player has in the hand. What could not be tried is named in the result of the stop, such as an enemy as the target where there is none.
 
+**The long game from a later save** (`--part session --save <file or folder>`) is there for what a new game does not have: a full party, high levels, a long pack and journal, many powers, and a map of the galaxy with places on it. The save is loaded from the title and brought forward if it was made with other content. Before the 23 stops it is checked that the save is of the area and level that the list says, that all of the pack can be scrolled into sight, that each quest can be chosen, that each power is in its list and on the wheel, and that the map opens. The map of the galaxy comes after them. Where a stop needs an area in which the story has already used everything up, it goes to another one. The saves come from whoever runs it; none is in the repository.
+
 **The opening** (`--part opening`) begins at the title: a character is made, section by section, and played until the party leaves the first area in which there is something to do. In KotOR I that is the Endar Spire's first deck, in KotOR II the medical level of Peragus. What to do next is decided by the project's playtest bot, which plays without a frontend elsewhere. Hands made of clicks, keys and buttons then do it: walking around corners and through doors, boxes, answers, attacks with weapons, powers and grenades, medpacs, putting things on, levels, and loading the last save after a lost fight. So nothing about the story is written down that a change to a rule could break; the README says [how it is kept from breaking](../frontends/siloxide/README.md#how-the-opening-is-kept-from-breaking). It does not cover what comes after that area, nor what the bot has no interest in, such as the journal. With a gamepad nobody writes a name.
 
 Only the usual layout of keys is changed, not the one of the original game, and no key together with Ctrl or Alt. The changed settings showed that at 150 % the buttons of four pages were below the window: a gamepad could still press them, unseen. A gamepad may now press only what is in sight.
 
-None of it covers a story beyond the first area, the journal, the map and the log, making things out of parts, throwing or using anything but a grenade and a medpac, armour, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
+None of it plays a story beyond the first area. Not covered are the log, the map beyond opening it, making things out of parts, throwing or using anything but a grenade and a medpac, armour, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
 
 It found six errors in this frontend, all mended, each with a test except the last: letting go of the button chose an entry from the menu that the click had just opened; a click on a mine went to a door beside it; what is exactly in the middle lost to what is beside it; enemies behind walls were aimed at; the key that takes everything left the container open; and with a gamepad the panel could name another target than the one a press attacks.
 

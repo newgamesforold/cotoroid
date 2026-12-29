@@ -125,6 +125,17 @@ grenade, an open menu or a held key, and on the other side nothing of that may b
 fails, the next ones are still played. The results are in `session.json`.
 
 ```sh
+cargo run --example playtest -- --part session --profile k2-patched --save <file or folder>
+```
+
+**The same from a later save.** A new game has a short pack, an empty journal and few powers. With `--save`, the long game begins with a save
+of Cotoroid from the middle of the story, or once with each save of a folder. The save is copied to a temporary folder and loaded from the title, as a
+player does; the file itself is only read. Six more stops come first: the save is loaded, and is of the area and the level that the list says; all of the pack
+can be scrolled into sight; each quest of the journal can be chosen with the gamepad; every power is in its list, and can be reached on the
+wheel, on each of its pages; the map opens. The map of the galaxy comes last. A save that was made with other content is
+brought forward, which can take minutes. What comes of that is kept in the folder with the results, so the next run is quicker. The results are in `later.json`.
+
+```sh
 cargo run --example playtest -- --part opening --profile k1-patched
 ```
 

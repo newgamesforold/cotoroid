@@ -2,13 +2,14 @@
 //! Someone who plays with the mouse, the keys or a gamepad. What they do goes in as events of the window; what they know
 //! of the game is only read.
 
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use clap::ValueEnum;
-use cotoroid_protocol::{CameraOwner, EntityKind};
+use cotoroid_protocol::{CameraOwner, EntityId, EntityKind};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::aim;
 use cotoroid_siloxide::menu::loading;
@@ -22,6 +23,7 @@ use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
 use crate::hands::{self, Change};
+use crate::later::Later;
 use crate::session::Session;
 
 pub type Result<T = ()> = std::result::Result<T, BoxError>;
@@ -108,6 +110,8 @@ pub struct Player {
     pub note: String,
     /// The game goes on from one step to the next, instead of beginning anew.
     pub session: Option<Session>,
+    /// It begins with a save.
+    pub later: Option<Later>,
     pictures: usize,
     clock: Instant,
 }
@@ -125,6 +129,7 @@ impl Player {
             step: String::new(),
             note: String::new(),
             session: None,
+            later: None,
             pictures: 0,
             clock: Instant::now(),
         };
@@ -232,6 +237,9 @@ impl Player {
     /// The clock stops by itself, such as when enemies come into sight.
     pub fn go_on(&mut self) -> Result {
         if self.shown() == Shown::World && self.play()?.stepper.tactical_pause() {
+            let fight = self.robot.tree().resource::<hud::fight::Fight>();
+            let why = fight.and_then(|fight| fight.reason.clone());
+            self.tell(&format!("the clock stands ({why:?}) and is let go"));
             if self.style == Style::Gamepad {
                 self.tap(PadButton::Back)?;
             } else {
@@ -313,9 +321,21 @@ impl Player {
 
     /// Take what one plays with into the hand.
     pub fn take_controls(&mut self) -> Result {
+        let result = self.take_in_hand();
+        // The story of a later game may begin a talk in that very moment.
+        if result.is_err() && self.later.is_some() && self.shown() != Shown::World {
+            self.tell("the story goes on before the player does");
+            return self.take_control();
+        }
+        result
+    }
+
+    fn take_in_hand(&mut self) -> Result {
         match self.style {
             Style::MouseLook => {
                 self.touch(Style::MouseLook)?;
+                // While the clock stands, the mouse is free.
+                self.go_on()?;
                 if settings::choice(self.robot.tree(), "controls.style") == "cursor" {
                     self.key("switch_control_style")?;
                     self.robot.expect("Mouse look controls")?;
@@ -707,6 +727,23 @@ impl Player {
         })
     }
 
+    /// Point at this enemy. In the crowd of a later game another may stand before it, and then one of the others will do. Returns which.
+    pub fn point_at_enemy(&mut self, enemy: usize, all: &[EntityId]) -> Result<usize> {
+        let result = self.point_at(enemy);
+        if result.is_err() && self.later.is_some() {
+            for other in all {
+                let other = self.play()?.stepper.index_of(*other);
+                let Some(other) = other.filter(|other| *other != enemy) else {
+                    continue;
+                };
+                if self.point_at(other).is_ok() {
+                    return Ok(other);
+                }
+            }
+        }
+        result.map(|()| enemy)
+    }
+
     fn hovers(&mut self, index: usize) -> Result<bool> {
         let hovered = self
             .robot
@@ -791,7 +828,8 @@ impl Player {
     /// Press a line of a long list. Only the lines in sight are there, so one goes through the list as a player does: with the
     /// wheel, or with the cross from line to line.
     pub fn press_line(&mut self, list: &str, name: &str) -> Result {
-        let line = format!("{list} > #{name}");
+        // The same thing can be there more than once.
+        let line = format!("{list} > #{name}[1]");
         for is_down in [true, false] {
             let mut before = None;
             for _ in 0..300 {
@@ -801,14 +839,12 @@ impl Player {
                 if self.style == Style::Gamepad {
                     if !self.is_in(list)? {
                         let first = self.first_in(list)?;
-                        self.press(&format!("{list} > #{first}"))?;
+                        self.press(&format!("{list} > #{first}[1]"))?;
                     }
                     let (down, up) = (PadButton::DpadDown, PadButton::DpadUp);
                     self.tap(if is_down { down } else { up })?;
                 } else {
-                    let first = self.first_in(list)?;
-                    let lines = if is_down { 2.0 } else { -2.0 };
-                    self.robot.wheel(&format!("{list} > #{first}"), lines)?;
+                    self.wheel_over(list, if is_down { 2.0 } else { -2.0 })?;
                 }
                 self.robot.pass(0.2)?;
                 // At the end of the list nothing moves any more. From the first line the cross leaves it.
@@ -822,6 +858,66 @@ impl Player {
             }
         }
         self.press(&line)
+    }
+
+    /// Turn the wheel over a line of a list, whichever is in sight. Returns whether there is something that scrolls.
+    fn wheel_over(&mut self, list: &str, lines: f32) -> Result<bool> {
+        let part = self.robot.node(list)?;
+        let tree = self.robot.tree();
+        let scrolls = |node: &NodeId| {
+            let mut above = tree.ancestors(*node);
+            above.any(|above| tree.get::<Scroll>(above).is_some())
+        };
+        // What cannot be pressed now is a place for the mouse too.
+        let mut lined = tree.descendants(part).into_iter().filter(scrolls);
+        let Some(at) = lined.find_map(|node| tree.visible_rect(node)) else {
+            return Ok(false);
+        };
+        let at = at.center();
+        self.robot.hover_at(at)?;
+        self.robot.game().wheel(at, Vec2::new(0.0, lines));
+        Ok(true)
+    }
+
+    /// Go through a long list to both of its ends, and return what was in sight on the way.
+    pub fn read_list(&mut self, list: &str) -> Result<BTreeSet<String>> {
+        let mut seen = BTreeSet::new();
+        for lines in [3.0, -3.0] {
+            let mut before = None;
+            for _ in 0..400 {
+                let part = self.robot.node(list)?;
+                let tree = self.robot.tree();
+                let shown: Vec<_> = tree
+                    .descendants(part)
+                    .into_iter()
+                    .filter(|node| tree.visible_rect(*node).is_some())
+                    .map(|node| tree.name(node).to_owned())
+                    .filter(|name| !name.is_empty())
+                    .collect();
+                seen.extend(shown);
+                let now = self.lines_of(list)?;
+                if before.as_ref() == Some(&now) {
+                    break;
+                }
+                before = Some(now);
+                if !self.wheel_over(list, lines)? {
+                    break;
+                }
+                self.robot.wait(0.2)?;
+            }
+        }
+        Ok(seen)
+    }
+
+    /// Whether this part of the page says so itself. The robot would look around it too, and find the button that was pressed.
+    pub fn says(&mut self, part: &str, text: &str) -> Result<bool> {
+        let part = self.robot.node(part)?;
+        let tree = self.robot.tree();
+        let says = |node: NodeId| {
+            let own = tree.get::<Label>(node);
+            own.is_some_and(|own| own.text.trim() == text.trim()) && tree.rect(node).is_some()
+        };
+        Ok(says(part) || tree.descendants(part).into_iter().any(says))
     }
 
     /// The gamepad is on something in this part of the page.
@@ -974,6 +1070,10 @@ impl Player {
 
     /// Open a page: with its key, or by going through all of them with the shoulder buttons.
     pub fn open(&mut self, page: Page) -> Result {
+        // In a later game, people begin to speak in more places.
+        if self.later.is_some() && self.shown() == Shown::Talk {
+            self.take_control()?;
+        }
         let before = (
             self.shown(),
             cotoroid_siloxide::story::holds_keys(self.robot.tree()),
@@ -1026,6 +1126,8 @@ impl Player {
         }
         match self.shown() {
             Shown::World => Ok(()),
+            // The page is closed, and the story of a later game goes on.
+            Shown::Talk if self.later.is_some() => self.take_control(),
             other => Err(format!("{other:?} does not close").into()),
         }
     }
@@ -1208,6 +1310,19 @@ impl Player {
                 self.hold(key, is_down)?;
             }
             self.robot.pass(0.5)?;
+        }
+        Ok(())
+    }
+
+    /// Go back for a moment, out of what one has walked into.
+    pub fn step_back(&mut self) -> Result {
+        for is_down in [true, false] {
+            if self.style == Style::Gamepad {
+                self.push(PadAxis::LeftY, if is_down { 1.0 } else { 0.0 })?;
+            } else {
+                self.hold("move_back", is_down)?;
+            }
+            self.robot.pass(1.0)?;
         }
         Ok(())
     }

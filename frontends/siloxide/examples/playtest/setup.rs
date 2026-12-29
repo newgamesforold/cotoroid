@@ -5,6 +5,7 @@
 use cotoroid_protocol::{EntityId, EntityKind, ItemId, Position};
 use cotoroid_siloxide::menu::{self, Program};
 use cotoroid_siloxide::play::Play;
+use siloxide::prelude::BoxError;
 
 use crate::plan;
 use crate::player::{NotRun, Player, Result};
@@ -247,14 +248,15 @@ pub fn hurt(player: &mut Player, health: i32) -> Result {
     Ok(())
 }
 
-/// Whoever is in the party has so much health, to last through a fight.
+/// Whoever is in the party and has less than so much health gets it, to last through a fight.
 pub fn toughen(player: &mut Player, health: i32) -> Result {
     let play = player.play_mut()?;
-    let members = play.stepper.party_members().into_iter();
-    let members: Vec<_> = members
-        .filter_map(|one| play.stepper.entity_id(one.index?))
+    let rows = play.stepper.combat_status().into_iter();
+    let members: Vec<_> = rows
+        .filter(|row| row.hp < health)
+        .filter_map(|row| Some((play.stepper.entity_id(row.entity?)?, health.max(row.max_hp))))
         .collect();
-    for id in members {
+    for (id, health) in members {
         play.stepper.world.test_set_max_hit_points(id, health);
         play.stepper.world.set_test_hit_points(id, health);
     }
@@ -302,10 +304,13 @@ pub fn away(player: &mut Player, npc: i32) -> Result {
 /// These people are in the party. Where the area does not know them, the people nearest to the leader take their places. The interface
 /// knows them from the next area on.
 pub fn join(player: &mut Player, friends: &[(i32, &str)]) -> Result {
-    if player.play()?.stepper.party_members().len() > friends.len() {
+    let count = player.play()?.stepper.party_members().len();
+    // In a later game there are people already, and the story has its own say in who they are.
+    if count > friends.len() || player.later.is_some() && count > 1 {
         return Ok(());
     }
     available(player, friends)?;
+    let is_later = player.later.is_some();
     let play = player.play()?;
     let leader = play.stepper.leader_index().ok_or("nobody leads")?;
     let view = play.stepper.entity_view(leader).ok_or("nobody leads")?;
@@ -321,7 +326,14 @@ pub fn join(player: &mut Player, friends: &[(i32, &str)]) -> Result {
         let own = made.ok().or_else(|| others.next());
         let own = own.ok_or_else(|| NotRun::because(format!("nobody is there for {template}")))?;
         let joined = world.party_add_member(*npc, own);
-        joined.map_err(|why| format!("{template} does not join: {why:?}"))?;
+        joined.map_err(|why| -> BoxError {
+            let why = format!("{template} does not join: {why:?}");
+            if is_later {
+                NotRun::because(why)
+            } else {
+                why.into()
+            }
+        })?;
     }
     player.robot.pass(0.5)?;
     Ok(())
