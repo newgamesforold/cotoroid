@@ -211,6 +211,12 @@ fn trap_at(tree: &Tree, play: &Play, at: Vec2) -> Option<TrapMarker> {
         .map(|(_, trap)| trap)
 }
 
+/// Whether a point of the window is on a mine that the party has found.
+#[must_use]
+pub fn is_on_trap(tree: &Tree, play: &Play, at: Vec2) -> bool {
+    trap_at(tree, play, at).is_some()
+}
+
 /// Offer what can be done with a mine that was found, at a place in pixels. Returns whether there is one.
 pub fn offer_trap(tree: &mut Tree, owner: NodeId, at: Vec2) -> bool {
     let found = tree

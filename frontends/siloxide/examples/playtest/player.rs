@@ -1,0 +1,608 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Someone who plays with the mouse, the keys or a gamepad. What they do goes in as events of the window; what they know
+//! of the game is only read.
+
+use std::error::Error;
+use std::fmt;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use clap::ValueEnum;
+use cotoroid_protocol::{CameraOwner, EntityKind};
+use cotoroid_siloxide::area::View;
+use cotoroid_siloxide::menu::aim;
+use cotoroid_siloxide::menu::loading;
+use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::story::film;
+use cotoroid_siloxide::ui::{Shown, shown};
+use siloxide::app::MouseMode;
+use siloxide::input::{Modifiers, MouseButton, PadAxis, PadButton, PadId};
+use siloxide::prelude::*;
+use siloxide::testing::Robot;
+
+pub type Result<T = ()> = std::result::Result<T, BoxError>;
+
+/// Loading takes no longer than this.
+const PATIENCE: Duration = Duration::from_secs(60);
+/// The interface does what it is asked within this.
+const SOON: Duration = Duration::from_secs(5);
+const PAD: PadId = PadId(0);
+
+/// Why a step was not even begun: the area does not have what it is about. That is no failure, but no success either.
+#[derive(Debug)]
+pub struct NotRun(String);
+
+impl NotRun {
+    pub fn because(why: impl Into<String>) -> BoxError {
+        Box::new(Self(why.into()))
+    }
+}
+
+impl fmt::Display for NotRun {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl Error for NotRun {}
+
+/// What someone plays with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Style {
+    /// The mouse turns the camera, and the middle of the picture points. This is what the game begins with.
+    MouseLook,
+    Gamepad,
+    /// The mouse points.
+    Cursor,
+}
+
+impl Style {
+    pub const ALL: [Self; 3] = [Self::MouseLook, Self::Gamepad, Self::Cursor];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::MouseLook => "mouse-look",
+            Self::Gamepad => "gamepad",
+            Self::Cursor => "cursor",
+        }
+    }
+
+    /// The window. The interface is made for a height of 810 pixels, so none of these shows it as it is: a place in the
+    /// window that is taken for one in the interface, or the other way round, is wrong.
+    pub fn size(self) -> Vec2 {
+        match self {
+            Self::MouseLook => Vec2::new(1280.0, 720.0),
+            Self::Gamepad => Vec2::new(1920.0, 1080.0),
+            Self::Cursor => Vec2::new(1600.0, 1000.0),
+        }
+    }
+}
+
+/// An entry of the menu that is open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub text: String,
+    pub is_disabled: bool,
+    is_current: bool,
+}
+
+pub struct Player {
+    pub robot: Robot,
+    pub style: Style,
+    pub out: PathBuf,
+    /// An area was begun already.
+    pub has_begun: bool,
+    /// The names of the pictures begin so.
+    pub step: String,
+    /// Something to know about a step that passed.
+    pub note: String,
+    pictures: usize,
+    clock: Instant,
+}
+
+impl Player {
+    pub fn new(robot: Robot, style: Style, out: PathBuf) -> Self {
+        let mut player = Self {
+            robot,
+            style,
+            out,
+            has_begun: false,
+            step: String::new(),
+            note: String::new(),
+            pictures: 0,
+            clock: Instant::now(),
+        };
+        player.robot.patience = SOON;
+        player
+    }
+
+    /// Begin a step. Its pictures are counted from the start.
+    pub fn begin(&mut self, step: &str) {
+        step.clone_into(&mut self.step);
+        self.note.clear();
+        self.clock = Instant::now();
+        self.pictures = 0;
+    }
+
+    /// Write into the log of the step how far it has come, and how long that took on the clock and in the game.
+    pub fn tell(&self, what: &str) {
+        let clock = self.clock.elapsed().as_secs_f32();
+        eprintln!("[{}] {clock:>6.1} s  {what}", self.step);
+    }
+
+    /// Keep a picture of what is there now, and return the name of its file.
+    pub fn look(&mut self, what: &str) -> Result<String> {
+        let file = format!(
+            "{}-{}-{}-{what}.png",
+            self.style.name(),
+            self.step,
+            self.pictures
+        );
+        self.robot.save_picture(self.out.join(&file))?;
+        self.tell(what);
+        self.pictures += 1;
+        Ok(file)
+    }
+
+    pub fn play(&mut self) -> Result<&Play> {
+        let play = self.robot.tree().resource::<Play>();
+        play.ok_or_else(|| "there is no game".into())
+    }
+
+    /// The game to change it, which only `setup.rs` may do.
+    pub fn play_mut(&mut self) -> Result<&mut Play> {
+        let play = self.robot.tree().resource_mut::<Play>();
+        play.ok_or_else(|| "there is no game".into())
+    }
+
+    pub fn shown(&mut self) -> Shown {
+        shown(self.robot.tree())
+    }
+
+    /// The size of the window, in pixels.
+    pub fn window(&mut self) -> Vec2 {
+        self.robot.game().window().size()
+    }
+
+    /// Wait for the area.
+    pub fn arrive(&mut self) -> Result {
+        self.robot.patience = PATIENCE;
+        let arrived = self.robot.wait_until("the area is there", |robot| {
+            let tree = robot.tree();
+            tree.resource::<View>().is_some_and(|view| view.ready) && !loading::is_covering(tree)
+        });
+        arrived?;
+        self.robot.patience = SOON;
+        Ok(())
+    }
+
+    /// Let the game go on, up to so many seconds of its own time, until something is so.
+    pub fn until(
+        &mut self,
+        what: &str,
+        seconds: f32,
+        mut is_so: impl FnMut(&mut Self) -> Result<bool>,
+    ) -> Result {
+        let mut passed = 0.0;
+        while !is_so(self)? {
+            if self.shown() == Shown::Over {
+                return Err(format!("the player died before it came true that {what}").into());
+            }
+            if passed > seconds {
+                let refused = self.last_refusal()?;
+                return Err(format!(
+                    "within {seconds} s it did not come true that {what}{refused}"
+                )
+                .into());
+            }
+            self.go_on()?;
+            self.robot.pass(0.1)?;
+            passed += 0.1;
+            if let Some(failure) = &self.play()?.failure {
+                return Err(format!("the game failed: {failure}").into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Why the core refused the last thing it was asked, if it did.
+    fn last_refusal(&mut self) -> Result<String> {
+        let stepper = &self.play()?.stepper;
+        let last = stepper.command_log().last().and_then(|(_, all)| all.last());
+        let why = last.map_or_else(String::new, |last| stepper.command_reject_reason(last.id));
+        Ok(if why.is_empty() {
+            why
+        } else {
+            format!("; the core refused the last command: {why}")
+        })
+    }
+
+    /// The clock stops by itself, such as when enemies come into sight.
+    pub fn go_on(&mut self) -> Result {
+        if self.shown() == Shown::World && self.play()?.stepper.tactical_pause() {
+            if self.style == Style::Gamepad {
+                self.tap(PadButton::Back)?;
+            } else {
+                self.robot.press("Space")?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Get past films, scenes, conversations and lessons, until the world has been the player's for a second.
+    pub fn take_control(&mut self) -> Result {
+        let (mut passed, mut free) = (0.0, 0.0);
+        while passed < 120.0 {
+            let is_film = film::is_showing(self.robot.tree());
+            let now = self.shown();
+            let play = self.play()?;
+            if let Some(failure) = &play.failure {
+                return Err(failure.clone().into());
+            }
+            let is_free = play.stepper.control().camera == CameraOwner::Player;
+            let asks = play.stepper.dialogue_awaiting_reply();
+            if is_film || self.robot.sees("#message") {
+                self.robot.press("Escape")?;
+            } else if now == Shown::Talk {
+                // An answer given at once is not taken.
+                self.robot.pass(0.5)?;
+                // Space would stop the clock if the talk ended just now.
+                self.robot.press(if asks { "Digit1" } else { "Enter" })?;
+            } else if now == Shown::PartySelection {
+                self.robot.click("Confirm")?;
+            } else if now == Shown::Over {
+                return Err("the player died on the way".into());
+            }
+            if now == Shown::World && is_free && !is_film {
+                free += 0.25;
+                if free > 1.0 {
+                    return self.take_controls();
+                }
+            } else {
+                free = 0.0;
+            }
+            self.go_on()?;
+            self.robot.pass(0.25)?;
+            passed += 0.25;
+        }
+        Err("the player never got control".into())
+    }
+
+    /// Take what one plays with into the hand.
+    fn take_controls(&mut self) -> Result {
+        match self.style {
+            Style::MouseLook => self.wait_for_mouse(MouseMode::Captured)?,
+            Style::Cursor => {
+                if self.robot.game().window().mouse_mode() == MouseMode::Captured {
+                    self.robot.press("F11")?.expect("Cursor controls")?;
+                }
+                self.wait_for_mouse(MouseMode::Free)?;
+            }
+            Style::Gamepad => {
+                if self.robot.game().input().pads().next().is_none() {
+                    let name = "a gamepad".to_owned();
+                    let event = InputEvent::PadConnected { pad: PAD, name };
+                    self.robot.game().event(event);
+                }
+                // Any button, so that it is what was used last.
+                self.tap(PadButton::RightStick)?;
+                self.robot
+                    .wait_until("the gamepad points", |robot| aim::is_soft(robot.tree()))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn wait_for_mouse(&mut self, mode: MouseMode) -> Result {
+        let what = format!("the mouse is {mode:?}");
+        self.robot
+            .wait_until(&what, |robot| robot.game().window().mouse_mode() == mode)?;
+        Ok(())
+    }
+
+    /// Press a button of the gamepad and let it go.
+    pub fn tap(&mut self, button: PadButton) -> Result {
+        for pressed in [true, false] {
+            let pad = PAD;
+            self.robot.game().event(InputEvent::PadButton {
+                pad,
+                button,
+                pressed,
+            });
+            self.robot.frame()?.frame()?;
+        }
+        self.robot.wait(0.1)?;
+        Ok(())
+    }
+
+    /// Move a stick or a trigger.
+    pub fn push(&mut self, axis: PadAxis, value: f32) -> Result {
+        let pad = PAD;
+        self.robot
+            .game()
+            .event(InputEvent::PadAxis { pad, axis, value });
+        self.robot.frame()?;
+        Ok(())
+    }
+
+    /// Turn the camera for one frame, by about so many pixels of the picture.
+    fn turn(&mut self, by: Vec2) -> Result {
+        match self.style {
+            Style::MouseLook => {
+                let position = self.robot.game().input().pointer().unwrap_or_default();
+                self.robot.game().event(InputEvent::MouseMotion {
+                    position,
+                    delta: by * 0.3,
+                    modifiers: Modifiers::default(),
+                });
+            }
+            Style::Gamepad => {
+                // A thumb does not go back to the middle at once, and is slow when it is near.
+                let value = |by: f32| match by.abs() {
+                    far if far < 4.0 => 0.0,
+                    far => (far / 300.0).clamp(0.3, 1.0).copysign(by),
+                };
+                self.push(PadAxis::RightX, value(by.x))?;
+                self.push(PadAxis::RightY, value(by.y))?;
+            }
+            Style::Cursor => {
+                // Enough if it is somewhere in the picture.
+                let far = by.x.abs() > self.window().x * 0.3;
+                self.robot.hold(Key::KeyE, far && by.x > 0.0)?;
+                self.robot.hold(Key::KeyQ, far && by.x < 0.0)?;
+            }
+        }
+        self.robot.frame()?;
+        Ok(())
+    }
+
+    /// Where a place of the world is in the window, in pixels from the middle.
+    pub fn off(&mut self, place: Vec3) -> Result<Vec2> {
+        let size = self.window();
+        let view = self.robot.tree().resource::<View>().ok_or("no area")?;
+        let at = view.camera.project(place, size);
+        // Behind the camera, either way is as good.
+        Ok(at.map_or(Vec2::X * size.x, |at| at - size / 2.0))
+    }
+
+    /// Look at a place, as near to the middle of the picture as the camera goes.
+    pub fn look_at(&mut self, place: Vec3) -> Result {
+        let near = self.window().y * 0.015;
+        let (mut still, mut before) = (0, Vec2::INFINITY);
+        for _ in 0..900 {
+            let off = self.off(place)?;
+            let is_there = match self.style {
+                Style::Cursor => off.x.abs() < self.window().x * 0.3,
+                _ => off.length() < near,
+            };
+            // The camera does not go up or down for ever.
+            let stands = off.x.abs() < near && off.distance(before) < 0.5;
+            still = if is_there || stands { still + 1 } else { 0 };
+            if still > 10 {
+                break;
+            }
+            before = off;
+            self.turn(off)?;
+        }
+        self.turn(Vec2::ZERO)?;
+        self.robot.wait(0.2)?;
+        if still <= 10 {
+            return Err(format!("the camera does not turn to it: it is {before} off").into());
+        }
+        Ok(())
+    }
+
+    /// Where a thing is looked at.
+    pub fn place(&mut self, index: usize) -> Result<Vec3> {
+        let play = self.play()?;
+        let high = match play.stepper.entity_kind(index) {
+            Some(EntityKind::Creature | EntityKind::Player | EntityKind::Door) => 1.0,
+            _ => 0.5,
+        };
+        Ok(play.position(index) + Vec3::Y * high)
+    }
+
+    /// Point at a thing, so that a click would mean it. Whoever walks is followed.
+    pub fn point_at(&mut self, index: usize) -> Result {
+        let mut result = Ok(());
+        for _ in 0..5 {
+            result = self.point_once(index);
+            if result.is_ok() {
+                break;
+            }
+        }
+        result
+    }
+
+    fn point_once(&mut self, index: usize) -> Result {
+        let place = self.place(index)?;
+        self.look_at(place)?;
+        if self.style == Style::Cursor {
+            for high in [1.0, 1.4, 0.7, 0.4, 0.2, 0.1] {
+                let feet = self.play()?.position(index);
+                let at = self.off(feet + Vec3::Y * high)? + self.window() / 2.0;
+                self.robot.hover_at(at)?.frame()?.frame()?;
+                if self.hovers(index)? {
+                    return Ok(());
+                }
+            }
+            return Err("the cursor is on it, but nothing is pointed at".into());
+        }
+        let found = aim::target(self.robot.tree());
+        if found == Some(index) {
+            return Ok(());
+        }
+        let play = self.play()?;
+        let kind = found.and_then(|found| play.stepper.entity_kind(found));
+        let kind = kind.map_or("nothing".to_owned(), |kind| format!("another {kind:?}"));
+        let list = play.stepper.affordances();
+        let id = play.stepper.entity_id(index);
+        let own = list.iter().find(|one| Some(one.target) == id);
+        let own = own.map(|one| (one.action, one.distance_mm, one.line_of_sight));
+        Err(format!(
+            "the middle of the picture is on it but points at {kind}; the core says of it {own:?}"
+        )
+        .into())
+    }
+
+    fn hovers(&mut self, index: usize) -> Result<bool> {
+        let hovered = self
+            .robot
+            .tree()
+            .resource::<View>()
+            .and_then(|view| view.hovered);
+        Ok(self.play()?.stepper.entity_id(index) == hovered)
+    }
+
+    /// Click where one points: the left button, or the lower one of a gamepad.
+    pub fn click(&mut self) -> Result {
+        if self.style == Style::Gamepad {
+            return self.tap(PadButton::South);
+        }
+        for pressed in [true, false] {
+            self.robot.game().mouse_button(MouseButton::Left, pressed);
+            self.robot.frame()?;
+        }
+        self.robot.wait(0.1)?;
+        Ok(())
+    }
+
+    /// The entries of the menu over the world, the first of which is its title.
+    pub fn menu(&mut self) -> Result<Vec<Entry>> {
+        if !cotoroid_siloxide::ui::hud::menu::is_open(self.robot.tree()) {
+            return Err("no menu has opened".into());
+        }
+        let tree = self.robot.tree();
+        let menu = tree.focused().ok_or("the menu cannot be used")?;
+        let entries: Vec<Entry> = tree
+            .parts(menu, true)
+            .into_iter()
+            .map(|part| Entry {
+                text: part.text,
+                is_disabled: part.is_disabled,
+                is_current: part.is_selected,
+            })
+            .collect();
+        if entries.is_empty() {
+            return Err("the menu is empty".into());
+        }
+        if self.style == Style::MouseLook {
+            // One needs the pointer to choose.
+            self.wait_for_mouse(MouseMode::Free)?;
+        }
+        Ok(entries)
+    }
+
+    /// Choose something from the menu over the world.
+    pub fn choose(&mut self, text: &str) -> Result {
+        if self.style != Style::Gamepad {
+            self.robot.click(text)?;
+        } else {
+            for _ in 0..10 {
+                let entries = self.menu()?;
+                if entries.iter().any(|one| one.is_current && one.text == text) {
+                    break;
+                }
+                self.tap(PadButton::DpadDown)?;
+            }
+            let entries = self.menu()?;
+            if !entries.iter().any(|one| one.is_current && one.text == text) {
+                return Err(format!("the gamepad does not get to {text}").into());
+            }
+            self.tap(PadButton::South)?;
+        }
+        self.robot.wait_until("the menu has closed", |robot| {
+            !cotoroid_siloxide::ui::hud::menu::is_open(robot.tree())
+        })?;
+        Ok(())
+    }
+
+    /// Press something on a page: with the mouse, or by going there with the cross.
+    pub fn press(&mut self, wanted: &str) -> Result {
+        if self.style != Style::Gamepad {
+            self.robot.click(wanted)?;
+            return Ok(());
+        }
+        let node = self.robot.node(wanted)?;
+        for _ in 0..30 {
+            let tree = self.robot.tree();
+            let focused = tree.focused();
+            if focused == Some(node) {
+                return self.tap(PadButton::South);
+            }
+            let to = tree.window_rect(node).ok_or("it is not shown")?.center();
+            let from = focused.and_then(|focused| tree.window_rect(focused));
+            let by = from.map_or(Vec2::Y, |from| to - from.center());
+            let ways = [
+                if by.y > 0.0 {
+                    PadButton::DpadDown
+                } else {
+                    PadButton::DpadUp
+                },
+                if by.x > 0.0 {
+                    PadButton::DpadRight
+                } else {
+                    PadButton::DpadLeft
+                },
+            ];
+            let first = usize::from(by.y.abs() < 8.0);
+            for way in [first, 1 - first] {
+                self.tap(ways[way])?;
+                if self.robot.tree().focused() != focused {
+                    break;
+                }
+            }
+        }
+        Err(format!("the gamepad does not get to {wanted}").into())
+    }
+
+    /// Let go of whatever is held, after something went wrong.
+    pub fn let_go(&mut self) -> Result {
+        if self.style == Style::Gamepad {
+            for axis in [
+                PadAxis::LeftX,
+                PadAxis::LeftY,
+                PadAxis::RightX,
+                PadAxis::RightY,
+                PadAxis::LeftTrigger,
+            ] {
+                self.push(axis, 0.0)?;
+            }
+        }
+        for key in [Key::KeyE, Key::KeyQ, Key::KeyW, Key::KeyS] {
+            self.robot.game().key(key, false);
+        }
+        self.robot.frame()?;
+        Ok(())
+    }
+
+    /// Walk ahead or back for a moment, whichever is free. Returns how far that was.
+    pub fn walk(&mut self) -> Result<f32> {
+        let from = self.stands()?;
+        let mut far = 0.0f32;
+        for back in [false, true] {
+            if self.style == Style::Gamepad {
+                self.push(PadAxis::LeftY, if back { 1.0 } else { -1.0 })?;
+                self.robot.wait(1.0)?;
+                self.push(PadAxis::LeftY, 0.0)?;
+            } else {
+                let key = if back { Key::KeyS } else { Key::KeyW };
+                self.robot.hold(key, true)?.wait(1.0)?;
+                self.robot.hold(key, false)?;
+            }
+            self.robot.wait(0.3)?;
+            far = from.distance(self.stands()?);
+            if far > 1.0 {
+                break;
+            }
+        }
+        Ok(far)
+    }
+
+    /// Where the leader stands.
+    pub fn stands(&mut self) -> Result<Vec3> {
+        let play = self.play()?;
+        let leader = play.stepper.leader_index().ok_or("nobody leads")?;
+        Ok(play.position(leader))
+    }
+}

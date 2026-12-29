@@ -339,6 +339,33 @@ fn a_locked_door_offers_them_too_while_the_mouse_looks() -> Checked {
 }
 
 #[test]
+fn letting_go_of_the_button_chooses_nothing_while_the_mouse_looks() -> Checked {
+    let (_content, mut robot, door) = locked_door()?;
+    look_with_mouse(&mut robot)?;
+    turn_to(&mut robot, door)?;
+    let click = |robot: &mut Robot| -> Checked {
+        for pressed in [true, false] {
+            robot.game().mouse_button(MouseButton::Left, pressed);
+            robot.frame()?.frame()?;
+        }
+        Ok(())
+    };
+    click(&mut robot)?;
+    sees_ways(&mut robot)?;
+    // The pointer stays where this was, and the next menu opens in the same place.
+    robot.click("Cancel")?.expect_gone("The door is locked")?;
+    robot.wait_until("the mouse looks", |robot| {
+        robot.game().window().mouse_mode() == MouseMode::Captured
+    })?;
+    click(&mut robot)?;
+    robot.wait(0.2)?;
+    assert!(robot.sees("The door is locked"), "the menu is gone again");
+    robot.click("Security")?;
+    is_unlocked(&mut robot, door)?;
+    Ok(())
+}
+
+#[test]
 fn a_locked_door_offers_them_too_to_a_gamepad() -> Checked {
     let (_content, mut robot, door) = locked_door()?;
     let name = "a gamepad".to_owned();

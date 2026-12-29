@@ -1,0 +1,452 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Plays the installed games through the interface, as a player does, and fails when a click, a menu or a button is missing.
+//!
+//! ```sh
+//! cargo run --example playtest -- --profile k1-patched
+//! cargo run --example playtest -- --profile k2-patched
+//! ```
+//!
+//! Each step of `steps.rs` is played with mouse look, which the game begins with, with a gamepad and with the cursor, each
+//! in a process of its own and all at the same time. After a step was set up (`setup.rs`), everything goes in as events of
+//! the window. `report.json` and the pictures go to the folder with the logs, which has to be outside the repository.
+//!
+//! It ends with 0 if every step passed, or if there is no installed game; with 1 if one failed; and with 2 if none failed
+//! but one could not be tried.
+
+mod plan;
+mod player;
+mod setup;
+mod steps;
+mod survey;
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::{Duration, Instant};
+
+use clap::Parser;
+use cotoroid_frontend::session::resolve_config;
+use cotoroid_resources::{ResolvedConfig, find_config_file, installed_config_file, process_env};
+use cotoroid_siloxide::options::Options;
+use cotoroid_siloxide::{config, launch};
+use serde_json::{Value, json};
+use siloxide::app::LogEar;
+use siloxide::prelude::*;
+use siloxide::testing::Robot;
+
+use player::{NotRun, Player, Style};
+use steps::STEPS;
+
+const RATE: u32 = 48_000;
+/// What a child says to its parent begins so.
+const MARK: &str = "@playtest ";
+/// Starting the program takes no longer than this, beside its first step.
+const START: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Parser)]
+struct Arguments {
+    /// The game: `k1-patched`, `k2-patched`, or another of their profiles.
+    #[arg(long, default_value = "k1-patched")]
+    profile: String,
+    /// The configuration file, if it is not where it is usually found.
+    #[arg(long)]
+    config: Option<PathBuf>,
+    /// The folder for the report and the pictures, outside the repository. Without it, it is `siloxide-ui` in the folder with
+    /// the logs of playtests.
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Only these ways to play.
+    #[arg(long, value_enum, value_delimiter = ',')]
+    style: Vec<Style>,
+    /// Only these steps.
+    #[arg(long, value_delimiter = ',', value_parser = STEPS)]
+    step: Vec<String>,
+    /// How long a step may take, in seconds on the clock.
+    #[arg(long, default_value_t = 150)]
+    limit: u64,
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    /// Say what these areas have for the steps, and play nothing.
+    #[arg(long, value_delimiter = ',')]
+    survey: Vec<String>,
+    /// Play here, for another process of this program.
+    #[arg(long, hide = true)]
+    child: bool,
+}
+
+impl Arguments {
+    fn steps(&self) -> Vec<&'static str> {
+        let is_wanted =
+            |step: &&str| self.step.is_empty() || self.step.iter().any(|own| own == step);
+        STEPS.into_iter().filter(is_wanted).collect()
+    }
+
+    fn styles(&self) -> Vec<Style> {
+        let is_wanted = |style: &Style| self.style.is_empty() || self.style.contains(style);
+        Style::ALL.into_iter().filter(is_wanted).collect()
+    }
+}
+
+fn main() -> ExitCode {
+    let arguments = Arguments::parse();
+    let result = if arguments.child {
+        play(&arguments).map(|()| ExitCode::SUCCESS)
+    } else {
+        lead(&arguments)
+    };
+    result.unwrap_or_else(|error| {
+        eprintln!("playtest: {error}");
+        ExitCode::FAILURE
+    })
+}
+
+/// How a step went.
+#[derive(Debug, Clone)]
+struct Outcome {
+    /// `passed`, `failed` or `not run`.
+    result: String,
+    /// Why it did not pass, or what else is to be known.
+    why: String,
+    picture: String,
+    seconds: f64,
+}
+
+impl Outcome {
+    fn new(result: &str, why: impl Into<String>, seconds: f64) -> Self {
+        Self {
+            result: result.to_owned(),
+            why: why.into(),
+            picture: String::new(),
+            seconds,
+        }
+    }
+
+    fn read(said: &Value) -> Self {
+        let text = |name: &str| said[name].as_str().unwrap_or_default().to_owned();
+        Self {
+            result: text("result"),
+            why: text("why"),
+            picture: text("picture"),
+            seconds: said["seconds"].as_f64().unwrap_or_default(),
+        }
+    }
+
+    fn json(&self) -> Value {
+        json!({
+            "result": self.result, "why": self.why, "picture": self.picture, "seconds": self.seconds
+        })
+    }
+}
+
+/// Start one process for each way to play, and gather what they say.
+fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
+    if plan::of(&arguments.profile).is_none() {
+        return Err(format!("there is no plan for {}", arguments.profile).into());
+    }
+    let (file, config) = match installed(arguments) {
+        Ok(found) => found,
+        Err(why) => {
+            println!("NOT RUN: {why}");
+            return Ok(ExitCode::SUCCESS);
+        }
+    };
+    if !arguments.survey.is_empty() {
+        let options = options(arguments, file);
+        survey::survey(&options, &arguments.survey)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let logs = || config.playtest_logs.join("siloxide-ui");
+    let out = arguments.out.clone().unwrap_or_else(logs);
+    let out = std::path::absolute(out)?.join(&arguments.profile);
+    if out.ancestors().any(|folder| folder.join(".git").exists()) {
+        return Err(format!(
+            "{} is in a repository, and pictures of the games must not be",
+            out.display()
+        )
+        .into());
+    }
+    std::fs::create_dir_all(&out)?;
+    let clock = Instant::now();
+    let all: Vec<(Style, Vec<(&str, Outcome)>)> = std::thread::scope(|scope| {
+        let running: Vec<_> = arguments
+            .styles()
+            .into_iter()
+            .map(|style| {
+                let (file, out) = (&file, &out);
+                (
+                    style,
+                    scope.spawn(move || watch(arguments, style, file, out)),
+                )
+            })
+            .collect();
+        let ended = running.into_iter().map(|(style, thread)| {
+            let outcomes = thread.join().map_err(|_| "a thread of the run ended")?;
+            Ok::<_, BoxError>((style, outcomes?))
+        });
+        ended.collect::<Result<_, _>>()
+    })?;
+
+    let mut report = BTreeMap::new();
+    let mut counts = [0; 3];
+    println!("{}, seed {}:", arguments.profile, arguments.seed);
+    for (style, outcomes) in &all {
+        let mut own = BTreeMap::new();
+        for (step, outcome) in outcomes {
+            let place = ["passed", "failed", "not run"]
+                .iter()
+                .position(|one| *one == outcome.result);
+            counts[place.unwrap_or(1)] += 1;
+            let Outcome {
+                result,
+                why,
+                picture,
+                seconds,
+            } = outcome;
+            // What the robot saw instead can be long, and is the game's own words. The report has it.
+            let why = why.split(". There is: ").next().unwrap_or_default();
+            println!(
+                "  {:<11} {step:<10} {:<8} {seconds:>5.1} s  {why}",
+                style.name(),
+                result.to_uppercase()
+            );
+            if result != "passed" && !picture.is_empty() {
+                println!("  {:<11} {:<10} see {picture}", "", "");
+            }
+            own.insert((*step).to_owned(), outcome.json());
+        }
+        report.insert(style.name(), json!(own));
+    }
+    let [passed, failed, not_run] = counts;
+    let report = json!({
+        "profile": arguments.profile, "seed": arguments.seed, "passed": passed, "failed": failed,
+        "not_run": not_run, "seconds": clock.elapsed().as_secs_f64(), "styles": report,
+    });
+    let file = out.join("report.json");
+    std::fs::write(&file, serde_json::to_vec_pretty(&report)?)?;
+    println!(
+        "{passed} passed, {failed} failed, {not_run} not run, in {:.0} s: {}",
+        clock.elapsed().as_secs_f64(),
+        file.display()
+    );
+    Ok(match (failed, not_run) {
+        (0, 0) => ExitCode::SUCCESS,
+        (0, _) => ExitCode::from(2),
+        _ => ExitCode::FAILURE,
+    })
+}
+
+/// The configuration that names the installed game, or why there is none to play.
+fn installed(arguments: &Arguments) -> Result<(PathBuf, ResolvedConfig), String> {
+    let here = Path::new(".")
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let file = arguments
+        .config
+        .clone()
+        .or_else(|| find_config_file(&here))
+        .or_else(|| installed_config_file(&process_env()));
+    let file = file.ok_or("no configuration names an installed game")?;
+    let config = resolve_config(Some(&file), &here, &arguments.profile);
+    let config = config.map_err(|error| error.to_string())?;
+    let profile = config.active_profile().id;
+    let game = config.install_root(profile);
+    if !game.is_dir() {
+        return Err(format!(
+            "{} is not installed at {}",
+            arguments.profile,
+            game.display()
+        ));
+    }
+    if !cotoroid_frontend::session::has_base_cache(&config.cache_root, profile) {
+        return Err(format!(
+            "the assets of {} have not been converted",
+            arguments.profile
+        ));
+    }
+    Ok((file, config))
+}
+
+/// Play all steps in one way, in a process that is ended when a step takes too long. Then the next one goes on with the rest.
+fn watch(
+    arguments: &Arguments,
+    style: Style,
+    file: &Path,
+    out: &Path,
+) -> Result<Vec<(&'static str, Outcome)>, BoxError> {
+    let steps = arguments.steps();
+    let mut outcomes: Vec<(&'static str, Outcome)> = Vec::new();
+    let limit = Duration::from_secs(arguments.limit);
+    while outcomes.len() < steps.len() {
+        let left = &steps[outcomes.len()..];
+        let log = std::fs::File::create(out.join(format!("{}-{}.log", style.name(), left[0])))?;
+        let mut child = Command::new(std::env::current_exe()?)
+            .args(["--child", "--profile", &arguments.profile])
+            .args(["--style", style.name(), "--step", &left.join(",")])
+            .args(["--seed", &arguments.seed.to_string()])
+            .arg("--config")
+            .arg(file)
+            .arg("--out")
+            .arg(out)
+            .stdout(Stdio::piped())
+            .stderr(log)
+            .spawn()?;
+        let pipe = child.stdout.take().ok_or("the process says nothing")?;
+        let (send, said) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                if let Some(line) = line.strip_prefix(MARK) {
+                    _ = send.send(line.to_owned());
+                }
+            }
+        });
+        let clock = Instant::now();
+        let mut end = clock + START + limit;
+        let mut began = clock;
+        let why = loop {
+            match said.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                Ok(line) => {
+                    outcomes.push((
+                        steps[outcomes.len()],
+                        Outcome::read(&serde_json::from_str(&line)?),
+                    ));
+                    began = Instant::now();
+                    end = began + limit;
+                    if outcomes.len() == steps.len() {
+                        break String::new();
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    break format!("it took longer than {} s", arguments.limit);
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    break "the program ended".to_owned();
+                }
+            }
+        };
+        if !why.is_empty() {
+            child.kill()?;
+            let seconds = began.elapsed().as_secs_f64();
+            let log = format!("{why}, see {}-{}.log", style.name(), left[0]);
+            outcomes.push((steps[outcomes.len()], Outcome::new("failed", log, seconds)));
+        }
+        child.wait()?;
+    }
+    Ok(outcomes)
+}
+
+fn options(arguments: &Arguments, file: PathBuf) -> Options {
+    let plan = plan::of(&arguments.profile);
+    let powers = plan.map_or(&[][..], |plan| plan.powers);
+    let words = |list: &[&str]| list.iter().map(|one| (*one).to_owned()).collect::<Vec<_>>();
+    Options {
+        profile: arguments.profile.clone(),
+        config: Some(file),
+        seed: arguments.seed,
+        // Someone who lives long, and opens, finds and disarms everything.
+        pc_class: words(&["jediconsular:8"]),
+        pc_power: words(powers),
+        pc_force_points: "200".to_owned(),
+        // Demolitions, awareness and security.
+        pc_skill: words(&["1:40", "3:40", "6:40"]),
+        ..Options::default()
+    }
+}
+
+/// The configuration with the saves in another folder, so that those of the player are neither seen nor changed.
+fn with_saves(text: &str, saves: &Path) -> String {
+    let own = format!("cotoroid_saves = {}\n", json!(saves));
+    let mut made = own.clone();
+    for line in text.lines() {
+        if line.trim_start().starts_with("cotoroid_saves") {
+            continue;
+        }
+        made += line;
+        made.push('\n');
+        if line
+            .split('#')
+            .next()
+            .is_some_and(|line| line.trim() == "[k2]")
+        {
+            made += &own;
+        }
+    }
+    made
+}
+
+/// Play the steps here, and say how each went.
+fn play(arguments: &Arguments) -> Result<(), BoxError> {
+    let style = arguments.styles()[0];
+    let plan = plan::of(&arguments.profile).ok_or("there is no plan")?;
+    let out = arguments.out.clone().ok_or("there is no folder")?;
+    let file = arguments
+        .config
+        .as_ref()
+        .ok_or("there is no configuration")?;
+    // Nothing of the player's own is read or written.
+    let own = tempfile::tempdir()?;
+    let paths = own.path().join("paths.toml");
+    std::fs::write(
+        &paths,
+        with_saves(&std::fs::read_to_string(file)?, &own.path().join("saves")),
+    )?;
+    let first = arguments.steps()[0];
+    let options = Options {
+        module: plan.area(first).to_owned(),
+        pc_abilities: plan::abilities(first).to_owned(),
+        setup_root: Some(own.path().join("setup")),
+        ..options(arguments, paths)
+    };
+    let config = Config {
+        size: style.size(),
+        // Shaders that were made ready once. Without them each start takes a minute longer.
+        pipeline_cache: Some(out.join(format!("shaders-{}.bin", style.name()))),
+        ..config()
+    };
+    let ear = LogEar::new();
+    let (audio, sound) = Audio::offline(RATE);
+    let game = Headless::new(config, |context| {
+        Game::new(context, audio, |tree, fonts| launch(tree, fonts, options))
+    })?;
+    let mut player = Player::new(Robot::with_sound(game, sound)?, style, out);
+    for step in arguments.steps() {
+        let clock = Instant::now();
+        player.begin(step);
+        let result = steps::run(&mut player, &plan, step);
+        let seconds = clock.elapsed().as_secs_f64();
+        let mut outcome = match &result {
+            Ok(()) => Outcome::new("passed", player.note.clone(), seconds),
+            Err(why) if why.is::<NotRun>() => Outcome::new("not run", why.to_string(), seconds),
+            Err(why) => Outcome::new("failed", why.to_string(), seconds),
+        };
+        if result.is_err() {
+            player.let_go()?;
+            outcome.picture = player.look("wrong")?;
+        }
+        println!("{MARK}{}", outcome.json());
+        for line in ear.take() {
+            eprintln!("[{step}] {line}");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_saves_of_both_games_go_elsewhere() {
+        let text = "lab_root = \"~/lab\"\ncotoroid_saves = \"mine\"\n[k2] # the other\nenabled = true\ncotoroid_saves = \"too\"\n";
+        let made = with_saves(text, Path::new("away"));
+        assert!(!made.contains("mine") && !made.contains("too"), "{made}");
+        let second = made.split_once("[k2]").map(|(first, second)| {
+            (
+                first.matches("away").count(),
+                second.matches("away").count(),
+            )
+        });
+        assert_eq!(second, Some((1, 1)), "{made}");
+    }
+}

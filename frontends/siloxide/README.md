@@ -46,7 +46,7 @@ The folder has to exist. Many other files in `tests` write pictures in one of th
 
 ## With an installed game
 
-Three tools play the real games without a window, and write down what went wrong. They need a configuration with an installed
+Four tools play the real games without a window, and write down what went wrong. They need a configuration with an installed
 game and a filled asset cache (`--config`, see `config/local.paths.example.toml`). What they write comes from the game's
 content, so their folder has to be outside the repository.
 
@@ -60,6 +60,25 @@ cargo run --example scenes -- --config <file> --profile k1-patched --scene begin
 The scenes are `begin` (making a character and walking off), `pages`, `fight`, `minigame`, `save` and `travel`. Add
 `--shaders <file>` to keep prepared shaders between runs, which saves a minute each time. A run recorded with seed 0 can also
 be played by the Godot frontend (`smoke/run_replay.tscn`), to compare the pictures of both.
+
+### Playing through the interface
+
+`playtest` plays six things in each real game as a player does, with clicks, keys and gamepad buttons only: open a locked door
+with Security or Bash, empty a container, answer someone in a conversation, fight with a power and an aimed grenade, disarm a
+mine, and save and load. It plays each with mouse look, which is the default, with a gamepad and with the cursor, in windows of
+three sizes. One command per game, from this folder:
+
+```sh
+cargo run --example playtest -- --profile k1-patched
+cargo run --example playtest -- --profile k2-patched
+```
+
+It takes about two minutes per game once it is compiled. It says for each step and way of playing whether it passed, failed or
+was not run, and why. It ends with 0 if all passed, 1 if something failed and 2 if something could not be tried. Without an
+installed game it says `NOT RUN` and ends with 0. Pictures of each step, a log and `report.json` go to the lab's playtest logs, or to
+`--out <folder>`. `--step door,mine` and `--style mouse-look` play less, `--limit` is the time that one step may take in
+seconds, `--seed` changes the dice, and `--survey <module>,<module>` lists what there is to try in other areas. Your own saves
+and settings are not touched: the game that it saves goes to a temporary folder.
 
 ## Speed next to the Godot frontend
 

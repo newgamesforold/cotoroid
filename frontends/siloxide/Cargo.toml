@@ -47,6 +47,12 @@ cotoroid-ncs = { path = "../../crates/cotoroid-ncs" }
 cotoroid-rules = { path = "../../crates/cotoroid-rules" }
 tempfile = "3"
 
+[[example]]
+name = "playtest"
+path = "examples/playtest/main.rs"
+# Its own tests run with the others.
+test = true
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"

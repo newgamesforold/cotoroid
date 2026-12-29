@@ -72,6 +72,27 @@ fn worn(robot: &mut Robot) -> Result<Vec<(u8, String)>, BoxError> {
 }
 
 #[test]
+fn the_key_that_takes_everything_closes_the_box() -> Checked {
+    let (_content, mut robot) = robot(&items_common::items_module(), None)?;
+    let stepper = &mut play(&mut robot)?.stepper;
+    let things = stepper.module_view().ok_or("no module")?.entities.iter();
+    let first = things
+        .filter(|one| one.kind == EntityKind::Placeable)
+        .find_map(|one| stepper.index_of(one.id));
+    let first = first.ok_or("no box")?;
+    let sent = stepper.interact(first);
+    sent.map_err(|error| format!("{error:?}"))?;
+    robot.expect("#container")?.expect("SYN_BLASTER")?;
+    robot.press("KeyR")?.expect_gone("#container")?;
+    assert_eq!(shown(robot.tree()), Shown::World);
+    robot
+        .press("KeyI")?
+        .click("#to the pack")?
+        .expect("#pack > SYN_BLASTER")?;
+    Ok(())
+}
+
+#[test]
 fn things_are_taken_out_of_a_box_and_worn() -> Checked {
     let (_content, mut robot) = robot(&items_common::items_module(), None)?;
     let stepper = &mut play(&mut robot)?.stepper;

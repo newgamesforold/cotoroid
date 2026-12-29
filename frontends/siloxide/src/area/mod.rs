@@ -93,6 +93,8 @@ pub struct View {
     pub camera: Camera,
     /// What the mouse is on, of what one can do something with.
     pub hovered: Option<EntityId>,
+    /// What the exact middle of the picture is on, while that points.
+    pub middle: Option<EntityId>,
     /// Whom the player chose to act on.
     pub selected: Option<EntityId>,
     /// There are bars above and below the picture.
@@ -867,7 +869,11 @@ impl Area {
         let stepper = &play.stepper;
         let pointer = tree.resource::<Input>().and_then(Input::pointer);
         let hovered = pointer.filter(|_| self.is_ready && play.takes_world_input());
-        let hovered = if aim::is_soft(tree) {
+        let is_soft = aim::is_soft(tree);
+        let middle = tree.resource::<Window>().map(|window| window.size() / 2.0);
+        let middle = middle.filter(|_| is_soft && self.is_ready);
+        let middle = middle.and_then(|at| self.at(tree, stepper, at));
+        let hovered = if is_soft {
             aim::target(tree).and_then(|index| stepper.entity_id(index))
         } else {
             hovered.and_then(|at| self.at(tree, stepper, at))
@@ -891,6 +897,7 @@ impl Area {
         view.compiling = self.compiling.left;
         view.camera = camera;
         view.hovered = hovered;
+        view.middle = middle;
         view.selected = view.selected.filter(|id| {
             stepper
                 .index_of(*id)

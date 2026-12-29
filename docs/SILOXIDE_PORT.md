@@ -100,6 +100,29 @@ This found eleven errors in this frontend and one in the shared character creati
 
 The playtest bot does not use a frontend: it sends commands straight to the core, and a replay here shows what those commands did. Neither can notice that a click or a menu is missing. The tests with a robot do click and press, but until 29 December 2026 the ones that click in the world used only the cursor, not mouse look, which is the default. That hid that locked doors offered no menu with mouse look or a gamepad. `tests/panels_hud.rs` now opens a locked door with all three. A new way to act on the world needs a test with each of them.
 
+### Played through the interface
+
+`frontends/siloxide/examples/playtest` closes that gap with the installed games (the commands are in the [README](../frontends/siloxide/README.md#playing-through-the-interface)). In each game it plays six steps with mouse look (1280 × 720), a gamepad (1920 × 1080) and the cursor (1600 × 1000). The interface is scaled in all three.
+
+| Step | What has to be seen | What has to come of it |
+|---|---|---|
+| A locked door | the menu with Security and Bash | the door is unlocked or broken: Security with mouse look and gamepad, Bash with the cursor |
+| A container | its page and what is in it | everything is in the pack, and the page is closed |
+| A conversation | the line and the replies | the last reply is the one that the core was told |
+| A fight | who the target is, the hint of an aimed grenade | the attack and the power are ordered, the enemy is hurt, the grenade is used up |
+| A mine | the menu on a mine that was found | the mine is disarmed |
+| Saving and loading | the pages, or the message of a quick save | place, health, pack, credits, doors and containers are as they were, and one can walk on |
+
+Only the way to where a step begins is not played: `examples/playtest/setup.rs` begins the area with a character made for it, puts the leader near the thing, and gives them grenades. From then on there are only clicks, keys and buttons. A step fails with a picture; one that could not be tried is reported as not run.
+
+It does not cover walking far, character creation, shops, the workbench, the other pages, party changes, races and Pazaak, companions, stealth, recovering or laying mines, spikes, keys, changed controls, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
+
+It found six errors in this frontend, all mended, each with a test except the last: letting go of the button chose an entry from the menu that the click had just opened; a click on a mine went to a door beside it; what is exactly in the middle lost to what is beside it; enemies behind walls were aimed at; the key that takes everything left the container open; and with a gamepad the panel could name another target than the one a press attacks.
+
+It also shows something in the core, so in both frontends, that is not mended: disarming a mine often sets it off. The leader stops 1.5 m from its middle, and a mine reaches 1.5 m to each side and further at its corners. In 12 of the 19 mines tried without a frontend, the walk there set it off. The step therefore comes from where a mine reaches less far, tries up to four, and says how many went off.
+
+One more thing in this frontend is open: a force field lets the camera through. When the leader stands right before one, with the camera on its other side, a click meets the field and not the enemy whom one sees behind the leader. The run only keeps away from it. A field has to stay something one can click, as some are opened or broken that way: only one between the camera and the leader should be passed over.
+
 Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, other graphics cards, Linux with a real installation, original saves of KotOR II, and patching an installation.
 
 ### What is left to do for the speed
