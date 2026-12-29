@@ -9,7 +9,7 @@ use siloxide::prelude::*;
 
 use super::globe::{SHARE, globe};
 use super::plan::{Course, FLAT, TILT, fitted, places, shifts};
-use super::{Galaxy, Planet, choose, travel};
+use super::{Galaxy, Jump, Planet, choose, travel};
 use crate::ui::kit::{lay, letters, u};
 use crate::ui::theme::{CYAN, DIM, GOLD, LINE, TEXT};
 
@@ -422,7 +422,14 @@ pub fn sky(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
     let mut material = CanvasMaterial::new(shader);
     // The clock starts again after an hour, before its steps are too large.
     let time = (painter.time() % 3600.0) as f32;
-    let numbers = [middle.x, middle.y, wide, time];
+    let jump = if tree.get::<Jump>(node).is_some() {
+        1.0
+    } else {
+        0.0
+    };
+    // The streaks fly out from the middle of the page to its corners.
+    let (page, corner) = (room.center(), room.size().length() / 2.0);
+    let numbers = [middle.x, middle.y, wide, time, page.x, page.y, corner, jump];
     material.params = numbers.into_iter().flat_map(f32::to_le_bytes).collect();
     painter.canvas.set_material(Some(&material));
     painter
