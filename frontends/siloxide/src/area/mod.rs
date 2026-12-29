@@ -390,6 +390,10 @@ impl Area {
         self.before_shot = None;
         self.is_ready = false;
         models.forget_unused(tree);
+        // In another area or game the same number is someone else.
+        if let Some(view) = tree.resource_mut::<View>() {
+            (view.hovered, view.middle, view.selected) = (None, None, None);
+        }
         self.sights = Sights::enter(tree, self.stage, play);
         let Some(module) = play.module() else { return };
         let name = module.lighting.default_envmap.as_deref();
@@ -760,7 +764,7 @@ impl Area {
         let is_behind = |at: Vec3| {
             let leader = self.actors.get(stepper.leader_index()?)?;
             let feet = Vec3::from(tree.global_transform(leader.holder).translation);
-            let ahead = Vec3::from(pick.ray.direction()).with_y(0.0);
+            let ahead = pick.ray.direction().with_y(0.0);
             Some(ahead.dot(at - feet) < 0.0)
         };
         let mut best = None;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What is over the world while one plays: the bar, the orders, the things at hand, targets, the small map and notices.
 
-use crate::common;
+use crate::common::{self, Loads};
 use crate::interact_common;
 use crate::look_support::edit;
 use crate::scripts_common::{E, TestModule, call, d, s};
@@ -554,5 +554,37 @@ fn a_force_field_before_the_leader_can_be_clicked() -> Checked {
     robot.click_at(MouseButton::Left, Vec2::new(40.0, 40.0))?;
     sees_ways(&mut robot)?;
     look(&mut robot, "field before")?;
+    Ok(())
+}
+
+#[test]
+fn nobody_stays_chosen_in_another_game() -> Checked {
+    let (content, mut robot, [enemy, _]) = field_behind()?;
+    let play_before = play(&mut robot)?;
+    let (id, game) = (play_before.stepper.entity_id(enemy), play_before.game);
+    let view = robot.tree().resource_mut::<View>().ok_or("no view")?;
+    view.selected = id;
+    robot.wait(0.1)?;
+    let selected = |robot: &mut Robot| {
+        let view = robot.tree().resource::<View>();
+        view.and_then(|view| view.selected)
+    };
+    assert_eq!(selected(&mut robot), id);
+    let session = content.options().open()?;
+    play(&mut robot)?.replace(session);
+    robot.frame()?;
+    robot.wait_for_load("another game", |robot| {
+        let is_other = play(robot).is_ok_and(|play| play.game != game);
+        let view = robot.tree().resource::<View>();
+        is_other && view.is_some_and(|view| view.ready)
+    })?;
+    robot.wait(0.1)?;
+    let play = play(&mut robot)?;
+    assert_eq!(
+        play.stepper.entity_id(enemy),
+        id,
+        "the numbers are the same"
+    );
+    assert_eq!(selected(&mut robot), None);
     Ok(())
 }
