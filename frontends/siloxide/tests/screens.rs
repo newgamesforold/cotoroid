@@ -128,7 +128,7 @@ fn the_story_sees_past_what_its_camera_stands_in() -> Checked {
     let content = common::Content::talk()?;
     let mut robot = content.robot()?;
     let own = lens(&mut robot)?;
-    assert_eq!(own, (75.0, 0.1));
+    assert_eq!(own, (55.0, 0.1));
     talk_to_someone(&mut robot)?;
     robot.expect("Is anyone there?")?.wait(0.2)?;
     // A placed camera can stand inside a console, whose rim must not be in the picture.

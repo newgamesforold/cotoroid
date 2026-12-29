@@ -5879,7 +5879,8 @@ fn godot_headless_store_card_shows_item_figures_and_comparison() {
 /// provisional until confirmed against the original game): the ARE names row 2 of a
 /// synthetic `camerastyle.2da`, the camera takes distance and pitch from it on
 /// entering the area, and puts itself back in that framing after a
-/// conversation. Fails without the change: the camera would keep the
+/// conversation. It sees as wide as the row says, and the player's zoom and
+/// tilt stay near it. Fails without the change: the camera would keep the
 /// hard-coded 3 m / 0.3 rad.
 #[test]
 fn godot_headless_module_orbit_camera_takes_the_area_camera_style() {
@@ -5908,7 +5909,7 @@ fn godot_headless_module_orbit_camera_takes_the_area_camera_style() {
     for row in [
         ["Default", "3.2", "83", "0.45", "55"],
         ["Other", "6.0", "80", "2", "55"],
-        ["SynStyle", "4.0", "80", "1.0", "55"],
+        ["SynStyle", "4.0", "80", "1.0", "50"],
     ] {
         table.push_row(row.iter().map(|c| Some((*c).to_owned())).collect());
     }
@@ -5959,10 +5960,21 @@ fn godot_headless_module_orbit_camera_takes_the_area_camera_style() {
         (number("behind_pitch") - pitch).abs() < 1e-3,
         "the area's pitch again"
     );
+    // The row's view angle, also after a shot of a conversation had another.
+    assert!((number("fov") - 50.0).abs() < 1e-3, "fov {}", value("fov"));
+    assert!((number("fov_after_shot") - 50.0).abs() < 1e-3);
+    // The player's own zoom and tilt stay near the row: 1.25 times as far, and
+    // 20 degrees below the row's pitch, which is 10 below level.
+    assert!((number("wheel_out") - radius * 1.25).abs() < 1e-3);
+    assert!((number("wheel_in") - 2.0).abs() < 1e-3);
+    let lowest = -30.0_f64.to_radians();
+    assert!((number("look_down") - lowest).abs() < 1e-3);
+    assert!((number("drag_down") - lowest).abs() < 1e-3);
     assert_eq!(value("styled"), "1");
     assert_eq!(value("fallback"), "0");
     assert_eq!(value("clamped"), "0");
     for check in [
+        "fov_missing_ok",
         "empty_is_empty",
         "bad_is_empty",
         "extreme_clamped",

@@ -64,8 +64,6 @@ use sky::Surroundings;
 use suns::Suns;
 use tiers::{Level, Tiers};
 
-/// The angle of view while the player has the camera, which is that of the Godot frontend.
-const FOV: f32 = 75.0;
 const NEAR: f32 = 0.1;
 /// The skies of some areas are this far away.
 const FAR: f32 = 6000.0;
@@ -213,7 +211,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
 
 fn player_camera() -> Camera {
     let projection = Projection::Perspective {
-        fov_y: FOV.to_radians(),
+        fov_y: orbit::DEFAULT_FOV.to_radians(),
     };
     Camera {
         projection,
@@ -641,7 +639,7 @@ impl Area {
             }
             let target = leader.unwrap_or(Vec3::ZERO) + Vec3::Y * TARGET_HEIGHT;
             let target = target + aim::shoulder(tree, self.camera, target, self.orbit.yaw);
-            (Shot::Orbit(self.orbit.shot(target, FOV.to_radians())), NEAR)
+            (Shot::Orbit(self.orbit.shot(target)), NEAR)
         };
         let is_cut = was_shot != self.before_shot.is_some() || std::mem::take(&mut self.is_away);
         if let Some(Camera3d(camera)) = tree.get_mut(self.camera) {

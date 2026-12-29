@@ -6,6 +6,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: the camera sees as narrowly as the original's, so the view no longer looks further away than it is. It took the distance of an area from the game's own table, but not the angle of view, 75 degrees in place of 55. The mouse wheel and looking down stay near the area's usual view, so that indoors the camera seldom meets the ceiling ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 10).
 - Both games: a playthrough started from a save of the original game keeps the name of your character, which was "Unnamed" in the party frame, on the character sheet and in conversations. Started from an autosave made on the way into an area, it has your companions beside you; they were missing ([ADR-0021](docs/adr/0021-loading-original-saves.md)).
 - KotOR II: music and voices that are there only as `.mp3` files are heard. Two pieces of music and 21 spoken lines that come with the patches were silent. A save of yours made in an area with such a line is offered to be brought forward when you load it ([ADR-0007](docs/adr/0007-resource-precedence.md) amendment 7).
 - Both games: someone in a cage or behind bars stays put when a fight breaks out nearby, and no longer walks up to the bars. In the first conversation with Atton the camera missed him because of it ([ADR-0015](docs/adr/0015-locomotion-and-steering.md) amendment 38).

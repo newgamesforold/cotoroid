@@ -403,6 +403,8 @@ const BEHIND_DISTANCE := 3.0
 # whose ARE names no usable row. What the last two area entries did, for the smokes.
 var _default_pitch := BEHIND_PITCH
 var _default_distance := BEHIND_DISTANCE
+var _default_fov := CAMERA_STYLE.DEFAULT_FOV
+var _lowest_pitch := CAMERA_STYLE.lowest_pitch({}, BEHIND_PITCH)
 var _camera_style_stats := {"styled": 0, "fallback": 0, "clamped": 0}
 # Camera collision (provisional): room geometry and closed doors
 # pull the orbit camera in toward its target. Their own physics layers (20 and
@@ -3016,6 +3018,8 @@ func _apply_area_camera_style() -> void:
 		_camera_style_stats["styled"] += 1
 		if bool(framing["clamped"]):
 			_camera_style_stats["clamped"] += 1
+	_default_fov = CAMERA_STYLE.field_of_view(world.area_camera_style())
+	_lowest_pitch = CAMERA_STYLE.lowest_pitch(world.area_camera_style(), _default_pitch)
 	_pitch = _default_pitch
 	_distance = _default_distance
 
@@ -3041,6 +3045,9 @@ func _update_camera() -> void:
 	var dir := Vector3(cos(_pitch) * sin(_yaw), -sin(_pitch), cos(_pitch) * cos(_yaw))
 	var used := _camera_clearance(target, dir, _distance)
 	camera.look_at_from_position(target + dir * used, target, Vector3.UP)
+	# A conversation's shot leaves its field of view behind. A minigame has its own (minigame_view.gd).
+	if _minigame == null or not _minigame.active():
+		camera.fov = _default_fov
 
 
 # The share (0 to 1) of the shoulder offset `offset` from `head` that is clear of room walls and
@@ -3141,7 +3148,7 @@ func _turn_camera(turn: Vector2) -> void:
 	if world.camera_is_content():
 		return
 	_yaw += turn.x
-	_pitch = clampf(_pitch + turn.y, -1.5, SOFT_PITCH_UP if _soft_on() else -0.1)
+	_pitch = clampf(_pitch + turn.y, _lowest_pitch, SOFT_PITCH_UP if _soft_on() else -0.1)
 
 
 # The soft target's candidates this frame (soft_target.gd rows): every entity the core offers an
@@ -3347,13 +3354,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed and not world.camera_is_content() and _wheel_zooms():
 			_distance = maxf(minf(2.0, _default_distance), _distance * 0.9)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed and not world.camera_is_content() and _wheel_zooms():
-			_distance = minf(80.0, _distance * 1.1)
+			_distance = minf(CAMERA_STYLE.farthest(_default_distance), _distance * 1.1)
 	elif event is InputEventMouseMotion and _control != null and _control.captured:
 		# Mouse look: the mouse turns the camera; the soft target follows the screen centre (_update_hover).
 		_turn_camera(_control.look(event.relative))
 	elif event is InputEventMouseMotion and _orbiting and not world.camera_is_content():
 		_yaw -= event.relative.x * 0.01
-		_pitch = clampf(_pitch - event.relative.y * 0.01, -1.5, -0.1)
+		_pitch = clampf(_pitch - event.relative.y * 0.01, _lowest_pitch, -0.1)
 	elif event is InputEventMouseMotion and _soft_on():
 		pass
 	elif event is InputEventMouseMotion:
