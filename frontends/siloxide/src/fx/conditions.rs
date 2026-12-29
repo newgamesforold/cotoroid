@@ -506,8 +506,14 @@ fn float(
         }
     };
     let bright = |alpha: f32| motes.color.extend(alpha);
+    // Half as many again where all is shown.
+    let amount = if scene.is_ultra() {
+        motes.count * 3 / 2
+    } else {
+        motes.count
+    };
     let emitter = Emitter {
-        amount: motes.count,
+        amount,
         lifetime: motes.seconds,
         lifetime_randomness: 0.5,
         shape,

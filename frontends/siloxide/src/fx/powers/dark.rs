@@ -6,7 +6,7 @@ use siloxide::prelude::*;
 
 use super::Power;
 use super::designs::Look;
-use super::parts::{Spot, ink, round, specks};
+use super::parts::{Spot, dust, ink, round, specks};
 use crate::fx::bursts::{Ring, Spray};
 use crate::fx::kit::{Paint, Shape, Values, sized};
 use crate::fx::palette::{
@@ -225,24 +225,19 @@ fn heavy(scene: &mut Scene<'_>, index: usize, ends: &Ends) {
 fn clock(scene: &mut Scene<'_>, index: usize, ends: &Ends, seconds: Option<f32>) {
     let ends = ends.clone();
     let half = 0.75;
-    scene.shown(
-        Shape::Floor,
-        Paint::Ring,
-        sized(Vec3::ZERO, half * 2.0),
-        move |scene, age, place| {
-            if ends.is_over() || !scene.is_here(index) {
-                return None;
-            }
-            let left = seconds.map_or(1.0, |all| (1.0 - age / all.max(0.1)).clamp(0.0, 1.0));
-            place.translation = scene.feet(index) + Vec3::Y * 0.03;
-            let radius = 0.2 + 0.4 * left;
-            let alpha = 0.35 * smooth(0.0, 0.4, age);
-            Some(Values {
-                color: FORCE_RIM.lerp(SLOW_SLATE, 0.4).extend(alpha),
-                ..Values::new(FORCE_RIM, [radius / half, 0.035 / half, 0.08, 0.2])
-            })
-        },
-    );
+    scene.laid_where(Paint::LaidRing, half * 2.0, move |scene, age| {
+        if ends.is_over() || !scene.is_here(index) {
+            return None;
+        }
+        let left = seconds.map_or(1.0, |all| (1.0 - age / all.max(0.1)).clamp(0.0, 1.0));
+        let radius = 0.2 + 0.4 * left;
+        let alpha = 0.35 * smooth(0.0, 0.4, age);
+        let values = Values {
+            color: FORCE_RIM.lerp(SLOW_SLATE, 0.4).extend(alpha),
+            ..Values::new(FORCE_RIM, [radius / half, 0.035 / half, 0.08, 0.2])
+        };
+        Some((scene.feet(index), values))
+    });
 }
 
 /// The sickness does harm.
@@ -273,6 +268,21 @@ pub fn grip(scene: &mut Scene<'_>, power: &Power, index: usize, weaker: bool) {
     let at = scene.spot(index, spot);
     if let Some(caster) = power.caster.filter(|_| !power.is_alone) {
         pinch(scene, power, caster);
+    }
+    if scene.is_ultra() {
+        let kicked = Spray {
+            spread: 120.0,
+            speed: [0.5, 1.2],
+            seconds: 0.6,
+            size: [0.03, 0.06],
+            shape: round(0.3),
+            ..dust(10)
+        };
+        let feet = scene.feet(index);
+        scene.throw(&kicked, feet + Vec3::Y * 0.05);
+        if power.look == Look::Kill {
+            scene.screen_pulse(power, at, 1.2, 0.1, 0.02);
+        }
     }
     if weaker {
         // It slips off again.

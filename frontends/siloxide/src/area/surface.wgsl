@@ -126,6 +126,21 @@ fn reflected(way: vec3f, level: f32) -> vec3f {
 #endif
 
 #if GLOW && FIELD || GLOW && KEYED
+// Where a shot struck it (xyz) and how long ago (w; negative: not at all). `ripples.rs` sets them.
+instance hit_a: vec4f = vec4f(0.0, 0.0, 0.0, -1.0);
+instance hit_b: vec4f = vec4f(0.0, 0.0, 0.0, -1.0);
+
+// A ring 6 cm wide that runs out from the spot, with a flash where it was struck.
+fn field_ripple(place: vec3f, hit: vec4f) -> f32 {
+    if hit.w < 0.0 || hit.w > 1.6 {
+        return 0.0;
+    }
+    let far = distance(place, hit.xyz);
+    let front = (far - hit.w * 3.2) / 0.06;
+    let flash = exp(-far * far / 0.08) * exp(-hit.w * 7.0);
+    return (0.9 * exp(-front * front) + flash) * (1.0 - smoothstep(0.6, 1.6, hit.w));
+}
+
 // A force field: its own colour in bands that go up, brightest at the edge of its shape.
 fn field(base: vec4f, in: SurfaceIn) -> vec4f {
     let average = sample_level(params.picture, vec2f(0.5), 10.0).rgb;
@@ -141,9 +156,11 @@ fn field(base: vec4f, in: SurfaceIn) -> vec4f {
     let band = pow(0.5 + 0.5 * sin(travel), 4.0);
     let thin = pow(0.5 + 0.5 * sin(place.y * 24.0 - view.time * 4.0), 8.0) * 0.5;
     let lift = 0.8 + 0.4 * saturate(dot(base.rgb, vec3f(0.3333)));
-    let core = glow * (0.12 + 0.75 * band + thin) * lift;
+    var core = glow * (0.12 + 0.75 * band + thin) * lift;
     let edge = mix(glow, vec3f(1.0), 0.2) * rim * 1.2;
-    return vec4f(core + edge, saturate(0.08 + 0.5 * band + 0.2 * thin + rim * 0.9));
+    let hit = clamp(field_ripple(place, instance.hit_a) + field_ripple(place, instance.hit_b), 0.0, 1.5);
+    core += mix(glow, vec3f(1.0), 0.45) * hit * 1.8;
+    return vec4f(core + edge, saturate(0.08 + 0.5 * band + 0.2 * thin + rim * 0.9 + 0.8 * hit));
 }
 #endif
 

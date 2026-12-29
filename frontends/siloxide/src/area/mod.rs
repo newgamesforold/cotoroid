@@ -19,6 +19,7 @@ pub mod models;
 pub mod orbit;
 pub mod props;
 pub mod relief;
+pub mod ripples;
 pub mod room_light;
 pub mod rooms;
 pub mod shadows;

@@ -201,9 +201,10 @@ impl Scene<'_> {
                 grows: 1.1,
                 seconds: 1.1,
                 fades: 0.0,
+                paint: Paint::LaidRing,
                 ..Ring::default()
             };
-            self.ring(ring, at + Vec3::Y * 0.05);
+            self.ring(ring, at);
         }
     }
 }

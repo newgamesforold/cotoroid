@@ -299,6 +299,7 @@ fn cover(scene: &mut Scene<'_>, power: &Power, index: usize, ends: &Ends) -> Vec
             grows: 0.4,
             seconds: 1e6,
             fades: 1e6,
+            paint: Paint::LaidRing,
             ..Ring::default()
         };
         scene.ring_with(ring, move |scene| {
@@ -314,6 +315,21 @@ fn cover(scene: &mut Scene<'_>, power: &Power, index: usize, ends: &Ends) -> Vec
         ..specks(10, FORCE_RIM)
     };
     scene.throw(&rising, feet);
+    if scene.is_ultra() {
+        // A ring of motes round them that rises, or sinks for the dark side.
+        let sinks = power.side.drift() < 0.0;
+        let motes = Spray {
+            way: if sinks { Vec3::NEG_Y } else { Vec3::Y },
+            spread: 15.0,
+            speed: [0.2, 0.45],
+            lift: 0.0,
+            seconds: 1.6,
+            size: [0.03, 0.05],
+            shape: round(0.7),
+            ..specks(10, power.side.accent())
+        };
+        scene.throw(&motes, feet + Vec3::Y * if sinks { 0.8 } else { 0.05 });
+    }
     scene
         .wear(index, skin, [0.3, 0.4], None)
         .into_iter()

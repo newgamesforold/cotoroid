@@ -75,6 +75,9 @@ pub enum Paint {
     Ring,
     RingFacing,
     DustRing,
+    /// A ring that follows the ground over steps and slopes.
+    LaidRing,
+    LaidDustRing,
     /// Beams and lightning.
     Arc,
     /// The same, but dark.
@@ -111,7 +114,7 @@ pub enum Paint {
 const COMMON: &str = include_str!("shaders/common.wgsl");
 
 impl Paint {
-    const ALL: [Self; 30] = [
+    const ALL: [Self; 32] = [
         Self::Bolt,
         Self::BoltGlow,
         Self::Star,
@@ -122,6 +125,8 @@ impl Paint {
         Self::Ring,
         Self::RingFacing,
         Self::DustRing,
+        Self::LaidRing,
+        Self::LaidDustRing,
         Self::Arc,
         Self::Ink,
         Self::Swing,
@@ -145,8 +150,11 @@ impl Paint {
     ];
 
     /// Whether it lies on whatever ground there is, instead of being a shape of its own.
-    fn is_on_ground(self) -> bool {
-        matches!(self, Self::Pulse | Self::Puddle)
+    pub(super) fn is_on_ground(self) -> bool {
+        matches!(
+            self,
+            Self::Pulse | Self::Puddle | Self::LaidRing | Self::LaidDustRing
+        )
     }
 
     /// Whether it goes through depth in steps, of which there can be fewer.
@@ -169,9 +177,9 @@ impl Paint {
             Self::Puff => ("puff.wgsl", PUFF, &[]),
             Self::Glow => ("puff.wgsl", PUFF, &["ADD"]),
             Self::Mote => ("puff.wgsl", PUFF, &["ADD", "MOTE"]),
-            Self::Ring => ("ring.wgsl", RING, &["ADD"]),
+            Self::Ring | Self::LaidRing => ("ring.wgsl", RING, &["ADD"]),
             Self::RingFacing => ("ring.wgsl", RING, &["ADD", "FACING"]),
-            Self::DustRing => ("ring.wgsl", RING, &[]),
+            Self::DustRing | Self::LaidDustRing => ("ring.wgsl", RING, &[]),
             Self::Arc => ("arc.wgsl", include_str!("shaders/arc.wgsl"), &[]),
             Self::Ink => ("arc.wgsl", include_str!("shaders/arc.wgsl"), &["DARK"]),
             Self::Swing => ("swing.wgsl", include_str!("shaders/swing.wgsl"), &[]),

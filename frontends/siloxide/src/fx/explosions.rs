@@ -277,6 +277,12 @@ impl Scene<'_> {
         let r = own.radius;
         let middle = at + Vec3::Y * r * 0.6;
         let is_plasma = own.family == Family::Plasma;
+        // With all there is, a wave runs out that bends what is behind it.
+        if own.hot && self.is_ultra() {
+            // Weaker than a thin ring would be: the whole ball bends.
+            let strength = (0.01 + 0.004 * r).clamp(0.01, 0.022);
+            self.bend_behind(middle, [r * 0.4, r * 3.0], 0.9, strength);
+        }
         if own.hot {
             let (lights, glares, strength) = colors(own.family);
             let node = self.lamp(self.root, middle, lights[0], 0.0, r * 5.0);

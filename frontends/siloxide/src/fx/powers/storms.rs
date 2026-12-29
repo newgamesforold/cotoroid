@@ -8,6 +8,7 @@ use super::designs::Look;
 use super::parts::{Spot, ink, specks};
 use crate::fx::beams::{Style, Way};
 use crate::fx::bursts::{Ring, Spray};
+use crate::fx::kit::Paint;
 use crate::fx::palette::{FORCE_RIM, SITH_BLOOM};
 use crate::fx::scene::{Ends, Scene};
 use crate::fx::strands::Strand;
@@ -55,6 +56,7 @@ pub fn release(scene: &mut Scene<'_>, power: &Power) {
             grows: 0.3,
             seconds: 0.7,
             fades: 0.18,
+            paint: Paint::LaidRing,
             ..Ring::default()
         };
         scene.ring(ring, at);

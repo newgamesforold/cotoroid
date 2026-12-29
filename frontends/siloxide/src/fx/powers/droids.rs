@@ -43,9 +43,10 @@ pub fn release(scene: &mut Scene<'_>, power: &Power) {
         grows: seconds,
         seconds: seconds + 0.4,
         fades: 0.15,
+        paint: Paint::LaidRing,
         ..Ring::default()
     };
-    scene.ring(front, at + Vec3::Y * 0.3);
+    scene.ring(front, at);
     scene.wall(at, radius, seconds, 0.6);
     let glints = Spray {
         shape: round(radius * 0.5),
