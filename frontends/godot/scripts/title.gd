@@ -34,18 +34,12 @@
 #   profile bottom left, key hints bottom right.
 # * Sound: the content's GUI sounds on hover and select, the menu music (the game's, game_assets.gd) looped on
 #   the Music bus; both only with an open profile.
-# * Backdrop (title_backdrop.gd): with the feature flag `settings.gd evolving_menu_feature`
-#   (off for now) and the setting `display/evolving_menu` on (the default) and
-#   a loadable newest save, the hand-picked shot of that save's planet or place (a vista, from
-#   the shot table, title_shots.gd); else, or when that cannot be drawn, the original's menu
-#   scene; else a dark plain one. Never stepping a core. A shot may put the menu column on the
-#   left (`menu` "left"); the camera keeps the shot's subject beside the column at any window
-#   shape. `--title-shot=<id>` shows that shot whatever the saves (title_shot_check.gd).
+# * Backdrop (title_backdrop.gd): the original's menu scene, else, when that cannot be drawn, a
+#   dark plain one. Never stepping a core.
 #
 # Test hooks (smoke/title_menu.gd): `use_cmdline` false skips the command line, `change_scene`
 # false stops the scene changes, `assume_usable` skips the profile check, and
-# `new_game_override`, `evolving_content_dir`/`evolving_cache_dir` stand in for an install,
-# `shot_table_path` for the shot table;
+# `new_game_override` stands in for an install;
 # `updater_force` runs the self-updater in a non-export run and `updater_fetch` replaces its HTTP calls
 # (smoke/updater.gd; scripts/updater.gd), `update_card()` is the card of a downloaded update;
 # `world_override` is a stand-in world (smoke/character_creation.gd), `setup_override` a stand-in
@@ -70,7 +64,6 @@ const SETTINGS := preload("res://scripts/settings.gd")
 const SETTINGS_SCREEN := preload("res://scripts/settings_screen.gd")
 const CONTROLS_PAGE := preload("res://scripts/controls_page.gd")
 const BACKDROP := preload("res://scripts/title_backdrop.gd")
-const TITLE_SHOTS := preload("res://scripts/title_shots.gd")
 const MOVIE_SCREEN := preload("res://scripts/movie_screen.gd")
 const MOVIES_SEEN := preload("res://scripts/movies_seen.gd")
 ## The widest the card about a patch gets, in units.
@@ -111,17 +104,6 @@ const BACKGROUND := Color(0.0, 0.0, 0.0)
 
 ## Draws a texture with the original's alpha test (shaders/alpha_cut.gdshader).
 const ALPHA_CUT_SHADER := preload("res://shaders/alpha_cut.gdshader")
-## The scrim behind the logo and the bars over the evolving backdrop: black, strongest in
-## the middle of the column, fading to nothing at its sides, top and bottom.
-const SCRIM_SHADER := """
-shader_type canvas_item;
-uniform float strength = 0.78;
-void fragment() {
-	vec2 d = (UV - vec2(0.5, 0.4)) * vec2(1.9, 1.35);
-	COLOR = vec4(0.0, 0.0, 0.0, strength * (1.0 - smoothstep(0.45, 1.0, length(d))));
-}
-"""
-
 ## The soft edge of the picture: the menu model is a 4:3 scene, so on a wider window it fades to
 ## black at the sides (distance from the centre, in window heights) and at the top and bottom.
 const EDGE_SHADER := "shader_type canvas_item;
@@ -151,11 +133,6 @@ var _to_game := false
 var change_scene := true
 var assume_usable := false
 var new_game_override := ""
-var evolving_content_dir := ""
-var evolving_cache_dir := ""
-## The shot table (title_shots.gd; empty = the game's own, game_assets.gd) and a shot to show whatever the saves (`--title-shot=<id>`).
-var shot_table_path := ""
-var shot_override := ""
 ## A PNG path for the logo instead of the cache's (the smoke's synthetic one).
 var logo_path_override := ""
 ## A stand-in for the CotoroidWorld (a Node with the same calls); the smokes' hook.
@@ -222,9 +199,6 @@ var _armed := false
 var _first_run_open := false
 var _fade_done := false
 var _busy := false
-var _backdrop_world: Node = null
-## The menu column is on the left (the vista's shot says so).
-var _menu_left := false
 var _backdrop_dirty := false
 # The kit's tokens: the item text, the accent bar, the focused item.
 var _text := UI.STEEL
@@ -234,7 +208,6 @@ var _notice := ""
 
 var _ui: CanvasLayer
 var _logo: Control
-var _scrim: ColorRect
 var _edge: ColorRect
 var _column: VBoxContainer
 var _stack_width := 400.0
@@ -422,8 +395,6 @@ func _exit_tree() -> void:
 	# The game scene takes what was loaded ahead for it; a quit must not leave it to the shutdown.
 	if not _to_game:
 		POWER_REGISTRY.release_prepared()
-	# The vista's world is freed with the scene; nothing else outlives it.
-	_backdrop_world = null
 	FX_CACHES.release()
 
 
@@ -445,8 +416,6 @@ func _parse_args() -> void:
 			_open_arg = arg.substr(7)
 		elif arg.begins_with("--sith-lord="):
 			sith_lord_override = int(arg.substr(12))
-		elif arg.begins_with("--title-shot="):
-			shot_override = arg.substr(13)
 		elif arg == "--startup-movies=0" or arg == "--startup-movies=1":
 			startup_movies_force = int(arg.substr(17))
 
@@ -791,27 +760,26 @@ func _build_patch_card() -> void:
 		go.grab_focus()
 
 
-# In the foot of the free part beside the items (their side moves with the backdrop), never over them.
+# In the foot of the free part left of the items, never over them.
 func _place_patch_card() -> void:
 	if _card == null and _update_card == null:
 		return
 	var vp := _vp()
-	var col := TITLE_SHOTS.menu_column(vp, _menu_left)
+	var col := menu_column(vp)
 	var edge := vp.x * 0.025
 	var gap := UI.u * 1.5
-	var room := (vp.x - edge - col.y if _menu_left else col.x - edge) - gap
+	var room := col.x - edge - gap
 	var width := minf(UI.u * CARD_WIDTH, room)
 	for c: Control in [_card, _update_card]:
 		if c != null:
 			c.custom_minimum_size = Vector2(width, 0.0)
 			c.reset_size()
 	# Wrapped text knows its height only once it has its width.
-	_settle_patch_card.call_deferred(edge, width)
+	_settle_patch_card.call_deferred(edge)
 
 
-func _settle_patch_card(edge: float, width: float) -> void:
+func _settle_patch_card(edge: float) -> void:
 	var vp := _vp()
-	var x := vp.x - edge - width if _menu_left else edge
 	var y := vp.y * 0.93
 	# The patch card keeps the foot; the update card stacks above it.
 	for c: Control in [_card, _update_card]:
@@ -819,7 +787,7 @@ func _settle_patch_card(edge: float, width: float) -> void:
 			continue
 		c.reset_size()
 		y -= c.size.y
-		c.position = Vector2(x, y)
+		c.position = Vector2(edge, y)
 		y -= UI.u * 0.5
 
 
@@ -1082,68 +1050,14 @@ func _reload_title() -> void:
 
 # ---- the backdrop ----
 
-# Picks the backdrop: the shot of the newest save's planet (setting on), else the menu scene,
-# else plain.
+# Draws the menu scene, or leaves the plain backdrop without one.
 func _choose_backdrop() -> void:
-	_drop_backdrop_world()
-	var done := false
-	var shot := backdrop_shot()
-	if not shot.is_empty():
-		done = _try_vista(shot)
-	if not done and _usable:
-		done = backdrop.show_menu_scene(world)
-	_menu_left = done and backdrop_kind() == BACKDROP.KIND_VISTA and String(shot.get("menu", "right")) == "left"
+	if _usable:
+		backdrop.show_menu_scene(world)
 	_backdrop_dirty = false
 
 
-## The shot the backdrop shows ({} for none): `shot_override`, else the newest save's.
-func backdrop_shot() -> Dictionary:
-	if not _usable:
-		return {}
-	var shots := TITLE_SHOTS.load_table(shot_table_path if shot_table_path != "" else String(_assets["shot_table"]))
-	if shot_override != "":
-		return TITLE_SHOTS.by_id(shot_override, shots)
-	if not SETTINGS.evolving_menu_on() or _newest.is_empty():
-		return {}
-	return TITLE_SHOTS.find(String(_newest.get("module", "")), shots)
-
-
-# A second CotoroidWorld that loads the shot's module and is never stepped.
-func _try_vista(shot: Dictionary) -> bool:
-	var second: Node = ClassDB.instantiate("CotoroidWorld")
-	if second == null:
-		return false
-	second.set_physics_process(false)
-	second.config_file = config_path
-	second.name = "BackdropWorld"
-	add_child(second)
-	var module := String(shot.get("module", ""))
-	var loaded: bool
-	if evolving_content_dir != "":
-		loaded = second.load_module_dir(evolving_content_dir, evolving_cache_dir, module)
-	else:
-		loaded = second.load_module(_profile_id, module)
-	if not loaded or not backdrop.show_vista(second, shot):
-		remove_child(second)
-		second.queue_free()
-		return false
-	_backdrop_world = second
-	return true
-
-
-func _drop_backdrop_world() -> void:
-	if _backdrop_world != null and is_instance_valid(_backdrop_world):
-		remove_child(_backdrop_world)
-		_backdrop_world.queue_free()
-	_backdrop_world = null
-
-
-## True when the menu column is on the left (the vista's shot asks for it).
-func menu_on_left() -> bool:
-	return _menu_left
-
-
-## "vista", "menu_scene" or "plain".
+## "menu_scene" or "plain".
 func backdrop_kind() -> String:
 	return backdrop.kind if backdrop != null else BACKDROP.KIND_PLAIN
 
@@ -1236,17 +1150,6 @@ func _build_ui() -> void:
 	material.shader = shader
 	_edge.material = material
 	_ui.add_child(_edge)
-	# A soft dark pool behind the logo and the bars, shown over the evolving backdrop only:
-	# a lit area is far brighter than the menu scene and competes with the title.
-	_scrim = ColorRect.new()
-	_scrim.name = "Scrim"
-	_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var scrim_shader := Shader.new()
-	scrim_shader.code = SCRIM_SHADER
-	var scrim_material := ShaderMaterial.new()
-	scrim_material.shader = scrim_shader
-	_scrim.material = scrim_material
-	_ui.add_child(_scrim)
 	_column = VBoxContainer.new()
 	_column.name = "Column"
 	_ui.add_child(_column)
@@ -1345,20 +1248,23 @@ func _picture_foot(image: Image, cut: float) -> float:
 	return _logo_foot
 
 
+## The menu column's left and right edges in pixels for a window of `size`.
+static func menu_column(size: Vector2) -> Vector2:
+	var stack := clampf(size.y * 0.62, 300.0, size.x * 0.45)
+	var centre := minf(size.x * 0.5 + size.y * 0.24, size.x - stack * 0.5 - size.x * 0.03)
+	return Vector2(centre - stack * 0.5, centre + stack * 0.5)
+
+
 # Sizes and positions follow the window's height, so the menu scales with the display. The
 # logo and the bars stack in one column right of centre (the original's composition: the
-# figure left, the title and the bars right), or mirrored left of centre for a vista whose
-# shot asks for it. The column's edges are title_shots.gd `menu_column`'s, which the vista's
-# camera frames around.
+# figure left, the title and the bars right).
 func _layout() -> void:
 	var vp := _vp()
 	UI.u = UI.current_unit(get_viewport())
-	var edges := TITLE_SHOTS.menu_column(vp, _menu_left)
+	var edges := menu_column(vp)
 	_stack_width = edges.y - edges.x
 	var centre := (edges.x + edges.y) * 0.5
 	var left := edges.x
-	if backdrop != null:
-		backdrop.set_free_area(TITLE_SHOTS.free_area(vp, _menu_left))
 	var logo_size := minf(vp.y * 0.48, _stack_width * 0.8)
 	_logo.position = Vector2(centre - logo_size * 0.5, vp.y * 0.05)
 	_logo.size = Vector2(logo_size, logo_size)
@@ -1367,12 +1273,6 @@ func _layout() -> void:
 		_logo.size = Vector2(_stack_width, logo_size * 0.7)
 		_logo.position.x = left
 	_column.position = Vector2(left, _column_top(logo_size))
-	# The scrim covers the column's height and spills past its sides; the shader fades it out.
-	_scrim.visible = backdrop_kind() == BACKDROP.KIND_VISTA
-	# The soft 4:3 edge belongs to the menu scene; a vista fills the window.
-	_edge.visible = backdrop_kind() != BACKDROP.KIND_VISTA
-	_scrim.position = Vector2(left - _stack_width * 0.35, 0.0)
-	_scrim.size = Vector2(_stack_width * 1.7, vp.y)
 	(_edge.material as ShaderMaterial).set_shader_parameter("half_width", vp.y * 0.6)
 	(_edge.material as ShaderMaterial).set_shader_parameter("fade", vp.y * 0.2)
 	_column.custom_minimum_size = Vector2(_stack_width, 0.0)
@@ -2001,7 +1901,7 @@ func close_pages() -> void:
 	_build_patch_card()
 	_logo.visible = true
 	_message.visible = true
-	# The evolving setting may have changed on the Settings page; the column may change side.
+	# The Mods page may have led to another profile.
 	if _backdrop_dirty:
 		_choose_backdrop()
 		_layout()
@@ -2205,8 +2105,6 @@ func _fill_controls() -> void:
 func _on_setting_changed(key: String, value: Variant) -> void:
 	var problem: String = SETTINGS.set_value(key, value)
 	SETTINGS.apply(null)
-	if key == SETTINGS.EVOLVING_MENU:
-		_backdrop_dirty = true
 	if key == SETTINGS.USE_MODS:
 		_after_mods_change()
 	if _graphics_refresh.is_valid():

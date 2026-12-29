@@ -72,7 +72,6 @@ const MINIGAME_AIM_SENSITIVITY := "minigames/aim_sensitivity"
 const STATUS_LOOKS := "display/status_looks"
 ## Effect icons under each party portrait (frontend only).
 const PARTY_EFFECTS := "display/party_effects"
-const EVOLVING_MENU := "display/evolving_menu"
 const STARTUP_MOVIES := "display/startup_movies"
 ## Play with the applied mod set (the `k1-modded` profile); the Mods page holds the switch too.
 const USE_MODS := "content/use_mods"
@@ -150,9 +149,6 @@ const TABLE := [
 		"A glow on a creature that is poisoned (and other lasting conditions), for as long as it lasts. Needs the modern effects on."],
 	[PARTY_EFFECTS, "Show effects under party portraits", "bool", true,
 		"A row of small icons under each party member's frame for the effects on them that wear off (shields, poison, stuns, buffs), with the time or shield points left. Hover an icon for details."],
-	[EVOLVING_MENU, "Evolving menu backdrop", "bool", true,
-		"On: the main menu shows the area of your latest save behind it. Off: the original's menu scene. "
-		+ "Takes effect when you leave Settings."],
 	[USE_MODS, "Play with mods", "bool", false,
 		"On: a new game or a load uses the mod set you applied on the Mods page (when its assets are built). Off: the configured content. Mods change only at the main menu."],
 	[MODS_HOWTO, "Mods page: how mods work panel", "bool", true,
@@ -215,23 +211,6 @@ static func is_controls_key(key: String) -> bool:
 ## Whether `key` belongs to the Mods page (the switch "Play with mods"); the General page leaves it out.
 static func is_content_key(key: String) -> bool:
 	return key.begins_with("content/")
-
-## Feature flag for the evolving menu backdrop (the latest save's area behind the main menu).
-## Off until it looks right (the original low-resolution textures make it look
-## bad): the setting is then ignored, its row is hidden and the menu shows the original's menu
-## scene. The smokes turn it on to keep the backdrop tested.
-static var evolving_menu_feature := false
-
-
-## True for a key the Settings pages leave out (a feature whose flag is off).
-static func is_hidden_key(key: String) -> bool:
-	return key == EVOLVING_MENU and not evolving_menu_feature
-
-
-## Whether the evolving backdrop is wanted: the feature flag and the setting both on.
-static func evolving_menu_on() -> bool:
-	return evolving_menu_feature and bool(get_value(EVOLVING_MENU))
-
 
 static var path := DEFAULT_PATH
 static var _values := {}

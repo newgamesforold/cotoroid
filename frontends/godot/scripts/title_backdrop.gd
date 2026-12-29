@@ -2,7 +2,7 @@
 #
 # The 3D backdrop of the title scene (main menu
 # sections 7.1 and 7.3). Presentation only: no core is stepped, nothing is hashed or saved.
-# It is one of three kinds, `kind`:
+# It is one of two kinds, `kind`:
 #
 # * "plain": a dark colour and nothing else (the content, or the model, is missing).
 # * "menu_scene" (7.1): the original's menu model, `MENU_MODEL`, read from the asset cache
@@ -12,17 +12,9 @@
 #   hook it frames the bounding box. It drifts by a few centimetres and a degree. Black
 #   behind everything, the model's own smoke emitters and lights, a key and a rim light on
 #   the actors, glow, very light fog. Nothing cuts or flashes.
-# * "vista" (7.4): a hand-picked shot of the newest save's planet or place (title_shots.gd):
-#   the rooms of the shot's module, loaded into a second CotoroidWorld that is never stepped,
-#   drawn from the cache with area_lighting.gd (the same lightmaps, lights, fog and surface
-#   materials as the game, at the Graphics preset), no creatures. A "sky" shot keeps only the
-#   sky box and what is far away. The camera stands at the shot's eye and turns so the subject
-#   sits beside the menu column at any window shape (title_shots.gd `frame`), drifting by
-#   about a degree.
 #
-# The caller (title.gd) decides which kind to try; each `show_*` returns false and leaves the
-# kind "plain" when it cannot (`load_error` says why), so a missing model, a module that does
-# not load or a cache without models never breaks the menu. Models are read like module.gd's
+# `show_menu_scene` returns false and leaves the kind "plain" when it cannot draw (`load_error`
+# says why), so a missing model never breaks the menu. Models are read like module.gd's
 # `_instance` does (creature_model.gd `load_template`: GLTFDocument from the cached GLB, the
 # emitters, area_lighting.gd `process_model` and the mesh effects), then the looping clips.
 extends Node3D
@@ -31,7 +23,6 @@ const AREA_LIGHTING := preload("res://scripts/area_lighting.gd")
 const CREATURE_MODEL := preload("res://scripts/creature_model.gd")
 const EMITTERS := preload("res://scripts/emitters.gd")
 const MESH_FX := preload("res://scripts/mesh_fx.gd")
-const ROOM_LOOPS := preload("res://scripts/room_loops.gd")
 const SETTINGS := preload("res://scripts/settings.gd")
 const GRAPHICS := preload("res://scripts/settings_graphics.gd")
 const FX_PARTICLES := preload("res://scripts/fx_particles.gd")
@@ -47,8 +38,6 @@ var menu_model := MENU_MODEL
 var menu_hidden: Array = []
 const KIND_PLAIN := "plain"
 const KIND_MENU := "menu_scene"
-const KIND_VISTA := "vista"
-const TITLE_SHOTS := preload("res://scripts/title_shots.gd")
 
 const FOV := 40.0
 ## The menu scene's camera: the model's dummy node the original puts its camera on, the
@@ -74,16 +63,6 @@ const SMOKE_MOTES_AT := Vector3(0.0, 1.6, -1.0)
 const SMOKE_MOTES_BOX := Vector3(5.0, 2.4, 2.5)
 ## Where the menu model sits on screen without a camera hook, as a share of the visible width right of centre.
 const MENU_SHIFT := 0.2
-## A sky shot keeps a mesh whose box is longer than SKY_SIZE metres (the sky box), anything
-## under such a mesh, and anything whose centre is more than SKY_FAR metres from the eye.
-const SKY_SIZE := 300.0
-const SKY_FAR := 200.0
-## The vista's drift: degrees of turn and tilt, metres of sway.
-const VISTA_DRIFT_DEGREES := 0.8
-const VISTA_DRIFT_METRES := 0.15
-## Physics layer of the rooms' collision, built only for the shot picker (`collide`), which
-## puts the subject where the mouse ray meets the rooms (the module scene uses 1 << 19).
-const ROOM_LAYER := 1 << 19
 
 const DEFAULT_BACKGROUND := Color(0.012, 0.022, 0.05)
 ## Behind the menu scene: black, as the original's.
@@ -94,17 +73,6 @@ var kind := KIND_PLAIN
 var animation_name := ""
 ## How many smoke emitters the menu scene shows (_add_smoke).
 var smoke_emitters := 0
-## How many rooms the vista drew.
-var rooms_drawn := 0
-## The vista's shot (title_shots.gd) and the part of the window beside the menu (shares of
-## the width, `set_free_area`). `collide` builds the rooms' collision (the picker).
-var shot := {}
-var free_area := Vector2(0.0, 0.6)
-var collide := false
-## Off: the camera is the caller's (the picker flies it).
-var drive_camera := true
-## The last framing (title_shots.gd `frame`).
-var framing := {}
 var load_error := ""
 var camera: Camera3D
 
@@ -120,7 +88,6 @@ var _focus := Vector3.ZERO
 var _distance := 8.0
 var _radius := 1.0
 var _viewport_aspect := 1.78
-var _shapes := {}
 ## The camera hook of the menu model: where it is, and the direction it looks (backdrop space).
 var _hook_found := false
 var _hook_position := Vector3.ZERO
@@ -161,7 +128,7 @@ func show_menu_scene(world: Object) -> bool:
 	if world == null or not world.has_method("model_path"):
 		load_error = "no model source"
 		return false
-	_prepare_lighting(null)
+	_prepare_lighting()
 	var node := _model(world, menu_model)
 	if node == null:
 		load_error = "the menu model is not in the asset cache"
@@ -194,106 +161,6 @@ func show_menu_scene(world: Object) -> bool:
 	return true
 
 
-# ---- 7.4: the vista ----
-
-## Draws `a_shot` (title_shots.gd) from `world`, a CotoroidWorld that loaded the shot's module
-## and is never stepped. The backdrop adopts the world (it is freed with it). False (and
-## `load_error`) when it draws no room; the caller falls back to the menu scene.
-func show_vista(world: Object, a_shot: Dictionary) -> bool:
-	_clear()
-	if world == null or not world.has_method("room_count") or int(world.call("room_count")) <= 0:
-		load_error = "the module has no rooms"
-		return false
-	_prepare_lighting(world)
-	for i in int(world.call("room_count")):
-		var model := String(world.call("room_model", i))
-		var template := _model(world, model)
-		if template == null:
-			continue
-		var room := template.duplicate() as Node3D
-		room.position = world.call("room_position", i)
-		_content.add_child(room)
-		EMITTERS.sync_visibility(room)
-		var bound := EMITTERS.bind(room).size() + MESH_FX.bind(room)
-		var loops := ROOM_LOOPS.start(room, true)
-		if bound > 0 or not loops.is_empty():
-			_driven.append({"root": room, "loops": loops})
-		if collide:
-			_add_collision(room)
-		rooms_drawn += 1
-	if rooms_drawn == 0:
-		_clear()
-		load_error = "none of the rooms is in the asset cache"
-		return false
-	shot = a_shot
-	_focus = TITLE_SHOTS.vec(shot.get("eye"))
-	if String(shot.get("kind", "area")) == "sky":
-		keep_sky()
-	_add_models(world)
-	kind = KIND_VISTA
-	_place_camera()
-	return true
-
-
-## The part of the window beside the menu column, as shares of its width (title.gd).
-func set_free_area(area: Vector2) -> void:
-	free_area = area
-	_place_camera()
-
-
-## A sky shot: hides every mesh but the sky box (over SKY_SIZE), what is under it and what is
-## over SKY_FAR from the eye, and the rooms' lights. Returns how many meshes it kept.
-func keep_sky() -> int:
-	var kept := 0
-	for found in _content.find_children("*", "GeometryInstance3D", true, false):
-		var g := found as GeometryInstance3D
-		var box: AABB = _in_backdrop(g) * g.get_aabb()
-		if box.size.length() > SKY_SIZE or box.get_center().distance_to(_focus) > SKY_FAR or _under_huge(g):
-			kept += 1
-		else:
-			g.visible = false
-	for found in _content.find_children("*", "Light3D", true, false):
-		(found as Light3D).visible = false
-	return kept
-
-
-func _under_huge(node: Node) -> bool:
-	var p := node.get_parent()
-	while p != null and p != _content:
-		if p is GeometryInstance3D:
-			var g := p as GeometryInstance3D
-			if (_in_backdrop(g) * g.get_aabb()).size.length() > SKY_SIZE:
-				return true
-		p = p.get_parent()
-	return false
-
-
-# The shot's own models (`add`: a ship in open space), with a light of their own.
-func _add_models(world: Object) -> void:
-	var adds: Array = shot.get("add", [])
-	if adds.is_empty():
-		return
-	for spec in adds:
-		if not spec is Dictionary:
-			continue
-		var template := _model(world, String(spec.get("model", "")).to_lower())
-		if template == null:
-			continue
-		var node := template.duplicate() as Node3D
-		node.name = "Added_" + String(spec.get("model", ""))
-		_content.add_child(node)
-		node.position = TITLE_SHOTS.vec(spec.get("at"))
-		node.scale = Vector3.ONE * float(spec.get("scale", 1.0))
-		node.rotation_degrees = TITLE_SHOTS.vec(spec.get("rot"))
-		_style_blades(node)
-		_start_animation(node)
-	var light := DirectionalLight3D.new()
-	light.name = "AddedLight"
-	light.rotation_degrees = Vector3(-25.0, 60.0, 0.0)
-	light.light_energy = 1.4
-	_content.add_child(light)
-
-
 # ---- models ----
 
 # A processed template of the cached model `name` (null when the cache has none), like
@@ -317,23 +184,18 @@ func _fix_template(node: Node3D) -> int:
 
 
 # The lighting node that turns the cached materials into the game's (lightmaps, fog flags,
-# surface effects) and makes the lights of the models. With a world it also owns the
-# Environment (the area's ambient, fog and tonemapping, at the Graphics preset); without
-# one it works on a throwaway Environment and the menu scene styles its own.
-func _prepare_lighting(world: Object) -> void:
+# surface effects) and makes the lights of the models. It works on a throwaway Environment;
+# the menu scene styles its own.
+func _prepare_lighting() -> void:
 	if _lighting != null:
 		return
 	_lighting = AREA_LIGHTING.new()
 	_lighting.name = "AreaLighting"
 	add_child(_lighting)
-	if world != null:
-		_lighting.call("setup", world, camera, _env_node)
-		_lighting.call("refresh_area")
-	else:
-		var scratch := WorldEnvironment.new()
-		scratch.environment = Environment.new()
-		_lighting.call("setup", null, camera, scratch)
-		scratch.free()
+	var scratch := WorldEnvironment.new()
+	scratch.environment = Environment.new()
+	_lighting.call("setup", null, camera, scratch)
+	scratch.free()
 	# The Graphics page's lighting rows (effects level, probes, surface cap) reach the node
 	# through its group.
 	SETTINGS.apply_graphics()
@@ -346,11 +208,7 @@ func _clear() -> void:
 	_release_blades()
 	animation_name = ""
 	_hook_found = false
-	rooms_drawn = 0
 	_driven.clear()
-	_shapes.clear()
-	shot = {}
-	framing = {}
 	for child in _content.get_children():
 		_content.remove_child(child)
 		child.queue_free()
@@ -655,40 +513,6 @@ func _add_motes() -> void:
 	motes.global_position = SMOKE_MOTES_AT
 
 
-# A collision body per room mesh (the picker's mouse ray).
-func _add_collision(room: Node3D) -> void:
-	var body: StaticBody3D = null
-	for found in room.find_children("*", "MeshInstance3D", true, false):
-		var mesh_instance := found as MeshInstance3D
-		var mesh := mesh_instance.mesh
-		if mesh == null or not mesh_instance.visible:
-			continue
-		var shape: ConcavePolygonShape3D = _shapes.get(mesh)
-		if shape == null:
-			shape = mesh.create_trimesh_shape()
-			if shape != null:
-				shape.backface_collision = true
-			_shapes[mesh] = shape
-		if shape == null or shape.get_faces().is_empty():
-			continue
-		if body == null:
-			body = StaticBody3D.new()
-			body.name = "CameraCollision"
-			body.collision_layer = ROOM_LAYER
-			body.collision_mask = 0
-			room.add_child(body)
-		var collider := CollisionShape3D.new()
-		collider.shape = shape
-		var t := Transform3D.IDENTITY
-		var n: Node = mesh_instance
-		while n != null and n != room:
-			if n is Node3D:
-				t = (n as Node3D).transform * t
-			n = n.get_parent()
-		collider.transform = t
-		body.add_child(collider)
-
-
 # ---- the camera ----
 
 func _process(delta: float) -> void:
@@ -700,14 +524,10 @@ func _process(delta: float) -> void:
 		var root: Variant = entry["root"]
 		if not is_instance_valid(root):
 			continue
-		if entry.has("loops"):
-			EMITTERS.drive_loops(root, entry["loops"], _clock)
-			MESH_FX.drive_loops(root, entry["loops"], _clock)
-		else:
-			var player: Variant = entry.get("player", null)
-			var driver: AnimationPlayer = player if is_instance_valid(player) else null
-			EMITTERS.drive(root, driver, _clock)
-			MESH_FX.drive(root, driver, _clock)
+		var player: Variant = entry.get("player", null)
+		var driver: AnimationPlayer = player if is_instance_valid(player) else null
+		EMITTERS.drive(root, driver, _clock)
+		MESH_FX.drive(root, driver, _clock)
 	if _lighting != null:
 		_lighting.call("update", delta)
 	# The Graphics page applies live: a new tier restyles the Environment and the blades.
@@ -748,16 +568,5 @@ func _place_camera() -> void:
 			var look := _focus - right * visible_width * MENU_SHIFT
 			camera.global_position = _focus + dir * wanted - right * visible_width * MENU_SHIFT
 			camera.look_at(look, Vector3.UP)
-		KIND_VISTA:
-			if not drive_camera:
-				return
-			framing = TITLE_SHOTS.frame(shot, _viewport_aspect, free_area)
-			var turn := deg_to_rad(VISTA_DRIFT_DEGREES) * sin(_clock * 0.05)
-			var tilt := deg_to_rad(VISTA_DRIFT_DEGREES * 0.4) * sin(_clock * 0.037)
-			var sway := Vector3(sin(_clock * 0.043), 0.4 * sin(_clock * 0.031), sin(_clock * 0.029)) * VISTA_DRIFT_METRES
-			camera.fov = float(framing["fov"])
-			camera.global_transform = Transform3D(
-				Basis.from_euler(Vector3(float(framing["pitch"]) + tilt, float(framing["yaw"]) + turn, 0.0)),
-				_focus + sway)
 		_:
 			camera.global_position = Vector3(0.0, 0.0, 5.0)

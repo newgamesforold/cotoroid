@@ -81,14 +81,8 @@ it with `godot --path frontends/godot`, optionally `-- --profile=k1cp
   is one constant, `FONT_PATH` in `title.gd` (Saira, `fonts/Saira.ttf`, SIL
   OFL). Colours come from the content's menu GUI file when it has a usable
   colour, else built-in defaults.
-- **Backdrop:** the setting **Evolving menu backdrop** (`display/evolving_menu`,
-  default on) draws a hand-picked shot of the newest loadable save's place from
-  `data/title_shots.json` (`scripts/title_shots.gd`; a second `CotoroidWorld`
-  that is never stepped). `--title-shot=<id>` shows one shot whatever the saves.
-  `scenes/title_shot_picker.tscn` picks and saves shots;
-  `scenes/title_shot_check.tscn -- --out=<dir>` renders every shot at several
-  aspect ratios. When it is off, or no shot fits, the menu draws the content's
-  own menu model, or a dark plain backdrop without it.
+- **Backdrop:** the content's own menu model, or a dark plain backdrop without
+  it.
 - **Screenshots** (windowed): `godot --path frontends/godot --resolution
   1920x1080 -w -- --profile=k1cp --screenshot=<png> [--shot-frames=150]
   [--shot-page=load|settings]` saves the window after N frames and quits. Keep
