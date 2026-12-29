@@ -117,7 +117,18 @@ Only the way to where a step begins is not played: `examples/playtest/setup.rs` 
 
 **The aim sweep** (`--part sweep`) goes further with one question: does the frontend select what one points at? It goes through every area of a game. For each door, container, person to talk to or to fight, and mine that can be found, it puts the leader at up to four places from which that thing can be used, among them places beside a door, before a wall and beside something else, and points at it with mouse look, a gamepad and the cursor. It clicks nothing. A look at the scene that does not use the frontend's own aiming decides whether a player could see the thing from there; if not, the result is `hidden` and names what is in the way. It covers neither what happens after a click, nor people who come only with a scene, nor things one has to do something for first, and each area is as it is when one enters it for the first time.
 
-The six steps do not cover walking far, character creation, shops, the workbench, the other pages, party changes, races and Pazaak, companions, stealth, recovering or laying mines, spikes, keys, changed controls, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
+**Changed settings** (`--part settings`) plays the six steps again in twelve ways, with a settings file of its own:
+
+| What is changed | Played with | What it would show |
+|---|---|---|
+| Every key that the steps use is on another one, most of them on one that did something else | mouse look, cursor | a key that is written into the program, or a hint that names the old one |
+| Up is down | mouse look, gamepad | a way to look that does not ask the setting |
+| The interface at 75 % and at 150 % | all three | something that cannot be reached, or a click that lands beside what is meant |
+| In the middle of each step the player goes on with the gamepad in place of the mouse, or the other way round | mouse look, gamepad | a menu, an aimed grenade or a page that belongs to the other one |
+
+Only the usual layout of keys is changed, not the one of the original game, and no key together with Ctrl or Alt. One of the ways found that at 150 % the buttons of four pages were below the window: a gamepad could still press them, unseen. A gamepad may now press only what is in sight.
+
+The six steps do not cover walking far, character creation, shops, the workbench, the other pages, party changes, races and Pazaak, companions, stealth, recovering or laying mines, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
 
 It found six errors in this frontend, all mended, each with a test except the last: letting go of the button chose an entry from the menu that the click had just opened; a click on a mine went to a door beside it; what is exactly in the middle lost to what is beside it; enemies behind walls were aimed at; the key that takes everything left the container open; and with a gamepad the panel could name another target than the one a press attacks.
 

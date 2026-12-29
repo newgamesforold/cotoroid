@@ -17,6 +17,7 @@ use cotoroid_siloxide::{menu::aim, saving};
 use siloxide::input::{PadAxis, PadButton};
 use siloxide::prelude::*;
 
+use crate::hands::Change;
 use crate::plan::Plan;
 use crate::player::{NotRun, Player, Result, Style};
 use crate::setup;
@@ -116,6 +117,7 @@ fn door(player: &mut Player, plan: &Plan) -> Result {
             Some(_) => {}
         }
     }
+    player.swap()?;
     // With the cursor the other way is tried.
     let way = if player.style == Style::Cursor {
         "Bash"
@@ -184,9 +186,10 @@ fn container(player: &mut Player, plan: &Plan) -> Result {
         return Err(format!("it is shown as empty and holds {count}").into());
     }
     player.robot.expect("Take all")?;
+    player.swap()?;
     match player.style {
         // Both of these also close it.
-        Style::MouseLook => _ = player.robot.press("KeyR")?,
+        Style::MouseLook => player.key("loot_take_all")?,
         Style::Gamepad => player.tap(PadButton::West)?,
         Style::Cursor => player.press("Take all")?,
     }
@@ -236,7 +239,7 @@ fn talk(player: &mut Player, plan: &Plan) -> Result {
         if player.style == Style::Gamepad {
             player.tap(PadButton::South)?;
         } else {
-            player.robot.press("Enter")?;
+            player.key("dialogue_continue")?;
         }
         player.robot.pass(0.5)?;
         lines += 1;
@@ -259,7 +262,12 @@ fn talk(player: &mut Player, plan: &Plan) -> Result {
     let chosen = count.min(9);
     let node = player.play()?.stepper.dialogue().map(|talk| talk.node);
     let wanted = u32::try_from(chosen - 1)?;
-    player.press(&format!("#reply {chosen}"))?;
+    player.swap()?;
+    if player.change == Change::Keys {
+        player.key(&format!("dialogue_reply_{chosen}"))?;
+    } else {
+        player.press(&format!("#reply {chosen}"))?;
+    }
     player.until("the talk goes on after the answer", 5.0, |player| {
         let talk = player.play()?.stepper.dialogue();
         Ok(talk.map(|talk| talk.node) != node)
@@ -336,6 +344,7 @@ fn fight(player: &mut Player, plan: &Plan) -> Result {
     }
     player.robot.expect(&target.name)?;
     player.look("target")?;
+    player.swap()?;
     let had = health(player)?;
     player.point_at(enemy)?;
     player.click()?;
@@ -373,7 +382,7 @@ fn fight(player: &mut Player, plan: &Plan) -> Result {
         player.tap(button)?;
         player.push(PadAxis::LeftTrigger, 0.0)?;
     } else {
-        player.robot.press(&format!("Digit{}", (place + 1) % 10))?;
+        player.key(&format!("action_bar_{}", place + 1))?;
     }
     player.until("the power is ordered", 3.0, |player| {
         let has = orders(player.play()?).iter().any(|one| one.power.is_some());
@@ -415,10 +424,13 @@ fn fight(player: &mut Player, plan: &Plan) -> Result {
     if player.style == Style::Gamepad {
         player.tap(PadButton::DpadLeft)?;
     } else {
-        player.robot.press("KeyG")?;
+        player.key("quick_throw")?;
     }
     player.robot.expect("Click an enemy or the floor")?;
     player.look("grenade")?;
+    // What is aimed stays so with something else in the hand.
+    player.swap()?;
+    player.robot.expect("Click an enemy or the floor")?;
     match next {
         Some(next) => player.point_at(next)?,
         // Nobody is left. The floor will do.
@@ -519,6 +531,7 @@ fn disarm(player: &mut Player, id: EntityId) -> Result {
     {
         return Err("the mine cannot be disarmed".into());
     }
+    player.swap()?;
     player.choose("Disarm")?;
     player.until("the mine is disarmed", 30.0, |player| {
         let info = player.play()?.stepper.world.trap_info(id);
@@ -595,13 +608,15 @@ fn save(player: &mut Player, plan: &Plan) -> Result {
         return Err("the leader went back by themself".into());
     }
     player.look("before")?;
-    if player.style == Style::MouseLook {
-        player.robot.press("F5")?;
+    let has_keys = player.style == Style::MouseLook && player.change != Change::Switching;
+    if has_keys {
+        player.key("quick_save")?;
     } else {
         pause(player)?;
         player.press("Save")?;
         player.robot.expect("#save page")?.wait(0.3)?;
         player.look("save-page")?;
+        player.swap()?;
         player.press("#save")?;
     }
     player.robot.expect("Game saved")?;
@@ -619,13 +634,14 @@ fn save(player: &mut Player, plan: &Plan) -> Result {
     }
     let away = from.distance(player.stands()?);
     let game = player.play()?.game;
-    if player.style == Style::MouseLook {
-        player.robot.press("F9")?;
+    if has_keys {
+        player.key("quick_load")?;
     } else {
         pause(player)?;
         player.press("Load")?;
         player.robot.expect("#load page")?.wait(0.3)?;
         player.look("load-page")?;
+        player.swap()?;
         let newest = saves
             .iter()
             .max_by_key(|save| save.modified)

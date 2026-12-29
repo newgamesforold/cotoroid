@@ -13,6 +13,7 @@
 //! It ends with 0 if every step passed, or if there is no installed game; with 1 if one failed; and with 2 if none failed
 //! but one could not be tried.
 
+mod hands;
 mod plan;
 mod player;
 mod setup;
@@ -24,6 +25,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -33,10 +35,11 @@ use cotoroid_resources::{ResolvedConfig, find_config_file, installed_config_file
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::{config, launch};
 use serde_json::{Value, json};
-use siloxide::app::LogEar;
+use siloxide::app::{Folders, LogEar};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
+use hands::Change;
 use player::{NotRun, Player, Style};
 use steps::STEPS;
 
@@ -67,10 +70,13 @@ struct Arguments {
     /// What to play.
     #[arg(long, value_enum, default_value_t = Part::Steps)]
     part: Part,
+    /// Settings: only these changes.
+    #[arg(long, value_enum, value_delimiter = ',')]
+    change: Vec<Change>,
     /// Sweep: only these areas.
     #[arg(long, value_delimiter = ',')]
     module: Vec<String>,
-    /// Sweep: so many areas at once.
+    /// Settings and sweep: so many ways to play, or areas, at once.
     #[arg(long, default_value_t = 4)]
     jobs: usize,
     /// Sweep: forget what an earlier run found, instead of going on with it.
@@ -100,6 +106,9 @@ struct Arguments {
 enum Part {
     /// Six things that one does all the time.
     Steps,
+    /// The same with other settings: other keys, another way to look, the smallest and the largest interface, and a player who goes
+    /// from the mouse to the gamepad and back in the middle of each step.
+    Settings,
     /// Everything in every area is pointed at, and nothing is clicked.
     Sweep,
 }
@@ -111,9 +120,18 @@ impl Arguments {
         STEPS.into_iter().filter(is_wanted).collect()
     }
 
-    fn styles(&self) -> Vec<Style> {
-        let is_wanted = |style: &Style| self.style.is_empty() || self.style.contains(style);
-        Style::ALL.into_iter().filter(is_wanted).collect()
+    /// The ways to play, each with what the player has changed for it.
+    fn hands(&self) -> Vec<(Change, Style)> {
+        let all: Vec<_> = if self.part == Part::Settings {
+            hands::RUNS.to_vec()
+        } else {
+            Style::ALL.map(|style| (Change::Nothing, style)).to_vec()
+        };
+        let is_wanted = |(change, style): &(Change, Style)| {
+            (self.change.is_empty() || self.change.contains(change))
+                && (self.style.is_empty() || self.style.contains(style))
+        };
+        all.into_iter().filter(is_wanted).collect()
     }
 }
 
@@ -168,6 +186,9 @@ impl Outcome {
     }
 }
 
+/// A way to play: its place in the list, its name, and how its steps went.
+type Hand = (usize, String, Vec<(&'static str, Outcome)>);
+
 /// Start one process for each way to play, and gather what they say.
 fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
     if plan::of(&arguments.profile).is_none() {
@@ -200,29 +221,39 @@ fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
         return sweep::lead(arguments, &file, &config, &out);
     }
     let clock = Instant::now();
-    let all: Vec<(Style, Vec<(&str, Outcome)>)> = std::thread::scope(|scope| {
-        let running: Vec<_> = arguments
-            .styles()
-            .into_iter()
-            .map(|style| {
-                let (file, out) = (&file, &out);
-                (
-                    style,
-                    scope.spawn(move || watch(arguments, style, file, out)),
-                )
+    let hands = arguments.hands();
+    let next = AtomicUsize::new(0);
+    let mut all: Vec<Hand> = std::thread::scope(|scope| {
+        let running: Vec<_> = (0..arguments.jobs.clamp(1, hands.len().max(1)))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut own = Vec::new();
+                    loop {
+                        let number = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(hand) = hands.get(number) else {
+                            return Ok(own);
+                        };
+                        let outcomes = watch(arguments, *hand, &file, &out)
+                            .map_err(|error| error.to_string())?;
+                        own.push((number, hand.0.of(hand.1), outcomes));
+                    }
+                })
             })
             .collect();
-        let ended = running.into_iter().map(|(style, thread)| {
-            let outcomes = thread.join().map_err(|_| "a thread of the run ended")?;
-            Ok::<_, BoxError>((style, outcomes?))
+        let ended = running.into_iter().map(|thread| {
+            let ended: Result<Vec<_>, String> =
+                thread.join().map_err(|_| "a thread of the run ended")?;
+            Ok::<_, BoxError>(ended?)
         });
-        ended.collect::<Result<_, _>>()
+        let ended: Vec<Vec<_>> = ended.collect::<Result<_, _>>()?;
+        Ok::<_, BoxError>(ended.into_iter().flatten().collect())
     })?;
+    all.sort_by_key(|one| one.0);
 
     let mut report = BTreeMap::new();
     let mut counts = [0; 3];
     println!("{}, seed {}:", arguments.profile, arguments.seed);
-    for (style, outcomes) in &all {
+    for (_, name, outcomes) in &all {
         let mut own = BTreeMap::new();
         for (step, outcome) in outcomes {
             let place = ["passed", "failed", "not run"]
@@ -238,23 +269,25 @@ fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
             // What the robot saw instead can be long, and is the game's own words. The report has it.
             let why = why.split(". There is: ").next().unwrap_or_default();
             println!(
-                "  {:<11} {step:<10} {:<8} {seconds:>5.1} s  {why}",
-                style.name(),
+                "  {name:<20} {step:<10} {:<8} {seconds:>5.1} s  {why}",
                 result.to_uppercase()
             );
             if result != "passed" && !picture.is_empty() {
-                println!("  {:<11} {:<10} see {picture}", "", "");
+                println!("  {:<20} {:<10} see {picture}", "", "");
             }
             own.insert((*step).to_owned(), outcome.json());
         }
-        report.insert(style.name(), json!(own));
+        report.insert(name.clone(), json!(own));
     }
     let [passed, failed, not_run] = counts;
     let report = json!({
         "profile": arguments.profile, "seed": arguments.seed, "passed": passed, "failed": failed,
         "not_run": not_run, "seconds": clock.elapsed().as_secs_f64(), "styles": report,
     });
-    let file = out.join("report.json");
+    let file = out.join(match arguments.part {
+        Part::Settings => "settings.json",
+        _ => "report.json",
+    });
     std::fs::write(&file, serde_json::to_vec_pretty(&report)?)?;
     println!(
         "{passed} passed, {failed} failed, {not_run} not run, in {:.0} s: {}",
@@ -302,19 +335,21 @@ fn installed(arguments: &Arguments) -> Result<(PathBuf, ResolvedConfig), String>
 /// Play all steps in one way, in a process that is ended when a step takes too long. Then the next one goes on with the rest.
 fn watch(
     arguments: &Arguments,
-    style: Style,
+    (change, style): (Change, Style),
     file: &Path,
     out: &Path,
 ) -> Result<Vec<(&'static str, Outcome)>, BoxError> {
     let steps = arguments.steps();
+    let name = change.of(style);
     let mut outcomes: Vec<(&'static str, Outcome)> = Vec::new();
     let limit = Duration::from_secs(arguments.limit);
     while outcomes.len() < steps.len() {
         let left = &steps[outcomes.len()..];
-        let log = std::fs::File::create(out.join(format!("{}-{}.log", style.name(), left[0])))?;
+        let log = std::fs::File::create(out.join(format!("{name}-{}.log", left[0])))?;
         let mut child = Command::new(std::env::current_exe()?)
             .args(["--child", "--profile", &arguments.profile])
             .args(["--style", style.name(), "--step", &left.join(",")])
+            .args(["--change", change.name()])
             .args(["--seed", &arguments.seed.to_string()])
             .arg("--config")
             .arg(file)
@@ -359,7 +394,7 @@ fn watch(
         if !why.is_empty() {
             child.kill()?;
             let seconds = began.elapsed().as_secs_f64();
-            let log = format!("{why}, see {}-{}.log", style.name(), left[0]);
+            let log = format!("{why}, see {name}-{}.log", left[0]);
             outcomes.push((steps[outcomes.len()], Outcome::new("failed", log, seconds)));
         }
         child.wait()?;
@@ -408,7 +443,8 @@ fn with_saves(text: &str, saves: &Path) -> String {
 
 /// Play the steps here, and say how each went.
 fn play(arguments: &Arguments) -> Result<(), BoxError> {
-    let style = arguments.styles()[0];
+    let style = *arguments.style.first().ok_or("there is no way to play")?;
+    let change = arguments.change.first().copied().unwrap_or_default();
     let plan = plan::of(&arguments.profile).ok_or("there is no plan")?;
     let out = arguments.out.clone().ok_or("there is no folder")?;
     let file = arguments
@@ -434,11 +470,14 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
     // Shaders that were made ready once. Without them each start takes a minute longer.
     let shaders = match module {
         Some(_) => format!("shaders-{}.bin", arguments.job),
-        None => format!("shaders-{}.bin", style.name()),
+        None => format!("shaders-{}.bin", change.of(style)),
     };
+    let folders = Folders::inside(own.path().join("own"));
+    hands::write(change, &folders)?;
     let config = Config {
         size: module.map_or(style.size(), |module| sweep::size(module)),
         pipeline_cache: Some(out.join(shaders)),
+        folders: Some(folders),
         ..config()
     };
     let ear = LogEar::new();
@@ -446,7 +485,7 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
     let game = Headless::new(config, |context| {
         Game::new(context, audio, |tree, fonts| launch(tree, fonts, options))
     })?;
-    let mut player = Player::new(Robot::with_sound(game, sound)?, style, out);
+    let mut player = Player::new(Robot::with_sound(game, sound)?, style, change, out);
     if let Some(module) = module {
         let result = sweep::visit(&mut player, module, arguments.from);
         for line in ear.take() {

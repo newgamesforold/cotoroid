@@ -21,6 +21,8 @@ use siloxide::input::{Modifiers, MouseButton, PadAxis, PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
+use crate::hands::{self, Change};
+
 pub type Result<T = ()> = std::result::Result<T, BoxError>;
 
 /// Loading takes no longer than this.
@@ -89,11 +91,17 @@ pub struct Entry {
 
 pub struct Player {
     pub robot: Robot,
+    /// What is in the hand now.
     pub style: Style,
+    /// What each step begins with, and what the player has changed in the settings.
+    pub first: Style,
+    pub change: Change,
+    /// What the names of the pictures begin with.
+    pub name: String,
     pub out: PathBuf,
     /// An area was begun already.
     pub has_begun: bool,
-    /// The names of the pictures begin so.
+    /// It is in the names of the pictures.
     pub step: String,
     /// Something to know about a step that passed.
     pub note: String,
@@ -102,10 +110,13 @@ pub struct Player {
 }
 
 impl Player {
-    pub fn new(robot: Robot, style: Style, out: PathBuf) -> Self {
+    pub fn new(robot: Robot, style: Style, change: Change, out: PathBuf) -> Self {
         let mut player = Self {
             robot,
             style,
+            first: style,
+            change,
+            name: change.of(style),
             out,
             has_begun: false,
             step: String::new(),
@@ -120,6 +131,7 @@ impl Player {
     /// Begin a step. Its pictures are counted from the start.
     pub fn begin(&mut self, step: &str) {
         step.clone_into(&mut self.step);
+        self.style = self.first;
         self.note.clear();
         self.clock = Instant::now();
         self.pictures = 0;
@@ -133,12 +145,7 @@ impl Player {
 
     /// Keep a picture of what is there now, and return the name of its file.
     pub fn look(&mut self, what: &str) -> Result<String> {
-        let file = format!(
-            "{}-{}-{}-{what}.png",
-            self.style.name(),
-            self.step,
-            self.pictures
-        );
+        let file = format!("{}-{}-{}-{what}.png", self.name, self.step, self.pictures);
         self.robot.save_picture(self.out.join(&file))?;
         self.tell(what);
         self.pictures += 1;
@@ -224,7 +231,7 @@ impl Player {
             if self.style == Style::Gamepad {
                 self.tap(PadButton::Back)?;
             } else {
-                self.robot.press("Space")?;
+                self.key("tactical_pause")?;
             }
         }
         Ok(())
@@ -248,7 +255,11 @@ impl Player {
                 // An answer given at once is not taken.
                 self.robot.pass(0.5)?;
                 // Space would stop the clock if the talk ended just now.
-                self.robot.press(if asks { "Digit1" } else { "Enter" })?;
+                self.key(if asks {
+                    "dialogue_reply_1"
+                } else {
+                    "dialogue_continue"
+                })?;
             } else if now == Shown::PartySelection {
                 self.robot.click("Confirm")?;
             } else if now == Shown::Over {
@@ -272,26 +283,94 @@ impl Player {
     /// Take what one plays with into the hand.
     fn take_controls(&mut self) -> Result {
         match self.style {
-            Style::MouseLook => self.wait_for_mouse(MouseMode::Captured)?,
+            Style::MouseLook => {
+                self.touch(Style::MouseLook)?;
+                self.wait_for_mouse(MouseMode::Captured)?;
+            }
             Style::Cursor => {
                 if settings::choice(self.robot.tree(), "controls.style") != "cursor" {
-                    self.robot.press("F11")?.expect("Cursor controls")?;
+                    self.key("switch_control_style")?;
+                    self.robot.expect("Cursor controls")?;
                 }
                 self.wait_for_mouse(MouseMode::Free)?;
             }
             Style::Gamepad => {
-                if self.robot.game().input().pads().next().is_none() {
-                    let name = "a gamepad".to_owned();
-                    let event = InputEvent::PadConnected { pad: PAD, name };
-                    self.robot.game().event(event);
-                }
-                // Any button, so that it is what was used last.
-                self.tap(PadButton::RightStick)?;
+                self.touch(Style::Gamepad)?;
                 self.robot
                     .wait_until("the gamepad points", |robot| aim::is_soft(robot.tree()))?;
             }
         }
         Ok(())
+    }
+
+    /// Take the mouse or the gamepad into the hand, whatever is shown, so that it is what was used last.
+    fn touch(&mut self, style: Style) -> Result {
+        let is_pad = style == Style::Gamepad;
+        if self.robot.game().input().last_used().is_pad() == is_pad {
+            return Ok(());
+        }
+        if is_pad {
+            if self.robot.game().input().pads().next().is_none() {
+                let name = "a gamepad".to_owned();
+                let event = InputEvent::PadConnected { pad: PAD, name };
+                self.robot.game().event(event);
+            }
+            // It does the least of all buttons.
+            self.tap(PadButton::RightStick)?;
+        } else {
+            let from = self.robot.game().input().pointer();
+            let from = from.unwrap_or(self.window() / 2.0);
+            for far in [6.0, 14.0] {
+                self.robot.game().move_mouse(from + Vec2::splat(far));
+                self.robot.frame()?;
+            }
+        }
+        self.robot.wait(0.1)?;
+        if self.robot.game().input().last_used().is_pad() != is_pad {
+            return Err(format!("{} is not taken for what is used", style.name()).into());
+        }
+        Ok(())
+    }
+
+    /// In the middle of something, go on with the mouse in place of the gamepad, or the other way round. Only in a run that does so.
+    pub fn swap(&mut self) -> Result {
+        if self.change != Change::Switching {
+            return Ok(());
+        }
+        let next = match self.style {
+            Style::Gamepad => Style::MouseLook,
+            Style::MouseLook | Style::Cursor => Style::Gamepad,
+        };
+        self.touch(next)?;
+        self.style = next;
+        self.look(&format!("now-{}", next.name()))?;
+        Ok(())
+    }
+
+    /// Press the key that does this in this run.
+    pub fn key(&mut self, action: &str) -> Result {
+        let key = hands::key(self.change, action);
+        let key = key.ok_or_else(|| format!("the run knows no key for {action}"))?;
+        self.robot.press(&key)?;
+        Ok(())
+    }
+
+    /// Hold the key that does this in this run, or let it go.
+    pub fn hold(&mut self, action: &str, is_down: bool) -> Result {
+        let name = hands::key(self.change, action);
+        let key = Key::ALL.iter().find(|key| Some(format!("{key:?}")) == name);
+        let key = key.ok_or_else(|| format!("the run knows no key for {action}"))?;
+        self.robot.hold(*key, is_down)?;
+        Ok(())
+    }
+
+    /// Someone for whom up is down does the opposite with the mouse and the stick.
+    fn turned(&self, by: Vec2) -> Vec2 {
+        if self.change == Change::Inverted {
+            by * Vec2::new(1.0, -1.0)
+        } else {
+            by
+        }
     }
 
     fn wait_for_mouse(&mut self, mode: MouseMode) -> Result {
@@ -328,6 +407,7 @@ impl Player {
 
     /// Turn the camera for one frame, by about so many pixels of the picture.
     fn turn(&mut self, by: Vec2) -> Result {
+        let by = self.turned(by);
         match self.style {
             Style::MouseLook => {
                 let position = self.robot.game().input().pointer().unwrap_or_default();
@@ -349,8 +429,8 @@ impl Player {
             Style::Cursor => {
                 // Enough if it is somewhere in the picture.
                 let far = by.x.abs() > self.window().x * 0.3;
-                self.robot.hold(Key::KeyE, far && by.x > 0.0)?;
-                self.robot.hold(Key::KeyQ, far && by.x < 0.0)?;
+                self.hold("camera_rotate_right", far && by.x > 0.0)?;
+                self.hold("camera_rotate_left", far && by.x < 0.0)?;
             }
         }
         self.robot.frame()?;
@@ -365,7 +445,7 @@ impl Player {
         const STICK: f32 = 700.0;
         /// Less than this, a stick does not count as moved.
         const LEAST: f32 = 0.27;
-        let pixels = by / PIXEL;
+        let pixels = self.turned(by) / PIXEL;
         if self.style == Style::Gamepad {
             let most = STICK * self.robot.game().delta;
             let far = pixels.length().min(400.0);
@@ -630,6 +710,10 @@ impl Player {
             let tree = self.robot.tree();
             let focused = tree.focused();
             if focused == Some(node) {
+                // The focus also goes where nobody sees it.
+                if tree.visible_rect(node).is_none() {
+                    return Err(format!("{wanted} is out of sight").into());
+                }
                 return self.tap(PadButton::South);
             }
             let to = tree.window_rect(node).ok_or("it is not shown")?.center();
@@ -671,8 +755,13 @@ impl Player {
                 self.push(axis, 0.0)?;
             }
         }
-        for key in [Key::KeyE, Key::KeyQ, Key::KeyW, Key::KeyS] {
-            self.robot.game().key(key, false);
+        for action in [
+            "camera_rotate_right",
+            "camera_rotate_left",
+            "move_forward",
+            "move_back",
+        ] {
+            self.hold(action, false)?;
         }
         self.robot.frame()?;
         Ok(())
@@ -688,9 +777,10 @@ impl Player {
                 self.robot.wait(1.0)?;
                 self.push(PadAxis::LeftY, 0.0)?;
             } else {
-                let key = if back { Key::KeyS } else { Key::KeyW };
-                self.robot.hold(key, true)?.wait(1.0)?;
-                self.robot.hold(key, false)?;
+                let key = if back { "move_back" } else { "move_forward" };
+                self.hold(key, true)?;
+                self.robot.wait(1.0)?;
+                self.hold(key, false)?;
             }
             self.robot.wait(0.3)?;
             far = from.distance(self.stands()?);

@@ -95,6 +95,15 @@ cause, with pictures of the first ones. It works on four areas at once (`--jobs`
 stopped when it is started again, also after a crash; `--fresh` starts over. `--module 102per` does one area, usually in a minute or
 two. The results are in `sweep/` in the folder of the profile: a file for each area, and `report.json`.
 
+```sh
+cargo run --example playtest -- --part settings --profile k1-patched
+```
+
+**Changed settings** plays the same six steps in twelve more ways: with every key on another one, with inverted look, with the smallest and the
+largest interface, and with a player who changes from the mouse to the gamepad, or back, in the middle of each step. It takes about four
+minutes for a game. `--change keys,inverted` plays only some of them. The settings are written to a temporary file. The results are in
+`settings.json`.
+
 ## Speed next to the Godot frontend
 
 ```sh
