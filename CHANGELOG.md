@@ -23,6 +23,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - Both games: indoor shadows at the High and Ultra graphics presets are steady. They are short and soft under the feet and shift gently as you pass a lamp, where they faded out and came back at another angle at every lamp. On streets with lamps the shadow stays with the sun, and turning the camera no longer moves it ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 9).
 - For contributors: the Siloxide frontend, started in `frontends/siloxide`, reads the checkout's `config/local.paths.toml`. It looked only in the folder it was started in, and then took the setup of an installed copy.
 - Both games: the health bars over hostile creatures are always on. The setting "Show enemy health bars" is gone, and a settings file that turned them off no longer does.
+- For contributors: the tests of the Siloxide frontend are one program, `cargo test --test integration <file>::` runs one file of them, and they build and run in a fraction of the time and memory. New worktrees again start with the crates that another checkout has built, which they had not since Rust 1.101. A branch that changes only the Siloxide frontend gets the short merge gate, which says that it did not run that frontend's tests.
 
 ## 0.9.0
 
