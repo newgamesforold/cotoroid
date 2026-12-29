@@ -18,6 +18,9 @@ size, vsync, another preset) is not used, and the comparison says so.
 "faster" needs two things: the middle runs differ by 3 % or more, and no run of one is as slow as any run of the other.
 Everything else is "even".
 
+On a computer with several graphics cards, `--card radeon --godot-card 1` chooses the same one for both: Siloxide knows it by a
+part of its name, Godot by its number in the list that it prints with `--verbose`. Runs on different cards are not compared.
+
 Settings, saves and shaders of both programs are kept under --out, so the player's own are not touched. Pictures and
 results come from the game's content: the folder has to be outside the repository. Leave the computer alone meanwhile,
 and keep a laptop plugged in. `--summary` only compares what is there. Tests: `uv run tooling/frontend-bench-test.py`.
@@ -206,6 +209,7 @@ def command_of(frontend: str, given: argparse.Namespace, project: Path | None, s
         command += ["--bench-size", size] if size != "full" else []
         return command + [text for name, value in timing.items() for text in (f"--bench-{name}", str(value))]
     command = [str(given.godot), "--path", str(project), "--disable-vsync", "--audio-driver", "Dummy"]
+    command += ["--gpu-index", str(given.godot_card)] if given.godot_card is not None else []
     command += ["-w", "--resolution", size] if size != "full" else []
     command += ["-s", "res://smoke/frame_bench.gd", "--", f"--config={given.config}", f"--profile={profile}"]
     command += [f"--module={module}", f"--bench-preset={preset.lower()}"]
@@ -221,6 +225,8 @@ def run(frontend: str, given: argparse.Namespace, project: Path | None, scene: t
     with log.open("wb") as file:
         try:
             environment = own_folders(given.out / "home" / frontend)
+            if given.card:
+                environment["SILOXIDE_GPU"] = given.card
             code = subprocess.run(command, stdout=file, stderr=subprocess.STDOUT, env=environment, timeout=limit).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
@@ -243,6 +249,8 @@ def main() -> int:
     parser.add_argument("--warm", type=float, default=4)
     parser.add_argument("--span", type=float, default=6)
     parser.add_argument("--load-timeout", type=float, default=60)
+    parser.add_argument("--card", help="the graphics card for Siloxide, a part of its name")
+    parser.add_argument("--godot-card", type=int, help="the same card for Godot, its number")
     parser.add_argument("--summary", action="store_true")
     exe = ".exe" if IS_WINDOWS else ""
     library = "cotoroid_godot.dll" if IS_WINDOWS else "libcotoroid_godot.so"
@@ -265,6 +273,8 @@ def main() -> int:
     for built in (given.siloxide, given.godot_library, given.config):
         if not built.exists():
             parser.error(f"{built} is not there")
+    if (given.card is None) != (given.godot_card is None):
+        parser.error("--card and --godot-card belong together")
     project = stage_godot(given.out, given.godot_library)
     for scene in plan:
         name = scene_name(*scene)
