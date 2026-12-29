@@ -162,15 +162,30 @@ The pages have gaps, which are reported as not run. A mine cannot be laid: the c
 
 Afterwards nobody may be chosen, nothing aimed, no menu, wheel, page or message open and no order left. No key may still act, the leader and the camera stand still by themselves, and the mouse belongs to what the player has in the hand. What could not be tried is named in the result of the stop, such as an enemy as the target where there is none.
 
+**The opening** (`--part opening`) begins at the title: a character is made, section by section, and played until the party leaves the first area in which there is something to do. In KotOR I that is the Endar Spire's first deck, in KotOR II the medical level of Peragus. What to do next is decided by the project's playtest bot, which plays without a frontend elsewhere. Hands made of clicks, keys and buttons then do it: walking around corners and through doors, boxes, answers, attacks with weapons, powers and grenades, medpacs, putting things on, levels, and loading the last save after a lost fight. So nothing about the story is written down that a change to a rule could break; the README says [how it is kept from breaking](../frontends/siloxide/README.md#how-the-opening-is-kept-from-breaking). It does not cover what comes after that area, nor what the bot has no interest in, such as the journal. With a gamepad nobody writes a name.
+
 Only the usual layout of keys is changed, not the one of the original game, and no key together with Ctrl or Alt. The changed settings showed that at 150 % the buttons of four pages were below the window: a gamepad could still press them, unseen. A gamepad may now press only what is in sight.
 
-None of it covers character creation, the journal, the map and the log, making things out of parts, throwing or using anything but a grenade and a medpac, armour, laying mines, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
+None of it covers a story beyond the first area, the journal, the map and the log, making things out of parts, throwing or using anything but a grenade and a medpac, armour, laying mines, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
 
 It found six errors in this frontend, all mended, each with a test except the last: letting go of the button chose an entry from the menu that the click had just opened; a click on a mine went to a door beside it; what is exactly in the middle lost to what is beside it; enemies behind walls were aimed at; the key that takes everything left the container open; and with a gamepad the panel could name another target than the one a press attacks.
 
 It also showed something in the core, so in both frontends, which is mended: disarming a mine often set it off. The leader stopped 1.5 m from its middle, and the mines measured reach just that far at their corners and less between them, so a few centimetres decided. Whoever works on a mine now stops before its edge (ADR-0030 amendment 32). In five areas `--survey` counted 16 mines gone off and 6 disarmed before, and 20 disarmed and none gone off after; the others were not tried to the end, as the leader was in a fight, dead or could not get there. The step for a mine now fails if it goes off.
 
 It also showed that a click could meet a force field behind the leader. The camera goes through what glows, so with the leader right before a field, or beside one, it stands on the other side, and the field took each click meant for what lies ahead. A click now means a field only where it is between the leader's head and what is behind it. There it can be clicked as ever, as some are opened or broken that way. And whoever was chosen as a target stayed chosen in the next area or game, where the same number is someone else, who then took the clicks. Now nobody is chosen there at first.
+
+What the runs showed on 29 December 2026, with everything below mended, on one computer:
+
+| Part | KotOR I | KotOR II |
+|---|---|---|
+| Aim sweep, areas | 94 tried, 23 without a try | 75 tried, 16 without a try |
+| Aim sweep, mouse look | 10,344 passed, 0 failed, 201 hidden, 258 not run | 12,434 passed, 0 failed, 249 hidden, 423 not run |
+| Aim sweep, gamepad | 10,341 passed, 0 failed, 188 hidden, 274 not run | 12,358 passed, 0 failed, 260 hidden, 488 not run |
+| Aim sweep, cursor | 10,337 passed, 1 failed, 226 hidden, 239 not run | 12,424 passed, 1 failed, 316 hidden, 365 not run |
+| One long game | 23 stops passed | 23 stops passed |
+| The opening, mouse look, gamepad and cursor | all three arrive | all three arrive |
+
+The two failures of the sweep are the same: with the back to a wall, the camera stands inside a door frame, and the cursor meets the frame. Areas without a try are those where the story leads elsewhere at once, or never lets the player walk: scenes, races and turrets. In the opening of KotOR I with the cursor, the first press of the key for the character page after the last fight did nothing, each time the run was repeated, and the second did. The reason is not known.
 
 The other parts found more, all mended, each with a test:
 

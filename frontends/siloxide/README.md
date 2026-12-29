@@ -124,6 +124,37 @@ look, gamepad and cursor. Each time the party leaves an area, or a save is loade
 grenade, an open menu or a held key, and on the other side nothing of that may be left. It takes about five minutes for a game. If a stop
 fails, the next ones are still played. The results are in `session.json`.
 
+```sh
+cargo run --example playtest -- --part opening --profile k1-patched
+```
+
+**The opening** plays a new game, from the title and the making of a character until the party leaves the first area. See below for how it finds
+its way. It takes three to eleven minutes for each way of playing, so `--style mouse-look` is a good start. The results are in `opening.json`,
+with how often each kind of deed went well, went wrong, or had no way there. A kind that only ever went wrong is a failure.
+
+#### How the opening is kept from breaking
+
+A list of clicks for the first quarter of an hour would break with every change to a rule, a fight or a script. So there is no such list:
+
+1. **Nothing about the story is written here.** What to do next is decided by the project's playtest bot (`crates/cotoroid-playtest`), which looks at
+   the state of the game and knows no positions or times either. It plays both games without a frontend, and whoever changes a rule keeps it working
+   for that. The harness never sends what the bot decides to the core.
+2. **There is one hand for each kind of decision**, about fifteen: go there, use this, attack that, give this answer, take everything, wear this, and so
+   on. A hand uses the same clicks and keys as the other parts. A decision without a hand fails by its name.
+3. **Each hand looks at the state of the game for whether it is done**, has a time limit, and stops when something else happens, such as a fight or a
+   conversation. Then the bot is asked again. So other dice, or a fight that goes another way, only lead to other decisions. What a hand could not do is
+   told to the bot as the game would tell it. If it has no idea for 40 seconds of the game, it thinks about everything afresh.
+4. **The end is a fact, not a place in a list:** the party is in another area than the one where it began to play.
+5. **The bot plays the same opening alone first**, without a picture, in less than a minute. If it does not arrive, the interface is not to blame: the opening is
+   `not run`, and says so.
+6. **A lost fight is no failure.** The player loads the last save with the button for it, up to three times.
+
+What may still break it is a change to the names on the buttons, as in every other part, and one to the bot's list of decisions.
+
+#### What is left for a person
+
+None of these can say how something feels, sounds or reads. [PLAY_BY_HAND.md](PLAY_BY_HAND.md) is a list for half an hour per game.
+
 ## Speed next to the Godot frontend
 
 ```sh

@@ -164,6 +164,15 @@ pub fn places(profile: &str) -> Option<Places> {
     }
 }
 
+/// Where the opening of a game leads. The party has to be sent somewhere, and it ends when the first area is left, wherever that leads.
+pub fn towards(profile: &str) -> Option<&'static str> {
+    match profile.split_once('-')?.0 {
+        "k1" => Some("end_m01ab"),
+        "k2" => Some("103per"),
+        _ => None,
+    }
+}
+
 impl Places {
     /// All things that the steps give the leader.
     pub fn things(&self) -> [&'static str; 7] {

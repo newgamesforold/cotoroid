@@ -27,10 +27,12 @@ fn interruption(player: &mut Player) -> Result<impl FnMut(&mut Player) -> Result
     })
 }
 
-/// Walk to a place around everything that is in the way. Returns whether the player is there, and not stopped by something.
+/// Walk to a place around everything that is in the way, and up to a locked door before it if that is wanted. Returns whether the player is
+/// there, and not stopped by something.
 pub fn go(
     player: &mut Player,
     to: Position,
+    to_door: bool,
     mut is_near: impl FnMut(&mut Player) -> Result<bool>,
 ) -> Result<bool> {
     let mut stops = interruption(player)?;
@@ -54,8 +56,22 @@ pub fn go(
         let path =
             path.map_err(|why| NotRun::because(format!("there is no way on foot: {why:?}")))?;
         let mut corners = corners(&path);
-        if is_shut(play, from.position, &corners, 3.0) {
-            return Err(NotRun::because(SHUT));
+        // Whoever wants to get to the door itself may.
+        if let Some((at, door)) = shut(play, from.position, &corners, 1.0) {
+            if to_door {
+                // Whoever wants to be behind it walks up to it.
+                for corner in corners {
+                    let is_there = |player: &mut Player| {
+                        let near = player.stands().is_ok_and(|own| own.distance(at) < 3.0);
+                        near || ends(player).1
+                    };
+                    if player.go_to(from_core(corner), is_there).unwrap_or(true) {
+                        break;
+                    }
+                }
+                player.robot.pass(0.5)?;
+            }
+            return Err(NotRun::because(format!("{SHUT}: {door}")));
         }
         let end = corners.len().saturating_sub(1);
         for corner in &mut corners[..end] {
@@ -78,7 +94,7 @@ pub fn go(
                         result = Some(false);
                         break 'tries;
                     }
-                    if !open_door(player)? {
+                    if !open_door(player, place)? {
                         player.step_aside(aside % 2 == 0)?;
                     }
                     continue 'tries;
@@ -120,8 +136,8 @@ pub fn corners(path: &Path) -> Vec<Position> {
 
 const SHUT: &str = "a door is in the way that does not open";
 
-/// Whether a way that the core planned leads through a locked door. One that is so near to the end, in metres, does not count.
-pub fn is_shut(play: &Play, from: Position, corners: &[Position], but: f32) -> bool {
+/// The locked door through which a way leads that the core planned. One that is so near to the end, in metres, does not count.
+pub fn shut(play: &Play, from: Position, corners: &[Position], but: f32) -> Option<(Vec3, String)> {
     let list = there(play);
     let locked = list.iter().filter(|one| {
         let does_not_open = one.locked == Some(true) || one.action.is_none();
@@ -129,14 +145,20 @@ pub fn is_shut(play: &Play, from: Position, corners: &[Position], but: f32) -> b
     });
     let places = locked.filter_map(|one| {
         let index = play.stepper.index_of(one.target)?;
-        Some(play.position(index))
+        let text = format!(
+            "{} (locked {:?}, {:?})",
+            one.target.index, one.locked, one.action
+        );
+        Some((play.position(index), text))
     });
     let to = from_core(corners.last().copied().unwrap_or(from));
-    let places: Vec<Vec3> = places.filter(|place| place.distance(to) >= but).collect();
+    let places: Vec<_> = places
+        .filter(|(place, _)| place.distance(to) >= but)
+        .collect();
     let mut start = from;
-    corners.iter().any(|end| {
+    corners.iter().find_map(|end| {
         let (a, b) = (from_core(start), from_core(*end));
-        let is_near = places.iter().any(|place| {
+        let near = places.iter().find(|(place, _)| {
             let share = (*place - a).dot(b - a) / (b - a).length_squared().max(0.001);
             place.distance(a.lerp(b, share.clamp(0.0, 1.0))) < 2.5
         });
@@ -150,9 +172,8 @@ pub fn is_shut(play: &Play, from: Position, corners: &[Position], but: f32) -> b
             .stepper
             .world
             .segment_blocked(raised(start), raised(*end));
-        let is_so = is_near && blocked == Some(true);
         start = *end;
-        is_so
+        near.filter(|_| blocked == Some(true)).cloned()
     })
 }
 
@@ -167,13 +188,22 @@ fn nearest(player: &mut Player) -> Result<String> {
     }))
 }
 
-/// Open the closed door before which the leader stands. Returns whether there was one, and fails if it stays closed.
-pub fn open_door(player: &mut Player) -> Result<bool> {
-    let list = there(player.play()?);
+/// Open the closed door before which the leader stands on the way to a place. Returns whether there was one, and fails if it stays closed.
+pub fn open_door(player: &mut Player, place: Vec3) -> Result<bool> {
+    let stands = player.stands()?;
+    let play = player.play()?;
+    let list = there(play);
     let is_closed = |one: &&Affordance| {
         one.kind == EntityKind::Door && one.distance_mm < 4000 && one.open == Some(false)
     };
-    let closed = list.iter().filter(is_closed);
+    // One at the side is not what stops the player.
+    let is_ahead = |one: &&Affordance| {
+        let index = play.stepper.index_of(one.target);
+        let to = index.map_or(Vec3::ZERO, |index| play.position(index) - stands);
+        let level = |way: Vec3| Vec3::new(way.x, 0.0, way.z).normalize_or_zero();
+        level(to).dot(level(place - stands)) > 0.5
+    };
+    let closed = list.iter().filter(is_closed).filter(is_ahead);
     let Some(door) = closed.min_by_key(|one| one.distance_mm) else {
         return Ok(false);
     };

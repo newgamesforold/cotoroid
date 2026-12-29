@@ -933,6 +933,8 @@ fn one(
         // The camera stays where it is from one to the next, which saves most of the turning.
         for style in Style::ALL {
             start.put(player, other, stand.at)?;
+            // Where someone begins to speak each time, the area is loaded for each try, and that takes minutes.
+            println!("{MARK}{}", json!({ "goes_on": number }));
             let mut own = interrupted(player)?;
             if own.is_none() {
                 let taken = player.use_style(style);

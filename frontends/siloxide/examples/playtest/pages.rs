@@ -159,6 +159,68 @@ fn persuasion(player: &mut Player) -> Result<i32> {
     Ok(own.ok_or("no such skill")?.ranks)
 }
 
+/// Open the page with what is in the pack. It may show what is worn at first.
+fn open_pack(player: &mut Player) -> Result {
+    player.open(Page::Inventory)?;
+    if player.robot.sees("#to the pack") {
+        player.press("#to the pack")?;
+    }
+    Ok(())
+}
+
+/// Put something of the pack on the leader, or into a hand.
+pub fn wear(player: &mut Player, item: ItemId, slot: u8) -> Result {
+    let name = called(player.play()?, item)?;
+    open_pack(player)?;
+    player.press(&format!("#pack > #{name}"))?;
+    if player.robot.sees("cannot equip this") {
+        player.close()?;
+        return Err(NotRun::because(format!("{name} cannot be worn")));
+    }
+    player.press("#Equip")?;
+    player.until("it is worn", 5.0, |player| {
+        Ok(worn(player.play()?).contains(&(slot, name.clone())))
+    })?;
+    player.close()
+}
+
+/// Use something of the pack for the leader.
+pub fn use_up(player: &mut Player, item: ItemId) -> Result {
+    let name = called(player.play()?, item)?;
+    let had = count_of(player.play()?, item);
+    open_pack(player)?;
+    player.press(&format!("#pack > #{name}"))?;
+    player.press("Use")?;
+    player.until("it is used", 15.0, |player| {
+        Ok(count_of(player.play()?, item) < had)
+    })
+}
+
+/// Take a level that is waiting, all of it as is recommended.
+pub fn take_level(player: &mut Player) -> Result {
+    let level = |player: &mut Player| -> Result<u32> {
+        let stepper = &player.play()?.stepper;
+        let leader = stepper.leader_id().ok_or("nobody leads")?;
+        Ok(stepper.character_sheet(leader).ok_or("no sheet")?.level)
+    };
+    let before = level(player)?;
+    player.open(Page::Character)?;
+    player.press("#Level up")?;
+    player.robot.expect("#level up")?.wait(0.3)?;
+    for _ in 0..9 {
+        if !player.robot.sees("Next") {
+            break;
+        }
+        player.press("Next")?;
+        player.robot.wait(0.3)?;
+    }
+    player.press("Auto-fill the rest")?;
+    player.until("the level was taken", 5.0, |player| {
+        Ok(level(player)? == before + 1)
+    })?;
+    player.close()
+}
+
 /// a. A level is gone through page by page, and taken.
 fn level(player: &mut Player, places: &Places) -> Result {
     setup::enter(player, places.quiet)?;

@@ -884,6 +884,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cotoroid-content"
+version = "0.9.0"
+dependencies = [
+ "cotoroid-formats",
+ "cotoroid-hack",
+ "cotoroid-ncs",
+ "cotoroid-resources",
+ "serde_json",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "cotoroid-core"
 version = "0.9.0"
 dependencies = [
@@ -996,6 +1008,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cotoroid-playtest"
+version = "0.9.0"
+dependencies = [
+ "cotoroid-content",
+ "cotoroid-core",
+ "cotoroid-hack",
+ "cotoroid-protocol",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "cotoroid-protocol"
 version = "0.9.0"
 dependencies = [
@@ -1071,10 +1097,12 @@ version = "0.9.0"
 dependencies = [
  "clap",
  "cotoroid-assets",
+ "cotoroid-content",
  "cotoroid-core",
  "cotoroid-formats",
  "cotoroid-frontend",
  "cotoroid-ncs",
+ "cotoroid-playtest",
  "cotoroid-protocol",
  "cotoroid-resources",
  "cotoroid-rules",

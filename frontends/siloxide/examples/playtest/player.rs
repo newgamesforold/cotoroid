@@ -626,6 +626,16 @@ impl Player {
         Ok(())
     }
 
+    /// Point at a place on the floor.
+    pub fn point_at_floor(&mut self, place: Vec3) -> Result {
+        self.look_at(place)?;
+        if self.has_pointer() {
+            let at = self.off(place)? + self.window() / 2.0;
+            self.robot.hover_at(at)?.frame()?.frame()?;
+        }
+        Ok(())
+    }
+
     /// Where a thing is looked at.
     pub fn place(&mut self, index: usize) -> Result<Vec3> {
         let play = self.play()?;
@@ -890,6 +900,10 @@ impl Player {
 
     /// Open a page: with its key, or by going through all of them with the shoulder buttons.
     pub fn open(&mut self, page: Page) -> Result {
+        let before = (
+            self.shown(),
+            cotoroid_siloxide::story::holds_keys(self.robot.tree()),
+        );
         if self.style == Style::Gamepad {
             self.tap(PadButton::Start)?;
             for _ in 0..8 {
@@ -910,7 +924,9 @@ impl Player {
         }
         self.robot.wait(0.3)?;
         if self.shown() != Shown::Page(page) {
-            return Err(format!("{page:?} does not open").into());
+            let now = self.shown();
+            let why = format!("{page:?} does not open: {now:?} is there, and before {before:?}");
+            return Err(why.into());
         }
         Ok(())
     }
@@ -1069,12 +1085,27 @@ impl Player {
                 (least, waited) = (now, 0.0);
             }
             self.go_on()?;
-            // Only to the side: the picture goes on looking level.
-            let at = self.stands()?;
-            let ahead = Vec3::new(place.x, at.y + 1.0, place.z);
-            let off = self.off(ahead)?;
-            self.turn(Vec2::new(off.x, 0.0))?;
-            if off.x.abs() < self.window().x * 0.12 {
+            // Only to the side, unless the picture looks down steeply, such as after something on the floor was looked at.
+            let to = level(place) - level(self.stands()?);
+            let view = self.robot.tree().resource::<View>().ok_or("no area")?;
+            let way = view.camera.transform.transform_vector3(Vec3::NEG_Z);
+            let right = level(view.camera.transform.transform_vector3(Vec3::X));
+            // Not where it is in the picture: from straight above, what is behind is there as well.
+            let ahead = Vec2::new(right.y, -right.x);
+            let angle = to.dot(right).atan2(to.dot(ahead));
+            let mut aside = (angle / 0.8).clamp(-1.0, 1.0) * self.window().x * 0.5;
+            let up = if way.y < -0.5 {
+                self.window().y * 0.1
+            } else {
+                0.0
+            };
+            let is_ahead = aside.abs() < self.window().x * 0.12;
+            // The keys of the cursor only turn when something is far to the side, and here it has to be ahead.
+            if self.has_pointer() {
+                aside *= 3.0;
+            }
+            self.turn(Vec2::new(aside, -up))?;
+            if is_ahead {
                 if is_pad {
                     self.push(PadAxis::LeftY, -1.0)?;
                 } else {

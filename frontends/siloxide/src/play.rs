@@ -57,6 +57,8 @@ pub struct Play {
     portraits: RefCell<BTreeMap<Face, Option<String>>>,
     /// The modules visited earlier, which are still being read in.
     kept: Option<KeptJob>,
+    /// Everything that has happened, for a tool that plays the game and takes it away again. Usually nothing is kept.
+    pub heard: Option<Vec<CoreEvent>>,
     /// Why they could not be read. Nothing can be saved then.
     kept_failure: Option<String>,
     /// The save that they are from.
@@ -132,6 +134,7 @@ impl Play {
             audio_runtime: AudioRuntime::default(),
             portraits: RefCell::default(),
             kept,
+            heard: None,
             kept_failure: None,
             kept_file,
             stepper,
@@ -145,6 +148,7 @@ impl Play {
         let mut next = Self::new(session, self.config);
         next.game = self.game + 1;
         next.config_file = self.config_file.take();
+        next.heard = self.heard.take();
         next.stepper
             .continue_item_serial(self.stepper.item_serial());
         *self = next;
@@ -190,6 +194,9 @@ impl Play {
             );
         }
         self.events = std::mem::take(&mut batch.events);
+        if let Some(heard) = &mut self.heard {
+            heard.extend_from_slice(&self.events);
+        }
         self.sounds.clear();
         if batch.ticks > 0
             && let Some(module) = self.stepper.module_view()

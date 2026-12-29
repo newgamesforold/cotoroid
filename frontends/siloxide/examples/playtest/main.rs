@@ -14,6 +14,7 @@
 //! but one could not be tried.
 
 mod hands;
+mod opening;
 mod pages;
 mod plan;
 mod player;
@@ -124,6 +125,8 @@ enum Part {
     /// One long game: several areas, fights, conversations, pages, leaders, saves and loads, one after the other in the same game. After
     /// each change of the area and each load nothing may be left over from before.
     Session,
+    /// A new game from the title until the party leaves the first area. The project's playtest bot decides what to do.
+    Opening,
     /// Everything in every area is pointed at, and nothing is clicked.
     Sweep,
 }
@@ -132,6 +135,7 @@ impl Arguments {
     fn steps(&self) -> Vec<&'static str> {
         let all: &[&str] = match self.part {
             Part::Pages => &pages::STEPS,
+            Part::Opening => &opening::STEPS,
             Part::Session => return session::steps(&self.step),
             _ => &STEPS,
         };
@@ -144,6 +148,9 @@ impl Arguments {
     fn hands(&self) -> Vec<(Change, Style)> {
         let all: Vec<_> = match self.part {
             Part::Settings => hands::RUNS.to_vec(),
+            Part::Opening if self.style.is_empty() => {
+                vec![(Change::Nothing, Style::MouseLook)]
+            }
             // What is in the hand changes on the way.
             Part::Session => vec![(Change::Nothing, Style::MouseLook)],
             _ => Style::ALL.map(|style| (Change::Nothing, style)).to_vec(),
@@ -323,6 +330,7 @@ fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
         Part::Settings => "settings.json",
         Part::Pages => "pages.json",
         Part::Session => "session.json",
+        Part::Opening => "opening.json",
         _ => "report.json",
     });
     std::fs::write(&file, serde_json::to_vec_pretty(&report)?)?;
@@ -382,7 +390,11 @@ fn watch(
     let part = part.ok_or("the part has no name")?;
     let part = part.get_name();
     let mut outcomes: Vec<(&'static str, Outcome)> = Vec::new();
-    let limit = arguments.limit;
+    // The way is long, whatever the limit for a step is.
+    let limit = match arguments.part {
+        Part::Opening => arguments.limit * 24,
+        _ => arguments.limit,
+    };
     let limit = Duration::from_secs(limit);
     while outcomes.len() < steps.len() {
         let left = &steps[outcomes.len()..];
@@ -510,12 +522,25 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
     };
     let is_sweep = arguments.part == Part::Sweep;
     let module = arguments.module.first().filter(|_| is_sweep);
-    let options = Options {
-        module: module.map_or_else(|| begins.to_owned(), Clone::clone),
-        pc_abilities: plan::abilities(first).to_owned(),
-        setup_root: Some(own.path().join("setup")),
-        ..options(arguments, paths)
+    let options = if arguments.part == Part::Opening {
+        // It begins with the title, and whoever plays makes a character.
+        Options {
+            profile: arguments.profile.clone(),
+            config: Some(paths),
+            seed: arguments.seed,
+            creation_seed: Some(arguments.seed),
+            setup_root: Some(own.path().join("setup")),
+            ..Options::default()
+        }
+    } else {
+        Options {
+            module: module.map_or_else(|| begins.to_owned(), Clone::clone),
+            pc_abilities: plan::abilities(first).to_owned(),
+            setup_root: Some(own.path().join("setup")),
+            ..options(arguments, paths)
+        }
     };
+    let start = options.clone();
     // Shaders that were made ready once. Without them each start takes a minute longer.
     let shaders = match module {
         Some(_) => format!("shaders-{}.bin", arguments.job),
@@ -534,6 +559,7 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
     let game = Headless::new(config, |context| {
         Game::new(context, audio, |tree, fonts| launch(tree, fonts, options))
     })?;
+    let mut opening = opening::Opening::default();
     let mut player = Player::new(Robot::with_sound(game, sound)?, style, change, out);
     if let Some(module) = module {
         let result = sweep::visit(&mut player, module, arguments.from);
@@ -555,6 +581,8 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
         let result = match arguments.part {
             Part::Pages => pages::run(&mut player, &plan, &places, step),
             Part::Session => session::run(&mut player, &plan, &places, step),
+            Part::Opening => opening::config(file, &arguments.profile)
+                .and_then(|own| opening::run(&mut player, &mut opening, &start, &own, step)),
             _ => steps::run(&mut player, &plan, step),
         };
         let seconds = clock.elapsed().as_secs_f64();

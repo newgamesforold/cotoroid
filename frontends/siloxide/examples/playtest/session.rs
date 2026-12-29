@@ -542,7 +542,7 @@ fn walk_out(player: &mut Player, places: &Places) -> Result {
             }
             if let Some(Ok(path)) = world.plan_path(from, to)
                 && path.length_mm >= FAR
-                && !walk::is_shut(play, from, &walk::corners(&path), 0.0)
+                && walk::shut(play, from, &walk::corners(&path), 0.0).is_none()
             {
                 ways.push((path.length_mm, to));
             }
@@ -560,7 +560,7 @@ fn walk_out(player: &mut Player, places: &Places) -> Result {
             Ok(play.is_none_or(|play| play.stepper.module_serial() != serial))
         };
         for _ in 0..6 {
-            if walk::go(player, to, is_gone)? {
+            if walk::go(player, to, false, is_gone)? {
                 break;
             }
             // Someone speaks, or attacks. Then one walks on.
