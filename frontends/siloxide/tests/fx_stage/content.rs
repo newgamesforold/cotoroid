@@ -12,7 +12,7 @@ use cotoroid_formats::mdl::synthetic::{
 use cotoroid_formats::twoda::TwoDa;
 use siloxide::prelude::*;
 
-use crate::common::{Content, hall};
+use crate::common::{Content, hall, plain_tga};
 
 const SCALE: u32 = 36;
 /// What scripts can call, as the core's own tests have it.
@@ -61,13 +61,23 @@ pub fn content() -> Result<Content, BoxError> {
     // One of them has a model.
     let effects = super::EFFECTS.iter().map(|name| {
         let is_known = *name == "VFX_IMP_THING";
-        [*name, "F", if is_known { hall::BLADE } else { "****" }]
+        let shell = if *name == "VFX_DUR_SHELL" {
+            "1401"
+        } else {
+            "****"
+        };
+        [
+            *name,
+            "F",
+            if is_known { hall::BLADE } else { "****" },
+            shell,
+        ]
     });
-    let effects: Vec<[&str; 3]> = effects.collect();
-    let effects: Vec<&[&str]> = effects.iter().map(<[_; 3]>::as_slice).collect();
+    let effects: Vec<[&str; 4]> = effects.collect();
+    let effects: Vec<&[&str]> = effects.iter().map(<[_; 4]>::as_slice).collect();
     table(
         "visualeffects",
-        &["label", "type_fd", "imp_root_m_node"],
+        &["label", "type_fd", "imp_root_m_node", "progfx_duration"],
         &effects,
     )?;
 
@@ -87,6 +97,8 @@ pub fn content() -> Result<Content, BoxError> {
         script.push_str(&format!("\nint FORCE_POWER_{name} = {row};"));
     }
     files.insert("nwscript.nss".to_owned(), script.into_bytes());
+    // The texture of the shell is plain red.
+    files.insert("fx_tex_01.tga".to_owned(), plain_tga(8, [255, 0, 0]));
 
     let mut saber = Gff::new(FileType(*b"UTI "));
     for (name, value) in [

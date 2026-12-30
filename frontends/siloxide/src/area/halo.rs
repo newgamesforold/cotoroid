@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Shows that one can do something with what is under the mouse: a golden line around it, a glow all over a door, and a ring where
-//! the thing itself has nothing to see.
+//! neither the thing itself nor what is beside it has anything to see.
 
 use siloxide::asset::{MeshData, Transform};
 use siloxide::prelude::*;
@@ -28,6 +28,8 @@ pub struct Target {
     pub holder: NodeId,
     /// Its body, if that can be seen.
     pub body: Option<NodeId>,
+    /// What it borrows from beside it, if it has no body to see.
+    pub borrowed: Vec<NodeId>,
     /// Where the ring belongs from there, if its model says so.
     pub ring: Option<Vec3>,
     pub kind: Kind,
@@ -74,6 +76,7 @@ pub struct Halo {
 struct On {
     holder: NodeId,
     body: Option<NodeId>,
+    borrowed: Vec<NodeId>,
     glow: Option<LookId>,
     ring: Option<NodeId>,
 }
@@ -84,7 +87,9 @@ impl Halo {
         let body = target.and_then(|target| target.body);
         let is_same = match (&self.on, target) {
             (None, None) => true,
-            (Some(on), Some(target)) => on.holder == target.holder && on.body == body,
+            (Some(on), Some(target)) => {
+                on.holder == target.holder && on.body == body && on.borrowed == target.borrowed
+            }
             _ => false,
         };
         if is_same {
@@ -95,6 +100,7 @@ impl Halo {
         let mut on = On {
             holder: target.holder,
             body,
+            borrowed: target.borrowed.clone(),
             glow: None,
             ring: None,
         };
@@ -105,7 +111,14 @@ impl Halo {
                 on.glow = rig.map(|rig| rig.looks.add(glow, 0.0));
             }
             Some(body) => tree.outline(body, Some(Outline3d::new(GOLD)), 0.0),
-            None => on.ring = Some(self.drawn(tree)?.put_ring(tree, target)),
+            None if target.borrowed.is_empty() => {
+                on.ring = Some(self.drawn(tree)?.put_ring(tree, target));
+            }
+            None => {
+                for part in &target.borrowed {
+                    tree.outline(*part, Some(Outline3d::new(GOLD)), 0.0);
+                }
+            }
         }
         self.on = Some(on);
         Ok(())
@@ -124,6 +137,11 @@ impl Halo {
             tree.outline(body, None, 0.0);
             if let (Some(glow), Some(rig)) = (on.glow, tree.get_mut::<Rig>(body)) {
                 rig.looks.end(glow, 0.0);
+            }
+        }
+        for part in on.borrowed {
+            if tree.contains(part) {
+                tree.outline(part, None, 0.0);
             }
         }
         if let Some(ring) = on.ring {

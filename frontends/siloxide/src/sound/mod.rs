@@ -25,6 +25,7 @@ use siloxide::audio::Voice;
 use siloxide::prelude::*;
 
 use crate::area::View;
+use crate::menu::loading::Veiled;
 use crate::play::{Play, from_core};
 use crate::ui::shown;
 use combat::Fights;
@@ -193,7 +194,9 @@ impl Behavior for Sounds {
         if let Some(volumes) = tree.resource::<Volumes>() {
             self.desk.set_volumes(volumes);
         }
-        let is_hushed = tree.resource::<Hush>().is_some_and(|hush| hush.0);
+        // Under the loading screen, all that is of the world waits, as it does during a film.
+        let is_hushed = tree.resource::<Hush>().is_some_and(|hush| hush.0)
+            || tree.resource::<Veiled>().is_some_and(|veiled| veiled.0);
         tree.with_resource::<Play, _>(|play, tree| {
             if is_ready {
                 self.play(tree, play, delta, is_hushed);

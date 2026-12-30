@@ -20,6 +20,7 @@ use super::kit::{Kit, Paint, Shape, Values};
 use super::marks::{Mark, Marks};
 use super::palette::STUN_WHITE;
 use super::powers::parts::specks;
+use super::shells::Shells;
 use super::skins::Skins;
 use crate::area::cast::{Cast, Member};
 use crate::area::ripples::Ripples;
@@ -75,6 +76,7 @@ pub struct Shared {
     pub dice: Option<Dice>,
     pub marks: Marks,
     pub skins: Skins,
+    pub shells: Shells,
     pub ripples: Ripples,
     /// The colours of the blades that people hold in their right hands.
     blade_colors: BTreeMap<usize, Vec3>,
@@ -99,6 +101,7 @@ pub struct Scene<'a> {
     pub marks: &'a mut Marks,
     pub ripples: &'a mut Ripples,
     pub(super) skins: &'a mut Skins,
+    pub(super) shells: &'a mut Shells,
     pub(super) blade_colors: &'a mut BTreeMap<usize, Vec3>,
     begun: Vec<Piece>,
     heights: &'a mut BTreeMap<usize, Height>,
@@ -144,6 +147,7 @@ impl Shared {
             marks: &mut self.marks,
             ripples: &mut self.ripples,
             skins: &mut self.skins,
+            shells: &mut self.shells,
             blade_colors: &mut self.blade_colors,
             begun: Vec::new(),
             heights: &mut self.heights,
@@ -162,6 +166,7 @@ impl Shared {
         });
         act(&mut scene);
         scene.move_skins();
+        scene.move_shells();
         self.dice = Some(scene.dice);
         let begun = scene.begun;
         self.pieces.extend(begun);
@@ -170,6 +175,7 @@ impl Shared {
     /// The nodes of the pieces are gone already.
     pub fn forget(&mut self, tree: &mut Tree) {
         self.skins.forget(tree);
+        self.shells.forget(tree);
         self.pieces.clear();
         self.marks.forget();
         self.ripples.forget();
