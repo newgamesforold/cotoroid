@@ -17,6 +17,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - The Linux package no longer names whoever built it: its archive had the user name beside every file. `tooling/check-release.py` looks through the finished files of a release for names, home folders, notes in pictures and game files, and compares their checksums, versions and tag ([Releasing](docs/RELEASING.md)).
 - Both packages have a `BUILD.txt` with the commit they were built from. `tooling/package-linux.sh` packs only a clean checkout of the release's tag, unless `--trial` is given.
 - In the Siloxide frontend, the settings, the inventory and the other full pages are no wider than 16:9 and stay in the middle, as in the Godot frontend. On an ultrawide screen they were stretched over the whole window. The drifting grid of the Godot frontend is behind them, where the world showed.
+- The builds that `tooling/new-worktree.sh` starts in the background run at a lower priority and wait while a merge gate runs. `--siloxide` builds only the CLI, for work on the Siloxide frontend alone.
 
 ## 0.9.1
 
