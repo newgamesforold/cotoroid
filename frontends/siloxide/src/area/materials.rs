@@ -226,6 +226,7 @@ fn surface(
         (features.is_keyed, "KEYED"),
         (extra.relief.is_some(), "RELIEF"),
         (features.flutters, "FLUTTER"),
+        (features.is_soft, "SOFT"),
     ];
     let own = own.into_iter().filter_map(|(is, name)| is.then_some(name));
     let defines: Vec<&str> = own.chain(around).collect();
@@ -331,6 +332,7 @@ mod tests {
                 &["SKY", "CLAMP"],
                 &["LIGHT_MAP", "FLUTTER"],
                 &["BLEND", "KEYED", "FLUTTER"],
+                &["GLOW", "SOFT"],
             ] {
                 let shader = SurfaceShader::with_options("surface.wgsl", SURFACE, &[], defines)?;
                 tree.share_material(Material::new(&shader))?;

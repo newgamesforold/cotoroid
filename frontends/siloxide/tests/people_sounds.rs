@@ -12,6 +12,7 @@ use cotoroid_formats::resref::ResRef16;
 use cotoroid_formats::ssf::Ssf;
 use cotoroid_formats::tlk::{Tlk, TlkRecord};
 use cotoroid_protocol::QueueMode;
+use cotoroid_siloxide::menu::loading::Veiled;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::sound::{Hush, Spoken, Volumes};
 use siloxide::prelude::*;
@@ -219,6 +220,10 @@ fn a_remark_in_passing_is_heard_and_told_to_others() -> Checked {
     module.hook("syn_area.are", "OnEnter", "syn_begin");
     let content = unseen(Content::of(module.files(), None)?);
     let mut robot = content.robot_covered(|_| {})?;
+    // It waits for the loading screen to let go.
+    robot.wait_until("the screen to let go", |robot| {
+        robot.tree().resource::<Veiled>() == Some(&Veiled(false))
+    })?;
     let heard = listen(&mut robot, 0.3)?;
     assert!(loudest(&heard) > 0.01, "nothing is heard");
     let spoken = robot.tree().resource::<Spoken>().ok_or("no resource")?;

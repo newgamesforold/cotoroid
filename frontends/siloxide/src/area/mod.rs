@@ -5,11 +5,13 @@
 //! it, such as what the mouse points at, is in the resource [`View`].
 
 pub mod actors;
+pub mod borrow;
 pub mod cast;
 pub mod clips;
 pub mod dangly;
 pub mod emitters;
 pub mod flares;
+pub mod follow;
 pub mod grass;
 pub mod halo;
 pub mod haze;
@@ -37,7 +39,7 @@ pub mod tracks;
 use std::collections::BTreeMap;
 
 use crate::shaders::Compiling;
-use cotoroid_frontend::input::click_command;
+use cotoroid_frontend::input::{click_command, hover_highlight};
 use cotoroid_frontend::stepper::Stepper;
 use cotoroid_protocol::{CameraOwner, EntityId, EntityKind};
 use siloxide::asset::{LoopMode, Ray, Transform};
@@ -54,8 +56,10 @@ use crate::play::{Play, from_core};
 use crate::settings;
 use crate::ui::hud;
 use actors::{Actor, Scene, set_layers};
+use borrow::Borrowing;
 use cast::{Cast, Member, Part, Place};
 use flares::Flares;
+use follow::Follow;
 use grass::Grass;
 use halo::Halo;
 use leaving::Leaving;
@@ -147,6 +151,9 @@ pub struct Area {
     flares: Flares,
     grass: Grass,
     halo: Halo,
+    borrowing: Borrowing,
+    /// The camera stays behind the leader for a moment after a scene.
+    follow: Option<Follow>,
     leaving: Leaving,
     shakes: Shakes,
     /// What the player wants to see of all that, as it was put into effect.
@@ -210,6 +217,8 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
         flares: Flares::default(),
         grass: Grass::default(),
         halo: Halo::default(),
+        borrowing: Borrowing::default(),
+        follow: None,
         leaving: Leaving::default(),
         shakes: Shakes::default(),
         tiers,
@@ -356,9 +365,14 @@ impl Area {
             }
             self.tell_cast(tree, play);
         }
+        if self.is_ready {
+            let rooms: Vec<Option<&Part>> =
+                self.rooms.iter().map(|room| room.model.as_ref()).collect();
+            self.borrowing.update(tree, play, &self.actors, &rooms);
+        }
         {
             let _span = span("area: camera");
-            self.move_camera(tree, play, models);
+            self.move_camera(tree, play, models, delta);
         }
         {
             let _span = span("area: light");
@@ -409,6 +423,8 @@ impl Area {
         self.rooms.clear();
         self.room_loops.clear();
         self.actors.clear();
+        self.borrowing.forget();
+        self.follow = None;
         self.lamps = Lamps::default();
         self.suns = None;
         self.reflections = Reflections::default();
@@ -648,7 +664,7 @@ impl Area {
             .update(tree, self.tiers.at_least(Level::Low), time);
     }
 
-    fn move_camera(&mut self, tree: &mut Tree, play: &Play, models: &mut Models) {
+    fn move_camera(&mut self, tree: &mut Tree, play: &Play, models: &mut Models, delta: f32) {
         if play.stepper.minigame_open() {
             self.is_away = true;
             return;
@@ -679,6 +695,7 @@ impl Area {
                 rotation,
                 fov_y,
             };
+            self.follow = None;
             (Shot::Still(framing), camera.near)
         } else {
             if let Some((orbit, stood)) = self.before_shot.take() {
@@ -686,6 +703,19 @@ impl Area {
                     self.orbit = orbit;
                 } else {
                     self.go_behind(play);
+                    let at = leader.unwrap_or(Vec3::ZERO);
+                    self.follow = Some(Follow::behind(self.orbit.yaw, at));
+                }
+            } else if let Some(mut follow) = self.follow.take() {
+                let facing = play
+                    .focus()
+                    .and_then(|index| play.stepper.interpolated_yaw(index, 1.0));
+                let at = leader.zip(facing);
+                if let Some(yaw) = at
+                    .and_then(|(at, facing)| follow.step(delta, self.orbit.yaw, at, facing as f32))
+                {
+                    self.orbit.yaw = yaw;
+                    self.follow = Some(follow);
                 }
             }
             let told = play.stepper.snapshot().presentation.camera;
@@ -852,17 +882,21 @@ impl Area {
 
     /// What to mark for someone or something under the mouse, if the leader can do anything with it.
     fn target(&self, tree: &mut Tree, stepper: &Stepper, id: EntityId) -> Option<halo::Target> {
-        let has_use =
-            stepper.with_display_affordances(|list| list.iter().any(|entry| entry.target == id));
-        let index = stepper.index_of(id).filter(|_| has_use)?;
+        let index = stepper.index_of(id).filter(|_| offers(stepper, id))?;
         let actor = self.actors.get(index)?;
         let body = actor.body.filter(|_| actor.can_be_seen(tree));
-        let mut hooks = halo::RING_BONES.iter().filter(|_| body.is_none());
+        let borrowed = match body {
+            Some(_) => Vec::new(),
+            None => self.borrowing.parts(index).to_vec(),
+        };
+        let is_bare = body.is_none() && borrowed.is_empty();
+        let mut hooks = halo::RING_BONES.iter().filter(|_| is_bare);
         let ring = hooks.find_map(|name| actor.hook(tree, name));
         let holder = tree.global_transform(actor.holder);
         Some(halo::Target {
             holder: actor.holder,
             body,
+            borrowed,
             ring: ring.map(|at| holder.inverse().transform_point3(at)),
             kind: actor.halo_kind(),
         })
@@ -985,22 +1019,35 @@ impl Area {
     }
 }
 
-fn is_pickable(stepper: &Stepper, index: usize) -> bool {
-    let kind = stepper.entity_kind(index);
-    let is_used_up = || {
-        let is_done = stepper.entity_open(index) == Some(true)
-            || stepper.entity_view(index).is_some_and(|view| view.dead);
-        is_done
-            && stepper.entity_id(index).is_none_or(|id| {
-                stepper.with_display_affordances(|list| list.iter().all(|entry| entry.target != id))
+/// Whether something can be done with it now: what a click does, or one of the other ways, such as forcing a box that has no
+/// use of its own.
+fn offers(stepper: &Stepper, id: EntityId) -> bool {
+    stepper.with_display_affordances(|list| {
+        hover_highlight(list, id)
+            || list.iter().any(|one| {
+                one.target == id && one.extra.iter().any(|way| way.unavailable.is_none())
             })
+    })
+}
+
+/// Whether a click or an aim can mean this at all, as `pickable` of `module.gd` has it. What offers nothing now would only take
+/// what is meant for someone behind it: a cage, scenery, a body without anything on it, or a doorway that stands open.
+fn is_pickable(stepper: &Stepper, index: usize) -> bool {
+    let is_offered = || {
+        stepper
+            .entity_id(index)
+            .is_some_and(|id| offers(stepper, id))
     };
-    matches!(
-        kind,
-        Some(EntityKind::Creature | EntityKind::Door | EntityKind::Placeable)
-    ) && stepper.entity_alive(index)
-        && !stepper.entity_is_staged(index)
-        && !is_used_up()
+    let is_there = stepper.entity_alive(index) && !stepper.entity_is_staged(index);
+    is_there
+        && match stepper.entity_kind(index) {
+            Some(EntityKind::Creature) => {
+                !stepper.entity_view(index).is_some_and(|view| view.dead) || is_offered()
+            }
+            Some(EntityKind::Door) => stepper.entity_open(index) != Some(true) || is_offered(),
+            Some(EntityKind::Placeable) => is_offered(),
+            _ => false,
+        }
 }
 
 /// Play all loops that a room has, side by side. Returns their layers.

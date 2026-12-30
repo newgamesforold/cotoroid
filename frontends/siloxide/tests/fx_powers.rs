@@ -273,3 +273,33 @@ fn someone_who_withstands_it_is_not_held() -> Checked {
     assert_eq!(stage.effects().powers.count(), [1, 0]);
     Ok(())
 }
+
+#[test]
+fn whoever_is_afflicted_looks_poisoned_as_well() -> Checked {
+    let mut stage = Stage::new()?;
+    let [player, other] = stage.pair();
+    let worn = |stage: &mut Stage, name: &'static str, action| {
+        let own = Use {
+            name,
+            caster: other,
+            target: player,
+            action,
+        };
+        begin(stage, &own);
+        stage.robot.pass(0.5)?;
+        land(stage, &own);
+        last(stage, &own, EffectKind::AbilityDecrease);
+        // What was only seen on the way is over by then.
+        stage.robot.pass(2.5)?;
+        stage.picture(&format!("{}_lasting", name.to_lowercase()))?;
+        let skins = stage.effects().skins();
+        end(stage, &own, EffectKind::AbilityDecrease);
+        stage.robot.pass(1.5)?;
+        assert_eq!(stage.effects().skins(), 0, "{name} stays");
+        Ok::<_, BoxError>(skins)
+    };
+    let plague = worn(&mut stage, "PLAGUE", 200)?;
+    let affliction = worn(&mut stage, "AFFLICTION", 201)?;
+    assert_eq!((plague, affliction), (1, 2));
+    Ok(())
+}

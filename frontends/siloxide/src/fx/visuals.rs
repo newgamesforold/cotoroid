@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cotoroid_frontend::combat_fx::{VisualAt, VisualModel};
+use cotoroid_frontend::combat_fx::{ProgKind, VisualAt, VisualModel};
 use cotoroid_protocol::{CoreEvent, EntityId, PresentationChange};
 use siloxide::prelude::*;
 
@@ -24,6 +24,8 @@ const MOST_BEAMS: usize = 16;
 const MOST_KEPT_BEAMS: usize = 20;
 /// Something that is there for good, without anything that could end it, in seconds.
 const FOR_GOOD: f32 = 600.0;
+/// How long a shell is seen that is only shown once, in seconds.
+const SHELL_ONCE: f32 = 1.5;
 
 /// How long something is there.
 #[derive(Debug, Clone, Default)]
@@ -315,6 +317,18 @@ impl Visuals {
         let at = scene.feet(index);
         for model in phases.impact.iter().chain(&phases.duration) {
             self.spawn(scene, effect, model, Some(index), at, lasting);
+        }
+        for prog in &phases.prog {
+            let ProgKind::Shell { texture } = &prog.kind else {
+                continue;
+            };
+            let life = match prog.phase {
+                "impact" => Life::seconds(SHELL_ONCE),
+                "duration" => self.life(lasting, SHELL_ONCE),
+                // A shell ends with the effect.
+                _ => continue,
+            };
+            scene.wear_shell(index, texture, life);
         }
     }
 
