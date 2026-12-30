@@ -14,7 +14,7 @@ use cotoroid_protocol::{DialogueNodeId, EntityId};
 
 use super::Stepper;
 
-/// How long to wait before people are looked at again once every line is known, in ticks.
+/// How often people are looked at again, in ticks: whoever the player walks up to comes first, and others appear.
 const REST: u64 = 2 * TICK_RATE_HZ as u64;
 
 /// What was asked for already. It belongs to one module: start anew in the next.
@@ -31,15 +31,28 @@ pub struct VoicesAhead {
 impl VoicesAhead {
     /// The next voice to listen to, which is not named again. `None` when there is none for now.
     pub fn next(&mut self, stepper: &Stepper) -> Option<LineAhead> {
-        let node = stepper.dialogue().map(|talk| talk.node);
-        let tick = stepper.tick().0;
+        self.choose(
+            stepper.dialogue().map(|talk| talk.node),
+            stepper.tick().0,
+            || stepper.world.lines_after_this(),
+            || stepper.world.opening_lines(),
+        )
+    }
+
+    fn choose(
+        &mut self,
+        node: Option<DialogueNodeId>,
+        tick: u64,
+        after_this: impl FnOnce() -> Vec<LineAhead>,
+        openings: impl FnOnce() -> Vec<LineAhead>,
+    ) -> Option<LineAhead> {
         if node != self.node {
             self.node = node;
-            self.next = stepper.world.lines_after_this().into();
+            self.next = after_this().into();
         }
-        if self.openings.is_empty() && tick >= self.rests_until {
+        if tick >= self.rests_until {
             self.rests_until = tick + REST;
-            self.openings = stepper.world.opening_lines().into();
+            self.openings = openings().into();
         }
         while let Some(line) = self.next.pop_front().or_else(|| self.openings.pop_front()) {
             if self.asked.insert((line.voice.clone(), line.speaker)) {
@@ -47,5 +60,40 @@ impl VoicesAhead {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cotoroid_protocol::DialogueText;
+
+    fn lines(names: &[&str]) -> Vec<LineAhead> {
+        let line = |name: &&str| LineAhead {
+            voice: (*name).to_owned(),
+            text: DialogueText::default(),
+            speaker: EntityId::new(1, 0),
+        };
+        names.iter().map(line).collect()
+    }
+
+    #[test]
+    fn whoever_is_near_now_comes_first_and_a_conversation_before_all() {
+        let mut own = VoicesAhead::default();
+        let mut next = |node: Option<u64>, tick, after: &[&str], near: &[&str]| {
+            let node = node.map(DialogueNodeId);
+            let line = own.choose(node, tick, || lines(after), || lines(near));
+            line.map(|line| line.voice)
+        };
+        let at_first = ["a", "b", "c", "d"];
+        assert_eq!(next(None, 0, &[], &at_first).as_deref(), Some("a"));
+        // The player walks to the other end, which is seen after a while.
+        let later = ["d", "c", "b", "a"];
+        assert_eq!(next(None, 1, &[], &later).as_deref(), Some("b"));
+        assert_eq!(next(None, REST, &[], &later).as_deref(), Some("d"));
+        assert_eq!(next(Some(1), REST, &["x"], &later).as_deref(), Some("x"));
+        assert_eq!(next(Some(1), REST, &["x"], &later).as_deref(), Some("c"));
+        assert_eq!(next(Some(1), REST, &[], &later), None, "each only once");
+        assert_eq!(next(None, 2 * REST, &[], &["a", "e"]).as_deref(), Some("e"));
     }
 }

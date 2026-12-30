@@ -164,7 +164,7 @@ var _sessions: Array = []
 ## Conversation id -> DialogueKind name, from DialogueStarted.
 var _kinds := {}
 ## Counters for the checks and the HUD.
-var counts := {"started": 0, "no_lip": 0, "no_recipient": 0, "natural": 0, "released": 0, "cut": 0, "barks": 0, "glow": 0, "said": 0, "ready": 0, "waited": 0}
+var counts := {"started": 0, "no_lip": 0, "no_recipient": 0, "natural": 0, "released": 0, "cut": 0, "barks": 0, "glow": 0, "said": 0, "ready": 0, "waited": 0, "prepared": 0}
 
 
 func setup(core_world: Object, audio: Node, mod: Node) -> void:
@@ -401,6 +401,7 @@ func _prepare() -> void:
 	var text := String(world.voice_text(int(line.strref), bool(line.embedded)))
 	if text != "":
 		_hear(int(line.entity), String(line.voice), text)
+		counts.prepared += 1
 
 
 # The world waits, and the voice with it, until it is known how the line is said.
