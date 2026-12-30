@@ -4948,6 +4948,7 @@ fn power(spell: i32, cost: i32, hostile: bool) -> cotoroid_protocol::PowerView {
         line: spell,
         tier: 0,
         blocked: None,
+        conversation: false,
     }
 }
 

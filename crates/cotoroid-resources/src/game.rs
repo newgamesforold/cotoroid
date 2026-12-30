@@ -236,6 +236,11 @@ pub struct GameTraits {
     /// (ADR-0018 amendment 48). KotOR I: false, its talk table has no braces.
     /// KotOR II: true, about 11,000 of its strings hold one.
     pub braces_hold_notes: bool,
+    /// The most rows a table may have after a mod patched it, by file name; a
+    /// patch that goes over is refused, as HoloPatcher does (ADR-0054
+    /// amendment 3). KotOR I: three tables. KotOR II: none, its own
+    /// `placeables.2da` and `upgrade.2da` are far longer.
+    pub twoda_row_caps: &'static [(&'static str, usize)],
     /// Whether the collision ray of a conversation's dynamic shot starts at the
     /// speaker, but for the wide shot (ADR-0029 amendment 30). KotOR I: false,
     /// it starts at the point the camera aims at. KotOR II: true, by a
@@ -768,6 +773,11 @@ const K1_TRAITS: GameTraits = GameTraits {
     default_player_class_label: "scout",
     absent_speaker_passes_over: true,
     braces_hold_notes: false,
+    twoda_row_caps: &[
+        ("placeables.2da", 256),
+        ("upcrystals.2da", 256),
+        ("upgrade.2da", 32),
+    ],
     camera_ray_from_speaker: false,
     conversation_waits_after_film: 0,
     switch_sets_protagonist_aside: false,
@@ -908,6 +918,7 @@ const K2_TRAITS: GameTraits = GameTraits {
     default_player_class_label: "jediguardian",
     absent_speaker_passes_over: false,
     braces_hold_notes: true,
+    twoda_row_caps: &[],
     camera_ray_from_speaker: true,
     conversation_waits_after_film: 30,
     switch_sets_protagonist_aside: true,

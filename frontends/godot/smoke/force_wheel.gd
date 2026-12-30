@@ -56,6 +56,10 @@ func _ready() -> void:
 	world.powers = [_power(20, "Stun", true), _power(11, "Heal", false), _power(30, "Push", true, 30, 0), _power(31, "Whirlwind", true, 30, 1)]
 	for n in 7:
 		world.powers.append(_power(40 + n, "Aid %d" % n, false))
+	# A conversation power is not on the wheel (ADR-0047 amendment 8): the counts below leave it out.
+	var trick := _power(6, "Trick", false)
+	trick["conversation"] = true
+	world.powers.push_front(trick)
 	var camera := Camera3D.new()
 	add_child(camera)
 	camera.current = true

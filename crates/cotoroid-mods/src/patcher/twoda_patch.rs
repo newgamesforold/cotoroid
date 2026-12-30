@@ -16,9 +16,9 @@
 //!   token, a non-integer `StrRef#` store) logs an error and stops this file;
 //!   the changes made so far are kept, as in PyKotor, and the engine's
 //!   strictness decides whether the mod applies.
-//! * The KotOR I row caps (`placeables.2da` 256, `upcrystals.2da` 256,
-//!   `upgrade.2da` 32, by `!SaveAs`) are enforced after the modifiers; over
-//!   the cap the whole file is refused.
+//! * The game's row caps (`GameTraits::twoda_row_caps`, by `!SaveAs`; KotOR II
+//!   has none) are enforced after the modifiers; over the cap the whole file
+//!   is refused.
 //!
 //! Deliberate differences from PyKotor, all of them more lenient or safer:
 //!
@@ -39,13 +39,6 @@ use super::log::{ListKind, PatchLog};
 use super::memory::{Memory2daValue, PatcherMemory};
 use super::model::{RowTarget, RowTargetKind, RowTargetValue, RowValue, TwoDaModifier, TwoDaMods};
 
-/// KotOR I's hard row caps (`Modifications2DA.hardcapped_row_limits`).
-const ROW_CAPS: [(&str, usize); 3] = [
-    ("placeables.2da", 256),
-    ("upcrystals.2da", 256),
-    ("upgrade.2da", 32),
-];
-
 /// How a modifier failed.
 #[derive(Debug)]
 enum Fail {
@@ -63,16 +56,18 @@ impl From<PatchError> for Fail {
 
 type Res<T> = Result<T, Fail>;
 
-/// Applies one `[2DAList]` file's modifiers to `data`.
+/// Applies one `[2DAList]` file's modifiers to `data`. `row_caps` are the row
+/// caps of the game being modded, by lowercase file name.
 ///
 /// # Errors
 ///
-/// A file that is not a readable 2DA, a table over the KotOR I row cap for
-/// its `!SaveAs` name, or one that cannot be written back. Failures of single
+/// A file that is not a readable 2DA, a table over the row cap for its
+/// `!SaveAs` name, or one that cannot be written back. Failures of single
 /// modifiers are logged, not returned.
 pub fn apply_2da(
     mods: &TwoDaMods,
     data: &[u8],
+    row_caps: &[(&str, usize)],
     memory: &mut PatcherMemory,
     log: &mut PatchLog,
 ) -> Result<Vec<u8>, PatchError> {
@@ -84,7 +79,7 @@ pub fn apply_2da(
     apply_modifiers(mods, &mut twoda, memory, log);
 
     let lower = saveas.to_ascii_lowercase();
-    if let Some((_, cap)) = ROW_CAPS.iter().find(|(n, _)| *n == lower) {
+    if let Some((_, cap)) = row_caps.iter().find(|(n, _)| *n == lower) {
         let rows = twoda.row_count();
         if rows > *cap {
             return Err(PatchError::Apply(format!(

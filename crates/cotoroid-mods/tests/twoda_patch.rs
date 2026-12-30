@@ -137,6 +137,7 @@ fn run_with(
     let bytes = apply_2da(
         &mods(name, modifiers),
         &base.to_binary().unwrap(),
+        &[("upgrade.2da", 32)],
         &mut memory,
         &mut log,
     )
@@ -633,17 +634,30 @@ fn row_caps_refuse_the_whole_file() {
     let err = apply_2da(
         &m,
         &t.to_binary().unwrap(),
+        &[("upgrade.2da", 32)],
         &mut PatcherMemory::default(),
         &mut log,
     )
     .unwrap_err();
     assert!(err.to_string().contains("max row count of 32"), "{err}");
+    // Without caps, as in KotOR II, so is any length.
+    assert!(
+        apply_2da(
+            &m,
+            &t.to_binary().unwrap(),
+            &[],
+            &mut PatcherMemory::default(),
+            &mut log
+        )
+        .is_ok()
+    );
     // The same table under another name is fine.
     let ok = mods("other.2da", m.modifiers.clone());
     assert!(
         apply_2da(
             &ok,
             &t.to_binary().unwrap(),
+            &[("upgrade.2da", 32)],
             &mut PatcherMemory::default(),
             &mut log
         )
@@ -657,6 +671,7 @@ fn a_file_that_is_not_a_2da_is_an_error() {
     let err = apply_2da(
         &mods("t.2da", vec![]),
         b"nope",
+        &[("upgrade.2da", 32)],
         &mut PatcherMemory::default(),
         &mut log,
     )
@@ -951,7 +966,7 @@ proptest! {
         let mut log = PatchLog::default();
         let result = apply_2da(
             &mods("p.2da", modifiers),
-            &table().to_binary().unwrap(),
+            &table().to_binary().unwrap(), &[("upgrade.2da", 32)],
             &mut memory,
             &mut log,
         );

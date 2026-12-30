@@ -156,6 +156,26 @@ The first target is a folder of 9 mods, K1CP among them, starting from **vanilla
 - **Patcher version.** 4 → 5: mod sets with these lists now apply differently.
 - **Oracle.** `cotoroid ncs compile-check` compiles every `.nss` that a mod ships beside its `.ncs` and compares the two.
 
+## Amendment 2 (2026-12-30): required files
+
+- **What it is.** `Required` / `Required#` in `[Settings]` names Override files that must exist before the mod applies; `RequiredMsg` / `RequiredMsg#` is what to say when one does not. TSLPatcher's readme (3.1.7, 3.1.8) makes both optional, and the message only text for a missing file.
+- **A message without a file** is a warning: there is nothing to check. HoloPatcher refuses the whole mod when the two counts differ, which mods made for TSLPatcher run into; Cotoroid deliberately does not follow it there. A blank `Required` names no file.
+- **A file without a message** is checked all the same, with a message of our own.
+- **Pairing** is by number (`Required1` with `RequiredMsg1`), not by position as in HoloPatcher, so a stray message never ends up on another file.
+- **Patcher version.** 5 → 6: a set applied in part without such a mod now includes it.
+
+## Amendment 3 (2026-12-30): row caps are KotOR I's
+
+- **Decision.** HoloPatcher refuses a patch that leaves `placeables.2da` or `upcrystals.2da` with more than 256 rows, or `upgrade.2da` with more than 32, in KotOR I only. So does Cotoroid now (`GameTraits::twoda_row_caps`). The first port applied the caps to both games, and every KotOR II mod that added a row to one of these tables was refused.
+- **Why KotOR II has none.** Its own `placeables.2da` and `upgrade.2da`, with the community patches, already hold more than 360 rows each.
+- **Patcher version.** Covered by 6, which was not released before.
+
+## Amendment 4 (2026-12-30): negative language numbers
+
+- **Decision.** A text with a negative language number (`DescIdentified(lang-1)`, or `lang-1` in an added field) is read as `lang0`, English, with a warning. When the mod gives `lang0` for the same field too, that text wins. Anything else that is not a language number stays an error.
+- **HoloPatcher** takes -1 for English too, but stores the text as number 1, the female form, because of how it divides a negative number. Cotoroid stores 0, so that every character sees it.
+- **Patcher version.** Covered by 6.
+
 ## Alternatives considered
 
 - **Run the installers into a copy of the game.** Rejected:

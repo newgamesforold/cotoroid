@@ -51,10 +51,10 @@ pub struct Open {
 }
 
 /// The powers by their lines, in the order in which the lines came. The strongest of a line is cast unless the player has
-/// chosen another one.
+/// chosen another one. Those that only conversations check for are left out.
 fn lines(powers: Vec<PowerView>, chosen: impl Fn(i32) -> Option<i32>) -> Vec<Line> {
     let mut lines: Vec<Line> = Vec::new();
-    for power in powers {
+    for power in powers.into_iter().filter(|power| !power.conversation) {
         match lines.iter_mut().find(|line| line.line == power.line) {
             Some(line) => line.powers.push(power),
             None => lines.push(Line {
@@ -135,7 +135,10 @@ fn stealth_choice(tree: &Tree, (is_on, why): (bool, &str)) -> WheelChoice {
 pub fn has_choices(tree: &Tree) -> bool {
     let knows_powers = tree.resource::<Play>().is_some_and(|play| {
         let leader = play.stepper.leader_id();
-        leader.is_some_and(|leader| !play.stepper.powers(leader).is_empty())
+        leader.is_some_and(|leader| {
+            let mut powers = play.stepper.powers(leader).into_iter();
+            powers.any(|power| !power.conversation)
+        })
     });
     knows_powers || stealth(tree).is_some()
 }
@@ -304,6 +307,7 @@ mod tests {
             blocked: None,
             range_mm: None,
             vitality: 0,
+            conversation: false,
         }
     }
 
@@ -317,5 +321,10 @@ mod tests {
         assert_eq!(hint(&made[1]), "Force 10");
         let made = lines(powers, |line| (line == 1).then_some(4));
         assert_eq!(made[0].chosen, 0);
+        let talk = PowerView {
+            conversation: true,
+            ..power(6, 6, 0)
+        };
+        assert!(lines(vec![talk], |_| None).is_empty());
     }
 }

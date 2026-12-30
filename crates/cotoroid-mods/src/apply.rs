@@ -58,7 +58,7 @@ use crate::vfs::{
 
 /// Version of the patch engine; part of the mod-set fingerprint. Bump it
 /// whenever the engine's output can change (the 2DA and GFF patchers will).
-pub const PATCHER_VERSION: u32 = 5;
+pub const PATCHER_VERSION: u32 = 6;
 
 /// Texture types that shadow one another in Override.
 pub const TEXTURE_EXTENSIONS: [&str; 3] = ["tpc", "tga", "dds"];
@@ -826,15 +826,12 @@ impl Engine<'_> {
         log: &mut PatchLog,
     ) {
         let mut memory = PatcherMemory::default();
-        for (k, files) in cfg.settings.required_files.iter().enumerate() {
-            for f in files {
+        for required in &cfg.settings.required {
+            for f in &required.files {
                 if !self.vfs.exists(&format!("override/{f}")) {
-                    let msg = cfg
-                        .settings
-                        .required_messages
-                        .get(k)
-                        .map(|m| m.trim())
-                        .filter(|m| !m.is_empty())
+                    let msg = required
+                        .message
+                        .as_deref()
                         .unwrap_or("cannot install - missing a required mod");
                     log.error(
                         ListKind::Config,
@@ -1103,7 +1100,9 @@ impl Engine<'_> {
                         };
                         apply_tlk(tlk, &bytes, &mut load, memory, log)
                     }
-                    JobKind::TwoDa(m) => apply_2da(m, &bytes, memory, log),
+                    JobKind::TwoDa(m) => {
+                        apply_2da(m, &bytes, self.game.traits().twoda_row_caps, memory, log)
+                    }
                     JobKind::Gff(m) => apply_gff(m, &bytes, memory, log),
                     JobKind::Compile => {
                         self.compile_script(&t.sourcefile, &bytes, memory, prepared)
