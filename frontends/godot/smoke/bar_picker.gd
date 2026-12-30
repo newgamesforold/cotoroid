@@ -502,6 +502,7 @@ func _ready() -> void:
 	_check(_reloaded().layout(_world, 0, "player", false)[0] == "power:20", "an edit after a corrupt file writes a good one")
 
 	_power_lines()
+	_conversation_powers()
 	_finish()
 
 
@@ -561,6 +562,25 @@ func _power_lines() -> void:
 	_hud.open_power_column(4)
 	_check(_hud._power_col == null or not _hud._power_col.visible, "a line of one opens no column")
 	_hud.bar.set_power_default("player", 43, 25)
+
+
+# Conversation powers (ADR-0047 amendment 8) are on no bar and not in the picker; a stored slot
+# that holds one is emptied, and stays free for what the player puts there.
+func _conversation_powers() -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH))
+	var trick := _tier(6, "Trick", 6, 0)
+	var better := _tier(14, "Better Trick", 6, 1)
+	for p in [trick, better]:
+		p["hostile"] = false
+		p["conversation"] = true
+	_world.powers = [trick, _power(11, "Heal", false), better]
+	var b := _reloaded()
+	_check(_ids(b.slots(_world, 0, false, "player")) == ["attack", "mode:flurry", "mode:rapid-shot", "power:11"], "no conversation power on the automatic bar: %s" % [_ids(b.slots(_world, 0, false, "player"))])
+	_check(b.catalog(_world, "player").filter(func(e: Dictionary) -> bool: return e["kind"] == "power").size() == 1, "nor in the picker")
+	_check(b.power_label(_world, 6) == "Trick", "it keeps its name")
+	_write("[player]\nslots=[\"attack\", \"power:6\", \"power:11\", \"power:14\"]\nseen=[\"power:6\", \"power:11\"]\n")
+	_check(_reloaded().layout(_world, 0, "player", false).slice(0, 4) == ["attack", "", "power:11", ""], "a stored slot with one is emptied")
+	_check(_reloaded().layout(_world, 0, "player", false).slice(0, 4) == ["attack", "", "power:11", ""], "and stays empty")
 
 
 # Sets the player's bar to exactly `ids` (ten, "" for empty) through the model's edits.

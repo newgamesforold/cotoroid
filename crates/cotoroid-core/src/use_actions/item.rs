@@ -324,7 +324,8 @@ impl World {
 
     /// `Query::Powers`: the powers `owner` knows that the profile's
     /// `spells.2da` has, by row, with cost, reach and whether `owner` can
-    /// pay now.
+    /// pay now. Conversation powers are listed and marked: a frontend leaves
+    /// them off its action bar (ADR-0047 amendment 8).
     #[must_use]
     pub fn power_views(&self, owner: EntityId) -> Vec<PowerView> {
         let points = self.sheet(owner).map_or(0, |s| s.force_points);
@@ -354,6 +355,9 @@ impl World {
                     line,
                     tier,
                     blocked: self.equipment_refusal_for(owner, spell),
+                    conversation: rules
+                        .zip(id)
+                        .is_some_and(|(rules, id)| rules.is_conversation_power(id)),
                 })
             })
             .collect()

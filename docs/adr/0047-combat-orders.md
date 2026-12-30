@@ -157,3 +157,15 @@ The field is part of a query answer only, never saved or hashed, so `PROTOCOL_VE
 **Query.** `PowerView` gains `line: i32` and `tier: u32`, from the `prerequisites` column only (`RulesTables::power_line`): the line is the lowest-numbered power of the chain that names no prerequisite of its own (the power itself when it names none), and the tier is how many powers the chain holds below it. No row is named in the engine. In K1CP content this gives one line for each family of powers whose tiers chain by prerequisite (healing, push, shock, and so on). Both fields are `serde(default)` and part of a query answer only, never saved or hashed, so `PROTOCOL_VERSION` stays 41.
 
 **Frontend.** A line's slot id is `power:<line>`. A stored layout that names a higher tier (made before this amendment) reads as its line, and a second slot of the same line is emptied. A newly learned tier of a line already seen takes no slot; it becomes that line's default. The chosen tiers are a frontend preference (`user://action_bars.cfg`, section `power_lines`, key `<character>/<line>`), not save state. The K panel still lists every power. Test: `a_power_line_is_the_first_power_of_its_prerequisite_chain` (`cotoroid-rules`), the `bar_picker` smoke (`_power_lines`).
+
+## Amendment 8 (2026-12-30): conversation powers are not on the bar
+
+**Decision:** a Force power that only a conversation checks for has no place on the action bar, in its picker or on the Force wheel: cast in the world it does nothing. The core says which powers these are, and the frontends leave them out.
+
+**Query.** `PowerView` gains `conversation: bool`, from the rule that already keeps these powers from companions at level-up (`RulesTables::is_conversation_power`: a Force power whose `spells.2da` `range` is blank). No row is named in the engine. In KotOR I these are Affect Mind and Dominate Mind. KotOR II gives every Force power a range, so nothing changes there. `Query::Powers` still lists the powers, and `CastPower` still accepts them. The field is `serde(default)`, left out while false, and part of a query answer only, never saved or hashed, so `PROTOCOL_VERSION` stays 54.
+
+**Frontends.** Both leave the marked powers out of the automatic bar, the picker and the wheel. A stored layout that holds one has that slot emptied. The list of powers (K) and the character sheet still show them, and conversations are unchanged.
+
+**Not known.** Whether the original's power menu lists these two powers. This is our choice, not a finding about the original.
+
+Tests: `a_power_without_a_range_is_marked_for_conversations` (`cotoroid-core`), the `bar_picker` (`_conversation_powers`) and `force_wheel` smokes, `a_power_for_conversations_leaves_the_bar_that_had_it` (Siloxide frontend).

@@ -725,7 +725,8 @@ fn stealth_by_wheel(player: &mut Player) -> Result {
     let stepper = &player.play()?.stepper;
     let leader = stepper.leader_id().ok_or("nobody leads")?;
     let powers = stepper.powers(leader);
-    let lines: BTreeSet<_> = powers.iter().map(|power| power.line).collect();
+    let powers = powers.iter().filter(|power| !power.conversation);
+    let lines: BTreeSet<_> = powers.map(|power| power.line).collect();
     player.push(PadAxis::LeftTrigger, 1.0)?;
     // The first is above the middle, and the others follow to the right.
     let angle = -std::f32::consts::TAU / (lines.len() + 1) as f32;
