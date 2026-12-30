@@ -19,6 +19,7 @@ use std::sync::Arc;
 use crate::combat_fx::CombatFx;
 use crate::dark_looks::DarkLooks;
 use crate::gait_speeds::GaitSpeeds;
+use crate::game_files;
 use crate::held_item_clips::HeldItemClips;
 use cotoroid_core::{
     LoadOptions, LoadedModule, ManagerModuleSource, PlayerSpec, TalkTable, World,
@@ -539,9 +540,13 @@ pub fn read_cache_index(
 /// The absolute path of the cached PNG of texture `resref` (lower-cased), from
 /// the `textures` table of the cache index in fingerprint directory `dir`
 /// (`index.json`, entry `files[0]`). `None` when the index, the entry or the
-/// file is missing.
+/// file is missing. In a folder of live assets, the path that stands for the
+/// texture ([`crate::game_files`]).
 #[must_use]
 pub fn texture_file(dir: &Path, resref: &str) -> Option<PathBuf> {
+    if let Some(live) = game_files::live_with(dir) {
+        return live.texture_file(resref);
+    }
     let index = cached_index(&dir.join("index.json")).ok()?;
     let (file, _) = index.textures.get(&resref.to_ascii_lowercase())?;
     let path = dir.join(file.as_ref()?);
@@ -552,6 +557,9 @@ pub fn texture_file(dir: &Path, resref: &str) -> Option<PathBuf> {
 /// header's, 0..1): where the original cuts a texture's pixels below it instead of
 /// blending them. `None` when the index has no such texture or no threshold.
 pub fn texture_alpha_test(dir: &Path, resref: &str) -> Option<f64> {
+    if let Some(live) = game_files::live_with(dir) {
+        return live.texture_alpha_test(resref);
+    }
     let index = cached_index(&dir.join("index.json")).ok()?;
     index.textures.get(&resref.to_ascii_lowercase())?.1
 }
@@ -713,8 +721,12 @@ pub fn profile_cache_index(
 
 /// Whether base profile `id` has a finished asset cache under `cache_root`.
 /// The index is written when a build ends, so a build that was never started,
-/// was cancelled or crashed has none. Only looks at the files.
+/// was cancelled or crashed has none. Only looks at the files. Live assets
+/// need none ([`crate::game_files`]).
 pub fn has_base_cache(cache_root: &Path, id: cotoroid_resources::ProfileId) -> bool {
+    if game_files::are_live() {
+        return true;
+    }
     let assets = cache_root.join(id.to_string()).join("assets");
     std::fs::read_to_string(assets.join("LATEST"))
         .is_ok_and(|f| assets.join(f.trim()).join("index.json").is_file())
@@ -822,7 +834,7 @@ pub fn open_profile_only(
     let content = config.active_profile();
     let (manager, _) = ResourceManager::open_profile(&content, StackOptions::default())
         .map_err(|e| err(&format!("cannot open the {} profile", content.id), e))?;
-    let (cache_dir, models) = profile_cache_index(&config.cache_root, &content)?;
+    let (cache_dir, models) = game_files::open(&config, &content, &manager)?;
     Ok(ProfileSession {
         profile: content.id.to_string(),
         cache_dir,
@@ -883,7 +895,7 @@ pub fn open_profile_module(
     audio_manager
         .set_module_by_name(Some(&name))
         .map_err(|e| err("setting audio module", e))?;
-    let (cache_dir, models) = profile_cache_index(&config.cache_root, &content)?;
+    let (cache_dir, models) = game_files::open(&config, &content, &audio_manager)?;
     let notes = loaded.report.sheets.header_notes();
     Ok(ModuleSession {
         save_info: cotoroid_core::world_save::SaveInfo {

@@ -46,6 +46,7 @@ use cotoroid_setup::stored::{
 };
 use serde_json::{Value, json};
 
+use crate::game_files;
 use crate::join_on_drop::JoinOnDrop;
 use crate::session::resolve_config;
 
@@ -54,6 +55,10 @@ mod patches;
 
 /// Where the identity manifest is looked for, relative to a search root.
 const IDENTITIES_RELATIVE: [&str; 2] = ["config", "install-identities.toml"];
+
+/// About what the sounds of one game take, with room for a few hundred large
+/// textures of mods.
+const LIVE_BYTES: u64 = 1_000_000_000;
 
 /// The same manifest as it was when the program was built, for a program that is
 /// started where no file of it is found.
@@ -505,7 +510,7 @@ impl SetupCtl {
         let s = self.require_stored()?;
         let layout = self.layout()?;
         let check = check_install(&s.root).map_err(|e| e.to_string())?;
-        let estimate = estimate_cache_bytes(&check);
+        let estimate = estimate_bytes(&check);
         let free = free_space(&layout.cache_root);
         Ok(json!({
             "cache_root": layout.cache_root.to_string_lossy(),
@@ -1332,6 +1337,15 @@ fn report_text(
     out
 }
 
+/// What the game will need beside its install: the asset cache, or without one
+/// mostly sounds, which are converted when they are first heard.
+fn estimate_bytes(check: &InstallCheck) -> u64 {
+    if game_files::are_live() {
+        return LIVE_BYTES;
+    }
+    estimate_cache_bytes(check)
+}
+
 fn dir_bytes(root: &Path) -> u64 {
     let mut total = 0u64;
     let mut stack = vec![root.to_path_buf()];
@@ -1367,6 +1381,9 @@ fn build_profile(
     let cfg =
         resolve_config(Some(paths_file), search_from, "").map_err(|e| AssetError::Resource(e.0))?;
     let id = games::profile_id(game, profile);
+    if game_files::are_live() {
+        return game_files::prepare(&cfg, id, progress);
+    }
     let profile = cfg.profile(id);
     let options = StackOptions::default();
     let quality = options.texture_quality;

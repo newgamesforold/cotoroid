@@ -7,21 +7,24 @@
 //! another size than the one it was made for (`stunt_reach.gd`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use cotoroid_assets::convert::StuntVariants;
+use cotoroid_frontend::game_files::stunt_file;
 use cotoroid_frontend::stunt_pairs::world_stunt_pairs;
 use cotoroid_protocol::{EntityId, StagedActorView};
 use cotoroid_resources::ResourceManager;
 use serde_json::Value;
 use siloxide::asset::{
-    Clip, Job, Loader, LoopMode, Meeting, Model, Moment, Reach, Skeleton, StandIn, Transform,
+    Clip, GltfError, Job, Loader, LoopMode, Meeting, Moment, Reach, Skeleton, StandIn, Transform,
 };
 use siloxide::prelude::*;
 use siloxide::world::{Meeting3d, Rig};
 
 use crate::area::cast::{Cast, Part};
+use crate::files;
 use crate::play::Play;
 
 /// The layer that the clips of scenes are on. Lips go above it.
@@ -60,8 +63,12 @@ struct Script {
 
 impl Script {
     fn read(path: &Path) -> Option<Self> {
-        let mut model = Model::open(path)
-            .inspect_err(|error| log::warn!("could not read {}: {error}", path.display()))
+        let mut model = files::model(path)
+            .inspect_err(|error| match error {
+                // A head that the scene does not move has no clips of its own.
+                GltfError::Read { error, .. } if error.kind() == ErrorKind::NotFound => {}
+                _ => log::warn!("could not read {}: {error}", path.display()),
+            })
             .ok()?;
         for clip in &mut model.clips {
             let moments = moments(clip);
@@ -246,14 +253,14 @@ impl Scenes {
 
     fn begin_to_read(&mut self, play: &Play, wanted: &Wanted) -> Reading {
         let known = match wanted {
-            Wanted::For { body, scene } => play.models.get(&format!("stunt:{body}:{scene}")),
-            Wanted::Original(scene) => play.models.get(scene),
+            Wanted::For { body, scene } => stunt_file(&play.cache_dir, body, scene)
+                .or_else(|| play.models.get(&format!("stunt:{body}:{scene}")).cloned()),
+            Wanted::Original(scene) => play.models.get(scene).cloned(),
         };
         let loader = self.loader.get_or_insert_default();
-        match (known.cloned(), wanted) {
-            (Some(path), _) if path.is_file() => {
-                Reading::Now(loader.spawn(1, move |_| Script::read(&path)))
-            }
+        match (known, wanted) {
+            // It need not be a file: the game's own files may stand for it.
+            (Some(path), _) => Reading::Now(loader.spawn(1, move |_| Script::read(&path))),
             (None, Wanted::For { body, scene }) => {
                 let content = self
                     .content

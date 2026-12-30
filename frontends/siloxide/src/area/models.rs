@@ -28,6 +28,7 @@ use super::room_light::readable;
 use super::sprites::{self, Effects, Sprites};
 use super::surfaces::{self, Around, Kind, Own, Seen};
 use super::tracks::{Changed, Parts, Rest};
+use crate::files;
 
 /// A lamp of a model, as its author set it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -261,7 +262,7 @@ impl AreaModel {
 
 /// Read a model and work out everything that does not need the GPU.
 fn prepare(path: &Path) -> Result<ModelFile, ModelError> {
-    let mut model = Model::open(path)?;
+    let mut model = files::model(path)?;
     let folder = path.parent().unwrap_or(Path::new(""));
     let changed = Changed::read(&model.clips);
     let emitters = sprites::Read::new(&model, &changed, folder);
@@ -305,7 +306,7 @@ fn prepare(path: &Path) -> Result<ModelFile, ModelError> {
         .map(|(name, _)| (name.clone(), None))
         .collect();
     let mut file = ModelFile::new(model, |name| {
-        let bytes = std::fs::read(folder.join(name))?;
+        let bytes = files::read(&folder.join(name))?;
         if let Some(light) = lights.get_mut(name) {
             *light = readable(&bytes);
         }
@@ -420,7 +421,7 @@ fn extras(model: &Model, changed: &Changed, folder: &Path) -> Vec<Extra> {
         let ImageSource::File(name) = &model.textures.get(texture)?.source else {
             return None;
         };
-        let bytes = std::fs::read(folder.join(name)).ok()?;
+        let bytes = files::read(&folder.join(name)).ok()?;
         let (width, height, pixels) = small(&bytes)?;
         Some(Seen::of(width as usize, height as usize, &pixels))
     };
@@ -440,7 +441,7 @@ fn extras(model: &Model, changed: &Changed, folder: &Path) -> Vec<Extra> {
             if !relief.is_height {
                 return Some(picture(&relief.file)?.with_srgb(false));
             }
-            let bytes = std::fs::read(folder.join(&relief.file)).ok()?;
+            let bytes = files::read(&folder.join(&relief.file)).ok()?;
             let dds = Dds::read(&bytes).ok()?;
             let pixels = dds.decode_rgba8(0, 0)?;
             relief::from_heights([dds.width, dds.height], &pixels, relief.scale).ok()
@@ -472,7 +473,7 @@ pub fn small(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 }
 
 fn read_picture(path: &Path) -> Option<ImageData> {
-    let read = std::fs::read(path).map_err(|error| error.to_string());
+    let read = files::read(path).map_err(|error| error.to_string());
     let picture =
         read.and_then(|bytes| ImageData::decode(&bytes).map_err(|error| error.to_string()));
     picture

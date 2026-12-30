@@ -367,11 +367,13 @@ pub fn own_content(
             ))
         })?;
     }
-    profile_cache_index(&cfg.cache_root, &content).map_err(|e| {
-        error(format!(
-            "the save's content has no asset cache (build it first): {e}"
-        ))
-    })?;
+    if !crate::game_files::are_live() {
+        profile_cache_index(&cfg.cache_root, &content).map_err(|e| {
+            error(format!(
+                "the save's content has no asset cache (build it first): {e}"
+            ))
+        })?;
+    }
     Ok(content)
 }
 
@@ -734,7 +736,7 @@ pub fn open_saved_observed(
     audio_manager
         .set_module_by_name(Some(&module))
         .map_err(error)?;
-    let (cache_dir, models) = profile_cache_index(&cfg.cache_root, &content)?;
+    let (cache_dir, models) = crate::game_files::open(cfg, &content, &audio_manager)?;
     Ok(ModuleSession {
         world,
         cache_dir,

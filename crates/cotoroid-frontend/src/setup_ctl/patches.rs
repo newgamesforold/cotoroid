@@ -328,6 +328,10 @@ impl SetupCtl {
             };
             // The mod set is the configured content only when setup applied K1CP
             // or K2CP itself (ADR-0061 amendments 11 and 12); one the player turns on is the Mods page's.
+            if crate::game_files::are_live() {
+                // Nothing converted is out of date when the install changes.
+                rebuild = false;
+            }
             rebuild |= !built(active.content_profile);
             unbuilt = !built(active.content_profile)
                 && ![Profile::Vanilla, Profile::Patched]
