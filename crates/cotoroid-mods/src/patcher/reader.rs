@@ -26,8 +26,8 @@ use crate::ini::{Ini, Section};
 use super::model::{
     CompileEntry, FieldValue, GffConstant, GffFieldType, GffModifier, GffMods, GffPath, HackEdit,
     HackEntry, HackKind, InstallFile, LocStringDelta, OverrideType, PatchTarget, PatcherConfig,
-    RowTarget, RowTargetKind, RowTargetValue, RowValue, Settings, SsfModifier, SsfMods,
-    TlkModifier, TlkMods, TokenValue, TwoDaModifier, TwoDaMods,
+    Requirement, RowTarget, RowTargetKind, RowTargetValue, RowValue, Settings, SsfModifier,
+    SsfMods, TlkModifier, TlkMods, TokenValue, TwoDaModifier, TwoDaMods,
 };
 
 /// Deepest `AddField` nesting accepted.
@@ -290,36 +290,61 @@ impl<'a> Reader<'a> {
             confirm_message: dict.get("ConfirmMessage").unwrap_or("").to_owned(),
             ..Settings::default()
         };
+        // Required# and RequiredMsg# belong together by number, not by position.
+        let mut required: Vec<(String, Vec<String>)> = Vec::new();
+        let mut messages: Vec<(String, String, String)> = Vec::new();
         for (key, value) in &dict.0 {
             let lower = key.to_ascii_lowercase();
             if let Some(rest) = lower.strip_prefix("required") {
-                if let Some(n) = rest.strip_prefix("msg") {
-                    if !n.is_empty() && !ascii_digits(n) {
-                        self.error(format!(
-                            "key '{key}' improperly defined in [Settings]; expected Required# or RequiredMsg#"
-                        ));
-                    }
-                    s.required_messages.push(value.trim().to_owned());
+                let (number, is_message) = match rest.strip_prefix("msg") {
+                    Some(n) => (n, true),
+                    None => (rest, false),
+                };
+                if !number.is_empty() && !ascii_digits(number) {
+                    self.error(format!(
+                        "key '{key}' improperly defined in [Settings]; expected Required# or RequiredMsg#"
+                    ));
+                    continue;
+                }
+                let number = number.to_owned();
+                if is_message {
+                    messages.push((number, key.clone(), value.trim().to_owned()));
                 } else {
-                    if !rest.is_empty() && !ascii_digits(rest) {
-                        self.error(format!(
-                            "key '{key}' improperly defined in [Settings]; expected Required# or RequiredMsg#"
-                        ));
+                    // A blank key names no file: TSLPatcher's own way to say
+                    // that nothing is required.
+                    let files: Vec<String> = value
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|f| !f.is_empty())
+                        .map(str::to_owned)
+                        .collect();
+                    if !files.is_empty() {
+                        required.push((number, files));
                     }
-                    s.required_files
-                        .push(value.split(',').map(|f| f.trim().to_owned()).collect());
                 }
             } else if !KNOWN_SETTINGS.contains(&lower.as_str()) {
                 self.warn(format!("unknown [Settings] key '{key}' ignored"));
             }
         }
-        if s.required_files.len() != s.required_messages.len() {
-            self.error(format!(
-                "Required file definitions must match the RequiredMsg count ({}/{})",
-                s.required_files.len(),
-                s.required_messages.len()
-            ));
+        // A message without a file has nothing to check (TSLPatcher shows it
+        // only for a missing `Required` file). HoloPatcher refuses the mod.
+        for (number, key, text) in &messages {
+            if !text.is_empty() && !required.iter().any(|(n, _)| n == number) {
+                self.warn(format!(
+                    "[Settings] {key} has no Required{number} file to go with it; nothing is checked"
+                ));
+            }
         }
+        s.required = required
+            .into_iter()
+            .map(|(number, files)| Requirement {
+                files,
+                message: messages
+                    .iter()
+                    .find(|(n, _, text)| *n == number && !text.is_empty())
+                    .map(|(_, _, text)| text.clone()),
+            })
+            .collect();
         let int_key = |r: &mut Self, key: &str, default: i64| -> i64 {
             match dict.get(key) {
                 None => default,
@@ -685,6 +710,7 @@ impl<'a> Reader<'a> {
             };
             let mut fdict = Dict::of(file_section);
             Self::pop_vars(&mut mods.target, &mut fdict, &dest, &sf);
+            self.negative_languages(&mut fdict, &file_section.name);
             for (key, value) in &fdict.0 {
                 if key.starts_with('!') {
                     self.warn(format!(
@@ -712,6 +738,33 @@ impl<'a> Reader<'a> {
                 }
             }
             self.cfg.gff.push(mods);
+        }
+    }
+
+    /// Reads a negative language number, `Field(lang-1)` or `lang-1`, as
+    /// `lang0`, English, with a warning. Text the mod gives as `lang0` itself
+    /// wins over it. (HoloPatcher takes -1 for English too, but stores the
+    /// text as its female form, 1, which a male character may never see.)
+    fn negative_languages(&mut self, dict: &mut Dict, section: &str) {
+        let mut i = 0;
+        while i < dict.0.len() {
+            let key = dict.0[i].0.clone();
+            let Some(english) = english_for_negative(&key) else {
+                i += 1;
+                continue;
+            };
+            if dict.contains(&english) {
+                self.warn(format!(
+                    "[{section}]: '{key}' has no such language and '{english}' is given too; ignored"
+                ));
+                dict.0.remove(i);
+            } else {
+                self.warn(format!(
+                    "[{section}]: '{key}' has no such language; read as '{english}' (English)"
+                ));
+                dict.0[i].0 = english;
+                i += 1;
+            }
         }
     }
 
@@ -794,6 +847,9 @@ impl<'a> Reader<'a> {
             }
         }
 
+        if field_type == GffFieldType::ExoLocString {
+            self.negative_languages(&mut dict, identifier);
+        }
         let value = addfield_value(&mut dict, field_type, identifier)?;
         if label.is_empty() && field_type == GffFieldType::Struct {
             return Ok(GffModifier::AddStructToList {
@@ -1145,6 +1201,16 @@ fn base64_decode(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The `lang0` form of a key with a negative language number.
+fn english_for_negative(key: &str) -> Option<String> {
+    let lower = key.to_ascii_lowercase();
+    if let Some(pos) = lower.find("(lang") {
+        let number = lower[pos + 5..].strip_suffix(')')?;
+        return (py_int(number)? < 0).then(|| format!("{}(lang0)", &key[..pos]));
+    }
+    (py_int(lower.strip_prefix("lang")?)? < 0).then(|| "lang0".to_owned())
+}
+
 /// `ConfigReader.modify_field_gff`.
 fn modify_field_gff(identifier: &str, key: &str, raw: &str) -> Result<GffModifier, String> {
     let mut value = field_value_from_unknown(raw)?;
@@ -1427,8 +1493,8 @@ mod tests {
         assert_eq!(c.settings.window_caption, "Mod");
         assert_eq!(c.settings.game_number, Some(1));
         assert_eq!(
-            c.settings.required_files,
-            [vec!["a.2da".to_owned(), "b.2da".to_owned()]]
+            c.settings.required,
+            [requirement(&["a.2da", "b.2da"], Some("need it"))]
         );
         assert_eq!(c.install_list.len(), 3);
         let a = &c.install_list[0].target;
@@ -1452,6 +1518,71 @@ mod tests {
         );
         assert!(c.warnings.iter().any(|w| w.contains("Bogus")));
         assert!(c.warnings.iter().any(|w| w.contains("!Weird")));
+    }
+
+    fn requirement(files: &[&str], message: Option<&str>) -> Requirement {
+        Requirement {
+            files: files.iter().map(|f| (*f).to_owned()).collect(),
+            message: message.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_required_message_without_a_file_is_a_warning() {
+        for ini in [
+            "[Settings]\nRequiredMsg=Install the base mod.\n",
+            "[Settings]\nRequired=\nRequiredMsg=Install the base mod.\n",
+        ] {
+            let c = read(ini);
+            assert!(c.errors.is_empty(), "{:?}", c.errors);
+            assert!(c.settings.required.is_empty());
+            assert_eq!(c.warnings.len(), 1, "{:?}", c.warnings);
+            assert!(c.warnings[0].contains("RequiredMsg"));
+        }
+        // The blank pair an editor leaves behind says nothing at all.
+        let c = read("[Settings]\nRequired=\nRequiredMsg=\n");
+        assert!(c.errors.is_empty() && c.warnings.is_empty());
+        assert!(c.settings.required.is_empty());
+    }
+
+    #[test]
+    fn a_required_file_without_a_message_is_still_required() {
+        let c = read("[Settings]\nRequired=a.2da,\nRequired1=b.2da\nRequiredMsg1=\n");
+        assert!(c.errors.is_empty(), "{:?}", c.errors);
+        assert_eq!(
+            c.settings.required,
+            [requirement(&["a.2da"], None), requirement(&["b.2da"], None)]
+        );
+    }
+
+    #[test]
+    fn required_files_and_messages_pair_by_number() {
+        // Listed out of order, with a stray message that no file has.
+        let c = read(
+            "[Settings]\nRequiredMsg=stray\nRequiredMsg2=two\nRequired1=one.2da\n\
+             Required2=two.2da\nREQUIREDMSG1=one\n",
+        );
+        assert!(c.errors.is_empty(), "{:?}", c.errors);
+        assert_eq!(
+            c.settings.required,
+            [
+                requirement(&["one.2da"], Some("one")),
+                requirement(&["two.2da"], Some("two")),
+            ]
+        );
+        assert_eq!(c.warnings.len(), 1, "{:?}", c.warnings);
+        // As many messages as files, but of other numbers.
+        let c = read("[Settings]\nRequired1=one.2da\nRequiredMsg2=two\n");
+        assert_eq!(c.settings.required, [requirement(&["one.2da"], None)]);
+        assert_eq!(c.warnings.len(), 1, "{:?}", c.warnings);
+    }
+
+    #[test]
+    fn a_required_key_with_a_malformed_number_is_an_error() {
+        for key in ["Requiredx", "RequiredMsgx", "Required 1"] {
+            let c = read(&format!("[Settings]\n{key}=a.2da\n"));
+            assert_eq!(c.errors.len(), 1, "{key}: {:?}", c.errors);
+        }
     }
 
     #[test]
@@ -1585,6 +1716,62 @@ mod tests {
     fn twoda_without_target_is_an_error() {
         let c = read("[2DAList]\nT=a.2da\n[a.2da]\nChangeRow0=x\n[x]\nfoo=1\n");
         assert_eq!(c.errors.len(), 1);
+    }
+
+    /// The substrings of the only modifier of the only GFF file.
+    fn only_substrings(c: &PatcherConfig) -> Vec<(u32, String)> {
+        assert!(c.errors.is_empty(), "{:?}", c.errors);
+        assert_eq!(c.gff[0].modifiers.len(), 1);
+        match &c.gff[0].modifiers[0] {
+            GffModifier::ModifyField {
+                value: FieldValue::Constant(GffConstant::LocString(d)),
+                ..
+            }
+            | GffModifier::AddField {
+                value: FieldValue::Constant(GffConstant::LocString(d)),
+                ..
+            } => d.substrings.clone(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_negative_language_is_english_with_a_warning() {
+        let english = [(0, "Hi".to_owned())];
+        for (ini, warnings) in [
+            ("Desc(lang-1)=Hi\n", 1),
+            ("Desc(LANG-2)=Hi\n", 1),
+            // Text given as English wins, wherever it stands.
+            ("Desc(lang0)=Hi\nDesc(lang-1)=no\n", 1),
+            ("Desc(lang-1)=no\nDesc(lang0)=Hi\n", 1),
+            ("Desc(lang0)=Hi\n", 0),
+            (
+                "AddField0=f\n[f]\nFieldType=ExoLocString\nLabel=Desc\nStrRef=-1\nlang-1=Hi\n",
+                1,
+            ),
+            (
+                "AddField0=f\n[f]\nFieldType=ExoLocString\nLabel=Desc\nStrRef=-1\nlang-1=no\nlang0=Hi\n",
+                1,
+            ),
+        ] {
+            let c = read(&format!(
+                "[Settings]\n[GFFList]\nFile0=a.uti\n[a.uti]\n{ini}"
+            ));
+            assert_eq!(only_substrings(&c), english, "{ini}");
+            assert_eq!(c.warnings.len(), warnings, "{ini}: {:?}", c.warnings);
+        }
+        // One field's English text does not silence another field's.
+        let c = read("[GFFList]\nFile0=a.uti\n[a.uti]\nName(lang0)=A\nDesc(lang-1)=B\n");
+        assert!(c.errors.is_empty(), "{:?}", c.errors);
+        assert_eq!(c.gff[0].modifiers.len(), 2);
+    }
+
+    #[test]
+    fn a_language_that_is_no_number_is_an_error() {
+        for key in ["Desc(langx)", "Desc(lang)", "Desc(lang4294967296)"] {
+            let c = read(&format!("[GFFList]\nFile0=a.uti\n[a.uti]\n{key}=Hi\n"));
+            assert_eq!(c.errors.len(), 1, "{key}: {:?}", c.errors);
+        }
     }
 
     #[test]

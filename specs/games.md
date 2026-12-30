@@ -43,6 +43,7 @@
 | `camera_ray_from_speaker` | no: from the point the camera aims at | yes: from the speaker, but for the wide shot | KotOR II: a behaviour description; KotOR I as built | ADR-0029 am. 30 |
 | `conversation_waits_after_film` | 0 ticks | 30 ticks after `PlayMovie` | KotOR I: two scripts do both, neither puts off anything that needs it; KotOR II provisional, from original saves | ADR-0018 am. 50 |
 | `braces_hold_notes` | no | yes: text in braces is not shown | Content of both games | ADR-0018 am. 48 |
+| `twoda_row_caps` | `placeables.2da` 256, `upcrystals.2da` 256, `upgrade.2da` 32 | none | PyKotor; for KotOR II also its own tables, which are longer | ADR-0054 am. 3 |
 | `craft` | none (no crafting) | the components and chemicals `itemtype` (51, 50) and the recipe table names (`itemcreate`, `chemicalcreate`) | KotOR II medium confidence | ADR-0065 am. 1, `specs/items.md` section 18 |
 | `upgrade_categories` | none: slots from the item's gated properties | four categories by `itemtype` with their slot types (lightsabers 39 to 41, blasters 3 to 5, melee 0 to 2, armour 31 to 38) and the `UpgradeLevel` gate | KotOR II medium confidence | `specs/items.md` sections 16 and 18 |
 | `switch_sets_protagonist_aside` | no: the main character stays in the module (ADR-0027 am. 15; am. 22 across modules) | yes: set aside at the switch as a snapshot, the companion is the player creature (ADR-0027 am. 23); at the switch back the companion and their followers go to the table (am. 40) | KotOR II medium confidence | a behaviour description |

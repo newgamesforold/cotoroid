@@ -546,6 +546,59 @@ fn required_files_are_checked_against_the_virtual_install() {
     assert!(vfs.exists("override/c.tga"));
 }
 
+#[test]
+fn row_caps_hold_for_kotor_i_only() {
+    let fx = Fx::new();
+    let mut table = String::from("2DA V2.0\n\nlabel\n");
+    for i in 0..256 {
+        table.push_str(&format!("{i} x\n"));
+    }
+    let bytes = cotoroid_formats::twoda::TwoDa::parse(table.as_bytes())
+        .unwrap()
+        .to_binary()
+        .unwrap();
+    let m = fx.patcher(
+        "one more",
+        "[2DAList]\nT0=placeables.2da\n[placeables.2da]\nAddRow0=r\n[r]\nlabel=x\n",
+        &[("placeables.2da", bytes)],
+    );
+    let plan = resolve_for(&mut fx.vfs(), &[active(&m)], None, GameId::K1);
+    assert!(errors(&plan)[0].contains("max row count of 256"));
+    let mut vfs = fx.vfs();
+    let plan = resolve_for(&mut vfs, &[active(&m)], None, GameId::K2);
+    assert!(plan.refusals().is_empty(), "{:?}", errors(&plan));
+    assert!(vfs.exists("override/placeables.2da"));
+}
+
+#[test]
+fn a_required_message_without_a_file_does_not_stop_the_mod() {
+    let fx = Fx::new();
+    let ini = "[Settings]\nRequiredMsg=Install the base mod first.\n\
+               [InstallList]\nf0=Override\n[f0]\nFile0=c.tga\n";
+    let m = fx.patcher("message only", ini, &[("c.tga", b"c".to_vec())]);
+    let mut vfs = fx.vfs();
+    let plan = resolve(&mut vfs, &[active(&m)]);
+    assert!(plan.refusals().is_empty(), "{:?}", errors(&plan));
+    assert_eq!(plan.mods[0].warnings, 1);
+    assert!(vfs.exists("override/c.tga"));
+}
+
+#[test]
+fn a_missing_required_file_shows_the_message_of_its_own_number() {
+    let fx = Fx::new();
+    let ini = "[Settings]\nRequiredMsg=stray\nRequired1=needed.2da\nRequiredMsg1=for file one\n\
+               [InstallList]\nf0=Override\n[f0]\nFile0=c.tga\n";
+    let m = fx.patcher("numbered", ini, &[("c.tga", b"c".to_vec())]);
+    let mut vfs = fx.vfs();
+    let plan = resolve(&mut vfs, &[active(&m)]);
+    assert!(
+        errors(&plan)[0].contains("for file one"),
+        "{:?}",
+        errors(&plan)
+    );
+    assert!(!vfs.exists("override/c.tga"));
+}
+
 // ------------------------------------------------------------ through the manager
 
 fn manager(fx: &Fx) -> ModManager {

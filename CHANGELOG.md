@@ -6,6 +6,10 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: the mod manager applies mods whose installer has a message for a missing file but names no file to look for. It refused them, and with them the whole mod set. A blank file name no longer counts as a missing file, and with several required files each has its own message ([ADR-0054](docs/adr/0054-mod-manager.md) amendment 2). Mod sets have to be applied once more.
+- KotOR II: the mod manager applies mods that add placeables or workbench upgrades. It held their tables to KotOR I's limits on rows, which the game's own tables already exceed ([ADR-0054](docs/adr/0054-mod-manager.md) amendment 3).
+- Both games: the mod manager reads a text with a negative language number as English, with a warning. It refused the whole mod ([ADR-0054](docs/adr/0054-mod-manager.md) amendment 4).
+
 ### For contributors
 
 - The Linux package no longer names whoever built it: its archive had the user name beside every file. `tooling/check-release.py` looks through the finished files of a release for names, home folders, notes in pictures and game files, and compares their checksums, versions and tag ([Releasing](docs/RELEASING.md)).
