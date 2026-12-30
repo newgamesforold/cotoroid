@@ -6,6 +6,8 @@
 
 mod content;
 
+pub use content::content;
+
 use std::path::PathBuf;
 
 use cotoroid_protocol::{CoreEvent, EntityId, PresentationChange, Tick};
@@ -119,6 +121,11 @@ impl Stage {
     /// For a player who wants to see so much.
     pub fn at(level: Level) -> Result<Self, BoxError> {
         Self::seen(content::content()?, level)
+    }
+
+    /// Other content, for a player who wants to see so much.
+    pub fn with_at(content: Content, level: Level) -> Result<Self, BoxError> {
+        Self::seen(content, level)
     }
 
     fn seen(mut content: Content, level: Level) -> Result<Self, BoxError> {

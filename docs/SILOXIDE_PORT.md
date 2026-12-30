@@ -7,12 +7,12 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 29 December 2026, against Siloxide 0.4.6 (`a978171`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
+As of 30 December 2026, against Siloxide 0.4.7 (`de70990`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
 - The game can be played from the title to the credits: setup, character creation, areas, conversations, films, fights with their effects, all screens, races and turrets, saves, settings and gamepad.
-- **Nothing in the engine stops the port.** Five lists of wishes, W1 to W119, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. There is no new wish at the moment.
+- **Nothing in the engine stops the port.** Six lists of wishes, W1 to W120, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. There is no new wish at the moment.
 - With the real games every area shows, and recorded stretches of both stories play to their end. What is left in Cotoroid is mostly detail in the looks, and the updater. The largest unknowns are the sound by ear, a gamepad in the hand, and speed on other graphics cards.
 
 ## 1. State of the port
@@ -24,18 +24,18 @@ As of 29 December 2026, against Siloxide 0.4.6 (`a978171`). Its own tests play s
 | Part | Godot | Siloxide | Still to do, or different |
 |---|---|---|---|
 | Rooms with light maps, hidden when they are not seen | `module.gd`, `cache_textures.gd`, `room_culling.gd`, `room_coplanar.gd` | yes | |
-| Lamps, shadows, fog, sky, the light levels | `area_lighting.gd` | yes | no reflections captured in each room, no clouds and stars |
-| Shiny, bumpy, moving and water surfaces | `surface_materials.gd` | yes | no `distort` of textures, no pass that shows only the front of holograms |
-| Emitters | `emitters.gd`, `fx_particles*.gd` | yes | smoke without volume |
+| Lamps, shadows, fog, sky, the light levels | `area_lighting.gd`, `fx_atmosphere_probes.gd` | yes | |
+| Shiny, bumpy, moving and water surfaces | `surface_materials.gd` | yes | the `distort` of textures is left out, as in the Godot frontend |
+| Emitters | `emitters.gd`, `fx_particles*.gd` | yes | smoke that only a clip turns on has no haze around it; the haze was seen in the test hall, but not yet up close in a real game |
 | Characters: body, head, mask, what they hold, clothes | `creature_model.gd`, `gear.gd`, `armour_bodies.gd` | yes | head gear and the faces of the dark side have no test |
 | Clips, loops of rooms, poses that slide into each other | `module.gd`, `clip_share.gd`, `room_loops.gd`, `pose_slide.gd` | yes | |
 | Light on characters from the room | `lightmap_probes.gd` | yes | |
-| Hair, cloth, straps; grass; lens flares | `dangly.gd`, `grass.gd`, `lens_flares.gd` | yes | cloth does not flutter |
+| Hair, cloth, straps; grass; lens flares | `dangly.gd`, `grass.gd`, `lens_flares.gd` | yes | |
 | Cameras of the player and of scenes, shaking, mouse look | `camera_style.gd`, `content_camera.gd`, `screen_shake.gd`, `control_style.gd` | yes | |
 | Actors of staged scenes, hands that meet, heads that turn, lips | `stunt_reach.gd`, `arm_reach.gd`, `head_turn.gd`, `mouth_sync.gd` | yes | |
 | Picking, with the glow around what is meant; marks of mines | `pick_halo.gd`, `trap_markers.gd` | yes | |
 | The dead, and those one walks through | `corpse_fade.gd`, `pass_fade.gd` | yes | walking through someone has no test |
-| Blades, shots, blows, Force powers, explosions, shields, conditions | `combat_fx.gd`, `visual_fx.gd`, `status_look*.gd`, `fx_*.gd`, `fx_redesign/` | yes | the rings of some powers and bursts lie flat on uneven ground, while pools and pulses follow it; force fields do not ripple when they are hit; "ultra" looks like "full"; at the lowest level blows and shots keep a simple form of the new look, not the original's |
+| Blades, shots, blows, Force powers, explosions, shields, conditions | `combat_fx.gd`, `visual_fx.gd`, `status_look*.gd`, `fx_*.gd`, `fx_redesign/` | yes | a ring on the ground follows it only 0.6 m up and down, so a wide one is cut off on a steep slope; "ultra" adds what the Godot frontend adds, but not its larger numbers of particles; at the lowest level blows and shots keep a simple form of the new look, not the original's |
 
 ### Sound
 
@@ -58,11 +58,11 @@ As of 29 December 2026, against Siloxide 0.4.6 (`a978171`). Its own tests play s
 |---|---|---|---|
 | Party, target, action bar, order queue, pausing, health bars, small map | `combat_*.gd`, `hp_bars.gd`, `mini_map.gd` | yes | |
 | Conversations and computers | `dialogue_panel.gd`, `terminal_panel.gd` | yes | |
-| Things, containers, store, character, powers, level up, journal, messages, map, party | `inventory_panel.gd`, `store_panel.gd`, `character_sheet.gd`, … | yes | a new class is not offered at a level |
-| Galaxy map | `galaxy_map_panel.gd` | yes | without the jump between the stars and the model of the Star Forge (`star_forge_model.gd`) |
+| Things, containers, store, character, powers, level up, journal, messages, map, party | `inventory_panel.gd`, `store_panel.gd`, `character_sheet.gd`, … | yes | a new class is offered at a level only with `--level-up-new-classes`, as in the Godot frontend: whether the original offers one is not known |
+| Galaxy map | `galaxy_map_panel.gd` | yes | the jump between the stars was not seen in a real game yet |
 | Pazaak, workbench, swoop upgrades | `pazaak_panel.gd`, `upgrade_panel.gd`, `swoop_upgrade_panel.gd` | yes | |
 | Title with its backdrop, loading, end of the game | `title*.gd`, `start_veil.gd`, `death_screen.gd` | yes | the backdrop has no smoke and no motes |
-| First setup, character creation, mods, patches, reports | `first_run.gd`, `character_creation.gd`, `mods_page.gd`, `patch_page.gd`, `report_page.gd` | yes | applying a patch from its page has no test beyond choosing its files; started with `--config`, the page for the game's files says that no game is set up, because the shared setup does not know of that file |
+| First setup, character creation, mods, patches, reports | `first_run.gd`, `character_creation.gd`, `mods_page.gd`, `patch_page.gd`, `report_page.gd` | yes | applying a patch from its page has no test beyond choosing its files |
 | Saves: pictures, deleting, automatic ones, bringing them forward, those of the original | `save_load.gd`, `save_forward.gd`, `autosave.gd`, … | yes | original saves were converted by the command line, not from the setup page |
 | Settings, keys, gamepad with wheel and hub | `settings*.gd`, `controls_page.gd`, `gamepad.gd`, `pad_*.gd`, `force_wheel.gd` | yes | chords on a gamepad were not tried by hand; no switch back to the original's effects |
 | Updates | `updater.gd` | no | releases hold only the Godot frontend, and the program has no HTTP client |
@@ -255,19 +255,20 @@ As of 28 December 2026. All numbers are from the first comparison above unless a
 Found in Siloxide on the way, and open there:
 
 - The tests of `siloxide-gpu` crashed seven times within half an hour, also without the changes of 0.4.3, and not once in more than 50 runs since. There is no trace of where. It may be the driver, while several devices start and stop at once.
-- 0.4.5 and 0.4.6 were not tried on Linux, on Intel's cards or with the Vulkan validation layer before their release. Their tests pass on Windows, those of 0.4.5 on an RTX 5080 and an integrated Radeon.
+- 0.4.5 to 0.4.7 were not tried on Linux, on Intel's cards or with the Vulkan validation layer before their release. Their tests pass on Windows, those of 0.4.5 on an RTX 5080 and an integrated Radeon.
 
 In the Godot frontend, `godot_headless_synthetic_terminal_panel` failed once while the computer was busy: it waited 8 s at most for a conversation to end. It waits up to a minute now.
 
 ## 2. Work for Siloxide
 
-Siloxide's page [What Cotoroid needs from Siloxide](https://github.com/newgamesforold/Siloxide/blob/main/docs/cotoroid-requirements.md) has five lists of wishes with the same numbers as here. It also says when each is done and how much it matters.
+Siloxide's page [What Cotoroid needs from Siloxide](https://github.com/newgamesforold/Siloxide/blob/main/docs/cotoroid-requirements.md) has six lists of wishes with the same numbers as here. It also says when each is done and how much it matters.
 
 - The first, W1 to W62, is built, apart from the two that wait for hardware (W52, W53). The port uses it wherever it fits.
 - The second, W63 to W100, came from this port and is built since 0.3.0. [Below](#what-the-port-uses-of-the-second-list) is what the port does with it.
 - The third, W101 to W113, came from putting the second to use and is built since 0.4.0. [Below](#what-the-port-uses-of-the-third-list) is what the port does with it.
 - The fourth, W114 to W117, came from putting the third to use and is built since 0.4.1. [Below](#what-the-port-uses-of-the-fourth-list) is what the port does with it.
 - The fifth, W118 and W119, came from the real games and is built since 0.4.2. [Below](#what-the-port-uses-of-the-fifth-list) is what the port does with it.
+- The sixth is W120 alone: a material without highlights takes no reflections from a probe either. It is built since 0.4.7. `area/materials.rs` switches them off for all that is dull, and `reflections_do_not_shine_on_what_is_dull` in `tests/look_depth.rs` checks it. Before, people, trees and sand turned white in rooms with a probe.
 
 Cotoroid is GPL: none of its code may be copied into Siloxide. The files named here are there to read the *behaviour* from. They are in `frontends/siloxide/src`.
 

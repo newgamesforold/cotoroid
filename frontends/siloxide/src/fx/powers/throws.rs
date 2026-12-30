@@ -8,8 +8,8 @@ use siloxide::asset::Transform;
 use siloxide::prelude::*;
 
 use super::Power;
-use super::parts::Spot;
-use crate::fx::bursts::Sparks;
+use super::parts::{Spot, specks};
+use crate::fx::bursts::{Sparks, Spray};
 use crate::fx::palette::{FORCE_CORE, shown};
 use crate::fx::scene::{Scene, lighter, put};
 use crate::fx::strands::{Strand, bend_at};
@@ -23,6 +23,15 @@ const HOP: [f32; 2] = [0.12, 0.35];
 const HALF: f32 = 0.55;
 /// It leaves the hand once so much of the time before the hit has gone.
 const LEAVES: f32 = 0.7;
+
+/// Under this height over the floor, in metres, the blade strikes sparks off it, at most this often, in seconds.
+const GRAZES: f32 = 0.3;
+const SPARKS: f32 = 0.12;
+
+/// Whether the blade is low enough to strike the floor.
+fn grazes(blade: f32, floor: f32) -> bool {
+    blade - floor < GRAZES
+}
 
 /// It has to reach some others too.
 pub fn chain(power: &Power, more: &[usize]) {
@@ -109,6 +118,7 @@ fn leave(scene: &mut Scene<'_>, power: &Power, caster: usize) {
     let mut at = hand;
     let mut last = hand;
     let mut let_go = None;
+    let mut spark = 0.0;
     scene.drive(node, move |scene, age| {
         let t = ((age - since) / takes).clamp(0.0, 1.0);
         let is_here = scene.is_here(caster);
@@ -166,6 +176,21 @@ fn leave(scene: &mut Scene<'_>, power: &Power, caster: usize) {
             scene.stretch(tether, home, at + Vec3::Y * 0.01, 0.02);
         }
         put(scene.tree, lamp, Transform::at(at));
+        if scene.is_ultra() && scene.seconds > 0.0 && age >= spark {
+            let floor = scene.feet(caster).y;
+            if grazes(at.y, floor) {
+                spark = age + SPARKS;
+                let struck = Spray {
+                    spread: 70.0,
+                    speed: [1.0, 2.5],
+                    lift: -7.0,
+                    seconds: 0.25,
+                    size: [0.01, 0.025],
+                    ..specks(4, color)
+                };
+                scene.throw(&struck, Vec3::new(at.x, floor + 0.02, at.z));
+            }
+        }
         if t < 1.0 && !matches!(leg, Leg::Wait) {
             last = at;
             return true;
@@ -195,4 +220,15 @@ fn leave(scene: &mut Scene<'_>, power: &Power, caster: usize) {
         }
         true
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_low_blade_strikes_the_floor() {
+        assert!(grazes(1.2, 1.0) && grazes(0.29, 0.0));
+        assert!(!grazes(1.0, 0.0));
+    }
 }

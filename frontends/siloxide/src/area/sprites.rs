@@ -19,13 +19,14 @@ use siloxide::render::{
     MaterialId, MeshId, PackedMesh, RenderError, Renderer, ShadowCasting, SurfaceShader,
 };
 use siloxide::world::{
-    AnimationMoment, Band3d, Beam3d, BeamShape, Flicker3d, LampKind, LampWeight, Rig,
+    AnimationMoment, Band3d, Beam3d, BeamShape, Flicker3d, Fog3d, LampKind, LampWeight, Rig,
     SharedPicture, ribbon_material,
 };
 
 use super::emitters::{
     Blend, Bolt, Controllers, EmitterNotes, Facing, Fire, Kind, Look, Source, Traits,
 };
+use super::haze::{self, Haze};
 use super::light::linear;
 use super::materials::notes;
 use super::models::{AreaModel, small};
@@ -341,10 +342,12 @@ impl Sprites {
                         emitter,
                         is_on,
                         fire,
+                        haze,
                     },
                     Some(picture),
                 ) => What::Particles {
                     fire,
+                    haze,
                     sprite: self.sprite(renderer, picture, &look, Use::Particles, 0)?,
                     emitter: *emitter,
                     is_on,
@@ -352,6 +355,7 @@ impl Sprites {
                 },
                 (Kind::Burst { look, emitter }, Some(picture)) => What::Particles {
                     fire: None,
+                    haze: None,
                     sprite: self.sprite(renderer, picture, &look, Use::Particles, 0)?,
                     emitter: *emitter,
                     is_on: false,
@@ -460,6 +464,7 @@ enum What {
         is_on: bool,
         bursts: bool,
         fire: Option<Fire>,
+        haze: Option<Haze>,
     },
     Band {
         sprite: Arc<Sprite>,
@@ -551,6 +556,9 @@ impl Attached {
             if let Some(particles) = tree.get_mut::<Particles3d>(*node) {
                 particles.instance.layers = layers;
             }
+            if let Some(Fog3d(haze)) = tree.get_mut(*node) {
+                haze.visible = is_shown;
+            }
             if let Some(band) = tree.get_mut::<Band3d>(*node) {
                 band.layers = layers;
             }
@@ -600,6 +608,7 @@ pub fn attach(tree: &mut Tree, node: NodeId, model: &AreaModel, layers: u32) {
         attached.nodes.push(own);
     }
     let mut fires = 0;
+    let mut hazes = 0;
     for (place, shown) in effects.shown.iter().enumerate() {
         let Some(bone) = tree.bone_node(node, &shown.bone) else {
             continue;
@@ -611,12 +620,18 @@ pub fn attach(tree: &mut Tree, node: NodeId, model: &AreaModel, layers: u32) {
                 is_on,
                 bursts,
                 fire,
+                haze,
             } => {
                 let mut particles = Particles::new(emitter.clone());
                 particles.set_emitting(*is_on);
                 if let Some(fire) = fire.filter(|_| fires < MOST_FIRES) {
                     fires += 1;
                     attached.nodes.push(light_fire(tree, bone, &fire));
+                }
+                if let Some(haze) = haze.filter(|_| *is_on && hazes < haze::MOST_OF_MODEL) {
+                    hazes += 1;
+                    let made = haze::put_up(tree, bone, &haze);
+                    attached.nodes.extend(made);
                 }
                 let instance = plain(quad, sprite.id, largest(emitter));
                 tree.insert(bone, Particles3d::new(particles, instance));

@@ -12,13 +12,16 @@ pub mod emitters;
 pub mod flares;
 pub mod grass;
 pub mod halo;
+pub mod haze;
 pub mod leaving;
 pub mod light;
 pub mod materials;
 pub mod models;
 pub mod orbit;
 pub mod props;
+pub mod reflections;
 pub mod relief;
+pub mod ripples;
 pub mod room_light;
 pub mod rooms;
 pub mod shadows;
@@ -46,6 +49,7 @@ use siloxide::world::{Director3d, Framing, Pick, Rig, SharedPicture, Shot};
 
 use crate::keys;
 use crate::menu::{aim, pad};
+use crate::people;
 use crate::play::{Play, from_core};
 use crate::settings;
 use crate::ui::hud;
@@ -58,6 +62,7 @@ use leaving::Leaving;
 use light::{BAKED, Fill, Lamps};
 use models::{AreaModel, Asked, Models};
 use orbit::{DOOR, GLOW, Orbit, ROOM, SWINGING, TARGET_HEIGHT};
+use reflections::Reflections;
 use room_light::{Around, Person, RoomLight};
 use rooms::Sights;
 use shadows::{Seen, Shadows};
@@ -134,6 +139,9 @@ pub struct Area {
     surroundings: Surroundings,
     /// `None` until all rooms are there.
     suns: Option<Suns>,
+    reflections: Reflections,
+    /// Whether smoke fills some of it.
+    is_hazy: bool,
     room_light: RoomLight,
     shadows: Shadows,
     flares: Flares,
@@ -195,6 +203,8 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
         fill,
         surroundings: Surroundings::default(),
         suns: None,
+        reflections: Reflections::default(),
+        is_hazy: false,
         room_light: RoomLight::default(),
         shadows: Shadows::default(),
         flares: Flares::default(),
@@ -341,6 +351,9 @@ impl Area {
         {
             let _span = span("area: actors");
             self.show_actors(tree, play, models, delta);
+            if self.tiers.swings {
+                dangly::flutter(tree, delta);
+            }
             self.tell_cast(tree, play);
         }
         {
@@ -398,6 +411,8 @@ impl Area {
         self.actors.clear();
         self.lamps = Lamps::default();
         self.suns = None;
+        self.reflections = Reflections::default();
+        self.is_hazy = false;
         self.room_light = RoomLight::default();
         self.shadows = Shadows::default();
         self.leaving = Leaving::default();
@@ -444,6 +459,9 @@ impl Area {
             if self.tiers.surfaces() >= 2 {
                 environment.sky = self.surroundings.sky().cloned();
             }
+            if self.is_hazy && haze::is_wanted(&self.tiers) {
+                environment.volumetric_fog = Some(haze::fog());
+            }
             if let Some(curve) = &curve {
                 let own = environment.adjustments.get_or_insert_default();
                 own.correction = Some(curve.id());
@@ -477,8 +495,10 @@ impl Area {
             self.apply_tiers(tree, play);
         }
         let tiers = Tiers::read(tree);
-        if tiers != self.tiers || self.surroundings.poll(tree) {
+        let is_hazy = haze::is_there(tree);
+        if tiers != self.tiers || self.surroundings.poll(tree) || is_hazy != self.is_hazy {
             self.tiers = tiers;
+            self.is_hazy = is_hazy;
             self.apply_tiers(tree, play);
         }
         let Some(module) = play.module() else { return };
@@ -501,6 +521,12 @@ impl Area {
         let standing: Vec<Vec3> = people.iter().map(|person| person.at).collect();
         self.lamps.update(tree, &standing, delta);
         let camera = Vec3::from(tree.global_transform(self.camera).translation);
+        if self.suns.is_some() {
+            let rooms = self.rooms.iter().filter_map(|room| room.model.as_ref());
+            let rooms: Vec<&Part> = rooms.collect();
+            let is_wanted = tiers.at_least(Level::Full);
+            self.reflections.set(tree, &rooms, camera, is_wanted);
+        }
         let (fill, fill_from) = Fill::whole(share);
         let casters = self.lamps.casters(tree);
         let leader = play.focus().and_then(|index| self.actors.get(index)?.body);
@@ -867,7 +893,8 @@ impl Area {
     fn finish_loading(&mut self, tree: &mut Tree, models: &Models) {
         let waits = models.waiting() > 0
             || self.rooms.iter().any(|room| !room.is_asked)
-            || self.actors.iter().any(|actor| actor.waits);
+            || self.actors.iter().any(|actor| actor.waits)
+            || people::rehearses(tree, self.module_serial) > 0;
         if waits {
             return;
         }
@@ -935,11 +962,16 @@ impl Area {
             transform: tree.global_transform(self.camera),
             ..camera
         };
+        let clips = if self.is_ready {
+            0
+        } else {
+            people::rehearses(tree, self.module_serial)
+        };
         let Some(view) = tree.resource_mut::<View>() else {
             return;
         };
         view.ready = self.is_ready;
-        view.waiting = models.waiting();
+        view.waiting = models.waiting() + clips;
         view.compiling = self.compiling.left;
         view.camera = camera;
         view.hovered = hovered;

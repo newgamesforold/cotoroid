@@ -14,11 +14,15 @@ use siloxide::prelude::*;
 use siloxide::render::{Decal, Light};
 use siloxide::world::{Decal3d, Effect, EffectPart, LampKind, LampWeight, Light3d};
 
+use super::bursts::Spray;
 use super::dice::Dice;
 use super::kit::{Kit, Paint, Shape, Values};
 use super::marks::{Mark, Marks};
+use super::palette::STUN_WHITE;
+use super::powers::parts::specks;
 use super::skins::Skins;
 use crate::area::cast::{Cast, Member};
+use crate::area::ripples::Ripples;
 use crate::area::tiers::Level;
 use crate::play::Play;
 
@@ -71,6 +75,7 @@ pub struct Shared {
     pub dice: Option<Dice>,
     pub marks: Marks,
     pub skins: Skins,
+    pub ripples: Ripples,
     /// The colours of the blades that people hold in their right hands.
     blade_colors: BTreeMap<usize, Vec3>,
     pieces: Vec<Piece>,
@@ -92,6 +97,7 @@ pub struct Scene<'a> {
     /// Seconds since the last frame, of the game's time.
     pub seconds: f32,
     pub marks: &'a mut Marks,
+    pub ripples: &'a mut Ripples,
     pub(super) skins: &'a mut Skins,
     pub(super) blade_colors: &'a mut BTreeMap<usize, Vec3>,
     begun: Vec<Piece>,
@@ -136,6 +142,7 @@ impl Shared {
             now,
             seconds,
             marks: &mut self.marks,
+            ripples: &mut self.ripples,
             skins: &mut self.skins,
             blade_colors: &mut self.blade_colors,
             begun: Vec::new(),
@@ -145,6 +152,7 @@ impl Shared {
             piece.age += seconds;
         }
         scene.marks.advance(scene.tree, seconds);
+        scene.ripples.advance(scene.tree, seconds);
         self.pieces.retain_mut(|piece| {
             let goes_on = (piece.drive)(&mut scene, piece.age);
             if !goes_on && let Some(node) = piece.node {
@@ -164,6 +172,7 @@ impl Shared {
         self.skins.forget(tree);
         self.pieces.clear();
         self.marks.forget();
+        self.ripples.forget();
         self.heights.clear();
     }
 
@@ -193,6 +202,12 @@ impl Scene<'_> {
             age: 0.0,
             drive: Box::new(drive),
         });
+    }
+
+    /// Whether the player wants all there is.
+    #[must_use]
+    pub fn is_ultra(&self) -> bool {
+        self.kit.level >= Level::Ultra
     }
 
     /// Whether the player wants fewer flashes.
@@ -266,7 +281,19 @@ impl Scene<'_> {
         across: f32,
         mut values: impl FnMut(f32) -> Option<Values> + 'static,
     ) {
-        let Some(first) = values(0.0) else { return };
+        self.laid_where(paint, across, move |_, age| Some((at, values(age)?)));
+    }
+
+    /// The same for what goes about: `place` says where it is, and with which numbers.
+    pub fn laid_where(
+        &mut self,
+        paint: Paint,
+        across: f32,
+        mut place: impl FnMut(&mut Scene<'_>, f32) -> Option<(Vec3, Values)> + 'static,
+    ) {
+        let Some((at, first)) = place(self, 0.0) else {
+            return;
+        };
         let Some(material) = self.kit.line(self.tree, paint) else {
             return;
         };
@@ -278,9 +305,10 @@ impl Scene<'_> {
         self.tree.insert(node, Decal3d(decal));
         first.put_on_ground(self.tree, node);
         self.drive(node, move |scene, age| {
-            let Some(values) = values(age) else {
+            let Some((at, values)) = place(scene, age) else {
                 return false;
             };
+            put(scene.tree, node, Transform::at(at));
             values.put_on_ground(scene.tree, node);
             true
         });
@@ -367,6 +395,26 @@ impl Scene<'_> {
         let at = self.feet(index);
         self.marks
             .leave(self.tree, self.kit, self.root, mark, (at, Vec3::Y, turn))
+    }
+
+    /// Ripple the force fields that are at a place, with a few sparks there. Returns how many meshes ripple: none for a
+    /// player who wants to see nothing of this.
+    pub fn strike_field(&mut self, at: Vec3) -> usize {
+        if !self.is_on() {
+            return 0;
+        }
+        let struck = self.ripples.hit(self.tree, at);
+        if struck > 0 && self.kit.level >= Level::Fast {
+            let sparks = Spray {
+                count: 8,
+                speed: [0.6, 1.6],
+                lift: -2.5,
+                seconds: 0.6,
+                ..specks(8, STUN_WHITE)
+            };
+            self.throw(&sparks, at);
+        }
+        struck
     }
 
     // ---- where things are ----

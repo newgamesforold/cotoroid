@@ -12,7 +12,7 @@ use super::designs::Hands;
 use crate::fx::bursts::{Ring, Spray};
 use crate::fx::kit::{Paint, Shape, Values, line_values, sized};
 use crate::fx::palette::{
-    DARK_CRIMSON, DARK_INK, DUST, FORCE_CORE, FORCE_RIM, LIGHT_HEART, LIGHT_WHITE, Side,
+    DARK_CRIMSON, DARK_INK, DUST, FORCE_CORE, FORCE_RIM, LIGHT_HEART, LIGHT_WHITE, Side, shown,
 };
 use crate::fx::scene::{Ends, Scene, ease_out, put, smooth};
 use crate::fx::skins::{Skin, Zone};
@@ -79,6 +79,22 @@ pub fn ink(count: u32) -> Spray {
         alpha: 0.75,
         damping: 0.5,
         shape: EmitterShape::Sphere { radius: 0.15 },
+        ..Spray::default()
+    }
+}
+
+/// Dark splinters of the floor that are flung up and fall again.
+#[must_use]
+pub fn flakes(count: u32) -> Spray {
+    Spray {
+        count,
+        spread: 120.0,
+        speed: [2.0, 4.0],
+        lift: -9.8,
+        seconds: 1.0,
+        size: [0.03, 0.06],
+        color: shown(0.12, 0.11, 0.1),
+        paint: Paint::Chip,
         ..Spray::default()
     }
 }
@@ -254,7 +270,7 @@ impl Scene<'_> {
             fades: (stays - 0.4).max(0.3),
             fill: 0.35,
             broken: 0.35,
-            ..Ring::default()
+            paint: Paint::LaidRing,
         };
         self.ring(disc, at);
         let rim = Ring {
@@ -265,6 +281,7 @@ impl Scene<'_> {
             grows: 0.45,
             seconds: 0.7,
             fades: 0.12,
+            paint: Paint::LaidRing,
             ..Ring::default()
         };
         self.ring(rim, at);
@@ -274,7 +291,7 @@ impl Scene<'_> {
                 alpha: 0.5,
                 fill: 0.8,
                 broken: 0.8,
-                paint: Paint::DustRing,
+                paint: Paint::LaidDustRing,
                 ..disc
             };
             self.ring(black, at);

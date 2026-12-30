@@ -183,6 +183,16 @@ fn bone(robot: &mut Robot, who: EntityId, name: &str) -> Result<Vec3, BoxError> 
 
 #[test]
 fn a_scene_places_its_actors_and_their_hands_meet() -> Checked {
+    hands_meet(true)
+}
+
+/// The asset cache does not have the clips of the scene for these two bodies yet.
+#[test]
+fn a_scene_begins_with_its_actors_also_if_their_clips_have_to_be_converted() -> Checked {
+    hands_meet(false)
+}
+
+fn hands_meet(is_converted: bool) -> Checked {
     let mut line = entry(embedded("Well met."), vec![]);
     let cast = [("owner", 1200, "syn_sa"), ("PLAYER", 1201, "syn_sb")];
     line.anims = cast
@@ -219,8 +229,12 @@ fn a_scene_places_its_actors_and_their_hands_meet() -> Checked {
         file(model);
     }
     let mut content = Content::dressed(module.files(), "1")?;
-    for (_, _, scene) in cast {
-        content.stage(common::hall::BODY, scene)?;
+    if is_converted {
+        for (_, _, scene) in cast {
+            content.stage(common::hall::BODY, scene)?;
+        }
+    } else {
+        content.convert_later()?;
     }
     if std::env::var_os("COTOROID_PICTURES").is_none() {
         content = unseen(content);
