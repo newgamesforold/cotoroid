@@ -18,6 +18,11 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - Both packages have a `BUILD.txt` with the commit they were built from. `tooling/package-linux.sh` packs only a clean checkout of the release's tag, unless `--trial` is given.
 - In the Siloxide frontend, the settings, the inventory and the other full pages are no wider than 16:9 and stay in the middle, as in the Godot frontend. On an ultrawide screen they were stretched over the whole window. The drifting grid of the Godot frontend is behind them, where the world showed.
 - In the Siloxide frontend, the scene behind the main menu of both games has its smoke, its mist on the floor and its faint falling motes, as in the Godot frontend. They were missing. Its colours and light are right too: the wall glows by itself in place of a blue light on it, and the light behind whoever stands there draws their edges. The characters that you choose from in a new game are lit from the side, no longer flat from the front.
+- In the Siloxide frontend, much of what was missing beside the Godot frontend is there:
+  - In the world, things that offer nothing take no click, and what has no shape of its own borrows that of the body or ladder beside it. The camera follows the leader's turn after a scene. Sheets of light and mist fade where they meet a surface. The glowing shells of some effects are drawn, and Affliction looks like poison. An area is not heard under its loading screen.
+  - Lines said in passing by a conversation are written as well as heard, and called-out lines stay as long as the voice. Companions say when an attack is wasted, and the controls are explained for a while. "Level up" beside a portrait opens that character's page. The settings for the frame counter and for status effects on characters work.
+  - Characters on the pages have the face of the dark side and lit lightsabers. The powers page shows the Force, why a power cannot be used, attack modes and skills. The workbench says what was made or taken apart. A race cannot be saved.
+  - Every page names its keys or buttons at its foot. A page of the settings shows what the gamepad does and lets you choose other buttons. B puts down what is aimed, and the shoulder buttons choose whom it is for. Alt+Enter is remembered.
 
 ## 0.9.1
 
