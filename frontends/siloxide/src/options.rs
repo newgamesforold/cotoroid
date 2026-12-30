@@ -76,9 +76,6 @@ pub struct Options {
     /// How many seconds the area may take to load before there is no measurement.
     #[arg(long, default_value_t = 90.0)]
     pub bench_load_timeout: f32,
-    /// Another table of the views behind the menu.
-    #[arg(long, hide = true)]
-    pub title_shots: Option<PathBuf>,
     /// List classes that a character does not have yet at a new level too, which nobody knows the original to do.
     #[arg(long)]
     pub level_up_new_classes: bool,

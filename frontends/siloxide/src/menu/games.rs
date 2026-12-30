@@ -16,8 +16,6 @@ pub struct Game {
     pub scenes: &'static [&'static str],
     /// Parts of them that are not shown.
     pub hidden: &'static [&'static str],
-    /// Whether there are views of its places for behind the menu.
-    pub has_places: bool,
     pub accent: Color,
     pub text: Color,
 }
@@ -28,7 +26,6 @@ static FIRST: Game = Game {
     logo: "logo_sw_02",
     films: &["legal", "biologo", "leclogo"],
     scenes: &["mainmenu"],
-    has_places: true,
     hidden: &[],
     accent: Color::rgb(102, 219, 255),
     text: Color::rgb(128, 163, 194),
@@ -46,7 +43,6 @@ static SECOND: Game = Game {
         "mainmenu04",
         "mainmenu05",
     ],
-    has_places: false,
     hidden: &["plane01"],
     accent: Color::rgb(41, 204, 158),
     text: Color::rgb(107, 199, 173),

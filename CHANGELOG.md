@@ -6,11 +6,16 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: the trail of a moving lightsaber no longer sticks out of the tip of the blade like a second, pale point. It was as long as the blade with its glow.
+
 ### For contributors
 
-- For contributors: the Siloxide frontend shows more of what the Godot frontend does. Rooms are reflected in water and polished floors, skies have moving clouds and stars, thick smoke is a haze in the room, a hologram shows only its front, and cloth flutters while it swings. Force fields ripple where a shot strikes them, rings on the ground follow steps and slopes, and the effects level Ultra adds shock waves, splinters, dust and motes. The galaxy map jumps between the stars and shows the Star Forge.
-- For contributors: in the Siloxide frontend, a scene whose clips are not in the asset cache no longer halts the game while they are converted; the loading screen waits for them.
-- For contributors: started with `--config`, the page for the game's files describes the installation that the file names, in both frontends. It said that no game was set up.
+- In the Siloxide frontend, the Mods screen has a Back button; only Esc closed it. Applying mods leads back to the main menu, which says how it went. It stays on the screen while "Play with mods" is off, and says so, since the mods would not be used.
+- The main menu always has the game's own menu scene behind it. The area of the latest save, which the Siloxide frontend showed there and the Godot frontend kept switched off, is gone from both, with its setting "Evolving menu backdrop", its table of views and the scenes for choosing and checking them.
+- In the Siloxide frontend, icons and the logo of the title are clear where the game's pictures are. Many items, powers and feats had a coloured square behind them, and soft edges were too bright.
+- The Siloxide frontend shows more of what the Godot frontend does. Rooms are reflected in water and polished floors, skies have moving clouds and stars, thick smoke is a haze in the room, a hologram shows only its front, and cloth flutters while it swings. Force fields ripple where a shot strikes them, rings on the ground follow steps and slopes, and the effects level Ultra adds shock waves, splinters, dust and motes. The galaxy map jumps between the stars and shows the Star Forge.
+- In the Siloxide frontend, a scene whose clips are not in the asset cache no longer halts the game while they are converted; the loading screen waits for them.
+- Started with `--config`, the page for the game's files describes the installation that the file names, in both frontends. It said that no game was set up.
 
 ## 0.9.1
 

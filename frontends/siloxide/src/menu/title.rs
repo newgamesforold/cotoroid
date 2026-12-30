@@ -6,7 +6,6 @@ mod backdrop;
 pub mod cards;
 mod logo;
 mod look;
-mod shots;
 
 use std::path::Path;
 
@@ -89,6 +88,8 @@ pub struct Title {
     problem: String,
     /// What the player should know about how they got here.
     notice: String,
+    /// Whether that is good news.
+    is_good: bool,
     can_begin: bool,
     pub saves: Vec<Saved>,
     other: Option<Other>,
@@ -136,6 +137,7 @@ pub fn show(tree: &mut Tree, notice: &str) {
     if let Some(title) = tree.resource_mut::<Title>() {
         title.is_leaving = false;
         title.is_armed = false;
+        title.is_good = false;
         notice.clone_into(&mut title.notice);
         begin_music(tree);
         return;
@@ -187,6 +189,7 @@ pub fn show(tree: &mut Tree, notice: &str) {
         profile,
         problem,
         notice: notice.to_owned(),
+        is_good: false,
         can_begin,
         saves: Vec::new(),
         other,
@@ -218,6 +221,16 @@ pub fn reload(tree: &mut Tree, notice: &str) {
     });
 }
 
+/// The same after something has gone well, which is what it says.
+pub fn reload_after(tree: &mut Tree, news: &str) {
+    reload(tree, news);
+    tree.defer(|tree| {
+        if let Some(title) = tree.resource_mut::<Title>() {
+            title.is_good = true;
+        }
+    });
+}
+
 /// Look again which games there are, once that may have changed.
 pub fn look_at_games(tree: &mut Tree) {
     let other = setup::other_game(tree);
@@ -230,6 +243,7 @@ pub fn look_at_games(tree: &mut Tree) {
 /// Say something under the menu.
 pub fn say(tree: &mut Tree, text: &str) {
     if let Some(title) = tree.resource_mut::<Title>() {
+        title.is_good = false;
         text.clone_into(&mut title.notice);
     }
 }

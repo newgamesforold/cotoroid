@@ -5,7 +5,7 @@
 # folders, two config files that point at them, and the synthetic module with its cache.
 # One `title_menu: name=value` line per observation; the test reads them.
 #   godot --headless --path frontends/godot res://smoke/title_menu.tscn -- --settings=<file> \
-#     --cfg-saves=<toml> --cfg-empty=<toml> --fix-content=<dir> --fix-cache=<dir> --fix-module=<m>
+#     --cfg-saves=<toml> --cfg-empty=<toml> --fix-cache=<dir> --fix-module=<m>
 # The title is built by hand with its test hooks (use_cmdline off, scene changes off, the
 # profile check skipped because there is no install), so a start never leaves this scene.
 extends Node
@@ -14,7 +14,6 @@ const TITLE := preload("res://scripts/title.gd")
 const LAUNCH := preload("res://scripts/launch.gd")
 const SETTINGS := preload("res://scripts/settings.gd")
 const PAUSE_MENU := preload("res://scripts/pause_menu.gd")
-const TITLE_SHOTS := preload("res://scripts/title_shots.gd")
 const FAKE := preload("res://smoke/creation_fake_world.gd")
 const BACKDROP := preload("res://scripts/title_backdrop.gd")
 const FX_SABER := preload("res://scripts/fx_combat_saber.gd")
@@ -22,8 +21,6 @@ const MODERN_FX := preload("res://scripts/modern_fx.gd")
 
 var _args := {}
 var _logo_path := ""
-var _table := ""
-var _menu := "right"
 
 
 class FakeWorld:
@@ -75,8 +72,8 @@ func _key(code: Key) -> InputEventKey:
 	return ev
 
 
-# A title with the hooks set; `fixture` points the evolving backdrop at the synthetic module.
-func _title(config: String, usable: bool, fixture := false, fade := 0.05) -> Node:
+# A title with the hooks set.
+func _title(config: String, usable: bool, fade := 0.05) -> Node:
 	var title := TITLE.new()
 	title.use_cmdline = false
 	title.change_scene = false
@@ -86,10 +83,6 @@ func _title(config: String, usable: bool, fixture := false, fade := 0.05) -> Nod
 	title.profile = "k1-patched"
 	title.fade_in = fade
 	title.logo_path_override = _logo_path
-	if fixture:
-		title.evolving_content_dir = _args["fix-content"]
-		title.evolving_cache_dir = _args["fix-cache"]
-		title.shot_table_path = _write_table()
 	add_child(title)
 	return title
 
@@ -109,10 +102,6 @@ func _free(title: Node) -> void:
 
 func _run() -> void:
 	SETTINGS.load_file()
-	# The backdrop is behind a feature flag (off in the game); this smoke keeps it tested.
-	SETTINGS.evolving_menu_feature = true
-	SETTINGS.set_value(SETTINGS.EVOLVING_MENU, true)
-	_say("evolving_default", SETTINGS.defaults()[SETTINGS.EVOLVING_MENU])
 	await _no_saves()
 	await _with_saves()
 	await _runs_page()
@@ -121,11 +110,9 @@ func _run() -> void:
 	await _input_checks()
 	await _pages()
 	await _starts()
-	_shot_table()
-	_framing()
 	await _menu_scene_parts()
 	await _modern_parts()
-	await _backdrops()
+	await _backdrop_without_cache()
 	_launch()
 	await _return_to_menu()
 	get_tree().quit(1 if _pad_failures > 0 else 0)
@@ -242,7 +229,7 @@ func _no_saves() -> void:
 	_say("empty_focus", title.focused_id())
 	_say("empty_load", "enabled=%s sub=%s" % [title.item_enabled("load"), title.item_sub("load")])
 	_say("empty_no_problem", title.problem() == "")
-	_say("empty_backdrop", title.backdrop_kind() != "evolving")
+	_say("empty_backdrop", title.backdrop_kind() == "plain")
 	_say("logo_fallback", "texture=%s text=%s" % [title.has_logo_texture(), title.logo_text()])
 	await _free(title)
 	# The logo: a synthetic PNG stands in for the content's texture.
@@ -303,7 +290,7 @@ func _version_footer() -> void:
 
 # Input safety, wrap-around focus, Esc doing nothing on the first page.
 func _input_checks() -> void:
-	var title := _title(_args["cfg-saves"], true, false, 0.3)
+	var title := _title(_args["cfg-saves"], true, 0.3)
 	await get_tree().process_frame
 	_say("input_early_armed", title.is_armed())
 	title._input(_key(KEY_DOWN))
@@ -350,10 +337,7 @@ func _pages() -> void:
 	await get_tree().process_frame
 	_say("settings_open", title.page())
 	var boxes: Array = title._page_body.find_children("*", "CheckBox", true, false)
-	var names: Array = []
-	for b in boxes:
-		names.append(b.text)
-	_say("settings_rows", "checkboxes=%d evolving=%s" % [boxes.size(), "Evolving menu backdrop" in names])
+	_say("settings_rows", "checkboxes=%d" % boxes.size())
 	title._unhandled_input(_key(KEY_ESCAPE))
 	_say("settings_esc", "page='%s' focus=%s" % [title.page(), title.focused_id()])
 	title.activate("load")
@@ -394,110 +378,12 @@ func _starts() -> void:
 	await _free(fresh)
 
 
-# A shot table for the synthetic module: a fallback by prefix, on the side `_menu` says.
-func _write_table() -> String:
-	var module := String(_args.get("fix-module", ""))
-	var shots := [
-		{"id": "other", "module": "zzz_m01aa", "covers": ["zzz_"], "eye": [0, 0, 0], "subject": [0, 0, -10]},
-		{"id": "synthetic", "module": module, "covers": [module.substr(0, 3)], "kind": "area",
-			"eye": [0.0, 1.7, 4.0], "subject": [0.0, 1.0, -6.0], "span": 8, "fov": 50, "menu": _menu},
-	]
-	_table = (_args["fix-cache"] as String).path_join("title_shots_%s.json" % _menu)
-	TITLE_SHOTS.save_table(shots, _table)
-	return _table
-
-
-# The table's lookup: a region beats the module's planet, the longest prefix wins, broken
-# shots are dropped, a missing file is no table.
-func _shot_table() -> void:
-	var shots := [
-		{"id": "planet", "module": "tar_m02ac", "covers": ["tar_"], "eye": [0, 0, 0], "subject": [0, 0, -1]},
-		{"id": "sewers", "module": "tar_m05aa", "covers": ["tar_m05"], "eye": [0, 0, 0], "subject": [0, 0, -1]},
-		{"id": "region", "module": "tar_m03aa", "regions": ["tar_m03ae"], "eye": [0, 0, 0], "subject": [0, 0, -1]},
-	]
-	var ids := []
-	for m in ["tar_m02aa", "TAR_M03AE", "tar_m03aa", "tar_m05ab", "kas_m22aa", ""]:
-		ids.append(String(TITLE_SHOTS.find(m, shots).get("id", "-")))
-	_say("shots_find", ",".join(ids))
-	var path := (_args["fix-cache"] as String).path_join("shots_broken.json")
-	TITLE_SHOTS.save_table([{"id": "no_eye", "module": "a", "subject": [0, 0, 0]}, shots[0]], path)
-	_say("shots_load", "kept=%d missing=%d" % [TITLE_SHOTS.load_table(path).size(),
-		TITLE_SHOTS.load_table(path + ".none").size()])
-
-
-# The framing at the five window shapes, measured with a camera in a viewport of that shape:
-# the subject lands in the middle of the part beside the menu, its span fits, and the
-# horizontal field of view stays under the cap. Both menu sides.
-func _framing() -> void:
-	var shot := {"eye": [10.0, 2.0, 5.0], "subject": [40.0, 8.0, -60.0], "span": 12, "fov": 50}
-	for side in ["right", "left"]:
-		var parts := []
-		for entry in TITLE_SHOTS.ASPECTS:
-			var aspect: float = entry[1]
-			var size := Vector2(round(720.0 * aspect), 720.0)
-			var free := TITLE_SHOTS.free_area(size, side == "left")
-			var f := TITLE_SHOTS.frame(shot, aspect, free)
-			var view := SubViewport.new()
-			view.size = Vector2i(size)
-			view.disable_3d = false
-			add_child(view)
-			var cam := Camera3D.new()
-			cam.fov = float(f["fov"])
-			view.add_child(cam)
-			cam.global_transform = Transform3D(Basis.from_euler(Vector3(f["pitch"], f["yaw"], 0.0)),
-				TITLE_SHOTS.vec(shot["eye"]))
-			var at := cam.unproject_position(TITLE_SHOTS.vec(shot["subject"])) / size
-			var hfov := rad_to_deg(2.0 * atan(tan(deg_to_rad(float(f["fov"])) * 0.5) * aspect))
-			var inside := at.x > free.x and at.x < free.y and absf(at.x - (free.x + free.y) * 0.5) < 0.02 \
-				and absf(at.y - 0.5) < 0.02
-			parts.append("%s:%s%s%s" % [entry[0], "in" if inside else "OUT(%.2f)" % at.x,
-				"" if f["fits"] else "-tight", "" if hfov <= TITLE_SHOTS.HFOV_MAX + 0.1 else "-wide"])
-			view.queue_free()
-		_say("framing_" + side, " ".join(parts))
-
-
-# The evolving setting picks the backdrop; with no cache it falls back without a crash.
-func _backdrops() -> void:
-	SETTINGS.set_value(SETTINGS.EVOLVING_MENU, true)
-	var no_cache := _title(_args["cfg-saves"], true)
-	await _armed(no_cache)
-	_say("backdrop_on_without_cache", no_cache.backdrop_kind())
-	await _free(no_cache)
-	var on := _title(_args["cfg-saves"], true, true)
-	await _armed(on)
-	_say("backdrop_on", "kind=%s rooms=%d shot=%s" % [on.backdrop_kind(), on.backdrop.rooms_drawn,
-		on.backdrop.shot.get("id", "")])
-	var vp: Vector2 = on.get_viewport().get_visible_rect().size
-	_say("backdrop_free_area", "%s edge=%s" % [on.backdrop.free_area.is_equal_approx(TITLE_SHOTS.free_area(vp, false)),
-		on._edge.visible])
-	# Turn the setting off on the Settings page: the backdrop changes when the page closes.
-	on.activate("settings")
-	await get_tree().process_frame
-	var box := on._page_body.find_children("*", "CheckBox", true, false).filter(
-		func(c): return c.text == "Evolving menu backdrop")[0] as CheckBox
-	box.button_pressed = false
-	on._unhandled_input(_key(KEY_ESCAPE))
-	_say("backdrop_toggled_off", "kind=%s setting=%s" % [on.backdrop_kind(), SETTINGS.get_value(SETTINGS.EVOLVING_MENU)])
-	await _free(on)
-	var off := _title(_args["cfg-saves"], true, true)
-	await _armed(off)
-	_say("backdrop_off", off.backdrop_kind())
-	await _free(off)
-	SETTINGS.set_value(SETTINGS.EVOLVING_MENU, true)
-	var empty := _title(_args["cfg-empty"], true, true)
-	await _armed(empty)
-	_say("backdrop_no_save", empty.backdrop_kind())
-	await _free(empty)
-	# A shot that puts the menu on the left: the column moves there.
-	_menu = "left"
-	var left := _title(_args["cfg-saves"], true, true)
-	await _armed(left)
-	# The headless window is tiny, so compare with the column title_shots.gd places on the left.
-	var mirrored := TITLE_SHOTS.menu_column(left.get_viewport().get_visible_rect().size, true)
-	_say("backdrop_menu_left", "left=%s column=%s" % [left.menu_on_left(),
-		is_equal_approx(left._column.position.x, mirrored.x)])
-	await _free(left)
-	_menu = "right"
+# With no cache there is no menu scene, and the menu opens over the plain backdrop.
+func _backdrop_without_cache() -> void:
+	var title := _title(_args["cfg-saves"], true)
+	await _armed(title)
+	_say("backdrop_without_cache", title.backdrop_kind())
+	await _free(title)
 
 
 func _launch() -> void:
