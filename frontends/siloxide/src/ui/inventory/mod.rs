@@ -411,7 +411,7 @@ fn use_up(tree: &mut Tree, item: ItemId) {
 }
 
 /// The page with what the party has.
-pub fn screen(tree: &mut Tree) -> Element<Panel> {
+pub fn screen(tree: &mut Tree) -> Element<Plain> {
     if tree.resource::<Shelf>().is_none() {
         begin(tree);
     }

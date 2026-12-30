@@ -23,6 +23,7 @@ use super::setup::words::Line;
 use super::setup::{self, work};
 use super::title;
 use crate::ui::theme::{DIM, ERROR, SIZE};
+use crate::ui::{backdrop, framed};
 
 /// A page of the setup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -423,12 +424,14 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
         .name("setup")
         .hold_focus()
         .mouse(MouseFilter::Stop)
-        .draw(|_, _, painter| {
+        .draw(|tree, node, painter| {
+            // The title is not to shine through.
             let everything = painter.rect();
             painter.canvas.fill_rect(everything, Color::BLACK);
+            backdrop::draw(tree, node, painter);
         })
         .child(
-            column().place(Place::Full, 1.5 * SIZE).child(top).child(
+            framed(column(), 1.5 * SIZE).child(top).child(
                 center()
                     .expand()
                     .child(panel().style("Frame").min_width(40.0 * SIZE).child(content)),

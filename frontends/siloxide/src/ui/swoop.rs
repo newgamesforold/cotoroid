@@ -10,7 +10,7 @@ use crate::play::Play;
 /// The core counts them like this.
 const SLOTS: [&str; 3] = ["Engine", "Accelerator", "Frame"];
 
-pub fn screen() -> Element<Panel> {
+pub fn screen() -> Element<Plain> {
     let watch = |tree: &Tree| {
         tree.resource::<Play>()
             .and_then(|play| play.stepper.swoop_screen_view())

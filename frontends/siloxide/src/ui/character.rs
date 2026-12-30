@@ -32,7 +32,7 @@ fn sheet(tree: &Tree) -> Option<CharacterSheetView> {
         .character_sheet(member(tree)?)
 }
 
-pub fn screen() -> Element<Panel> {
+pub fn screen() -> Element<Plain> {
     let who = framed(0.0, |tree| {
         look_of(tree.resource::<Play>()?, member(tree)?, None)
     });
@@ -325,7 +325,7 @@ fn lists(tree: &mut Tree, sheet: &CharacterSheetView) -> Child {
 }
 
 /// The powers that whoever leads can use.
-pub fn abilities() -> Element<Panel> {
+pub fn abilities() -> Element<Plain> {
     #[derive(Debug, Clone, PartialEq, Eq)]
     struct Power {
         spell: i32,

@@ -127,7 +127,7 @@ pub fn finish(tree: &mut Tree) {
     }
 }
 
-pub fn screen(tree: &mut Tree) -> Element<Panel> {
+pub fn screen(tree: &mut Tree) -> Element<Plain> {
     let heard = tree
         .resource::<Play>()
         .map_or(0, |play| play.stepper.store_message_serial());
