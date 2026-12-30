@@ -15,6 +15,7 @@ pub mod figures;
 pub mod galaxy;
 pub mod glyphs;
 pub mod goods;
+pub(crate) mod hints;
 pub mod hud;
 pub mod icons;
 pub mod inventory;
@@ -533,7 +534,12 @@ pub(crate) fn sheet(
                 .child(head)
                 .child(separator(Axis::X))
                 .child(content)
-                .child(message_line()),
+                .child(
+                    row()
+                        .gap(16.0)
+                        .child(hints::foot())
+                        .child(message_line().expand_x()),
+                ),
         )
 }
 
@@ -602,7 +608,12 @@ pub(crate) fn modal(style: &str, width: f32, content: Element<Column>) -> Elemen
                 .canvas
                 .fill_rect(everything, Color::rgba(0, 0, 0, 150));
         })
-        .child(panel().style(style).min_width(width).child(content))
+        .child(
+            panel()
+                .style(style)
+                .min_width(width)
+                .child(content.child(hints::in_box())),
+        )
 }
 
 /// A button that closes the page.

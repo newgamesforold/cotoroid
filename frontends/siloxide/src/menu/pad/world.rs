@@ -4,24 +4,12 @@
 use siloxide::input::{Modifiers, PadButton};
 use siloxide::prelude::*;
 
+use super::bindings::{self, Bindings};
 use super::{Pad, Side, hub, press as press_action, press_with};
 use crate::keys;
 use crate::menu::aim;
 use crate::play::Play;
-use crate::ui::hud;
-
-/// What a button does by itself, as the action whose key it presses.
-const ACTIONS: [(PadButton, &str); 9] = [
-    (PadButton::East, "clear_last_order"),
-    (PadButton::West, "attack_target"),
-    (PadButton::North, "next_party_member"),
-    (PadButton::LeftShoulder, "previous_target"),
-    (PadButton::RightShoulder, "next_target"),
-    (PadButton::DpadUp, "quick_item_1"),
-    (PadButton::DpadRight, "quick_item_2"),
-    (PadButton::DpadLeft, "quick_throw"),
-    (PadButton::Back, "tactical_pause"),
-];
+use crate::ui::hud::{self, commands::Use, fight};
 
 /// The buttons that stand for the first four slots while a trigger is held.
 const FACE: [PadButton; 4] = [
@@ -35,25 +23,15 @@ const FACE: [PadButton; 4] = [
 const FACE_TEXTS: [&str; 4] = ["A", "B", "X", "Y"];
 
 /// How the button for an action is written. Empty for what has none.
-pub fn text_of(action: &str) -> &'static str {
+pub fn text_of(action: &str, bindings: &Bindings) -> &'static str {
     match action {
-        "quick_shield" => return "RT+Right",
+        "quick_shield" => "RT+Right",
         // It is on the wheel.
-        "toggle_stealth" => return "LT",
-        _ => {}
-    }
-    let own = ACTIONS.iter().find(|(_, own)| *own == action);
-    match own.map(|(button, _)| button) {
-        Some(PadButton::East) => "B",
-        Some(PadButton::West) => "X",
-        Some(PadButton::North) => "Y",
-        Some(PadButton::LeftShoulder) => "LB",
-        Some(PadButton::RightShoulder) => "RB",
-        Some(PadButton::DpadUp) => "Up",
-        Some(PadButton::DpadRight) => "Right",
-        Some(PadButton::DpadLeft) => "Left",
-        Some(PadButton::Back) => "View",
-        _ => "",
+        "toggle_stealth" => "LT",
+        _ => bindings
+            .button(action)
+            .and_then(bindings::label)
+            .unwrap_or_default(),
     }
 }
 
@@ -70,30 +48,77 @@ pub fn slot_texts(powers: &[bool]) -> Vec<String> {
     powers.iter().map(text).collect()
 }
 
+/// Whether a button stands for a slot of the bar just now, as a trigger is held.
+pub fn is_chord(tree: &Tree, button: PadButton) -> bool {
+    let pad = tree.resource::<Pad>();
+    FACE.contains(&button) && pad.is_some_and(|pad| pad.chord.is_some())
+}
+
 pub fn press(tree: &mut Tree, button: PadButton) {
     let Some(pad) = tree.resource::<Pad>() else {
         return;
     };
     let (chord, [left, right]) = (pad.chord, pad.triggers);
+    let action = pad.bindings.action(button);
     let face = FACE.iter().position(|one| *one == button);
     if let Some((face, side)) = face.zip(chord) {
         press_slot(tree, side, face);
         return;
     }
-    match button {
-        PadButton::DpadRight if right => press_action(tree, "quick_shield"),
-        PadButton::DpadUp if left && has_forms(tree) => press_action(tree, "open_forms"),
-        PadButton::South => aim::act(tree, Modifiers::default()),
-        PadButton::Start => hub::open(tree),
-        PadButton::RightStick => {
-            if let Some(pad) = tree.resource_mut::<Pad>() {
-                pad.goes_behind = true;
-            }
-        }
-        _ => {
-            let action = ACTIONS.iter().find(|(own, _)| *own == button);
-            if let Some((_, action)) = action {
-                press_action(tree, action);
+    let armed = armed(tree);
+    let by = match button {
+        PadButton::LeftShoulder => Some(-1),
+        PadButton::RightShoulder => Some(1),
+        _ => None,
+    };
+    match (button, armed, by) {
+        (PadButton::DpadRight, ..) if right => press_action(tree, "quick_shield"),
+        (PadButton::DpadUp, ..) if left && has_forms(tree) => press_action(tree, "open_forms"),
+        (PadButton::Start, ..) => hub::open(tree),
+        // The lower button confirms what is aimed, whatever else it does.
+        (PadButton::South, Some(_), _) => aim::act(tree, Modifiers::default()),
+        // With something aimed the shoulder buttons choose whom it is for.
+        (_, Some(Use::Give(_)), Some(by)) => step_member(tree, by),
+        (_, Some(Use::Throw(..)), Some(by)) => fight::step_target(tree, by),
+        _ => match action {
+            Some(action) => press_action(tree, action),
+            None => match button {
+                PadButton::South => aim::act(tree, Modifiers::default()),
+                PadButton::East => press_action(tree, "clear_last_order"),
+                PadButton::RightStick => {
+                    if let Some(pad) = tree.resource_mut::<Pad>() {
+                        pad.goes_behind = true;
+                    }
+                }
+                _ => {}
+            },
+        },
+    }
+}
+
+/// What waits for the player to show on whom.
+fn armed(tree: &Tree) -> Option<Use> {
+    let fight = tree.resource::<fight::Fight>()?;
+    fight.armed.as_ref().map(|armed| armed.what)
+}
+
+/// Give what is aimed to the next of the party after the leader, or to the one before.
+fn step_member(tree: &mut Tree, by: isize) {
+    let Some(fight) = tree.resource::<fight::Fight>() else {
+        return;
+    };
+    let rows = &fight.rows;
+    let leader = rows.iter().position(|row| row.leader).unwrap_or_default() as isize;
+    let count = rows.len() as isize;
+    let next = (1..count)
+        .map(|step| &rows[(leader + by * step).rem_euclid(count) as usize])
+        .find(|row| row.alive)
+        .and_then(|row| row.entity);
+    match next {
+        Some(next) => _ = fight::give(tree, next),
+        None => {
+            if let Some(fight) = tree.resource_mut::<fight::Fight>() {
+                fight.say("No one else to give it to", true);
             }
         }
     }
@@ -129,11 +154,12 @@ mod tests {
         let powers = [false, true, false, false, true, false, false];
         let texts = ["RT+A", "LT+A", "RT+B", "RT+X", "LT+B", "RT+Y", ""];
         assert_eq!(slot_texts(&powers), texts);
+        let usual = Bindings::default();
         assert!(
-            ACTIONS
+            bindings::REBINDABLE
                 .iter()
-                .all(|(_, action)| !text_of(action).is_empty())
+                .all(|(action, _)| !text_of(action, &usual).is_empty())
         );
-        assert_eq!(text_of("open_bar_picker"), "");
+        assert_eq!(text_of("open_bar_picker", &usual), "");
     }
 }

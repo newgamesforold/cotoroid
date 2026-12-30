@@ -65,6 +65,7 @@ pub mod menu_saves;
 pub mod menu_setup;
 pub mod menu_title;
 pub mod minigame;
+pub mod pad_controls;
 pub mod page_figures;
 pub mod page_powers;
 pub mod page_workbench;
