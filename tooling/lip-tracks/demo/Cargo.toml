@@ -11,7 +11,7 @@ publish = false
 
 [dependencies]
 # The same revision as in frontends/siloxide/Cargo.toml.
-siloxide = { git = "https://github.com/newgamesforold/Siloxide", rev = "a9781714cbb1247c679a9897e09f3d026f951005" }
+siloxide = { git = "https://github.com/newgamesforold/Siloxide", rev = "de709906126fa2f298d3784b8f4c46963ad94e06" }
 cotoroid-siloxide = { path = "../../../frontends/siloxide" }
 cotoroid-assets = { path = "../../../crates/cotoroid-assets" }
 cotoroid-core = { path = "../../../crates/cotoroid-core" }

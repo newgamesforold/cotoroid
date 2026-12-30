@@ -197,7 +197,7 @@ pub fn head(file: &Path) -> Option<Arc<Head>> {
         return known.clone();
     }
     // Not under the lock: another line may ask for another head.
-    let own = std::fs::read(file)
+    let own = crate::game_files::read(file)
         .ok()
         .and_then(|bytes| Head::read(&bytes))
         .map(Arc::new);
