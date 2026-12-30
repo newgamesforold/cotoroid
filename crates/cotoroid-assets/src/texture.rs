@@ -457,6 +457,18 @@ pub struct ConvertOptions {
     /// Where BC7 levels are encoded and with which large-level preset
     /// (ADR-0004 section 39); the CPU with `ultra_fast` by default.
     pub encoder: BlockEncoder,
+    /// What the asset cache never does, for a frontend that loads from the
+    /// game's files (ADR-0072). Not part of a texture store's key: what this
+    /// changes is never stored.
+    pub direct: Option<Direct>,
+}
+
+/// How a texture is made ready when it is loaded, not when a cache is built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Direct {
+    /// Without blocks of its own, a texture whose longer side is below this
+    /// stays uncompressed: encoding costs more than the memory it saves.
+    pub raw_below: u32,
 }
 
 /// Refuses sources over [`MAX_SOURCE_SIDE`] per side or [`MAX_SOURCE_PIXELS`].
@@ -533,9 +545,13 @@ fn halve(mut pixels: Vec<u8>, mut w: u32, mut h: u32, times: u32) -> (u32, u32, 
     (w, h, pixels)
 }
 
-/// Picks BC7 or, when the stored top is not a multiple of four, RGBA8.
-fn encoded_format(width: u32, height: u32) -> StoredFormat {
-    if width.is_multiple_of(4) && height.is_multiple_of(4) {
+/// Picks BC7 or, when the stored top is not a multiple of four or is small
+/// enough to stay as it is, RGBA8.
+fn encoded_format(width: u32, height: u32, options: &ConvertOptions) -> StoredFormat {
+    let is_small = options
+        .direct
+        .is_some_and(|direct| width.max(height) < direct.raw_below);
+    if !is_small && width.is_multiple_of(4) && height.is_multiple_of(4) {
         StoredFormat::Bc7
     } else {
         StoredFormat::Rgba8
@@ -577,25 +593,23 @@ fn decode_tpc_level(tpc: &Tpc, layer: u32, level: u32) -> Result<Rgba8Image, Ass
 /// The copy-through plan of a TPC, when it applies: DXT1 with an opaque top
 /// level or DXT5, whose kept levels can all be flipped without decoding.
 /// Returns the built faces, `None` when the texture must be encoded.
-fn passthrough(tpc: &Tpc, skip: u32, order: &[u32]) -> Result<Option<Built>, AssetError> {
+fn passthrough(
+    tpc: &Tpc,
+    skip: u32,
+    order: &[u32],
+    options: &ConvertOptions,
+) -> Result<Option<Built>, AssetError> {
     let n = tpc.mip_count;
     let (tw, th) = level_dims(tpc.width, tpc.height, skip);
-    let block = match tpc.format {
-        TpcFormat::Dxt1 => BlockFormat::Bc1,
-        TpcFormat::Dxt5 => BlockFormat::Bc3,
-        _ => return Ok(None),
-    };
-    let flippable_all = (skip..n).all(|l| {
-        tpc.mip_dimensions(l)
-            .is_some_and(|(_, lh)| bc::flippable(lh))
-    });
-    if skip >= n || !tw.is_multiple_of(4) || !th.is_multiple_of(4) || !flippable_all {
+    let Some(block) = has_blocks(tpc, skip) else {
         return Ok(None);
-    }
+    };
     // Alpha: DXT1 must be opaque in its top level (Godot drops BC1 alpha);
-    // DXT5 only reports whether it has any.
+    // DXT5 only reports whether it has any. A frontend that loads directly
+    // keeps DXT1 as it is and does not ask, which saves decoding all of it.
     let mut has_alpha = false;
-    for &layer in order {
+    let examined = if options.direct.is_some() { &[] } else { order };
+    for &layer in examined {
         let top = tpc
             .mip_bytes(layer, skip)
             .ok_or(cotoroid_formats::tpc::TpcError::NoSuchMip { layer, mip: skip })?;
@@ -655,6 +669,47 @@ fn passthrough(tpc: &Tpc, skip: u32, order: &[u32]) -> Result<Option<Built>, Ass
     }))
 }
 
+/// Whether a TPC is used with the blocks it has: DXT1 or DXT5 that can be
+/// turned over without decoding, and no `cycle` texture, whose frames have to
+/// be laid out. `txi` replaces the embedded one.
+#[must_use]
+pub(crate) fn tpc_keeps_its_blocks(bytes: &[u8], txi: Option<&[u8]>) -> bool {
+    let Ok(tpc) = Tpc::parse(bytes) else {
+        return false;
+    };
+    let entries = tpc.txi_view().entries.into_iter();
+    let txi = txi.map_or_else(
+        || entries.map(|e| (e.key, e.value)).collect(),
+        loose_txi_entries,
+    );
+    if cycle_frames(&tpc, &txi).is_some() {
+        return false;
+    }
+    let limit = if tpc.is_cube_map() {
+        MAX_CUBE_SIDE
+    } else {
+        MAX_TEXTURE_SIDE
+    };
+    let skip = clamp_skip(tpc.width, tpc.height, limit);
+    has_blocks(&tpc, skip).is_some()
+}
+
+/// The block format of a TPC whose kept levels can all be flipped as blocks.
+fn has_blocks(tpc: &Tpc, skip: u32) -> Option<BlockFormat> {
+    let (width, height) = level_dims(tpc.width, tpc.height, skip);
+    let block = match tpc.format {
+        TpcFormat::Dxt1 => BlockFormat::Bc1,
+        TpcFormat::Dxt5 => BlockFormat::Bc3,
+        _ => return None,
+    };
+    let flippable = (skip..tpc.mip_count).all(|level| {
+        tpc.mip_dimensions(level)
+            .is_some_and(|(_, height)| bc::flippable(height))
+    });
+    let is_whole = width.is_multiple_of(4) && height.is_multiple_of(4);
+    (skip < tpc.mip_count && is_whole && flippable).then_some(block)
+}
+
 /// The frame grid of a `cycle` texture: `proceduretype cycle` with whole
 /// `numx` and `numy` of at least 1 (ADR-0004 section 36).
 fn cycle_grid(txi: &[(String, String)]) -> Option<(u32, u32)> {
@@ -687,18 +742,18 @@ fn encode_cycle(
     frames: &Tpc,
     (nx, ny): (u32, u32),
     skip: u32,
-    block_encoder: &BlockEncoder,
+    options: &ConvertOptions,
 ) -> Result<Built, AssetError> {
     let base = skip.min(frames.mip_count - 1);
     let (aw, ah, atlas) = cycle_atlas(frames, (nx, ny), base)?;
     let (tw, th, px) = halve(atlas, aw, ah, skip - base);
     let alpha = !all_opaque(&px);
-    let format = encoded_format(tw, th);
+    let format = encoded_format(tw, th, options);
     Ok(Built {
         format,
         width: tw,
         height: th,
-        faces: vec![encode_chain(px, tw, th, format, alpha, block_encoder)],
+        faces: vec![encode_chain(px, tw, th, format, alpha, &options.encoder)],
         passthrough: 0,
         has_alpha: alpha,
     })
@@ -786,7 +841,7 @@ fn encode_tpc(
     tpc: &Tpc,
     skip: u32,
     order: &[u32],
-    block_encoder: &BlockEncoder,
+    options: &ConvertOptions,
 ) -> Result<Built, AssetError> {
     let n = tpc.mip_count;
     let base = skip.min(n - 1);
@@ -800,10 +855,10 @@ fn encode_tpc(
         (tw, th) = (w, h);
         bases.push(px);
     }
-    let format = encoded_format(tw, th);
+    let format = encoded_format(tw, th, options);
     let faces = bases
         .into_iter()
-        .map(|px| encode_chain(px, tw, th, format, alpha, block_encoder))
+        .map(|px| encode_chain(px, tw, th, format, alpha, &options.encoder))
         .collect();
     Ok(Built {
         format,
@@ -911,11 +966,11 @@ pub fn convert_tpc_with_txi(
             .collect(),
     };
     let built = if let Some((frames, grid)) = cycle_frames(&tpc, &txi) {
-        encode_cycle(&frames, grid, skip, &options.encoder)?
+        encode_cycle(&frames, grid, skip, &options)?
     } else {
-        match passthrough(&tpc, skip, &order)? {
+        match passthrough(&tpc, skip, &order, &options)? {
             Some(b) => b,
-            None => encode_tpc(&tpc, skip, &order, &options.encoder)?,
+            None => encode_tpc(&tpc, skip, &order, &options)?,
         }
     };
     let colour = if options.bump_map || is_bump_txi(&txi) {
@@ -980,7 +1035,7 @@ pub fn convert_tga_with_txi(
     let skip = clamp_skip(tga.width, tga.height, MAX_TEXTURE_SIDE);
     let (w, h, px) = halve(tga.pixels.clone(), tga.width, tga.height, skip);
     let alpha = !all_opaque(&px);
-    let format = encoded_format(w, h);
+    let format = encoded_format(w, h, &options);
     let faces = vec![encode_chain(px, w, h, format, alpha, &options.encoder)];
     let built = Built {
         format,

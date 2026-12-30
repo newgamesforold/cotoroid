@@ -15,6 +15,7 @@ pub use patches::{ask_for_files, ask_for_hotfix};
 
 use std::collections::BTreeSet;
 
+use cotoroid_frontend::game_files::are_live;
 use siloxide::prelude::*;
 
 use super::setup::model::{self, Installed, OriginalSaves, Override, Patches, Progress, Scan};
@@ -228,6 +229,8 @@ fn go(tree: &mut Tree, step: Step) {
         Step::Find => search(tree),
         Step::Second if second(tree).on => search(tree),
         Step::Patches => patches::look(tree, true),
+        // It takes seconds, so nobody has to be asked. If it fails, the page says so.
+        Step::Space if are_live() => prepare(tree),
         _ => {}
     }
 }
@@ -268,12 +271,11 @@ fn ask_to_quit(tree: &mut Tree) {
             "The import stops. Saves already imported are kept."
         }
         () if work::goes_on(tree) => {
-            "The build stops. Next time, the main menu offers to build the game data and continues where it stopped."
+            "The preparation stops. What is missing then is prepared while you play."
         }
         () if is_built => "Your game is ready to play the next time you open Cotoroid.",
         () if is_chosen => {
-            "Your game folder is remembered. Next time, the main menu offers to build the game data. Your saved games \
-             and graphics are under Settings."
+            "Your game folder is remembered. Your saved games and graphics are under Settings."
         }
         () => "Setup is not finished. It starts again the next time you open Cotoroid.",
     };
@@ -304,6 +306,13 @@ pub fn process(tree: &mut Tree, delta: f32) {
     patches::process(tree, delta);
 }
 
+/// Convert the files of the game that has not been.
+fn prepare(tree: &mut Tree) {
+    let run = tree.resource::<FirstRun>();
+    let is_second = run.is_some_and(|run| run.only_second || run.is_first_built);
+    build(tree, is_second);
+}
+
 /// Convert the files of a game.
 fn build(tree: &mut Tree, is_second: bool) {
     let begun = setup::with(tree, |setup| {
@@ -327,13 +336,13 @@ fn build(tree: &mut Tree, is_second: bool) {
     });
     let (heading, about) = if is_second {
         (
-            "Building the KotOR II game data",
-            "The same conversion for KotOR II. You can cancel; building again continues where it stopped.",
+            "Preparing KotOR II",
+            "The largest textures of KotOR II are converted once.",
         )
     } else {
         (
-            "Building the game data",
-            "This is the long step. You can cancel; building again continues where it stopped.",
+            "Preparing the game",
+            "The largest textures are converted once. Everything else is read from the game's own files.",
         )
     };
     work::begin(tree, heading, about, built);
@@ -346,8 +355,8 @@ fn built(tree: &mut Tree, progress: &Progress) {
     let (is_second, only_second) = (run.builds_second, run.only_second);
     if progress.state != "done" {
         let failure = match progress.state.as_str() {
-            "cancelled" => "Cancelled. Building again continues where this stopped.",
-            _ if progress.message.is_empty() => "The build failed.",
+            "cancelled" => "Cancelled. Preparing it again continues where this stopped.",
+            _ if progress.message.is_empty() => "It failed.",
             _ => &progress.message,
         };
         change(tree, |run| failure.clone_into(&mut run.failure));

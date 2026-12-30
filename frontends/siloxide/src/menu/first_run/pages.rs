@@ -6,8 +6,8 @@ use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
 
 use super::{
-    FirstRun, Step, build, change, finish, games, go, has_second, installed, next, patches, saves,
-    second, small,
+    FirstRun, Step, change, finish, games, go, has_second, installed, next, patches, prepare,
+    saves, second, small,
 };
 use crate::menu::setup;
 use crate::menu::setup::model::{self, Requirements, Space};
@@ -212,8 +212,8 @@ fn space(tree: &mut Tree) -> Element<Column> {
     };
     let mut page = frame(
         heading,
-        "Cotoroid converts the game's models, textures and sounds once, into its own folder. It can be stopped and \
-         resumed.",
+        "Cotoroid reads the game's own files. It only prepares the largest textures now, and converts sounds while you \
+         play, into its own folder.",
     );
     page = match space {
         Err(error) => page.child(small(&error, ERROR)),
@@ -228,7 +228,7 @@ fn space(tree: &mut Tree) -> Element<Column> {
                 let free = bytes(space.free_bytes.unwrap_or_default());
                 page = page.child(fact("Free on that drive", "", &free));
                 if !space.enough {
-                    let text = "There may not be enough room. Free some space, or go on and risk the build stopping.";
+                    let text = "There may not be enough room. Free some space, or go on and risk that it stops.";
                     page = page.child(small(text, WARN));
                 }
             }
@@ -238,18 +238,15 @@ fn space(tree: &mut Tree) -> Element<Column> {
     if !failure.is_empty() {
         page = page.child(small(&failure, ERROR).name("note"));
     }
-    let now = go_on("Build now", move |tree| {
-        build(tree, only_second || is_first_built)
-    });
+    let now = go_on("Prepare it now", prepare);
     // As long as one of the games can be played the other may wait.
     if only_second {
-        page.child(buttons([go_button("Build later", Step::Added), now]))
+        page.child(buttons([go_button("Later", Step::Added), now]))
     } else if is_first_built {
-        let later = go_button("Build KotOR II later", Step::Graphics);
+        let later = go_button("KotOR II later", Step::Graphics);
         page.child(buttons([later, now]))
     } else {
-        page.child(small("This has to be done once before you can play.", DIM))
-            .child(buttons([go_button("Back", Step::Patches), now]))
+        page.child(buttons([go_button("Back", Step::Patches), now]))
     }
 }
 

@@ -26,7 +26,7 @@ Most of `cotoroid-godot` never touched Godot: the fixed-step driver, input, came
 ### 2. `frontends/siloxide`
 
 - One program in Rust: it steps the core through `cotoroid_frontend::stepper`, reads typed snapshots and queries, and sends commands. The rules for a frontend are unchanged (ADR-0001, ADR-0016): it never decides an outcome, and all timing with consequences is the core's.
-- It reads the same asset cache (ADR-0004), saves, settings folders and configuration as the Godot frontend.
+- It reads the same asset cache (ADR-0004; since 2026-12-29 the game's own files instead, [ADR-0072](0072-live-assets.md)), saves, settings folders and configuration as the Godot frontend.
 - **It is outside the workspace**, like `fuzz`, with a lockfile of its own. Siloxide is a private repository, so a build of it needs access that continuous integration does not have. Inside the workspace, every `cargo` command would need that access.
 - It names Siloxide by a pinned commit. A developer who changes both points it at a local checkout with a `[patch]` (its README says how).
 
