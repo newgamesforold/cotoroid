@@ -3,6 +3,7 @@
 
 use crate::common;
 use crate::look_support::{add_panel, add_picture, add_texture, cast, edit, mesh, show_all};
+use cotoroid_assets::dds::{Dds, StoredFormat};
 use serde_json::{Value, json};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
@@ -126,6 +127,78 @@ fn surfaces_shine_glow_and_change() -> Checked {
         most = most.max(now.distance(before));
     }
     assert!(most > 8.0, "it shows another picture after a while: {most}");
+    Ok(())
+}
+
+/// A picture of 16 by 16 pixels in the blocks that DXT1 has in the game's files, all red or all see-through.
+fn dxt1(is_hole: bool) -> Result<Vec<u8>, BoxError> {
+    // The first colour is not above the second, so the fourth index is a see-through black. The second colour is red.
+    let index = if is_hole { 0xFF } else { 0x55 };
+    let block = [0x00, 0x00, 0x00, 0xF8, index, index, index, index];
+    let levels = [16_usize, 4, 1, 1, 1].map(|blocks| block.repeat(blocks));
+    let picture = Dds {
+        format: StoredFormat::Bc1,
+        srgb: true,
+        width: 16,
+        height: 16,
+        faces: vec![levels.to_vec()],
+    };
+    Ok(picture.write()?)
+}
+
+#[test]
+fn dxt1_keeps_what_is_see_through() -> Checked {
+    let mut seen = Vec::new();
+    for as_blocks in [true, false] {
+        let content = common::Content::hall()?;
+        for (name, is_hole) in [("hole", true), ("red", false)] {
+            let color = if is_hole { [0; 4] } else { [255, 0, 0, 255] };
+            add_picture(&content, name, 16, |_, _| color)?;
+            if as_blocks {
+                let file = format!("cache/textures/{name}.dds");
+                std::fs::write(content.saves().with_file_name(file), dxt1(is_hole)?)?;
+            }
+        }
+        edit(&content, "syn_r0", |document| {
+            let kinds = [("hole", "BLEND"), ("hole", "MASK"), ("red", "BLEND")];
+            for (index, (picture, mode)) in kinds.into_iter().enumerate() {
+                let texture = add_texture(document, &format!("../textures/{picture}.dds"));
+                // No light falls on them.
+                let glows = json!({ "self_illum": [1.0, 1.0, 1.0] });
+                let material = json!({
+                    "alphaMode": mode,
+                    "pbrMetallicRoughness": { "baseColorTexture": { "index": texture } },
+                });
+                let place = [0.6 + index as f32 * 0.9, 1.0, -1.7];
+                let name = format!("{picture} {mode}");
+                add_panel(document, "far wall", (&name, place, 0.14), material, &glows);
+            }
+        })?;
+        let mut robot = content.robot()?;
+        show_all(&mut robot);
+        robot.wait(0.3)?;
+        let places = [
+            middle(&mut robot, "hole BLEND")?,
+            middle(&mut robot, "hole MASK")?,
+            middle(&mut robot, "red BLEND")?,
+        ];
+        let found = colors(&mut robot, places)?;
+        println!("{}: {found:?}", robot.game().gpu().adapter().name);
+        seen.push(found);
+    }
+    let red = seen[0][2];
+    assert!(red.x > 2.0 * (red.y + red.z), "it is red: {seen:?}");
+    for (blocks, plain) in seen[0].iter().zip(seen[1]) {
+        assert!(
+            blocks.distance(plain) < 3.0,
+            "the blocks look like the same picture without any: {seen:?}"
+        );
+    }
+    let [blend, mask, _] = seen[0];
+    assert!(
+        blend.min_element() > 5.0 && mask.min_element() > 5.0,
+        "one sees the wall and not black: {seen:?}"
+    );
     Ok(())
 }
 

@@ -6,10 +6,12 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: building the game data takes less time. Characters are converted about seven times as fast ([ADR-0004](docs/adr/0004-asset-cache-format.md) section 46).
 - Both games: the trail of a moving lightsaber no longer sticks out of the tip of the blade like a second, pale point. It was as long as the blade with its glow.
 
 ### For contributors
 
+- The Siloxide frontend no longer needs the asset cache. It makes models and textures from the game's own files while an area loads, so the setup has no long step any more and a changed install needs no rebuild. Applying mods only encodes their large textures. `--asset-cache` reads a cache as before, to compare ([ADR-0072](docs/adr/0072-live-assets.md)).
 - In the Siloxide frontend, the Mods screen has a Back button; only Esc closed it. Applying mods leads back to the main menu, which says how it went. It stays on the screen while "Play with mods" is off, and says so, since the mods would not be used.
 - The main menu always has the game's own menu scene behind it. The area of the latest save, which the Siloxide frontend showed there and the Godot frontend kept switched off, is gone from both, with its setting "Evolving menu backdrop", its table of views and the scenes for choosing and checking them.
 - In the Siloxide frontend, icons and the logo of the title are clear where the game's pictures are. Many items, powers and feats had a coloured square behind them, and soft edges were too bright.

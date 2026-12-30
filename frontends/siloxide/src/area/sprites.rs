@@ -31,6 +31,7 @@ use super::materials::notes;
 use super::models::{AreaModel, small};
 use super::tiers::Tiers;
 use super::tracks::{BURST, Changed, REST};
+use crate::files;
 
 /// How bright the light of a fire is, and how much of it goes and comes again how often in a second.
 const FIRE_ENERGY: f32 = 0.9;
@@ -159,7 +160,7 @@ fn moving(model: &Model) -> BTreeSet<usize> {
 }
 
 fn read_picture(path: &Path) -> (Option<ImageData>, Traits) {
-    let read = std::fs::read(path).map_err(|error| error.to_string());
+    let read = files::read(path).map_err(|error| error.to_string());
     let bytes = match read {
         Ok(bytes) => bytes,
         Err(error) => {

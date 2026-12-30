@@ -1956,3 +1956,166 @@ fn a_body_that_names_no_texture_is_drawn_with_the_one_its_appearance_row_gives()
     // No row has it, so nothing textures it and it is not drawn.
     assert_eq!(shown("crate"), (0, Vec::new()));
 }
+
+/// A 24-bit TGA with something to see in it.
+fn tga_of(width: u16, height: u16) -> Vec<u8> {
+    let mut f = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    f.extend(width.to_le_bytes());
+    f.extend(height.to_le_bytes());
+    f.extend([24, 0x20]);
+    let pixels = usize::from(width) * usize::from(height);
+    f.extend((0..pixels * 3).map(|n| (n % 251) as u8));
+    f
+}
+
+/// The live assets of a stack (ADR-0072), with a cache of the same content.
+struct Live {
+    stack: Stack,
+    print: cotoroid_assets::cache::Fingerprint,
+    root: std::path::PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl Live {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = profile(&dir.path().join("install"));
+        let mut stack = Stack::new();
+        stack.add_model("child", model("child", Some("parent"), "small", "blocks"));
+        stack.add_model("parent", model("parent", None, "gone", ""));
+        let mut scene = SyntheticModel::new("scene");
+        scene.add(SynNode::dummy("geo", Some(0)));
+        scene
+            .animations
+            .push(cotoroid_formats::mdl::synthetic::SynAnimation {
+                name: "cut01w".into(),
+                length: 1.0,
+                transition: 0.25,
+                root: "scene".into(),
+                events: Vec::new(),
+                nodes: vec![("scene".into(), None, Vec::new())],
+            });
+        stack.add_model("scene", scene.build());
+        let mut head = SyntheticModel::new("head");
+        head.add(SynNode::dummy("head_g", Some(0)));
+        stack.add_model("head", head.build());
+        let key = |name: &str| cotoroid_resources::ResourceKey::parse(name).unwrap();
+        stack.overrides.push(key("small.tga"), tga_of(8, 8));
+        stack.overrides.push(key("large.tga"), tga_of(1024, 8));
+        stack.chitin.push(key("blocks.tpc"), tpc());
+        let print =
+            cotoroid_assets::cache::fingerprint(&profile, TextureQuality::High, None).unwrap();
+        let root = dir.path().join("cache");
+        let manager = stack.manager();
+        let mut converter =
+            Converter::open(&manager, &profile, &root, None, TextureQuality::High).unwrap();
+        converter.build(&request(&["child", "scene"])).unwrap();
+        converter.save_index().unwrap();
+        Self {
+            stack,
+            print,
+            root,
+            _dir: dir,
+        }
+    }
+
+    fn open(&self) -> cotoroid_assets::live::LiveAssets {
+        let manager = self.stack.manager();
+        cotoroid_assets::live::LiveAssets::open(manager, &self.root, &self.print).unwrap()
+    }
+
+    fn cache(&self) -> std::path::PathBuf {
+        let profile = self.root.join(&self.print.profile);
+        profile.join("assets").join(&self.print.id)
+    }
+
+    fn folder(&self) -> std::path::PathBuf {
+        cotoroid_assets::live::folder(&self.root, &self.print)
+    }
+}
+
+#[test]
+fn live_models_and_scene_clips_are_those_of_the_cache() {
+    let own = Live::new();
+    let live = own.open();
+    let models: Vec<&str> = live.models().keys().map(String::as_str).collect();
+    assert_eq!(models, ["child", "head", "parent", "scene"]);
+    for name in ["child", "parent", "scene"] {
+        let cached = std::fs::read(own.cache().join(format!("models/{name}.glb"))).unwrap();
+        assert!(live.read(&live.models()[name]).unwrap() == cached, "{name}");
+    }
+
+    let manager = own.stack.manager();
+    let cached = cotoroid_assets::convert::convert_stunt_variant_on_demand(
+        &manager,
+        &own.cache(),
+        "child",
+        "scene",
+    );
+    let cached = std::fs::read(cached.unwrap().unwrap()).unwrap();
+    let clips = live.stunt_file("Child", "SCENE").unwrap();
+    assert!(live.read(&clips).unwrap() == cached);
+    assert_eq!(live.stunt_file("child", "nothing"), None);
+
+    let missing = |path: &Path| live.read(path).unwrap_err().kind() == std::io::ErrorKind::NotFound;
+    let head = live.stunt_file("head", "scene").unwrap();
+    assert!(missing(&head), "the scene does not move the head");
+    assert!(missing(&live.folder().join("models/nobody.glb")));
+    assert!(missing(&own.cache().join("models/child.glb")), "elsewhere");
+}
+
+#[test]
+fn live_textures_keep_their_blocks_and_small_ones_are_not_encoded() {
+    use cotoroid_assets::dds::{Dds, StoredFormat};
+    let own = Live::new();
+    let live = own.open();
+    let format = |name: &str| {
+        let path = live.texture_file(name).unwrap();
+        Dds::read(&live.read(&path).unwrap()).unwrap().format
+    };
+    assert_eq!(format("blocks"), StoredFormat::Bc1);
+    assert_eq!(format("SMALL"), StoredFormat::Rgba8);
+    assert_eq!(live.texture_file("nothing"), None);
+    let blocks = live.read(&live.texture_file("blocks").unwrap()).unwrap();
+    assert!(blocks == std::fs::read(own.cache().join("textures/blocks.dds")).unwrap());
+    assert!(!own.folder().exists(), "nothing had to be written");
+}
+
+#[test]
+fn a_large_texture_is_encoded_once_and_stays_when_the_store_is_pruned() {
+    use cotoroid_assets::convert::Progress;
+    use cotoroid_assets::dds::{Dds, StoredFormat};
+    use cotoroid_assets::live::{Prepared, is_prepared, remove_superseded};
+    use cotoroid_assets::store::prune;
+    let own = Live::new();
+    let live = own.open();
+    let large = live.texture_file("large").unwrap();
+
+    // Not prepared: whoever needs it encodes it.
+    let first = live.read(&large).unwrap();
+    assert_eq!(Dds::read(&first).unwrap().format, StoredFormat::Bc7);
+    assert!(!is_prepared(&own.folder()));
+    let counts = |done: Prepared| (done.large, done.encoded, done.failed);
+    let prepare =
+        |live: &cotoroid_assets::live::LiveAssets| counts(live.prepare(&Progress::new()).unwrap());
+    assert_eq!(prepare(&live), (1, 0, 0));
+    assert!(is_prepared(&own.folder()));
+
+    prune(&own.root, true).unwrap();
+    assert!(own.open().read(&large).unwrap() == first);
+    assert_eq!(prepare(&own.open()), (1, 0, 0));
+
+    // Other content of the profile no longer needs it.
+    remove_superseded(&own.root, &own.print.profile, &own.root.join("another"));
+    assert!(!own.folder().exists());
+    prune(&own.root, true).unwrap();
+    assert_eq!(prepare(&own.open()), (1, 1, 0));
+
+    let stopped = Progress::new();
+    stopped.cancel();
+    let cancelled = own.open().prepare(&stopped);
+    assert!(matches!(
+        cancelled,
+        Err(cotoroid_assets::AssetError::Cancelled)
+    ));
+}

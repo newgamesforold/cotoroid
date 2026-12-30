@@ -11,6 +11,7 @@ use siloxide::prelude::*;
 
 use super::bolts::{Profile, square_length};
 use super::palette::shown;
+use crate::files;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -78,7 +79,7 @@ pub struct EmitterLook {
 }
 
 fn read(file: &Path) -> Option<Document> {
-    let bytes = std::fs::read(file).ok()?;
+    let bytes = files::read(file).ok()?;
     serde_json::from_slice(text(&bytes)?).ok()
 }
 
@@ -311,7 +312,7 @@ fn text(bytes: &[u8]) -> Option<&[u8]> {
 }
 
 fn profile(picture: &Path) -> Option<Profile> {
-    let image = ImageData::decode(&std::fs::read(picture).ok()?).ok()?;
+    let image = ImageData::decode(&files::read(picture).ok()?).ok()?;
     let (width, height, pixels) = pixels(image)?;
     Profile::measure(width, height, |x, y| {
         let [r, g, b] = pixels[y * width + x];
