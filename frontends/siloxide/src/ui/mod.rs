@@ -456,7 +456,7 @@ impl Behavior for Interface {
             Shown::World if edits => hud::picker::open(tree),
             Shown::World if forms => hud::forms::open(tree),
             Shown::World if saves => saves::quick_save(tree),
-            Shown::World | Shown::Over if loads => saves::quick_load(tree),
+            Shown::World | Shown::Talk | Shown::Over if loads => saves::quick_load(tree),
             Shown::Page(Page::Load) if closes => saves::browse::step_back(tree),
             Shown::Page(Page::Report) if closes => report::step_back(tree),
             Shown::Page(Page::Bar) if closes && hud::picker::put_down(tree) => {}

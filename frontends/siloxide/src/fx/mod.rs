@@ -39,6 +39,7 @@ use crate::area::View;
 use crate::area::cast::Cast;
 use crate::area::tiers::{Level, Tiers};
 use crate::play::Play;
+use crate::settings;
 use blades::Blades;
 use conditions::Conditions;
 use detonations::Detonations;
@@ -147,6 +148,7 @@ impl Effects {
             (&mut self.blades, &mut self.fights, &mut self.conditions);
         let (shields, visuals, powers) = (&mut self.shields, &mut self.visuals, &mut self.powers);
         let detonations = &mut self.detonations;
+        let shows_conditions = settings::is_on(tree, "display.status_looks");
         self.shared
             .frame(tree, (play, cast), root, (self.now, seconds), |scene| {
                 for at in struck {
@@ -170,7 +172,9 @@ impl Effects {
                 detonations.advance(scene);
                 conditions.see(scene, &events);
                 let is_on = scene.is_on();
-                conditions.advance(scene, |index, look| !is_on || powers.replaces(index, look));
+                conditions.advance(scene, shows_conditions, |index, look| {
+                    !is_on || powers.replaces(index, look)
+                });
             });
     }
 }
