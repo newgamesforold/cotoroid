@@ -117,8 +117,11 @@ impl Bindings {
         self.set(action, Some(button));
     }
 
+    /// Give an action its usual button again. Another one that has it meanwhile gets the one that this action had.
     pub fn reset(&mut self, action: &str) {
-        self.0.remove(action);
+        if let Some(button) = usual(action) {
+            self.take(action, button, true);
+        }
     }
 
     pub fn reset_all(&mut self) {
@@ -252,5 +255,8 @@ mod tests {
         assert_eq!(bindings.button("attack_target"), None);
         bindings.reset_all();
         assert_eq!(bindings, Bindings::default());
+        bindings.take("attack_target", PadButton::North, true);
+        bindings.reset("attack_target");
+        assert_eq!(bindings, Bindings::default(), "no button has two");
     }
 }

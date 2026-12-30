@@ -553,9 +553,11 @@ static func pad_clear(action: StringName) -> void:
 		_pad_set(action, -1)
 
 
+## The default button of `action` again. An action that has it meanwhile gets this one's button, so
+## that no button has two.
 static func pad_reset(action: StringName) -> void:
-	_pad_ensure()
-	_pad_over.erase(action)
+	if pad_rebindable(action):
+		pad_resolve(action, int(pad_default(action).get("button", -1)), "swap")
 
 
 static func pad_reset_all() -> void:
