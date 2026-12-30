@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What someone calls out in passing, beside the party (`bark_bubble.gd`): one line at a time, for as long as it takes to
-//! read or to hear it.
+//! What someone calls out in passing, or says in a conversation of one line, beside the party (`bark_bubble.gd`): one line
+//! at a time. A call stays for as long as it takes to read or to hear it, a conversation's line while the conversation runs.
 
-use cotoroid_protocol::{CoreEvent, EntityId, PresentationChange};
+use cotoroid_frontend::stepper::{Stepper, spoken_line, subtitle_first_page};
+use cotoroid_protocol::{CoreEvent, DialogueKind, EntityId, PresentationChange};
 use siloxide::prelude::*;
 
 use super::fight::Fight;
 use super::name_at;
 use crate::play::Play;
+use crate::sound::Spoken;
 use crate::ui::theme::SIZE;
 
 /// It stays for this long, and longer for each letter.
@@ -20,6 +22,10 @@ const WIDE: f32 = 22.0 * SIZE;
 #[derive(Debug, Clone, Default)]
 pub struct Bark {
     line: Option<Line>,
+    /// The node of the one-line conversation that was taken up already.
+    node: Option<u64>,
+    /// The game and the area of all this: speakers and nodes of another mean nothing.
+    serial: (u64, u64),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +34,10 @@ struct Line {
     who: Option<String>,
     text: String,
     left: f32,
+    /// Of a one-line conversation.
+    is_talk: bool,
+    /// That conversation is still running.
+    is_held: bool,
 }
 
 /// Listen to what is said, and forget it after a while.
@@ -36,36 +46,84 @@ pub fn update(tree: &mut Tree, delta: f32) {
         return;
     };
     let stepper = &play.stepper;
-    let said = play.events.iter().rev().find_map(|event| match event {
+    let serial = (play.game, stepper.module_serial());
+    let mut bark = tree.resource::<Bark>().cloned().unwrap_or_default();
+    if bark.serial != serial {
+        bark = Bark {
+            serial,
+            ..Bark::default()
+        };
+    }
+    let called = play.events.iter().rev().find_map(|event| match event {
         CoreEvent::Presentation {
             change: PresentationChange::Bark { entity, strref },
             ..
         } => {
             let text = u32::try_from(*strref).ok();
             let text = text.and_then(|text| stepper.named_text(text))?;
-            let index = stepper.index_of(*entity);
-            Some(Line {
-                speaker: Some(*entity),
-                who: index.and_then(|index| name_at(stepper, index)),
-                left: seconds(&text),
-                text,
-            })
+            Some(line(stepper, Some(*entity), text, false))
         }
         _ => None,
     });
-    let now = tree.resource::<Bark>().and_then(|bark| bark.line.clone());
-    let line = said.or(now).map(|line| Line {
-        left: line.left - delta,
-        ..line
-    });
-    let line = line.filter(|line| {
+    bark.line = called.or(bark.line);
+    follow_talk(stepper, &mut bark);
+    let spoken = tree.resource::<Spoken>().and_then(|all| all.bark.as_ref());
+    bark.line = bark.line.and_then(|mut line| {
+        line.left -= delta;
+        // A call stays as long as its voice runs.
+        if let Some((who, voice)) = spoken
+            && !line.is_talk
+            && line.speaker == Some(*who)
+        {
+            line.left = line.left.max((voice.length - voice.position) as f32);
+        }
+        if line.is_held {
+            return Some(line);
+        }
         let speaker = line.speaker.and_then(|id| stepper.index_of(id));
         let near = speaker
             .zip(play.focus())
             .is_none_or(|(one, other)| play.position(one).distance(play.position(other)) < REACH);
-        line.left > 0.0 && near
+        (line.left > 0.0 && near).then_some(line)
     });
-    tree.insert_resource(Bark { line });
+    tree.insert_resource(bark);
+}
+
+/// A conversation of one line has no screen of its own, so its line is shown here.
+fn follow_talk(stepper: &Stepper, bark: &mut Bark) {
+    let view = stepper.dialogue();
+    let Some(view) = view.filter(|view| view.kind == DialogueKind::Bark) else {
+        bark.node = None;
+        // A conversation with a screen takes the line's place.
+        if view.is_some() {
+            bark.line.take_if(|line| line.is_talk);
+        }
+        if let Some(line) = &mut bark.line {
+            line.is_held = false;
+        }
+        return;
+    };
+    if bark.node.replace(view.node.0) == Some(view.node.0) {
+        return;
+    }
+    let entry = stepper.dialogue_text().and_then(|texts| texts.entry);
+    let text = subtitle_first_page(&spoken_line(entry));
+    // A node without words leaves what shows.
+    if !text.trim().is_empty() {
+        bark.line = Some(line(stepper, view.speaker, text, true));
+    }
+}
+
+fn line(stepper: &Stepper, speaker: Option<EntityId>, text: String, is_talk: bool) -> Line {
+    let index = speaker.and_then(|id| stepper.index_of(id));
+    Line {
+        speaker,
+        who: index.and_then(|index| name_at(stepper, index)),
+        left: seconds(&text),
+        text,
+        is_talk,
+        is_held: is_talk,
+    }
 }
 
 fn seconds(text: &str) -> f32 {

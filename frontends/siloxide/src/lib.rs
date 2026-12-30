@@ -71,6 +71,7 @@ fn prepare(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<(), B
     story::prepare(tree, root);
     menu::aim::spawn(tree, root, may_hold_mouse);
     menu::pad::spawn(tree, root);
+    ui::hud::fps::spawn(tree, root);
     Ok(())
 }
 

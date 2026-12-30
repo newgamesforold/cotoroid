@@ -399,14 +399,21 @@ impl Conditions {
         }
     }
 
-    /// Show the conditions that there are now, except those for which something else is shown.
+    /// Show the conditions that there are now, except those for which something else is shown. With `is_shown` off the
+    /// player wants none of them.
     pub fn advance(
         &mut self,
         scene: &mut Scene<'_>,
+        is_shown: bool,
         is_replaced: impl Fn(usize, StatusLook) -> bool,
     ) {
         let mut wanted: Vec<(usize, u8)> = Vec::new();
-        for now in scene.play.stepper.status_looks() {
+        let looks = if is_shown {
+            scene.play.stepper.status_looks()
+        } else {
+            Vec::new()
+        };
+        for now in looks {
             let has = wanted
                 .iter()
                 .filter(|(index, _)| *index == now.index)

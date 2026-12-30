@@ -46,6 +46,7 @@ pub mod fx_powers;
 pub mod fx_shells;
 pub mod fx_visuals;
 pub mod galaxy_map;
+pub mod hud_overlay;
 pub mod look_depth;
 pub mod look_emitters;
 pub mod look_flares;

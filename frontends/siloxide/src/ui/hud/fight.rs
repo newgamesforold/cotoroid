@@ -182,7 +182,7 @@ impl Fight {
                 .any(|row| row.in_combat || !row.orders.is_empty());
 
         let notices = play.stepper.take_combat_notices();
-        self.hear(&notices);
+        self.hear(&play.stepper, &choices, &notices);
         self.stop_if_wanted(play, &choices, &notices);
         for text in self.watched.update(&play.stepper) {
             self.say(&text, true);
@@ -275,7 +275,7 @@ impl Fight {
         self.wake();
     }
 
-    fn hear(&mut self, notices: &[CombatNotice]) {
+    fn hear(&mut self, stepper: &Stepper, choices: &Choices, notices: &[CombatNotice]) {
         for notice in notices {
             match notice.kind {
                 "order_failed" | "order_dropped" => {
@@ -288,6 +288,16 @@ impl Fight {
                         reason,
                         left: REASON,
                     });
+                }
+                // What a companion has to say about an attack that is wasted.
+                "hint" => {
+                    if choices.shows_hints {
+                        let actor = usize::try_from(notice.actor).ok();
+                        let who = actor.and_then(|actor| super::name_at(stepper, actor));
+                        let who = who.unwrap_or_else(|| "Unnamed".to_owned());
+                        let text = format!("{who}: {}", notice.reason);
+                        self.notice = Some(Saying::new(text, true, NOTICE));
+                    }
                 }
                 kind => {
                     if let Some(text) = alignment::text(kind, &notice.reason) {
