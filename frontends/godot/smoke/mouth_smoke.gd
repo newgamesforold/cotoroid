@@ -122,6 +122,18 @@ class MockWorld extends Node:
 			return {}
 		return said if not said.is_empty() else _native.heard_voice(key)
 
+	## A line that may be spoken soon, named once, and whether the world stands still for one.
+	var ahead := {}
+	var is_awaited := false
+
+	func voice_ahead() -> Dictionary:
+		var line := ahead
+		ahead = {}
+		return line
+
+	func await_voice(awaits: bool) -> void:
+		is_awaited = awaits
+
 	func forget_voices() -> void:
 		if is_instance_valid(_native):   # freed before the scene at the end
 			_native.forget_voices()
@@ -180,6 +192,7 @@ func _process(_delta: float) -> void:
 		_test_enhanced_clock()
 		_test_enhanced_pauses()
 		_test_enhanced_said()
+		_test_enhanced_ahead()
 		_test_restore_and_module_change()
 		_mouth.cut()
 	elif _frames == 2:
@@ -260,6 +273,7 @@ func _entered(conversation: int, voice: String, lip := "synth_lip") -> String:
 		"speaker": {"index": 0, "generation": 1},
 		"voice_resref": voice,
 		"lip_resrefs": [lip],
+		"text": {"strref": 1, "embedded": false},
 	}}])
 
 
@@ -413,6 +427,58 @@ func _test_enhanced_said() -> void:
 		assert(session.state == MouthSync.State.NATURAL)
 		_step(0.6)
 		assert(_mouth.session_of(0) == null)
+		_mouth.reset()
+		f.root.queue_free()
+
+
+# A line that was listened to before it is heard moves the mouth from its first moment, and for another the world waits
+# until it is known, but not for long.
+func _test_enhanced_ahead() -> void:
+	for how in ["ahead", "late", "never"]:
+		_reset_mocks()
+		_enhance()
+		_world.text = "Hello there."
+		_world.said = {"said": true, "length": 2.0, "pauses": PackedVector2Array()}
+		var wav := AudioStreamWAV.new()
+		wav.format = AudioStreamWAV.FORMAT_16_BITS
+		wav.mix_rate = 22050
+		wav.data = PackedByteArray()
+		wav.data.resize(2000)
+		_audio.stream = wav
+		var f := _speaker(0.0)
+		_mod.head_player = f.player
+		var ready: int = _mouth.counts.ready
+		if how == "ahead":
+			_world.ahead = {"voice": "said_voice", "entity": 0, "strref": 1, "embedded": false}
+			_mouth._process(0.01)
+			assert(not _mouth._decoding.is_empty())
+			for i in 200:
+				if not _mouth._heard.is_empty():
+					break
+				OS.delay_msec(10)
+				_mouth._process(0.01)
+		_world.is_heard = how != "never"
+		_mouth._on_step_events(_entered(1, "said_voice", "synth_lip"))
+		var session: Object = _mouth.session_of(0)
+		if how == "ahead":
+			assert(session.said and session.joined == 1.0 and not _world.is_awaited)
+			assert(_mouth.counts.ready == ready + 1)
+		else:
+			assert(session.listening and _world.is_awaited)
+			_mouth._process(0.1)
+			if how == "never":
+				assert(_world.is_awaited)
+				_mouth._process(0.1)
+				assert(session.listening)
+			else:
+				for i in 200:
+					if session.said:
+						break
+					OS.delay_msec(10)
+					_mouth._process(0.0)
+				assert(session.said and session.joined > 0.0)
+			assert(not _world.is_awaited)
+		_world.is_heard = true
 		_mouth.reset()
 		f.root.queue_free()
 

@@ -95,7 +95,7 @@ use crate::session::{
     player_spec_from_options,
 };
 use crate::stepper::{
-    CONTINUE_REPLY, DEFAULT_MAX_STEPS_PER_FRAME, Stepper, StepperConfig, control_text,
+    CONTINUE_REPLY, DEFAULT_MAX_STEPS_PER_FRAME, Stepper, StepperConfig, VoicesAhead, control_text,
     core_to_frontend_m, dialogue_kind_name, facing_to_yaw, gait_from_name, gait_name,
     heading_from_frontend_dir, missing_line_warning, outcome_text, reply_display_text, spoken_line,
     subtitle_first_page, subtitle_page, subtitle_rest, terminal_skill_of,
@@ -220,6 +220,8 @@ pub struct CotoroidWorld {
     lip_cache: BTreeMap<String, Option<CachedLip>>,
     /// The voices that are listened to, and what was found in them, by the key the mouth script gave.
     voices: BTreeMap<String, Listened>,
+    /// Which voices were asked for before they are heard.
+    ahead: VoicesAhead,
     /// Bumps whenever a complete session is installed, including same-module
     /// native save restores, so the frontend can rebuild presentation state.
     audio_install_serial: u64,
@@ -384,6 +386,7 @@ impl INode for CotoroidWorld {
             audio_runtime: AudioRuntime::default(),
             lip_cache: BTreeMap::new(),
             voices: BTreeMap::new(),
+            ahead: VoicesAhead::default(),
             audio_install_serial: 0,
             models: BTreeMap::new(),
             models_serial: 0,
@@ -1549,6 +1552,35 @@ impl CotoroidWorld {
     #[func]
     fn forget_voices(&mut self) {
         self.voices.clear();
+        self.ahead = VoicesAhead::default();
+    }
+
+    /// Enhanced lip sync: a line that may be spoken soon and was not named before, to be listened to when nothing else
+    /// is: its `voice`, the `entity` that would speak, and `strref` and `embedded` as for `voice_text`. Empty when there
+    /// is none for now.
+    #[func]
+    fn voice_ahead(&mut self) -> VarDictionary {
+        let mut result = VarDictionary::new();
+        let Some(stepper) = &self.stepper else {
+            return result;
+        };
+        if let Some(line) = self.ahead.next(stepper)
+            && let Some(entity) = stepper.index_of(line.speaker)
+        {
+            result.set("voice", line.voice.as_str());
+            result.set("entity", entity as i64);
+            result.set("strref", line.text.strref.map_or(-1, i64::from));
+            result.set("embedded", line.text.embedded);
+        }
+        result
+    }
+
+    /// Lets the world stand still until a line that has just begun can be spoken (`Stepper::await_voice`).
+    #[func]
+    fn await_voice(&mut self, awaits: bool) {
+        if let Some(stepper) = &mut self.stepper {
+            stepper.await_voice(awaits);
+        }
     }
 
     /// Enhanced lip sync: the keys of a LIP (`times`, `shapes`) with the mouth shut in `pauses`.

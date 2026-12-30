@@ -65,6 +65,7 @@ use crate::combat_fx::CombatFx;
 use crate::gait_speeds::GaitSpeeds;
 use crate::held_item_clips::HeldItemClips;
 
+mod ahead;
 mod drawn_weapons;
 mod party;
 
@@ -137,6 +138,7 @@ pub mod active_effects;
 // The engine names of visual effects and damage types (ADR-0026 amendment 30).
 mod fx_names;
 
+pub use ahead::VoicesAhead;
 pub use camera_track::ActiveShot;
 use conversation_pose::ConversationRole;
 pub use stride::{

@@ -65,7 +65,7 @@ pub struct Said {
 }
 
 /// What is found in a voice.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Heard {
     /// `None` when the voice does not say the text, or no model has a mouth for it: then its LIP file is to be played.
     pub said: Option<Said>,

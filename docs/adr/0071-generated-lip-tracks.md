@@ -63,7 +63,7 @@ Of 873 lines (417 of KotOR I, 456 of KotOR II), the share of sounds whose own sh
 
 ### 2. Made when a line begins
 
-A thread listens to the decoded voice when a line begins, which takes some 50 ms, and the mouth joins in over 80 ms. The generator is Rust, `cotoroid_frontend::speech`, shared by both frontends. It is presentation: no outcome or duration depends on it. The mouth follows how much of the voice was heard. Nothing is written to the disk.
+(Amendment 1: lines are mostly prepared before they begin.) A thread listens to the decoded voice when a line begins, which takes some 50 ms, and the mouth joins in over 80 ms. The generator is Rust, `cotoroid_frontend::speech`, shared by both frontends. It is presentation: no outcome or duration depends on it. The mouth follows how much of the voice was heard. Nothing is written to the disk.
 
 ### 3. When the LIP is played
 
@@ -115,3 +115,15 @@ Fifteen heads of each game, women and aliens among them, were looked at saying a
 1. **KotOR II's alien voices** were hardly tested: few could be tied to a subtitle. Many of the voices in its `AVO` folder have no LIP at all.
 2. **Other languages.** Each needs a dictionary, and probably a model.
 3. **The knowledge base** should get what was measured here about the games' LIP files, reviewed as its rules ask.
+
+## Amendment 1: a line is known before it is heard (2026-12-30)
+
+- **Status:** Accepted, and built in both frontends. No protocol or save change.
+- **Why.** By decision 2 the voice began at once and the mouth joined in when it was ready: some 50 ms late, 170 ms for long lines, and then 80 ms to join in. The first sounds were lost.
+- **Prepared ahead.** While no other voice is listened to, a frontend listens to one that may be heard soon (`VoicesAhead`). First come the voiced lines that may follow in the running conversation, by the replies on offer, past lines without a voice. Then come the lines with which the people here may begin a conversation, the nearest to the player first. The core names them (`World::lines_after_this`, `opening_lines`) and runs no condition for it, since a condition is a script; so some lines are prepared that are never spoken. It is one voice at a time, on one thread.
+- **A short wait for the rest.** When a line of a conversation begins that is not known yet, the world stands still, with its voice, until it is, for at most 0.15 s (`Stepper::await_voice`). After that it is spoken and the mouth joins in as before. No tick is lost or added: nothing the core decides changes. A remark in passing does not wait, and neither does a recorded run.
+- **A line that is known when it begins** moves the mouth from its first moment, without joining in.
+- **Kept in memory** until the next module, and nowhere else. Not on the disk: a line takes 50 ms and is mostly heard once, and a file would have to be told apart by voice, subtitle, head and version.
+- **Not the whole module while it loads.** An area has 62 voiced lines in the middle in KotOR I and 85 in KotOR II, which is some 4 to 5 s of work on one thread, but the largest have 732 and 862, some 45 to 50 s.
+- **In the games:** of 51 lines of five conversations in both games and frontends, 48 were known when they began. The other three were in the scene with which Citadel Station begins, and waited.
+- **Tests.** `tests/dialogue_ahead.rs` of the core; `the_world_stands_still_while_a_voice_is_awaited`; `mouth_smoke.gd` `_test_enhanced_ahead`; `people::lips::tests::the_world_goes_on_*` and `people_talk::a_voice_that_may_come_next_is_named_once`.

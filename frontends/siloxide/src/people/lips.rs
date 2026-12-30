@@ -6,9 +6,11 @@
 //! original's way.
 //!
 //! With the setting for enhanced lips the file has no part in it: the jaw, the lips and the tongue follow the voice and its
-//! words (`cotoroid_frontend::speech`), which are worked out on a thread when a line begins. Where that cannot be, such as
+//! words (`cotoroid_frontend::speech`). They are worked out on a thread, for lines that may be spoken soon before they are
+//! (`VoicesAhead`), and for another when it begins, for which the world waits a moment. Where that cannot be, such as
 //! for alien speech, the file is played with what `cotoroid_frontend::lip_style` changes.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -16,7 +18,7 @@ use std::thread::JoinHandle;
 use cotoroid_formats::lip::{AdmittedLip, Lip};
 use cotoroid_frontend::lip_style::{self, LipStyle, SHAPES, Span};
 use cotoroid_frontend::speech::{self, Head, Heard, Said, Speech};
-use cotoroid_frontend::stepper::Stepper;
+use cotoroid_frontend::stepper::{Stepper, VoicesAhead};
 use cotoroid_protocol::{
     ConversationId, CoreEvent, DialogueEndReason, DialogueKind, DialogueNodeId, DialoguePhase,
     DialogueText, EntityId, PresentationChange,
@@ -46,6 +48,11 @@ const SAID: &str = "said";
 const POSES: f32 = 60.0;
 /// How many frames the lips wait for a voice that does not come.
 const PATIENCE: u32 = 2;
+/// How long a line of a conversation waits, with the world, until it is known how it is said, in seconds.
+const HOLD: f32 = 0.15;
+
+/// A voice, and the models of who speaks.
+type Key = (String, Vec<Option<PathBuf>>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -68,8 +75,9 @@ struct Mouth {
     style: LipStyle,
     /// The name of its voice, which is told apart by it from what else is heard.
     voice: Option<String>,
-    /// Where that voice is listened to.
+    /// Where that voice is listened to, and what it is known by.
     listens: Option<JoinHandle<Heard>>,
+    key: Option<Key>,
     said: Option<Said>,
     /// How much the mouth has joined in with what is said, from 0 to 1.
     joined: f32,
@@ -97,6 +105,30 @@ pub struct Lips {
     mouths: Vec<Mouth>,
     /// The present conversation, if it is one of a single line that nobody waits for.
     remark: Option<ConversationId>,
+    /// What was found in the voices of this module.
+    known: BTreeMap<Key, Heard>,
+    ahead: VoicesAhead,
+    /// A voice that is listened to before it is heard.
+    under: Option<(Key, JoinHandle<Heard>)>,
+    /// How long the world still waits for the line that has just begun, in seconds; 0 when it does not.
+    hold: f32,
+}
+
+/// Begin to listen to a voice on a thread, if there is one.
+fn hear(play: &mut Play, key: &Key, text: Option<DialogueText>) -> Option<JoinHandle<Heard>> {
+    let (name, models) = key;
+    let (provider, bytes) = play.audio.resolve(name).ok()??;
+    let file = play.audio_cache.prepare(name, &provider, &bytes).ok()?.path;
+    let text = text.and_then(|text| play.stepper.voice_text(text));
+    let models = models.clone();
+    Some(std::thread::spawn(move || {
+        listen(&file, text.as_deref(), &models)
+    }))
+}
+
+fn key_of(tree: &Tree, who: EntityId, voice: &str) -> Key {
+    let models = parts(tree, who).map(|part| Some(part?.model.file.clone()));
+    (voice.trim().to_ascii_lowercase(), models.into())
 }
 
 /// Read the first LIP file of some that there is.
@@ -360,14 +392,19 @@ impl Mouth {
     }
 
     /// Learn how the line is said once the voice was listened to, or at least where to shut the mouth.
-    fn learn(&mut self) {
-        let Some(listens) = self.listens.take_if(|listens| listens.is_finished()) else {
-            return;
-        };
+    fn learn(&mut self) -> Option<Heard> {
+        let listens = self.listens.take_if(|listens| listens.is_finished())?;
         let heard = listens.join().unwrap_or_default();
+        self.take(&heard);
+        Some(heard)
+    }
+
+    fn take(&mut self, heard: &Heard) {
         self.is_new = true;
         if heard.said.is_some() {
-            self.said = heard.said;
+            self.said.clone_from(&heard.said);
+            // Known before anything was heard, it needs not join in.
+            self.joined = if self.at <= 0.0 { 1.0 } else { 0.0 };
         } else if let Some(lip) = &self.lip {
             let (times, shapes) = lip_style::shut_in_pauses(&lip.times, &lip.shapes, &heard.pauses);
             self.lip = Some(Arc::new(AdmittedLip {
@@ -447,9 +484,48 @@ impl Lips {
         self.remark = None;
     }
 
+    /// Forget all voices: another module can have others of the same names.
+    fn forget(&mut self) {
+        self.known.clear();
+        self.ahead = VoicesAhead::default();
+        self.under = None;
+        self.hold = 0.0;
+    }
+
+    /// Listen to one voice that may be heard soon, if no other is listened to.
+    fn prepare(&mut self, tree: &Tree, play: &mut Play) {
+        if let Some((key, listens)) = self.under.take_if(|(_, listens)| listens.is_finished()) {
+            self.known.insert(key, listens.join().unwrap_or_default());
+        }
+        let is_busy = self.under.is_some() || self.mouths.iter().any(|own| own.listens.is_some());
+        let style = LipStyle::from_key(&settings::choice(tree, "dialogue.lip_sync"));
+        if is_busy || style != LipStyle::Enhanced {
+            return;
+        }
+        let Some(line) = self.ahead.next(&play.stepper) else {
+            return;
+        };
+        let key = key_of(tree, line.speaker, &line.voice);
+        if !self.known.contains_key(&key) && play.stepper.voice_text(line.text).is_some() {
+            self.under = hear(play, &key, Some(line.text)).map(|listens| (key, listens));
+        }
+    }
+
+    /// Whether a line that has just begun is still not known, and that did not take too long yet.
+    fn still_waits(&mut self, delta: f32) -> bool {
+        let waits = |own: &Mouth| own.listens.is_some() && own.at <= 0.0;
+        self.hold -= delta;
+        if self.hold <= 0.0 || !self.mouths.iter().any(waits) {
+            self.hold = 0.0;
+        }
+        self.hold > 0.0
+    }
+
     /// Go on with a line that was being said when the game was saved.
     pub fn begin(&mut self, tree: &mut Tree, play: &mut Play) {
         self.end(tree);
+        self.forget();
+        play.stepper.await_voice(false);
         let Some(talk) = play
             .stepper
             .dialogue()
@@ -496,20 +572,25 @@ impl Lips {
         }
         let voice = voice.map(|name| name.trim().to_ascii_lowercase());
         let search = voice.as_ref().filter(|_| style == LipStyle::Enhanced);
-        let listens = search.and_then(|name| {
-            let (provider, bytes) = play.audio.resolve(name).ok()??;
-            let file = play.audio_cache.prepare(name, &provider, &bytes).ok()?.path;
-            let text = text.and_then(|text| play.stepper.voice_text(text));
-            let models = parts(tree, who).map(|part| Some(part?.model.file.clone()));
-            Some(std::thread::spawn(move || {
-                listen(&file, text.as_deref(), &models)
-            }))
+        let key = search.map(|name| key_of(tree, who, name));
+        let known = key.as_ref().and_then(|key| self.known.get(key)).cloned();
+        let listens = key.as_ref().filter(|_| known.is_none()).and_then(|key| {
+            let under = self.under.take_if(|(own, _)| own == key);
+            under
+                .map(|(_, listens)| listens)
+                .or_else(|| hear(play, key, text))
         });
-        self.mouths.push(Mouth {
+        let is_said = text.is_some_and(|text| play.stepper.voice_text(text).is_some());
+        if waits.is_some() && listens.is_some() && is_said {
+            self.hold = HOLD;
+            play.stepper.await_voice(true);
+        }
+        let mut mouth = Mouth {
             who,
             style,
             voice,
             listens,
+            key,
             said: None,
             joined: 0.0,
             is_new: false,
@@ -521,7 +602,11 @@ impl Lips {
                 strength: 1.0,
                 left: 1.0,
             }; 2],
-        });
+        };
+        if let Some(known) = known {
+            mouth.take(&known);
+        }
+        self.mouths.push(mouth);
     }
 
     fn let_go(&mut self, conversation: ConversationId) {
@@ -618,14 +703,14 @@ impl Lips {
             self.hear(tree, play, event);
         }
         play.events = events;
-        if self.mouths.is_empty() {
-            return;
-        }
+        self.prepare(tree, play);
+        let frame = delta;
         let spoken = tree.resource::<Spoken>().cloned();
         let spoken = spoken.as_ref();
         let node = spoken.and_then(|spoken| spoken.line.as_ref()?.node);
         let is_held = play.stepper.clock_is_held() || spoken.is_some_and(|spoken| spoken.is_held);
         let delta = if is_held { 0.0 } else { delta };
+        let known = &mut self.known;
         self.mouths.retain_mut(|mouth| {
             let parts = parts(tree, mouth.who);
             let blend = |part: &Option<Part>| {
@@ -644,7 +729,11 @@ impl Lips {
                 });
                 own.map(|line| line.position as f32)
             });
-            mouth.learn();
+            if let Some(heard) = mouth.learn()
+                && let Some(key) = mouth.key.take()
+            {
+                known.insert(key, heard);
+            }
             let goes_on = is_there(&play.stepper, mouth.who)
                 && mouth.advance(delta, node, heard, [blend(&parts[0]), blend(&parts[1])]);
             if !goes_on {
@@ -655,6 +744,9 @@ impl Lips {
             }
             goes_on
         });
+        if self.hold > 0.0 && !self.still_waits(frame) {
+            play.stepper.await_voice(false);
+        }
     }
 }
 
@@ -685,6 +777,7 @@ mod tests {
             style: LipStyle::Original,
             voice: None,
             listens: None,
+            key: None,
             said: None,
             joined: 0.0,
             is_new: false,
@@ -764,11 +857,32 @@ mod tests {
         assert!(own.advance(1.0, None, None, [0.0; 2]));
         assert_eq!(own.state, State::Speaks, "nobody knows yet how long it is");
         while own.listens.is_some() {
-            own.learn();
+            _ = own.learn();
         }
         // Nothing is said, and there is no file either.
         assert!(own.advance(0.1, None, None, [0.0; 2]));
         assert_eq!(own.state, State::Rests);
+    }
+
+    #[test]
+    fn the_world_goes_on_after_a_moment_even_if_nobody_knows_how_a_line_is_said() {
+        let mut own = mouth(State::Waits(DialogueNodeId(1), 0));
+        own.listens = Some(std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            Heard::default()
+        }));
+        let mut lips = Lips {
+            mouths: vec![own],
+            hold: HOLD,
+            ..Lips::default()
+        };
+        assert!(lips.still_waits(0.1));
+        assert!(!lips.still_waits(0.1), "that took too long");
+        lips.hold = HOLD;
+        while lips.mouths[0].listens.is_some() {
+            _ = lips.mouths[0].learn();
+        }
+        assert!(!lips.still_waits(0.01), "it is known");
     }
 
     #[test]
@@ -784,7 +898,7 @@ mod tests {
             pauses: vec![(1.0, 2.0)],
         }));
         while own.listens.is_some() {
-            own.learn();
+            _ = own.learn();
         }
         let lip = own.lip.expect("the file");
         assert!(own.is_new && lip.shapes.contains(&11));

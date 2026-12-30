@@ -42,6 +42,8 @@ pub(super) struct ScreenUi {
     pub(super) hold_clock: bool,
     /// The player's tactical pause (Space): holds the clock like a screen does.
     pub(super) tactical_pause: bool,
+    /// The frontend is not ready for the voice of a line that has just begun.
+    pub(super) awaits_voice: bool,
     /// Counts screens opened (0 before the first).
     pub(super) serial: u64,
     /// Counts galaxy maps opened (0 before the first; `stepper/galaxy_map.rs`).
@@ -90,7 +92,8 @@ impl Stepper {
         self.screen.hold_clock
     }
 
-    /// Whether [`Stepper::advance`] stands still now: the hold is on and either
+    /// Whether [`Stepper::advance`] stands still now: a voice is
+    /// [waited for](Self::await_voice), or the hold is on and either
     /// the party selection screen, the inventory panel, a store panel or the
     /// tactical pause is open. A store opened by a line of a conversation that
     /// is still running does not hold: the panel waits for the conversation to
@@ -108,6 +111,13 @@ impl Stepper {
             self.items.inventory_open,
         ) || (self.screen.hold_clock && (store_held || self.screen.tactical_pause))
             || self.movies.holds()
+            || self.screen.awaits_voice
+    }
+
+    /// Lets the world stand still for the moment that a frontend still needs before the voice of a line may be heard
+    /// (ADR-0071 amendment 1). The frontend has to end it.
+    pub fn await_voice(&mut self, awaits: bool) {
+        self.screen.awaits_voice = awaits;
     }
 
     /// Whether the latest snapshot says the party selection screen is open.
@@ -310,6 +320,16 @@ mod tests {
         assert!(holds_clock(true, &PlayContext::GalaxyMap, false));
         assert!(holds_clock(true, &PlayContext::World, true));
         assert!(!holds_clock(false, &PlayContext::World, true));
+    }
+
+    #[test]
+    fn the_world_stands_still_while_a_voice_is_awaited() {
+        let mut s = module_stepper();
+        s.await_voice(true);
+        assert!(s.clock_is_held(), "without the hold flag too");
+        assert_eq!(s.advance(1.0).ticks, 0);
+        s.await_voice(false);
+        assert!(s.advance(DT).ticks > 0);
     }
 
     #[test]

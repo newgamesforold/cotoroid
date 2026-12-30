@@ -6,7 +6,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
-- Both games: new lip sync. The jaw, the lips and the tongue follow the words of the voice you hear: lips shut for m, p and b and stay round through "oo", loud words open the mouth wider, and it rests when a speaker pauses. The games' own mouth shapes are still used for alien speech, for speech that is not English and for the few faces that cannot move this way, now shown as the artists made them. The setting "Lip sync" brings the original's back ([ADR-0071](docs/adr/0071-generated-lip-tracks.md), [ADR-0034](docs/adr/0034-faithful-lip-sync.md) amendment 8).
+- Both games: new lip sync. The jaw, the lips and the tongue follow the words of the voice you hear: lips shut for m, p and b and stay round through "oo", loud words open the mouth wider, and it rests when a speaker pauses. Lines are mostly prepared before they are spoken, so the mouth is right from the first sound. The games' own mouth shapes are still used for alien speech, for speech that is not English and for the few faces that cannot move this way, now shown as the artists made them. The setting "Lip sync" brings the original's back ([ADR-0071](docs/adr/0071-generated-lip-tracks.md), [ADR-0034](docs/adr/0034-faithful-lip-sync.md) amendment 8).
 
 ## 0.9.1
 

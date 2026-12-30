@@ -59,6 +59,8 @@ const NATURAL_RELEASE := 0.5
 const VOICE_WAIT_FRAMES := 2
 ## Enhanced: how long the mouth takes to join in once it is known how a line is said, seconds.
 const JOIN := 0.08
+## Enhanced: how long a line of a conversation waits, with the world, until it is known how it is said, seconds.
+const PATIENCE := 0.15
 
 enum State { WAITING, RUNNING, NATURAL, RELEASE }
 
@@ -154,13 +156,15 @@ var enhanced_setting: Callable
 var _decoding := {}
 var _hearing := {}
 var _heard := {}
+## How long the world still waits for the line that has just begun, seconds; 0 when it does not.
+var _patience := 0.0
 
 ## The live sessions, at most one per entity.
 var _sessions: Array = []
 ## Conversation id -> DialogueKind name, from DialogueStarted.
 var _kinds := {}
 ## Counters for the checks and the HUD.
-var counts := {"started": 0, "no_lip": 0, "no_recipient": 0, "natural": 0, "released": 0, "cut": 0, "barks": 0, "glow": 0, "said": 0}
+var counts := {"started": 0, "no_lip": 0, "no_recipient": 0, "natural": 0, "released": 0, "cut": 0, "barks": 0, "glow": 0, "said": 0, "ready": 0, "waited": 0}
 
 
 func setup(core_world: Object, audio: Node, mod: Node) -> void:
@@ -188,6 +192,7 @@ func _forget_voices() -> void:
 	_decoding.clear()
 	_hearing.clear()
 	_heard.clear()
+	_go_on()
 	if world != null and is_instance_valid(world):
 		world.forget_voices()
 
@@ -347,35 +352,82 @@ func _follow_voice(conversation: int, line: Dictionary) -> void:
 				var strref: Variant = line.text.get("strref")
 				text = String(world.voice_text(int(strref) if strref != null else -1, line.text.get("embedded", false) == true))
 			_listen(session, text)
+			if session.listening and session.state == State.WAITING and text != "":
+				_wait()
 
 
 # Enhanced: finds out how the session's voice says `text`, or takes what is known already.
 func _listen(session: Session, text: String) -> void:
 	if not session.enhanced or session.voice == "":
 		return
-	var files := PackedStringArray()
-	for model in [world.entity_head(session.entity), world.entity_model(session.entity)]:
-		files.append("" if String(model) == "" else String(world.model_path(model)))
-	session.key = session.voice + "|" + "|".join(files)
+	session.key = _hear(session.entity, session.voice, text)
 	if _heard.has(session.key):
+		counts.ready += 1
 		_learn(session)
-		return
-	if _decoding.has(session.key) or _hearing.has(session.key):
-		session.listening = true
-		return
+	else:
+		session.listening = _decoding.has(session.key) or _hearing.has(session.key)
+
+
+# Listens to how entity slot `entity` says `text` with `voice`, unless that is known or under way. Returns its key.
+func _hear(entity: int, voice: String, text: String) -> String:
+	var files := PackedStringArray()
+	for model in [world.entity_head(entity), world.entity_model(entity)]:
+		files.append("" if String(model) == "" else String(world.model_path(model)))
+	var key := voice + "|" + "|".join(files)
+	if _heard.has(key) or _decoding.has(key) or _hearing.has(key):
+		return key
 	if audio_frontend == null or not audio_frontend.has_method("voice_stream"):
-		return
-	var stream: AudioStream = audio_frontend.voice_stream(session.voice)
+		return key
+	var stream: AudioStream = audio_frontend.voice_stream(voice)
 	if stream == null:
-		return
+		return key
 	var decoding := Decoding.new()
 	decoding.stream = stream
 	decoding.rate = maxi(1, int(AudioServer.get_mix_rate()))
 	decoding.text = text
 	decoding.files = files
 	decoding.task = WorkerThreadPool.add_task(decoding.run)
-	_decoding[session.key] = decoding
-	session.listening = true
+	_decoding[key] = decoding
+	return key
+
+
+# Listens to one voice that may be heard soon, when no other is listened to.
+func _prepare() -> void:
+	if not _is_enhanced() or world == null or not world.has_method("voice_ahead"):
+		return
+	var line: Dictionary = world.voice_ahead()
+	if line.is_empty():
+		return
+	var text := String(world.voice_text(int(line.strref), bool(line.embedded)))
+	if text != "":
+		_hear(int(line.entity), String(line.voice), text)
+
+
+# The world waits, and the voice with it, until it is known how the line is said.
+func _wait() -> void:
+	if world.has_method("await_voice"):
+		_patience = PATIENCE
+		counts.waited += 1
+		world.await_voice(true)
+		if audio_frontend.has_method("sync_voice_hold"):
+			audio_frontend.sync_voice_hold()
+
+
+func _go_on() -> void:
+	if _patience > 0.0 and world != null and is_instance_valid(world):
+		world.await_voice(false)
+		if audio_frontend != null and audio_frontend.has_method("sync_voice_hold"):
+			audio_frontend.sync_voice_hold()
+	_patience = 0.0
+
+
+# Goes on once every waiting line is known, or when it took too long.
+func _keep_waiting(delta: float) -> void:
+	for session in _sessions:
+		if session.listening and session.state == State.WAITING and _patience > delta:
+			_patience -= delta
+			return
+	_go_on()
 
 
 func _collect_voices() -> void:
@@ -405,6 +457,8 @@ func _learn(session: Session) -> void:
 	if heard.get("said", false):
 		session.said = true
 		session.length = float(heard.length)
+		# Known before anything was heard, it needs not join in.
+		session.joined = 1.0 if session.phase <= 0.0 else 0.0
 		counts.said += 1
 	elif not session.times.is_empty():
 		_shut_in_pauses(session)
@@ -637,6 +691,10 @@ func _release_conversation(conversation: int) -> void:
 func _process(delta: float) -> void:
 	if not _decoding.is_empty() or not _hearing.is_empty():
 		_collect_voices()
+	else:
+		_prepare()
+	if _patience > 0.0:
+		_keep_waiting(delta)
 	if _sessions.is_empty():
 		return
 	var held: bool = audio_frontend != null and audio_frontend.has_method("is_voice_paused") and audio_frontend.is_voice_paused()

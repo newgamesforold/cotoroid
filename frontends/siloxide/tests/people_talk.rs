@@ -12,6 +12,7 @@ use crate::scripts_common::TestModule;
 use cotoroid_formats::dlg::{Dlg, DlgAnim, DlgStunt};
 use cotoroid_formats::gff::{ResRef, Value};
 use cotoroid_formats::lip::{Lip, LipKeyframe};
+use cotoroid_frontend::stepper::VoicesAhead;
 use cotoroid_protocol::EntityId;
 use cotoroid_siloxide::area::cast::{Cast, Member};
 use cotoroid_siloxide::people::OnStage;
@@ -123,6 +124,23 @@ fn a_beep_is_no_speech_and_the_file_moves_the_mouth() -> Checked {
         robot.wait(0.02).is_ok() && jaw(&mut robot, creature()).is_ok_and(|open| open > OPENS)
     });
     assert!(opened);
+    Ok(())
+}
+
+#[test]
+fn a_voice_that_may_come_next_is_named_once() -> Checked {
+    let mut dlg = two_step();
+    dlg.entries[1].vo_resref = Some(ResRef::new("syn_next"));
+    let (_content, mut robot) = robot(&stage(&dlg))?;
+    robot.wait_until("the talk", |robot| {
+        let play = robot.tree().resource::<Play>();
+        play.is_some_and(|play| play.stepper.dialogue_active())
+    })?;
+    let play = robot.tree().resource::<Play>().ok_or("no game")?;
+    let mut ahead = VoicesAhead::default();
+    let line = ahead.next(&play.stepper).ok_or("no line")?;
+    assert_eq!((&*line.voice, line.speaker), ("syn_next", creature()));
+    assert_eq!(ahead.next(&play.stepper), None);
     Ok(())
 }
 

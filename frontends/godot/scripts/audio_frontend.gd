@@ -464,6 +464,14 @@ func is_voice_paused() -> bool:
 	return _voice_paused or _movie_hold or (world != null and world.audio_clock_held())
 
 
+## Lets the voice stand still or go on at once, not only in the next frame: a line that has to wait must not be heard
+## for a moment first.
+func sync_voice_hold() -> void:
+	var player: AudioStreamPlayer = _players.get("Voice")
+	if player != null:
+		player.stream_paused = is_voice_paused()
+
+
 func get_voice_player() -> AudioStreamPlayer:
 	return _players.get("Voice") as AudioStreamPlayer
 
@@ -1108,6 +1116,8 @@ func _play(
 		(player as AudioStreamPlayer).pitch_scale = float(pitch_milli) / 1000.0
 		(player as AudioStreamPlayer).volume_db = linear_to_db(clampf(float(volume_percent) / 100.0, 0.0, 1.0))
 	_begin(player)
+	if bus == "Voice":
+		sync_voice_hold()
 	if options.has("entity") and options.has("resource_index"):
 		var identity: Dictionary = options.entity
 		var duration := ceilf(stream.get_length() / maxf(float(pitch_milli) / 1000.0, 0.001) * 60.0)
