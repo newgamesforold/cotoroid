@@ -126,3 +126,41 @@ fn a_figure_has_the_dark_face_the_lit_blade_and_the_emitters() -> Checked {
     })?;
     Ok(())
 }
+
+#[test]
+fn a_figure_wears_the_first_variation_of_clothes_where_its_own_is_missing() -> Checked {
+    let content = fx_stage::content()?;
+    // A body that is a whole model, with clothes of a variation that the game does not have.
+    let columns = [
+        "label",
+        "modeltype",
+        "race",
+        "racetex",
+        "modela",
+        "normalhead",
+    ];
+    let mut looks = TwoDa::new(columns.map(str::to_owned).to_vec());
+    for row in [
+        ["syn", "B", "", "", "syn_mc", "0"],
+        ["person", "F", hall::BODY, "syn_skin07", "", "0"],
+    ] {
+        let cells = row.map(|cell| (!cell.is_empty()).then(|| cell.to_owned()));
+        looks.push_row(cells.to_vec());
+    }
+    add_file(&content, "appearance.2da", &looks.to_binary()?)?;
+    add_picture(&content, "syn_skin01", 32, |_, _| [0, 255, 0, 255])?;
+    let mut robot = content.robot()?;
+    robot.press("KeyC")?.expect("#character")?;
+    robot.wait_until("the figure wears it", |robot| {
+        let Ok(picture) = robot.picture() else {
+            return false;
+        };
+        let places = (0..picture.height).flat_map(|y| (0..picture.width).map(move |x| (x, y)));
+        let green = places.filter(|(x, y)| {
+            let [red, green, blue, _] = picture.pixel(*x, *y);
+            u16::from(green) > u16::from(red.max(blue)) + 30
+        });
+        green.count() > 1000
+    })?;
+    Ok(())
+}

@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use cotoroid_core::items::slots;
-use cotoroid_frontend::session::texture_file;
 use cotoroid_protocol::{EntityId, ItemId};
 use siloxide::asset::{LoopMode, Transform};
 use siloxide::prelude::*;
@@ -99,7 +98,7 @@ pub fn look_of(play: &Play, id: EntityId, trial: Option<Trial>) -> Option<Look> 
     });
     Some(Look {
         body: body.or_else(|| own.model.clone())?,
-        cloth: cloth.and_then(|name| texture_file(&play.cache_dir, &name)),
+        cloth: cloth.and_then(|name| cloth_file(&play.cache_dir, &name)),
         mask: mask.filter(|_| head.is_some()),
         head,
         face,
