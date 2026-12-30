@@ -2,15 +2,17 @@
 //! The character sheet and the list of powers, as the core works them out.
 
 use cotoroid_frontend::stepper::row_display;
-use cotoroid_protocol::{CharacterSheetView, QueueMode};
+use cotoroid_protocol::{AttackMode, CharacterSheetView};
 use siloxide::prelude::*;
 
 use super::figure::{framed, look_of};
-use super::kit::{meter, stat, u};
+use super::hud::bar::{blocked_text, mode_label};
+use super::hud::commands::{Armed, Use};
+use super::hud::fight::with_fight;
+use super::hud::menu::COMPUTER_USE;
+use super::kit::{Ink, meter, stat, u};
 use super::theme::{CYAN, ERROR, FP, GOLD, GOOD, HP, TEXT};
-use super::{
-    Page, close_button, complain, hud, icons, member, members, section_title, with_play, workspace,
-};
+use super::{Page, close_button, hud, icons, member, members, section_title, workspace};
 use crate::play::Play;
 
 const ABILITIES: [&str; 6] = [
@@ -324,87 +326,164 @@ fn lists(tree: &mut Tree, sheet: &CharacterSheetView) -> Child {
     scroll_down().expand().child(all).into()
 }
 
-/// The powers that whoever leads can use.
-pub fn abilities() -> Element<Plain> {
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    struct Power {
-        spell: i32,
-        name: String,
-        icon: Option<String>,
-        cost: i32,
-        is_hostile: bool,
-        can: bool,
-        about: String,
-    }
-    let powers = |tree: &Tree| {
-        let Some(play) = tree.resource::<Play>() else {
-            return Vec::new();
-        };
-        let stepper = &play.stepper;
-        let powers = stepper
-            .leader_id()
-            .map(|leader| stepper.powers(leader))
-            .unwrap_or_default()
-            .into_iter();
-        powers
-            .map(|power| Power {
-                spell: power.spell,
-                name: stepper.power_name(power.spell).unwrap_or(power.label),
-                icon: stepper.power_icon_resref(power.spell),
-                cost: power.cost,
-                is_hostile: power.hostile,
-                can: power.affordable && power.blocked.is_none(),
-                about: stepper.power_description(power.spell).unwrap_or_default(),
-            })
-            .collect()
+/// A power of whoever leads, on their page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Power {
+    spell: i32,
+    name: String,
+    icon: Option<String>,
+    cost: i32,
+    is_hostile: bool,
+    is_affordable: bool,
+    /// Why what they wear or hold does not let them.
+    blocked: Option<&'static str>,
+    about: String,
+}
+
+/// A way to attack that fits the weapon in hand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Way {
+    mode: AttackMode,
+    rank: u8,
+    icon: Option<String>,
+    about: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Abilities {
+    force: Option<(i32, i32)>,
+    powers: Vec<Power>,
+    ways: Vec<Way>,
+}
+
+fn known(tree: &Tree) -> Abilities {
+    let Some(play) = tree.resource::<Play>() else {
+        return Abilities::default();
     };
-    let content = follow(powers, |tree, powers| {
-        if powers.is_empty() {
-            return Child::from(label("Whoever leads knows no powers.").style("Faint"));
+    let stepper = &play.stepper;
+    let powers = stepper.leader_id().map(|leader| stepper.powers(leader));
+    let powers = powers.into_iter().flatten().map(|power| Power {
+        spell: power.spell,
+        name: stepper.power_name(power.spell).unwrap_or(power.label),
+        icon: stepper.power_icon_resref(power.spell),
+        cost: power.cost,
+        is_hostile: power.hostile,
+        is_affordable: power.affordable,
+        blocked: power.blocked.as_ref().map(blocked_text),
+        about: stepper.power_description(power.spell).unwrap_or_default(),
+    });
+    let ways = stepper.attack_modes().into_iter().filter(|way| way.fits);
+    let ways = ways.map(|way| Way {
+        mode: way.mode,
+        rank: way.rank,
+        icon: stepper.mode_icon_resref(way.mode),
+        about: stepper.feat_description(way.feat).unwrap_or_default(),
+    });
+    Abilities {
+        force: stepper.leader_force_points(),
+        powers: powers.collect(),
+        ways: ways.collect(),
+    }
+}
+
+/// Close the page and wait for a click that says on whom.
+fn aim(tree: &mut Tree, what: Use, label: &str) {
+    let label = label.to_owned();
+    with_fight(tree, |fight, _, _| {
+        fight.wake();
+        fight.armed = Some(Armed {
+            what,
+            label,
+            is_order: false,
+        });
+    });
+    super::open(tree, None);
+}
+
+/// A line that does something when it is pressed.
+fn choice(
+    tree: &Tree,
+    icon: Option<&str>,
+    name: &str,
+    side: Option<Element<Label>>,
+) -> Element<ButtonBox> {
+    let mut line = row().gap(8.0).expand_x();
+    if let Some(icon) = icons::icon(tree, icon, 30.0) {
+        line = line.child(icon);
+    }
+    let mut line = line.child(label(name).expand_x());
+    if let Some(side) = side {
+        line = line.child(side);
+    }
+    button_box(line)
+        .style("Line")
+        .name(name)
+        .label(name)
+        .expand_x()
+}
+
+fn power_line(tree: &Tree, power: &Power) -> Element<ButtonBox> {
+    let side = match power.blocked {
+        Some(why) => label(why).ink(ERROR),
+        None if !power.is_affordable => label(&format!("Force {}", power.cost)).ink(ERROR),
+        None => label(&format!("Force {}", power.cost)).style("Faint"),
+    };
+    let (spell, is_hostile, name) = (power.spell, power.is_hostile, power.name.clone());
+    choice(tree, power.icon.as_deref(), &power.name, Some(side))
+        .tooltip(&power.about)
+        .disabled(!power.is_affordable || power.blocked.is_some())
+        .on_press(move |tree, _| {
+            if is_hostile {
+                aim(tree, Use::Power(spell), &name);
+                return;
+            }
+            with_fight(tree, |fight, play, _| {
+                fight.wake();
+                fight.send(&mut play.stepper, Use::Power(spell), None, false);
+            });
+            super::open(tree, None);
+        })
+}
+
+/// The powers that whoever leads can use, the ways to attack with what they hold, and their skills.
+pub fn abilities() -> Element<Plain> {
+    let content = follow(known, |tree, known| {
+        let mut all = column().gap(u(1.0)).expand_x();
+        if let Some((now, most)) = known.force {
+            let share = now as f32 / most.max(1) as f32;
+            all = all.child(
+                column()
+                    .gap(u(0.2))
+                    .child(label(&format!("Force {now} / {most}")).name("force"))
+                    .child(meter(share, FP, u(0.45))),
+            );
         }
-        let rows: Vec<_> = powers
-            .iter()
-            .map(|power| {
-                let (spell, is_hostile) = (power.spell, power.is_hostile);
-                let mut line = row().gap(8.0).expand_x();
-                if let Some(icon) = icons::icon(tree, power.icon.as_deref(), 30.0) {
-                    line = line.child(icon);
-                }
-                let line = line
-                    .child(label(&power.name).expand_x())
-                    .child(label(&power.cost.to_string()).style("Faint"));
-                button_box(line)
-                    .style("Line")
-                    .name(&power.name)
-                    .label(&power.name)
-                    .tooltip(&power.about)
-                    .expand_x()
-                    .disabled(!power.can)
-                    .on_press(move |tree, _| {
-                        if is_hostile {
-                            complain(
-                                tree,
-                                "That needs an enemy: use it from the bar while you look at one.",
-                            );
-                            return;
-                        }
-                        let cast = |play: &mut Play| {
-                            Some(
-                                play.stepper
-                                    .cast_power_queued(spell, None, QueueMode::Replace),
-                            )
-                        };
-                        match with_play(tree, cast) {
-                            Some(Err(error)) => complain(tree, format!("{error:?}")),
-                            _ => super::open(tree, None),
-                        }
-                    })
-            })
-            .collect();
-        scroll_down()
-            .expand()
-            .child(column().gap(3.0).expand_x().children(rows))
-            .into()
+        let list = |title: &str| column().gap(3.0).expand_x().child(section_title(title));
+        let mut powers = list("Force powers");
+        if known.powers.is_empty() {
+            powers = powers.child(label("No powers known").style("Faint"));
+        }
+        powers = powers.children(known.powers.iter().map(|power| power_line(tree, power)));
+        all = all.child(powers);
+        if !known.ways.is_empty() {
+            let ways = known.ways.iter().map(|way| {
+                let mode = way.mode;
+                let name = format!("{} (rank {})", mode_label(mode), way.rank);
+                let said = name.clone();
+                choice(tree, way.icon.as_deref(), &name, None)
+                    .tooltip(&way.about)
+                    .on_press(move |tree, _| aim(tree, Use::Mode(mode), &said))
+            });
+            all = all.child(list("Attack modes").children(ways));
+        }
+        let play = tree.resource::<Play>();
+        let icon = play.and_then(|play| play.stepper.skill_icon_resref(COMPUTER_USE));
+        let about = play.and_then(|play| play.stepper.skill_description(COMPUTER_USE));
+        let skill = choice(tree, icon.as_deref(), "Computer Use", None)
+            .tooltip(&about.unwrap_or_default())
+            .on_press(|tree, _| aim(tree, Use::Skill(COMPUTER_USE), "Computer Use"));
+        all = all.child(list("Skills").child(skill));
+        Child::from(scroll_down().expand().child(all))
     });
     workspace(
         "Powers",

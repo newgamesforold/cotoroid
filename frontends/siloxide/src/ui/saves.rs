@@ -40,7 +40,11 @@ pub(crate) fn choice(text: &str, act: impl Fn(&mut Tree) + 'static) -> Element<B
         .on_press(move |tree, _| act(tree))
 }
 
-pub fn pause() -> Element<Center> {
+pub fn pause(tree: &Tree) -> Element<Center> {
+    // A race or a turret cannot be saved.
+    let in_minigame = tree
+        .resource::<Play>()
+        .is_some_and(|play| play.stepper.minigame_open());
     let first = button("Resume")
         .style("Primary")
         .expand_x()
@@ -50,7 +54,7 @@ pub fn pause() -> Element<Center> {
         .gap(8.0)
         .child(heading("Paused"))
         .child(first)
-        .child(choice("Save", |tree| open(tree, Some(Page::Save))))
+        .child(choice("Save", |tree| open(tree, Some(Page::Save))).disabled(in_minigame))
         .child(choice("Load", |tree| browse::open(tree, Page::Load)))
         .child(choice("Settings", |tree| open(tree, Some(Page::Settings))))
         .child(choice("Report a problem", report::open))

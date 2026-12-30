@@ -7,6 +7,7 @@ use crate::common;
 use cotoroid_protocol::MinigameView;
 use cotoroid_siloxide::area::cast::Cast;
 use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::ui::{Page, Shown, shown};
 use siloxide::input::{PadAxis, PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
@@ -294,5 +295,17 @@ fn whoever_does_not_want_to_play_is_not_made_to() -> Checked {
     })?;
     robot.wait(0.5)?;
     assert!(!play(&mut robot)?.stepper.minigame_open());
+    Ok(())
+}
+
+#[test]
+fn a_race_cannot_be_saved_from_the_pause_menu() -> Checked {
+    let content = made::race()?;
+    let mut robot = content.robot()?;
+    robot.expect("#hull")?.press("Escape")?.expect("#pause")?;
+    // The entry takes no click: whatever the robot says about that, the page stays.
+    _ = robot.click("Save");
+    robot.wait(0.3)?;
+    assert_eq!(shown(robot.tree()), Shown::Page(Page::Pause));
     Ok(())
 }
