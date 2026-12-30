@@ -52,7 +52,9 @@ fn intro(page: &str) -> &'static str {
     match page {
         "graphics" => "Changes apply at once and are kept. Turn the preset down for a slower PC.",
         "combat" => "Changes apply at once and are kept. The pauses work in the game window only.",
-        "keys" => "Choose a key or button, then press the new one. Esc leaves it as it is.",
+        "keys" => {
+            "Choose a key, then press the new one. Esc leaves it as it is. A gamepad's buttons are on the Gamepad page."
+        }
         _ => "Changes apply at once and are kept.",
     }
 }

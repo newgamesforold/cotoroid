@@ -39,6 +39,14 @@ pub struct Rebinding {
     asks: Option<(&'static str, PadButton, &'static str)>,
     status: String,
     is_bad: bool,
+    /// Escape was pressed to stop waiting. The key is to do nothing else.
+    took_escape: bool,
+}
+
+/// Whether the Escape that is pressed now has stopped the waiting, since this was asked last.
+pub fn take_escape(tree: &mut Tree) -> bool {
+    let state = tree.resource_mut::<Rebinding>();
+    state.is_some_and(|state| std::mem::take(&mut state.took_escape))
 }
 
 fn title(action: &str) -> &'static str {
@@ -165,6 +173,7 @@ pub fn catch(tree: &mut Tree, event: &InputEvent) -> bool {
         InputEvent::PadAxis { .. } => true,
         event if event.is_press(Key::Escape) => {
             cancel(tree, "Cancelled. (Start cancels a gamepad capture.)");
+            state(tree, |state| state.took_escape = true);
             true
         }
         _ => false,
