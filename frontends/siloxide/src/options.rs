@@ -80,6 +80,9 @@ pub struct Options {
     /// How many seconds the area may take to load before there is no measurement.
     #[arg(long, default_value_t = 90.0)]
     pub bench_load_timeout: f32,
+    /// List classes that a character does not have yet at a new level too, which nobody knows the original to do.
+    #[arg(long)]
+    pub level_up_new_classes: bool,
     /// Whether the mouse may turn the camera without a button, if the settings want it to.
     #[arg(long, hide = true)]
     pub mouse_look: Option<bool>,

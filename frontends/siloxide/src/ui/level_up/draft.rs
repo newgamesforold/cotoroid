@@ -64,12 +64,20 @@ pub fn feat(class: &LevelUpClassView, row: i32) -> Option<&LevelUpFeatView> {
     class.feats.iter().find(|feat| feat.feat.row == row)
 }
 
+/// The classes that the player may choose from. The core's list also has those that a character could add, and it is not known whether
+/// the original ever offers one here: the new classes of its stories come with a conversation.
+pub fn offered(mut options: LevelUpOptionsView, offers_new: bool) -> LevelUpOptionsView {
+    let has_own = options.classes.iter().any(|class| class.held_levels > 0);
+    if has_own && !offers_new {
+        options.classes.retain(|class| class.held_levels > 0);
+    }
+    options
+}
+
 /// The steps with something to choose, and the summary.
 pub fn steps(options: &LevelUpOptionsView, class: &LevelUpClassView) -> Vec<Step> {
-    // A class that one does not have yet is not offered here, as the core's list says that it could be.
-    let held = options.classes.iter().filter(|class| class.held_levels > 0);
     let all = [
-        (Step::Class, held.count() > 1),
+        (Step::Class, options.classes.len() > 1),
         (Step::Ability, options.ability_points > 0),
         (
             Step::Skills,
@@ -332,6 +340,22 @@ pub mod tests {
         other.class.row = 2;
         options.classes.push(other);
         assert_eq!(steps(&options, &options.classes[0])[0], Step::Class);
+    }
+
+    #[test]
+    fn a_new_class_is_offered_only_on_request() {
+        let mut options = options();
+        let mut other = options.classes[0].clone();
+        (other.class.row, other.held_levels) = (2, 0);
+        options.classes.push(other);
+        let usual = offered(options.clone(), false);
+        assert_eq!(usual.classes.len(), 1);
+        assert_ne!(steps(&usual, &usual.classes[0])[0], Step::Class);
+        let asked = offered(options.clone(), true);
+        assert_eq!(steps(&asked, &asked.classes[0])[0], Step::Class);
+        // Whoever has none of them yet has to take one.
+        options.classes.remove(0);
+        assert_eq!(offered(options, false).classes.len(), 1);
     }
 
     #[test]

@@ -180,6 +180,37 @@ fn what_hangs_loose_swings() -> Checked {
     Ok(())
 }
 
+#[test]
+fn what_swings_flutters_until_it_hangs_still() -> Checked {
+    let content = with_loose_wall()?;
+    let mut robot = content.robot()?;
+    show_all(&mut robot);
+    robot.wait(0.2)?;
+    let room = cast(&mut robot).rooms[0].model.clone().ok_or("no room")?;
+    let wall = mesh(&mut robot, &room, "far wall");
+    let flutters = |robot: &mut Robot| {
+        let mesh = robot.tree().get::<Mesh3d>(wall);
+        match mesh.and_then(|mesh| mesh.value("flutter")) {
+            Some(siloxide::render::Value::Vec2(own)) => own.x,
+            _ => 0.0,
+        }
+    };
+    assert_eq!(flutters(&mut robot), 0.0);
+    let start = robot.tree().global_transform(wall);
+    let mut most: f32 = 0.0;
+    for step in 0..60 {
+        let mut place = start;
+        place.translation.x += (step as f32 * 0.1).sin() * 0.3;
+        robot.tree().set_global_transform(wall, place);
+        robot.frame()?;
+        most = most.max(flutters(&mut robot));
+    }
+    assert!(most > 0.001, "{most}");
+    robot.wait(8.0)?;
+    assert_eq!(flutters(&mut robot), 0.0, "it has come to rest");
+    Ok(())
+}
+
 /// Someone who changes clothes has their head and their shadow on them already, which are no parts of the new body.
 #[test]
 fn what_someone_wears_does_not_swing_in_place_of_their_new_body() -> Checked {

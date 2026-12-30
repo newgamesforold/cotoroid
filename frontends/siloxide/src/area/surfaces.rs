@@ -12,6 +12,7 @@ use serde_json::Value;
 use siloxide::asset::{AlphaMode, Model, ModelMaterial, Primitive};
 use siloxide::prelude::*;
 
+use super::dangly::is_loose;
 use super::materials::notes;
 use super::tracks::Changed;
 
@@ -127,6 +128,10 @@ pub struct Features {
     pub alpha_is_mask: bool,
     /// Its picture is on it once.
     pub is_once: bool,
+    /// It hangs loose, and flutters while it swings.
+    pub flutters: bool,
+    /// It is on a body that a clip makes appear and go, such as someone made of light. Only the front of it is seen.
+    pub is_figure: bool,
 }
 
 impl Features {
@@ -140,6 +145,7 @@ impl Features {
             || self.scrolls
             || self.glows
             || self.is_keyed
+            || self.flutters
     }
 }
 
@@ -172,6 +178,7 @@ struct Meshes<'a> {
     scrolls: bool,
     glows: bool,
     is_keyed: bool,
+    flutters: bool,
 }
 
 /// A picture, for what depends on what is on it.
@@ -353,6 +360,8 @@ fn features(material: &ModelMaterial, meshes: &Meshes, is_sky: bool, is_spot: bo
         is_keyed: meshes.is_keyed && (adds && !is_spot || !adds && is_blended),
         alpha_is_mask: is_blended && alpha_is_mask(&notes),
         is_once,
+        flutters: meshes.flutters,
+        is_figure: false,
     }
 }
 
@@ -363,6 +372,7 @@ pub fn of_model(
     look: impl Fn(&ModelMaterial) -> Option<Seen>,
 ) -> Vec<Features> {
     let mut meshes = vec![Meshes::default(); model.materials.len()];
+    let is_body = model.nodes.iter().any(|node| node.skin.is_some());
     for node in &model.nodes {
         let Some(mesh) = node.mesh.and_then(|mesh| model.meshes.get(mesh)) else {
             continue;
@@ -377,6 +387,7 @@ pub fn of_model(
             all.scrolls |= own.scroll != Vec4::ZERO;
             all.glows |= glows || own.illum != Vec3::ZERO;
             all.is_keyed |= is_keyed;
+            all.flutters |= is_loose(node);
         }
     }
     let spread = |material: &ModelMaterial, meshes: &Meshes| {
@@ -408,7 +419,11 @@ pub fn of_model(
     all.map(|((material, meshes), spread)| {
         let is_sky = has_sky && spread.is_some();
         let is_spot = meshes.is_keyed && look(material).is_some_and(|seen| seen.is_spot);
-        features(material, meshes, is_sky, is_spot)
+        let own = features(material, meshes, is_sky, is_spot);
+        Features {
+            is_figure: is_body && own.is_keyed,
+            ..own
+        }
     })
     .collect()
 }
@@ -475,6 +490,48 @@ mod tests {
         assert_eq!(plain(&one).cycle, None);
         let four = material(r#""cycle":{"numx":2,"numy":2,"fps":10}"#, "");
         assert_eq!(plain(&four).cycle, Some(Vec3::new(2.0, 2.0, 10.0)));
+    }
+
+    #[test]
+    fn only_a_body_that_comes_and_goes_is_a_figure() {
+        let part = Primitive {
+            mesh: siloxide::asset::MeshData::cuboid(Vec3::ONE).into(),
+            material: Some(0),
+            extras: None,
+        };
+        let clip = siloxide::asset::Clip {
+            name: "on".to_owned(),
+            duration: 1.0,
+            extras: Some(
+                r#"{"kotor":{"mesh_tracks":[{"name":"skin","controller":"alpha","columns":1,"times":[0.0,1.0],"values":[0.0,1.0]}]}}"#
+                    .to_owned(),
+            ),
+            ..Default::default()
+        };
+        let keyed = Changed::read(&[clip.into()]);
+        let is_figure = |skin: Option<usize>, changed: &Changed| {
+            let model = Model {
+                nodes: vec![siloxide::asset::ModelNode {
+                    name: "skin".to_owned(),
+                    mesh: Some(0),
+                    skin,
+                    ..Default::default()
+                }],
+                meshes: vec![siloxide::asset::ModelMesh {
+                    primitives: vec![part.clone()],
+                    ..Default::default()
+                }],
+                materials: vec![ModelMaterial {
+                    alpha: AlphaMode::Blend,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            of_model(&model, changed, |_| None)[0].is_figure
+        };
+        assert!(is_figure(Some(0), &keyed), "someone made of light");
+        assert!(!is_figure(None, &keyed), "a screen");
+        assert!(!is_figure(Some(0), &Changed::default()), "hair");
     }
 
     #[test]

@@ -385,7 +385,8 @@ impl Behavior for Interface {
         true
     }
 
-    fn process(&mut self, tree: &mut Tree, _: NodeId, delta: f32) {
+    fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
+        galaxy::watch(tree, node, delta);
         self.follow_settings(tree);
         level_up::finish(tree);
         workbench::finish(tree);

@@ -726,6 +726,8 @@ fn strike_wall(scene: &mut Scene<'_>, wall: Wall, color: Vec3) {
     let sparks = color.lerp(shown(1.0, 0.8, 0.4), 0.5);
     scene.sparks(Sparks::WALL, at, wall.normal, sparks);
     scene.mark(Mark::scorch(0.5, 0.0), wall.at, wall.normal);
+    // A force field that the shot struck ripples where it was hit.
+    scene.strike_field(wall.at);
 }
 
 fn flash_muzzle(scene: &mut Scene<'_>, at: Vec3, way: Vec3, color: Vec3, look: &EmitterLook) {

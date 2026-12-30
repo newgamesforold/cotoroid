@@ -12,7 +12,11 @@ use crate::ui::kit::Ink;
 
 mod chart;
 mod globe;
+mod jump;
 mod plan;
+pub mod star_forge;
+
+pub use jump::{Jump, watch};
 
 use super::kit::u;
 use super::theme::{CYAN, DIM, GOLD, TEXT};
@@ -106,6 +110,11 @@ fn travel(tree: &mut Tree) {
         return;
     };
     let id = with_play(tree, |play| Some(play.stepper.choose_planet(row)));
+    // The page waits for the answer, to jump if it is yes.
+    let page = tree.find_anywhere(tree.root(), "galaxy map");
+    if let Some((page, id)) = page.zip(id) {
+        tree.insert(page, jump::Pick(id));
+    }
     ask(tree, id, |stepper, id| {
         stepper.galaxy_map_outcome(id).sentence()
     });

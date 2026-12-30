@@ -153,7 +153,8 @@ impl Spray {
     }
 }
 
-/// A ring that grows, on the floor or facing the camera.
+/// A ring that grows, in the air, on the ground or facing the camera. One of a [laid](Paint::LaidRing) paint follows the
+/// ground over steps and slopes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ring {
     pub color: Vec3,
@@ -296,6 +297,22 @@ impl Scene<'_> {
     ) {
         let half = ring.radius[0].max(ring.radius[1]) + ring.width * 2.0 + 0.05;
         let seed = self.dice.between(0.0, 10.0);
+        let numbers = move |age: f32| {
+            let (radius, alpha) = ring.at(age)?;
+            let a = [radius / half, ring.width / half, ring.fill, ring.broken];
+            Some(Values {
+                color: ring.color.extend(alpha),
+                b: [seed, 0.0, 0.0, 0.0],
+                ..Values::new(ring.color, a)
+            })
+        };
+        if ring.paint.is_on_ground() {
+            self.laid_where(ring.paint, half * 2.0, move |scene, age| {
+                let values = numbers(age)?;
+                Some((place(scene)?, values))
+            });
+            return;
+        }
         let is_facing = ring.paint == Paint::RingFacing;
         let shape = if is_facing {
             Shape::Square
@@ -308,14 +325,9 @@ impl Scene<'_> {
             ring.paint,
             sized(Vec3::ZERO, half * 2.0),
             move |scene, age, own| {
-                let (radius, alpha) = ring.at(age)?;
+                let values = numbers(age)?;
                 own.translation = place(scene)? + Vec3::Y * lift;
-                let a = [radius / half, ring.width / half, ring.fill, ring.broken];
-                Some(Values {
-                    color: ring.color.extend(alpha),
-                    b: [seed, 0.0, 0.0, 0.0],
-                    ..Values::new(ring.color, a)
-                })
+                Some(values)
             },
         );
     }

@@ -72,6 +72,7 @@ pub fn release(scene: &mut Scene<'_>, power: &Power) {
         grows: seconds,
         seconds: seconds + 0.5,
         fades: 0.2,
+        paint: Paint::LaidRing,
         ..Ring::default()
     };
     scene.ring(ring, at);
@@ -82,7 +83,8 @@ pub fn release(scene: &mut Scene<'_>, power: &Power) {
         size: Vec3::new(radius * 2.0, 0.6, radius * 2.0),
         seconds: 2.0,
         fades: 1.0,
-        comes: 0.2,
+        // It creeps in where all is shown.
+        comes: if scene.is_ultra() { 0.5 } else { 0.2 },
     };
     scene.mark(frost, at, Vec3::Y);
     for share in [0.2, 0.5, 0.8, 1.0] {

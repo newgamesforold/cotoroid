@@ -15,8 +15,10 @@ use std::path::PathBuf;
 use std::sync::Once;
 use std::time::Duration;
 
+use cotoroid_assets::CONVERTER_VERSION;
+use cotoroid_assets::cache::{ContentDigest, Fingerprint, Index, ModelEntry, SourceInfo};
 use cotoroid_assets::fixture::rgba8_dds;
-use cotoroid_assets::model::{ModelOptions, convert_model};
+use cotoroid_assets::model::{ModelOptions, ModelReport, convert_model};
 use cotoroid_core::synthetic::{SYNTHETIC_MODULE, module_files};
 use cotoroid_formats::dlg::{Dlg, DlgLink, DlgNode};
 use cotoroid_formats::gff::{FileType, Gff, LocString, LocSubstring, ResRef, Struct, Value};
@@ -248,6 +250,58 @@ impl Content {
             serde_json::json!({ "file": file, "body": body, "stunt": scene });
         fs::write(path, serde_json::to_vec(&index)?)?;
         Ok(())
+    }
+
+    /// Let the asset cache take what is still to be converted, as one that the converter made does.
+    pub fn convert_later(&mut self) -> Result<(), BoxError> {
+        let cache = self.dir.path().join("cache");
+        let name = cache.file_name().and_then(|name| name.to_str());
+        let made_of = Fingerprint {
+            id: name.ok_or("it has no name")?.to_owned(),
+            content: ContentDigest::Stat {
+                files: 0,
+                sha256: String::new(),
+            },
+            converter_version: CONVERTER_VERSION,
+            profile: "k1-patched".to_owned(),
+            texture_quality: "high".to_owned(),
+        };
+        let path = cache.join("index.json");
+        let own: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+        let mut index = Index::new(&made_of);
+        let files = own["models"].as_object().into_iter().flatten();
+        for (model, entry) in files {
+            let source = SourceInfo {
+                key: format!("{model}.mdl"),
+                layer: String::new(),
+                provider: String::new(),
+                size: 0,
+                sha256: String::new(),
+                shadowed: Vec::new(),
+            };
+            let entry = ModelEntry {
+                file: entry["file"].as_str().unwrap_or_default().to_owned(),
+                bytes: 0,
+                sha256: String::new(),
+                source,
+                mdx: None,
+                textures: Vec::new(),
+                supermodel: None,
+                supermodel_chain: Vec::new(),
+                supermodel_sources: Vec::new(),
+                supermodel_error: None,
+                unavailable_textures: Vec::new(),
+                report: ModelReport::default(),
+            };
+            index.models.insert(model.clone(), entry);
+        }
+        // The converter knows more of each picture than these tests do, so its list has none.
+        self.allowed.push("there is no picture");
+        fs::write(path, serde_json::to_vec(&index)?)?;
+        Ok(fs::write(
+            cache.join("stamp.json"),
+            serde_json::to_vec(&made_of)?,
+        )?)
     }
 
     /// The module with things to look at. The player has a body, a head and a companion of the same looks.

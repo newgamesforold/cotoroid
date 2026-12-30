@@ -10,7 +10,9 @@ use serde::Deserialize;
 use siloxide::asset::{AlphaMode as FileAlpha, ImageData, ModelMaterial, TextureUse};
 use siloxide::gpu::{Cull, TextureId};
 use siloxide::prelude::*;
-use siloxide::render::{AlphaMode, BlendMode, DepthWrite, Material, RenderError, SurfaceShader};
+use siloxide::render::{
+    AlphaMode, BlendMode, DepthWrite, Material, MaterialId, RenderError, SurfaceShader,
+};
 use siloxide::world::{
     ModelError, ModelTextures, SharedMaterial, SharedPicture, standard_material,
 };
@@ -92,7 +94,12 @@ pub fn make(
     let is_own = is_light_mapped(material) || has_picture && extra.features.any();
     if is_own && tree.resource::<PlainMaterials>().is_none() {
         match surface(material, textures, &extra.features, &ready, fogged) {
-            Ok(own) => made = Some(own),
+            Ok(mut own) => {
+                if extra.features.is_figure {
+                    own.next_pass = Some(front(tree, own.state.cull)?);
+                }
+                made = Some(own);
+            }
             Err(error) => log::warn!(
                 "the material {} is shown without its light map and the like: {error}",
                 material.name
@@ -102,6 +109,50 @@ pub fn make(
     let made = made.unwrap_or_else(|| standard(material, textures, fogged));
     // From here on it keeps its pictures.
     Ok(tree.share_material(made)?)
+}
+
+/// Draws nothing but how far away the front of a see-through figure is, before its colours are drawn. So its eyes and teeth do not show
+/// through its face.
+const FRONT: &str = "
+render_mode unshaded, fog_disabled, shadows_disabled, depth_draw_always, alpha_blend;
+
+fn vertex(v: ptr<function, Vertex>) {
+    // The front itself must still be seen.
+    v.position -= v.normal * 0.004;
+}
+
+fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
+    s.albedo = vec3f(0.0);
+    s.alpha = 0.0;
+}
+";
+/// Before all other see-through things.
+const FRONT_PRIORITY: i8 = -10;
+
+/// The materials made of [`FRONT`], one for each way to leave out sides. A resource of the tree.
+#[derive(Debug, Default)]
+struct Fronts(Vec<(Cull, SharedMaterial)>);
+
+fn front(tree: &mut Tree, cull: Cull) -> Result<MaterialId, ModelError> {
+    let known = tree.resource::<Fronts>().and_then(|fronts| {
+        let mut fronts = fronts.0.iter();
+        fronts.find(|(own, _)| *own == cull)
+    });
+    if let Some((_, known)) = known {
+        return Ok(known.id());
+    }
+    let mut material = Material::new(&SurfaceShader::new("front of a figure", FRONT)?);
+    material.state.cull = cull;
+    material.priority = FRONT_PRIORITY;
+    let made = tree.share_material(material)?;
+    let id = made.id();
+    if tree.resource::<Fronts>().is_none() {
+        tree.insert_resource(Fronts::default());
+    }
+    if let Some(fronts) = tree.resource_mut::<Fronts>() {
+        fronts.0.push((cull, made));
+    }
+    Ok(id)
 }
 
 /// The pictures of an [`Extra`] on the GPU.
@@ -174,6 +225,7 @@ fn surface(
         (features.scrolls && features.cycle.is_none(), "SCROLL"),
         (features.is_keyed, "KEYED"),
         (extra.relief.is_some(), "RELIEF"),
+        (features.flutters, "FLUTTER"),
     ];
     let own = own.into_iter().filter_map(|(is, name)| is.then_some(name));
     let defines: Vec<&str> = own.chain(around).collect();
@@ -229,6 +281,7 @@ fn surface(
         made.state.alpha = AlphaMode::Blend;
     }
     made.state.unshaded |= kind == Kind::Sky;
+    // Neither highlights nor reflections of the room for what is dull.
     made.state.specular = is_lit && (is_water || around == Some("ENV_SKY"));
     made.state.ambient = !is_mapped && !is_water;
     if material.double_sided {
@@ -263,4 +316,30 @@ fn standard(material: &ModelMaterial, textures: &ModelTextures, fogged: bool) ->
         FileAlpha::Blend | FileAlpha::Opaque => {}
     }
     standard.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What cannot be made is shown without its looks while the game goes on, so nobody would hear of a mistake in a shader.
+    #[test]
+    fn the_rarer_shaders_can_be_made() -> Result<(), BoxError> {
+        siloxide::testing::Robot::new(crate::config(), |tree, _| {
+            for defines in [
+                &["SKY"][..],
+                &["SKY", "CLAMP"],
+                &["LIGHT_MAP", "FLUTTER"],
+                &["BLEND", "KEYED", "FLUTTER"],
+            ] {
+                let shader = SurfaceShader::with_options("surface.wgsl", SURFACE, &[], defines)?;
+                tree.share_material(Material::new(&shader))?;
+            }
+            let first = front(tree, Cull::Back)?;
+            assert_eq!(front(tree, Cull::Back)?, first, "all figures share it");
+            assert_ne!(front(tree, Cull::None)?, first);
+            Ok(())
+        })?;
+        Ok(())
+    }
 }

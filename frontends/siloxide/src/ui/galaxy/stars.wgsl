@@ -6,6 +6,11 @@ struct Sky {
     centre: vec2f,
     radius: f32,
     time: f32,
+    // The middle of the page and how far its corners are from it.
+    page: vec2f,
+    corner: f32,
+    // 1 while the ship jumps.
+    jump: f32,
 }
 
 @group(1) @binding(0) var<uniform> sky: Sky;
@@ -67,5 +72,14 @@ fn stars(px: vec2f, cell: f32, chance: f32, time: f32) -> f32 {
     var light = stars(px, 7.0, 0.03 + 0.25 * clamp(body + core, 0.0, 1.0), sky.time);
     light += stars(px + 1000.0, 19.0, 0.18, sky.time * 0.7) * 1.3;
     color += mix(vec3f(0.8, 0.88, 1.0), vec3f(1.0, 0.9, 0.75), hash(floor(px / 7.0))) * light;
+    if sky.jump > 0.0 {
+        let v = px - sky.page;
+        let bin = floor(atan2(v.y, v.x) * 60.0);
+        let far = length(v) / sky.corner;
+        let head = fract(hash(vec2f(bin, 3.0)) + sky.time * 1.6);
+        let streak = (1.0 - smoothstep(0.0, 0.25, abs(far - head))) * step(0.55, hash(vec2f(bin, 1.0)))
+            * smoothstep(0.0, 0.2, far);
+        color = mix(color * (1.0 - 0.6 * sky.jump), vec3f(0.85, 0.93, 1.0), streak * sky.jump);
+    }
     return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), 1.0) * in.color.a;
 }
