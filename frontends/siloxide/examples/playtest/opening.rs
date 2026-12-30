@@ -230,26 +230,7 @@ fn stands_there(player: &mut Player) -> Result {
 
 /// A new game is begun from the title, and everything about the character is looked at and something of it chosen.
 fn character(player: &mut Player) -> Result {
-    let patience = std::mem::replace(
-        &mut player.robot.patience,
-        std::time::Duration::from_secs(60),
-    );
-    player.robot.expect("New Game")?;
-    player.robot.patience = patience;
-    player.take_up()?;
-    // The films of those who made the game come first.
-    let mut films = 0;
-    for _ in 0..20 {
-        player.robot.wait(0.5)?;
-        if player.is_film() {
-            player.back()?;
-            films += 1;
-        } else if films > 0 {
-            break;
-        }
-    }
-    player.robot.wait(1.0)?;
-    player.look("title")?;
+    title(player)?;
     player.press("New Game")?;
     player.robot.expect("Customise")?.wait(0.5)?;
     // The first of the classes has the strongest arm in both games.
@@ -316,6 +297,31 @@ fn character(player: &mut Player) -> Result {
     let class = sheet.classes.first().map(|one| one.class.row);
     player.note = format!("level {} of class {class:?}", sheet.level);
     player.look("begins")?;
+    Ok(())
+}
+
+/// Wait for the title, and get past the films before it.
+pub fn title(player: &mut Player) -> Result {
+    let patience = std::mem::replace(
+        &mut player.robot.patience,
+        std::time::Duration::from_secs(60),
+    );
+    player.robot.expect("New Game")?;
+    player.robot.patience = patience;
+    player.take_up()?;
+    // The films of those who made the game come first.
+    let mut films = 0;
+    for _ in 0..20 {
+        player.robot.wait(0.5)?;
+        if player.is_film() {
+            player.back()?;
+            films += 1;
+        } else if films > 0 {
+            break;
+        }
+    }
+    player.robot.wait(1.0)?;
+    player.look("title")?;
     Ok(())
 }
 

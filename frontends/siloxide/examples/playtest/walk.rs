@@ -110,6 +110,40 @@ pub fn go(
     result.ok_or(why)
 }
 
+/// Go to the side of the way to a place, further each time, and a little back. The way that the core plans here knows the walls and not
+/// what stands on the floor, such as a speeder in which the leader is caught.
+pub fn go_around(player: &mut Player, to: Position, round: usize) -> Result {
+    let stands = player.stands()?;
+    let play = player.play()?;
+    let leader = play.stepper.leader_index().ok_or("nobody leads")?;
+    let from = play.stepper.entity_view(leader).ok_or("nobody leads")?;
+    let world = &play.stepper.world;
+    let path = world
+        .plan_path(from.position, to)
+        .and_then(|path| path.ok());
+    let path = path.ok_or("there is no way on foot")?;
+    let next = corners(&path).into_iter().map(from_core);
+    let ahead = next.map(|corner| corner - stands);
+    let ahead = ahead.map(|way| Vec3::new(way.x, 0.0, way.z));
+    let ahead = ahead.into_iter().find(|way| way.length() > 1.0);
+    let ahead = ahead.map_or(Vec3::NEG_Z, Vec3::normalize);
+    let right = Vec3::new(-ahead.z, 0.0, ahead.x);
+    let sides = [4.0, -4.0, 6.0, -6.0, 9.0, -9.0].map(|far| stands + right * far - ahead * 2.0);
+    // Where there is floor, and no wall between.
+    let is_free = |place: &Vec3| {
+        let way = world.plan_path(from.position, to_core(*place));
+        let far = place.distance(stands) * 1200.0;
+        matches!(way, Some(Ok(path)) if path.length_mm as f32 <= far)
+    };
+    let sides: Vec<_> = sides.into_iter().filter(is_free).collect();
+    let Some(side) = sides.get(round % sides.len().max(1)) else {
+        return player.step_aside(round % 2 == 0);
+    };
+    // Something may be in the way there too. Then the next one is tried from wherever that is.
+    _ = player.go_to(*side, |_| false);
+    Ok(())
+}
+
 /// The way turns right at the edge of the floor, where whoever steers by hand gets caught at a door frame. This is a step away from it, in
 /// millimetres.
 const CLEAR: i64 = 600;
@@ -248,4 +282,21 @@ pub fn has_menu(player: &mut Player) -> Result<bool> {
 /// Whether something is shown over the world, or a message waits for an answer.
 pub fn is_held_up(player: &mut Player) -> bool {
     player.shown() != Shown::World || player.robot.tree().is_modal()
+}
+
+/// The same place for the core, which counts in millimetres and has its height last.
+fn to_core(place: Vec3) -> Position {
+    let [x_mm, y_mm, z_mm] = [place.x, -place.z, place.y].map(|part| (part * 1000.0) as i64);
+    Position { x_mm, y_mm, z_mm }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_goes_to_the_core_and_back() {
+        let place = Vec3::new(1.5, 2.25, -3.0);
+        assert_eq!(from_core(to_core(place)), place);
+    }
 }

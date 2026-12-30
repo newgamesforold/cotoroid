@@ -14,6 +14,7 @@
 //! but one could not be tried.
 
 mod hands;
+mod later;
 mod opening;
 mod pages;
 mod plan;
@@ -100,6 +101,10 @@ struct Arguments {
     /// Supplies: ask for these templates instead.
     #[arg(long, value_delimiter = ',')]
     thing: Vec<String>,
+    /// Session: begin with these saves in place of a new game, each in a process of its own. A folder stands for all saves in it. They are
+    /// copied, and the files themselves are only read.
+    #[arg(long, value_delimiter = ',')]
+    save: Vec<PathBuf>,
     /// Play here, for another process of this program.
     #[arg(long, hide = true)]
     child: bool,
@@ -136,7 +141,7 @@ impl Arguments {
         let all: &[&str] = match self.part {
             Part::Pages => &pages::STEPS,
             Part::Opening => &opening::STEPS,
-            Part::Session => return session::steps(&self.step),
+            Part::Session => return session::steps(&self.step, !self.save.is_empty()),
             _ => &STEPS,
         };
         let is_wanted =
@@ -145,7 +150,18 @@ impl Arguments {
     }
 
     /// The ways to play, each with what the player has changed for it.
-    fn hands(&self) -> Vec<(Change, Style)> {
+    fn hands(&self) -> Result<Vec<Hand>, BoxError> {
+        if !self.save.is_empty() {
+            let saves = later::saves(&self.save)?.into_iter();
+            // What is in the hand changes on the way here too.
+            return Ok(saves
+                .map(|save| Hand {
+                    change: Change::Nothing,
+                    style: Style::MouseLook,
+                    save: Some(save),
+                })
+                .collect());
+        }
         let all: Vec<_> = match self.part {
             Part::Settings => hands::RUNS.to_vec(),
             Part::Opening if self.style.is_empty() => {
@@ -159,7 +175,32 @@ impl Arguments {
             (self.change.is_empty() || self.change.contains(change))
                 && (self.style.is_empty() || self.style.contains(style))
         };
-        all.into_iter().filter(is_wanted).collect()
+        let all = all.into_iter().filter(is_wanted);
+        Ok(all
+            .map(|(change, style)| Hand {
+                change,
+                style,
+                save: None,
+            })
+            .collect())
+    }
+}
+
+/// How a process plays, and what it begins with.
+#[derive(Debug, Clone)]
+struct Hand {
+    change: Change,
+    style: Style,
+    /// In place of a new game.
+    save: Option<PathBuf>,
+}
+
+impl Hand {
+    fn name(&self) -> String {
+        match &self.save {
+            Some(save) => later::name(save),
+            None => self.change.of(self.style),
+        }
     }
 }
 
@@ -215,7 +256,7 @@ impl Outcome {
 }
 
 /// A way to play: its place in the list, its name, and how its steps went.
-type Hand = (usize, String, Vec<(&'static str, Outcome)>);
+type Played = (usize, String, Vec<(&'static str, Outcome)>);
 
 /// Start one process for each way to play, and gather what they say.
 fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
@@ -259,13 +300,16 @@ fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
     if arguments.part == Part::Sweep {
         return sweep::lead(arguments, &file, &config, &out);
     }
+    if !arguments.save.is_empty() && arguments.part != Part::Session {
+        return Err("only the long game begins with a save (--part session)".into());
+    }
     if arguments.steps().is_empty() {
         return Err("there is no such step in this part".into());
     }
     let clock = Instant::now();
-    let hands = arguments.hands();
+    let hands = arguments.hands()?;
     let next = AtomicUsize::new(0);
-    let mut all: Vec<Hand> = std::thread::scope(|scope| {
+    let mut all: Vec<Played> = std::thread::scope(|scope| {
         let running: Vec<_> = (0..arguments.jobs.clamp(1, hands.len().max(1)))
             .map(|_| {
                 scope.spawn(|| {
@@ -275,9 +319,9 @@ fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
                         let Some(hand) = hands.get(number) else {
                             return Ok(own);
                         };
-                        let outcomes = watch(arguments, *hand, &file, &out)
+                        let outcomes = watch(arguments, hand, &file, &out)
                             .map_err(|error| error.to_string())?;
-                        own.push((number, hand.0.of(hand.1), outcomes));
+                        own.push((number, hand.name(), outcomes));
                     }
                 })
             })
@@ -329,6 +373,7 @@ fn lead(arguments: &Arguments) -> Result<ExitCode, BoxError> {
     let file = out.join(match arguments.part {
         Part::Settings => "settings.json",
         Part::Pages => "pages.json",
+        Part::Session if !arguments.save.is_empty() => "later.json",
         Part::Session => "session.json",
         Part::Opening => "opening.json",
         _ => "report.json",
@@ -380,12 +425,12 @@ fn installed(arguments: &Arguments) -> Result<(PathBuf, ResolvedConfig), String>
 /// Play all steps in one way, in a process that is ended when a step takes too long. Then the next one goes on with the rest.
 fn watch(
     arguments: &Arguments,
-    (change, style): (Change, Style),
+    hand: &Hand,
     file: &Path,
     out: &Path,
 ) -> Result<Vec<(&'static str, Outcome)>, BoxError> {
     let steps = arguments.steps();
-    let name = change.of(style);
+    let name = hand.name();
     let part = arguments.part.to_possible_value();
     let part = part.ok_or("the part has no name")?;
     let part = part.get_name();
@@ -393,6 +438,8 @@ fn watch(
     // The way is long, whatever the limit for a step is.
     let limit = match arguments.part {
         Part::Opening => arguments.limit * 24,
+        // There is more to look through, and a fight may take minutes to end before anything can be saved.
+        Part::Session if hand.save.is_some() => arguments.limit * 4,
         _ => arguments.limit,
     };
     let limit = Duration::from_secs(limit);
@@ -401,13 +448,18 @@ fn watch(
         let log = std::fs::File::create(out.join(format!("{name}-{}.log", left[0])))?;
         let mut child = Command::new(std::env::current_exe()?)
             .args(["--child", "--profile", &arguments.profile])
-            .args(["--style", style.name(), "--step", &left.join(",")])
-            .args(["--change", change.name(), "--part", part])
+            .args(["--style", hand.style.name(), "--step", &left.join(",")])
+            .args(["--change", hand.change.name(), "--part", part])
             .args(["--seed", &arguments.seed.to_string()])
             .arg("--config")
             .arg(file)
             .arg("--out")
             .arg(out)
+            .args(
+                hand.save
+                    .iter()
+                    .flat_map(|save| ["--save".as_ref(), save.as_os_str()]),
+            )
             .stdout(Stdio::piped())
             .stderr(log)
             .spawn()?;
@@ -421,7 +473,11 @@ fn watch(
             }
         });
         let clock = Instant::now();
-        let mut end = clock + START + limit;
+        let loads = hand
+            .save
+            .as_ref()
+            .map_or(Duration::ZERO, |_| later::PATIENCE);
+        let mut end = clock + START + loads + limit;
         let mut began = clock;
         let why = loop {
             match said.recv_timeout(end.saturating_duration_since(Instant::now())) {
@@ -509,6 +565,10 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
     // Nothing of the player's own is read or written.
     let own = tempfile::tempdir()?;
     let paths = own.path().join("paths.toml");
+    let save = arguments.save.first();
+    if let Some(save) = save {
+        later::put(save, &own.path().join("saves"), &out)?;
+    }
     std::fs::write(
         &paths,
         with_saves(&std::fs::read_to_string(file)?, &own.path().join("saves")),
@@ -522,8 +582,8 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
     };
     let is_sweep = arguments.part == Part::Sweep;
     let module = arguments.module.first().filter(|_| is_sweep);
-    let options = if arguments.part == Part::Opening {
-        // It begins with the title, and whoever plays makes a character.
+    let options = if arguments.part == Part::Opening || save.is_some() {
+        // It begins with the title, and whoever plays makes a character or loads the save.
         Options {
             profile: arguments.profile.clone(),
             config: Some(paths),
@@ -544,13 +604,21 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
     // Shaders that were made ready once. Without them each start takes a minute longer.
     let shaders = match module {
         Some(_) => format!("shaders-{}.bin", arguments.job),
-        None => format!("shaders-{}.bin", change.of(style)),
+        None => format!(
+            "shaders-{}.bin",
+            save.map_or_else(|| change.of(style), |save| later::name(save))
+        ),
     };
+    let shaders = out.join(shaders);
+    let usual = out.join(format!("shaders-{}.bin", change.of(style)));
+    if save.is_some() && !shaders.exists() && usual.exists() {
+        std::fs::copy(usual, &shaders)?;
+    }
     let folders = Folders::inside(own.path().join("own"));
     hands::write(change, &folders)?;
     let config = Config {
         size: module.map_or(style.size(), |module| sweep::size(module)),
-        pipeline_cache: Some(out.join(shaders)),
+        pipeline_cache: Some(shaders),
         folders: Some(folders),
         ..config()
     };
@@ -561,6 +629,13 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
     })?;
     let mut opening = opening::Opening::default();
     let mut player = Player::new(Robot::with_sound(game, sound)?, style, change, out);
+    if let Some(save) = save {
+        player.name = later::name(save);
+        player.later = Some(later::Later::new(
+            own.path().join("saves"),
+            &arguments.profile,
+        ));
+    }
     if let Some(module) = module {
         let result = sweep::visit(&mut player, module, arguments.from);
         for line in ear.take() {
