@@ -57,7 +57,7 @@ var distance_to_leader: Callable
 ## sound started), `func() -> void` cuts it. Without them barks are text only.
 var play_voice: Callable
 var stop_voice: Callable
-## Set by the module: `func(resref: String, slot: int) -> void` starts the speaker's mouth (mouth_sync.gd
+## Set by the module: `func(resref: String, slot: int, strref: int) -> void` starts the speaker's mouth (mouth_sync.gd
 ## `start_bark`). Without it barks move no mouth.
 var mouth_bark: Callable
 
@@ -123,7 +123,7 @@ func bark(entity: int, strref: int, vo_seconds := 0.0) -> bool:
 		# A resource-backed bark moves the speaker's mouth through the LIP of
 		# the same name, whether or not its voice plays (sound off, a missing WAV).
 		if resref != "" and mouth_bark.is_valid():
-			mouth_bark.call(resref, entity)
+			mouth_bark.call(resref, entity, strref)
 	_show(entity, text, maxf(vo_seconds, vo_play), false)
 	return true
 

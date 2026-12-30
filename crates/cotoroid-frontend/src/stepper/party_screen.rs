@@ -28,8 +28,8 @@ use std::collections::BTreeSet;
 
 use cotoroid_core::dialogue::text::substitute_name;
 use cotoroid_protocol::{
-    CommandId, CoreCommand, CoreEvent, EntityId, ItemId, ModuleView, PartySelectionView,
-    PlayContext, Query, QueryResult,
+    CommandId, CoreCommand, CoreEvent, DialogueText, EntityId, ItemId, ModuleView,
+    PartySelectionView, PlayContext, Query, QueryResult,
 };
 
 use super::Stepper;
@@ -42,6 +42,8 @@ pub(super) struct ScreenUi {
     pub(super) hold_clock: bool,
     /// The player's tactical pause (Space): holds the clock like a screen does.
     pub(super) tactical_pause: bool,
+    /// The frontend is not ready for the voice of a line that has just begun.
+    pub(super) awaits_voice: bool,
     /// Counts screens opened (0 before the first).
     pub(super) serial: u64,
     /// Counts galaxy maps opened (0 before the first; `stepper/galaxy_map.rs`).
@@ -90,7 +92,8 @@ impl Stepper {
         self.screen.hold_clock
     }
 
-    /// Whether [`Stepper::advance`] stands still now: the hold is on and either
+    /// Whether [`Stepper::advance`] stands still now: a voice is
+    /// [waited for](Self::await_voice), or the hold is on and either
     /// the party selection screen, the inventory panel, a store panel or the
     /// tactical pause is open. A store opened by a line of a conversation that
     /// is still running does not hold: the panel waits for the conversation to
@@ -108,6 +111,13 @@ impl Stepper {
             self.items.inventory_open,
         ) || (self.screen.hold_clock && (store_held || self.screen.tactical_pause))
             || self.movies.holds()
+            || self.screen.awaits_voice
+    }
+
+    /// Lets the world stand still for the moment that a frontend still needs before the voice of a line may be heard
+    /// (ADR-0071 amendment 1). The frontend has to end it.
+    pub fn await_voice(&mut self, awaits: bool) {
+        self.screen.awaits_voice = awaits;
     }
 
     /// Whether the latest snapshot says the party selection screen is open.
@@ -160,6 +170,18 @@ impl Stepper {
             .text(strref)
             .map(|t| t.trim().to_owned())
             .filter(|t| !t.is_empty())
+    }
+
+    /// What a voice says with an entry's text, for `speech::Speech`: of a line of the conversation if it is the node
+    /// being spoken. `None` when the talk table is not in English, the only language that is understood.
+    #[must_use]
+    pub fn voice_text(&self, text: DialogueText) -> Option<String> {
+        const ENGLISH: u32 = 0;
+        if self.world.talk_table()?.language_id() != ENGLISH {
+            return None;
+        }
+        let own = text.strref.and_then(|strref| self.talk_text(strref));
+        own.or_else(|| self.dialogue_text().filter(|_| text.embedded)?.entry)
     }
 
     /// A resource's own text for display: as [`Self::talk_text`], without the
@@ -298,6 +320,16 @@ mod tests {
         assert!(holds_clock(true, &PlayContext::GalaxyMap, false));
         assert!(holds_clock(true, &PlayContext::World, true));
         assert!(!holds_clock(false, &PlayContext::World, true));
+    }
+
+    #[test]
+    fn the_world_stands_still_while_a_voice_is_awaited() {
+        let mut s = module_stepper();
+        s.await_voice(true);
+        assert!(s.clock_is_held(), "without the hold flag too");
+        assert_eq!(s.advance(1.0).ticks, 0);
+        s.await_voice(false);
+        assert!(s.advance(DT).ticks > 0);
     }
 
     #[test]

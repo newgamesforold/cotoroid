@@ -268,6 +268,8 @@ func _finish(code: int) -> void:
 		code = 1
 	print("content_camera: near_checked=%d" % _near_checked)
 	print("content_camera: orbit_restored=%d" % _orbit_restored)
+	if _main.get("_mouth_sync") != null:
+		print("content_camera: mouths=%s" % JSON.stringify(_main._mouth_sync.counts))
 	print("module=%s" % _world.module_name())
 	print("ticks=%d hash=%s" % [_world.tick(), _world.determinism_hash()])
 	get_tree().quit(code)

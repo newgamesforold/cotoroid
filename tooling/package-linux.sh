@@ -174,9 +174,10 @@ cli_bin="$release_dir/cotoroid-cli"
 identities_file="$repo_root/config/install-identities.toml"
 icon_png="$project_dir/brand/icon.png"
 license_file="$repo_root/LICENSE"
+cmudict_license="$repo_root/crates/cotoroid-frontend/data/cmudict-LICENSE.txt"
 readme_file="$repo_root/README.md"
 
-for req in "$so_file" "$cli_bin" "$identities_file" "$icon_png" "$license_file" "$readme_file"; do
+for req in "$so_file" "$cli_bin" "$identities_file" "$icon_png" "$license_file" "$cmudict_license" "$readme_file"; do
   if [ ! -f "$req" ]; then
     echo "package-linux: missing required file: $req" >&2
     exit 1
@@ -226,6 +227,7 @@ chmod +x "$stage/cotoroid-cli"
 mkdir -p "$stage/config"
 cp -f "$identities_file" "$stage/config/install-identities.toml"
 cp -f "$license_file" "$stage/LICENSE"
+cp -f "$cmudict_license" "$stage/LICENSE-cmudict.txt"
 cp -f "$readme_file" "$stage/README.md"
 if [ "$(git -C "$repo_root" rev-parse HEAD)" != "$head" ]; then
   echo "package-linux: the checkout moved to another commit during the build." >&2

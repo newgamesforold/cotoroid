@@ -315,8 +315,9 @@ $icon = Join-Path $projectDir 'brand\icon.ico'
 $identities = Join-Path $repoRoot 'config\install-identities.toml'
 $license = Join-Path $repoRoot 'LICENSE'
 $readme = Join-Path $repoRoot 'README.md'
+$cmudictLicense = Join-Path $repoRoot 'crates\cotoroid-frontend\data\cmudict-LICENSE.txt'
 
-foreach ($required in @($dll, $cli, $icon, $identities, $license, $readme, $issFile)) {
+foreach ($required in @($dll, $cli, $icon, $identities, $license, $readme, $cmudictLicense, $issFile)) {
     if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
         Stop-Package "Missing staging input: $required"
     }
@@ -329,6 +330,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stage 'config') | Out-Null
 Copy-Item -LiteralPath $identities -Destination (Join-Path $stage 'config\install-identities.toml')
 Copy-Item -LiteralPath $license -Destination (Join-Path $stage 'LICENSE.txt')
 Copy-Item -LiteralPath $readme -Destination (Join-Path $stage 'README.txt')
+Copy-Item -LiteralPath $cmudictLicense -Destination (Join-Path $stage 'LICENSE-cmudict.txt')
 if ((& git -C $repoRoot rev-parse HEAD) -ne $buildCommit) { Stop-Package 'The checkout moved to another commit during the build.' }
 [System.IO.File]::WriteAllText((Join-Path $stage 'BUILD.txt'),
     "version $Version`ncommit $buildCommit`ntag $buildTag`ntree $buildTree`nbinaries built`n")

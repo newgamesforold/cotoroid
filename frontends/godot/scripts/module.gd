@@ -962,6 +962,7 @@ func _ready() -> void:
 		add_child(_movies)
 	_mouth_sync = MOUTH_SYNC.new()
 	add_child(_mouth_sync)
+	_mouth_sync.enhanced_setting = func() -> bool: return String(SETTINGS.get_value(SETTINGS.DIALOGUE_LIP_SYNC)) == "enhanced"
 	_mouth_sync.setup(world, _audio, self)
 	_head_turn = HEAD_TURN.new()
 	_head_turn.setup(world, self)
@@ -4822,9 +4823,9 @@ func _wire_bark() -> void:
 	bubble.stop_voice = func() -> void:
 		if _audio != null:
 			_audio.stop_voice_cue("voice:bark")
-	bubble.mouth_bark = func(resref: String, slot: int) -> void:
+	bubble.mouth_bark = func(resref: String, slot: int, strref: int) -> void:
 		if _mouth_sync != null:
-			_mouth_sync.start_bark(slot, resref)
+			_mouth_sync.start_bark(slot, resref, strref)
 
 
 # Metres between entity `slot` and the leader, from the nodes already placed (presentation only;

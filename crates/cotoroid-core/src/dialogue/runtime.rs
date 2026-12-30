@@ -1969,7 +1969,11 @@ impl World {
     /// tag that matches nothing in a game whose conversations speak such
     /// lines (`GameTraits::absent_speaker_passes_over` false: KotOR II,
     /// provisional).
-    fn resolve_speaker(&self, owner: ScriptObject, tag: Option<&str>) -> Option<EntityId> {
+    pub(super) fn resolve_speaker(
+        &self,
+        owner: ScriptObject,
+        tag: Option<&str>,
+    ) -> Option<EntityId> {
         if let Some(tag) = tag.map(str::trim).filter(|t| !t.is_empty()) {
             let found = self.speaker_by_tag(owner, tag);
             if found.is_some() || self.game.traits().absent_speaker_passes_over {

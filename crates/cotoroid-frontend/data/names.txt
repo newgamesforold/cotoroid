@@ -1,0 +1,450 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# How names and words of the games that CMUdict lacks are said, in CMUdict's
+# sounds without stress marks. Written by ear for Cotoroid; no list was copied.
+# A word with several lines has several pronunciations: training picks the one
+# that fits the voice, and where the voices preferred one it comes first.
+# Names and single words only, never a line of dialogue.
+sith S IH TH
+mandalorian M AE N D AH L AO R IY AH N
+mandalorians M AE N D AH L AO R IY AH N Z
+mandalore M AE N D AH L AO R
+mandalores M AE N D AH L AO R Z
+taris T AE R IH S
+taris T EH R IH S
+tarisian T AH R IH S IY AH N
+tarisian T AH R IH ZH AH N
+tarisians T AH R IH S IY AH N Z
+czerka Z ER K AH
+czerka CH ER K AH
+bastila B AE S T IH L AH
+bastila B AH S T IY L AH
+davik D AE V IH K
+dantooine D AE N T UW IY N
+dantooine D AE N T AH W IY N
+selkath S EH L K AE TH
+malachor M AE L AH K AO R
+vaklu V AE K L UW
+onderon AA N D ER AA N
+onderonians AA N D ER OW N IY AH N Z
+atris AA T R IH S  # the voices fit this poorly
+atris AE T R IH S  # the voices fit this poorly
+pazaak P AH Z AA K
+kolto K OW L T OW
+uthar UW TH AA R
+nar N AA R
+shaddaa SH AH D AA
+ebon EH B AH N
+vulkar V AH L K AA R
+vulkar V UH L K AA R
+vulkars V UH L K AA R Z
+vulkars V AH L K AA R Z
+sunry S AH N R IY
+carth K AA R TH
+lightsaber L AY T S EY B ER
+lightsabers L AY T S EY B ER Z
+khoonda K UW N D AH
+brejik B R EH JH IH K
+iziz IH Z IH Z
+korriban K AO R IH B AA N
+korriban K AO R IH B AH N
+manaan M AH N AA N
+revan R EH V AH N
+bendak B EH N D AE K
+undercity AH N D ER S IH T IY
+talia T AA L Y AH
+talia T AE L IY AH
+tatooine T AE T UW IY N
+echani EH CH AA N IY
+echani IY K AA N IY
+gluupor G L UW P AO R
+gadon G EY D AH N  # the voices fit this poorly
+peragus P EH R AH G AH S
+hmph HH AH M F
+hmmph HH AH M F
+zaalbar Z AA L B AA R
+zherron Z EH R AH N
+zherron ZH EH R AH N
+wookiee W UH K IY
+wookiees W UH K IY Z
+meatbag M IY T B AE G
+meatbags M IY T B AE G Z
+yuthura Y UW TH UH R AH
+starkiller S T AA R K IH L ER
+beks B EH K S
+bek B EH K
+matale M AH T AA L EY
+matale M AH T AA L IY
+matales M AH T AA L EY Z
+juhani JH UW HH AA N IY
+dxun D AH K S UW N
+dxun D UH K S UH N
+kashyyyk K AE SH IH K
+kashyyyk K AH SH IY K
+rahasia R AH HH AA S IY AH  # the voices fit this poorly
+rahasia R AH HH AA SH AH  # the voices fit this poorly
+tsf T IY EH S EH F
+coruscant K AO R AH S AA N T
+hk EY CH K EY
+rakghoul R AE K G UW L
+rakghouls R AE K G UW L Z
+jolee JH OW L IY
+vrook V R UH K
+vogga V AA G AH
+vogga V OW G AH
+dhagon D EY G AH N
+dhagon D AA G AH N
+holocron HH AA L AH K R AA N
+holocrons HH AA L AH K R AA N Z
+lorso L AO R S OW
+canderous K AE N D ER AH S
+sandral S AE N D R AH L
+sandrals S AE N D R AH L Z
+elassa EH L AA S AH
+starport S T AA R P AO R T
+atton AE T AH N
+hanharr HH AE N HH AA R
+slusk S L AH S K
+katarr K AH T AA R
+rukil R UW K IH L
+ithor IH TH AO R
+ithorian IH TH AO R IY AH N
+ithorians IH TH AO R IY AH N Z
+kavar K AH V AA R
+kavar K AE V AA R
+ahlan AA L AH N
+zhar ZH AA R
+zhar Z AA R
+dustil D AH S T IH L
+visquis V IH S K W IH S
+nurik N UH R IH K
+kinrath K IH N R AE TH
+karath K EH R AE TH
+karath K AH R AE TH
+anchorhead AE NG K ER HH EH D
+serroco S EH R OW K OW
+coorta K AO R T AH
+coorta K UH R T AH
+sublevel S AH B L EH V AH L
+sublevels S AH B L EH V AH L Z
+casus K EY S AH S
+holdan HH OW L D AH N
+ahhh AA
+ahhhh AA
+ahhhhh AA
+aahhhhh AA
+aaah AA
+ahem AH HH EH M
+mekel M EH K AH L
+ajunta AH JH AH N T AH
+kex K EH K S
+laigrek L EY G R EH K
+laigreks L EY G R EH K S
+laigreks L AY G R EH K S
+gendar G EH N D AA R
+gendar JH EH N D AA R
+kreia K R EY AH
+kreia K R AY AH
+zax Z AE K S
+fassa F AA S AH
+fassa F AE S AH
+queedle K W IY D AH L
+krayt K R EY T
+sullio S UH L IY OW
+twi'lek T W IY L EH K
+twi'lek T W AY L EH K
+twi'leks T W IY L EH K S
+twi'leks T W AY L EH K S
+cathar K AE TH AA R
+sentient S EH N SH AH N T
+sentient S EH N T IY AH N T
+sentients S EH N SH AH N T S
+motta M AA T AH  # the voices fit this poorly
+grenn G R EH N
+habat HH AA B AE T
+habat HH AH B AA T
+azkul AE Z K UW L
+azkul AE Z K AH L
+vandar V AE N D AA R
+disruptor D IH S R AH P T ER
+kelborn K EH L B AO R N
+saquesh S AH K W EH SH
+endar EH N D AA R
+deadeye D EH D AY
+zelka Z EH L K AH
+chodo CH OW D OW
+gerevick G EH R AH V IH K
+medpac M EH D P AE K
+medpacs M EH D P AE K S
+datapad D EY T AH P AE D
+bantha B AE N TH AH
+onasi OW N AA S IY
+yuka Y UW K AH
+cannok K AE N AH K
+cannoks K AE N AH K S
+jekk'jekk JH EH K JH EH K
+berun B EH R UW N
+berun B ER UW N
+zakkeg Z AE K EH G
+bindo B IH N D OW
+elora EH L AO R AH
+hukta HH AH K T AH
+wraid R EY D
+andor AE N D AO R
+loppak L OW P AE K
+loppak L AA P AE K
+adana AH D AA N AH
+davrel D AE V R AH L
+bralor B R EY L AO R
+bralor B R AE L AO R
+dorak D AO R AE K
+naga N AA G AH
+sadow S AE D OW
+sadow S EY D OW
+gamorrean G AH M AO R IY AH N
+gamorreans G AH M AO R IY AH N Z
+hendar HH EH N D AA R
+fazza F AA Z AH
+fazza F AE Z AH
+navicomputer N AE V IH K AH M P Y UW T ER
+riiken R IY K AH N
+riiken R AY K AH N
+intergalactic IH N T ER G AH L AE K T IH K
+lashowe L AH SH OW
+ordo AO R D OW
+zaerdra Z EH R D R AH
+jawa JH AA W AH
+jawas JH AA W AH Z
+hnh HH AH N
+iridorian IH R IH D AO R IY AH N
+iridorians IH R IH D AO R IY AH N Z
+iridonian IH R IH D OW N IY AH N
+iridonia IH R IH D OW N IY AH
+miraluka M IH R AH L UW K AH
+kae K EY
+kumus K UW M AH S
+jorran JH AO R AH N
+slavers S L EY V ER Z
+voiceprint V OY S P R IH N T
+ahto AA T OW
+tach T AE CH
+tach T AE K
+basilisk B AE S AH L IH S K
+handmaiden HH AE N D M EY D AH N
+handmaidens HH AE N D M EY D AH N Z
+telosian T EH L OW S IY AH N
+telosian T EH L OW ZH AH N
+batono B AH T OW N OW
+autoprint AO T OW P R IH N T
+autoprints AO T OW P R IH N T S
+handon HH AE N D AH N
+hrakert HH R AE K ER T
+hrakert R AE K ER T
+jorak JH AO R AE K
+batu B AA T UW
+chano CH AA N OW
+kadron K AE D R AH N
+terena T ER EY N AH
+terena T ER IY N AH
+keycard K IY K AA R D
+quatra K W AA T R AH
+sleheyron S L EH HH EY R AA N
+sleheyron S L AH HH EY R AH N
+depressurization D IY P R EH SH ER IH Z EY SH AH N
+vibroblade V AY B R OW B L EY D
+vibroblades V AY B R OW B L EY D Z
+gerlon G ER L AH N
+thek TH EH K
+hortath HH AO R T AE TH
+samhan S AE M HH AE N
+csd S IY EH S D IY
+ulic UW L IH K
+ulic Y UW L IH K
+xarga Z AA R G AH
+durasteel D UH R AH S T IY L
+turbolift T ER B OW L IH F T
+turbolifts T ER B OW L IH F T S
+iriaz IH R IY AE Z
+dodonna D AH D AA N AH
+dodonna D OW D AA N AH
+haha HH AA HH AA
+dreshdae D R EH SH D EY
+tuk'ata T UW K AA T AH
+tuk'ata T UH K AA T AH
+firaxa F IH R AE K S AH
+firaxan F IH R AE K S AH N
+firaxian F IH R AE K S IY AH N
+shlummie SH L AH M IY
+ajuur AH JH UH R
+marl M AA R L
+hudrow HH AH D R OW
+zuka Z UW K AH
+ossus AA S AH S
+ossus OW S AH S
+daraala D AH R AA L AH
+wha W AH
+edean IY D IY N
+edean EH D IY N
+chuundar CH UW N D AA R
+shaardan SH AA R D AE N
+shaardan SH AA R D AH N
+rodian R OW D IY AH N
+rodians R OW D IY AH N Z
+tyvark T AY V AA R K
+vaporator V EY P ER EY T ER
+vaporators V EY P ER EY T ER Z
+astrogation AE S T R OW G EY SH AH N
+mynock M AY N AA K
+mynocks M AY N AA K S
+juma JH UW M AH
+vocabulator V OW K AE B Y AH L EY T ER
+traya T R EY AH
+traya T R AY AH
+freedon F R IY D AH N
+nadd N AE D
+drexl D R EH K S AH L
+bolook B OW L UW K
+ragnos R AE G N OW S
+augh AO
+niklos N IH K L OW S
+garouk G AH R UW K
+matrik M AE T R IH K
+laka L AA K AH
+greeta G R IY T AH
+moza M OW Z AH
+luxa L AH K S AH
+falt F AO L T
+boma B OW M AH
+bomas B OW M AH Z
+gelesi G EH L EH S IY
+suulru S UW L R UW
+bloodlust B L AH D L AH S T
+astromech AE S T R OW M EH K
+photoreceptors F OW T OW R IH S EH P T ER Z
+kel K EH L
+aratech EH R AH T EH K
+ronto R AA N T OW
+creds K R EH D Z
+cred K R EH D
+tulak T UW L AE K
+barkeep B AA R K IY P
+jax JH AE K S
+javyar JH AE V Y AA R
+sandcrawlers S AE N D K R AO L ER Z
+holo HH OW L OW
+systech S IH S T EH K
+zoriis Z AO R IY S
+gaffi G AE F IY
+bochaba B OW CH AA B AH
+geriel G EH R IY EH L
+niman N IY M AH N
+niman N AY M AH N
+shien SH IY EH N
+tagren T AE G R EH N
+taepalae T EY P AH L EY
+lifedebt L AY F D EH T
+comlink K AA M L IH NG K
+passkey P AE S K IY
+belaya B EH L AY AH
+nettic N EH T IH K
+repulsor R IH P AH L S ER
+freyyr F R EY ER
+uln AH L N
+marka M AA R K AH
+casandra K AH S AE N D R AH
+bith B IH TH
+garm G AA R M
+jagi Y AA G IY
+jagi JH AE G IY
+nayama N AY AA M AH
+ukatis UW K AA T IH S
+kraat K R AA T
+nal N AE L
+nal N AA L
+hutta HH AH T AH
+dur D ER
+opo OW P OW
+nadaa N AH D AA
+qel K EH L
+droma D R OW M AH
+juyo JH UW Y OW
+ataru AH T AA R UW
+bakkel B AE K AH L
+coreward K AO R W ER D
+begone B IH G AO N
+footlocker F UH T L AA K ER
+thumbstick TH AH M S T IH K
+plasteel P L AE S T IY L
+hydrospanner HH AY D R OW S P AE N ER
+guld G UH L D
+whelp W EH L P
+gand G AE N D
+gandroff G AE N D R AO F
+sniveling S N IH V AH L IH NG
+shush SH AH SH
+uhhh AH
+shith SH IH TH
+shtupid SH T UW P IH D
+shtuff SH T AH F
+colu K OW L UW
+gelrood G EH L R UW D
+selven S EH L V AH N
+komad K OW M AE D
+gurke G ER K
+gurke G ER K IY
+althir AE L TH IH R
+bipedal B AY P EH D AH L
+jordo JH AO R D OW
+bothan B AA TH AH N
+sullustan S AH L AH S T AH N
+quarren K W AA R AH N
+benok B EH N AA K
+corrun K AO R AH N
+dejarik D EH JH AA R IH K
+lootra L UW T R AH
+aaida AA IY D AH
+aaida EY D AH
+kodin K OW D IH N
+zhug ZH AH G
+arca AA R K AH
+genoharadan JH EH N OW HH EH R AH D AE N
+genoharadan JH EH N OW HH AH R AA D AH N
+bostuco B AO S T UW K OW
+ponlar P AA N L AA R
+bahima B AH HH IY M AH
+pato P AA T OW
+hssiss HH IH S IH S
+trayus T R EY AH S
+trayus T R AY AH S
+permacrete P ER M AH K R IY T
+samnt S AE M N T
+algwinn AE L G W IH N
+lusoff L UW S AO F
+ooo UW
+alderaan AO L D ER AA N
+mateil M AH T EY L
+nerf N ER F
+nerfherder N ER F HH ER D ER
+rakatan R AH K AA T AH N
+rakatan R AE K AH T AE N
+kadir K AH D IH R
+uriah Y UH R AY AH
+igear IH G IH R
+holodisc HH AA L OW D IH S K
+holovids HH AA L OW V IH D Z
+zez Z EH Z
+peragian P EH R EY JH IY AH N
+doton D OW T AA N
+ravager R AE V IH JH ER
+zabrak Z AE B R AE K
+tienn T IY EH N
+tibanna T IH B AE N AH
+maalraas M AA L R AA S
+galia G AA L IY AH
+qixoni K IH K S OW N IY
+ralon R EY L AA N
+sion S AY AH N
+vandi V AE N D IY
+gundark G AH N D AA R K
+gundarks G AH N D AA R K S
+wroshyr R OW SH IH R
