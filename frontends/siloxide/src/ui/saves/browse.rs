@@ -226,10 +226,7 @@ fn saves_of(tree: &mut Tree, run: &str) -> Element<Column> {
             shown.get(place).map(|save| (*save).clone())
         },
         |_, _, save| match save {
-            Some(save) => {
-                let line = row().gap(6.0).expand_x().child(entry(save));
-                deeds(line, Thing::Save(save.clone()))
-            }
+            Some(save) => save_row(entry(save), save),
             None => row(),
         },
     )
@@ -472,6 +469,12 @@ fn deeds(line: Element<Row>, thing: Thing) -> Element<Row> {
     let deed = |text: &str| button(text).style("Line").align_y(Align::Fill);
     line.child(deed("Rename").on_press(move |tree, _| ask_for_name(tree, thing.clone(), None, "")))
         .child(deed("Delete").on_press(move |tree, _| ask_to_delete(tree, other.clone())))
+}
+
+/// The row of a save, with its buttons for the mouse beside it.
+pub(super) fn save_row(line: Element<ButtonBox>, save: &Saved) -> Element<Row> {
+    let row = row().gap(6.0).expand_x().child(line);
+    deeds(row, Thing::Save(save.clone()))
 }
 
 fn ask_to_delete(tree: &mut Tree, thing: Thing) {

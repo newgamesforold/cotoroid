@@ -192,13 +192,14 @@ pub fn save(tree: &mut Tree) -> Element<Center> {
                     saves.retain(|save| Some(&save.run) == run.as_ref());
                     let rows = saves.into_iter().map(|save| {
                         let again = save.name.clone();
-                        browse::line(&save)
+                        let line = browse::line(&save)
                             .name(&save.file)
                             .on_press(move |tree, _| {
                                 if let Some(edit) = tree.get_mut::<LineEdit>(name) {
                                     edit.set_text(&again);
                                 }
-                            })
+                            });
+                        browse::save_row(line, &save)
                     });
                     column().gap(4.0).expand_x().children(rows)
                 },
