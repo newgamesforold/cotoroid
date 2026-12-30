@@ -251,6 +251,12 @@ fn search(tree: &mut Tree) {
     });
 }
 
+/// Whether the program can be left from here.
+pub fn can_quit(tree: &Tree) -> bool {
+    tree.resource::<FirstRun>()
+        .is_some_and(|run| !run.only_second)
+}
+
 /// Go back a page, or ask whether to leave.
 pub fn step_back(tree: &mut Tree) {
     let only_second = tree
@@ -431,11 +437,14 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
             backdrop::draw(tree, node, painter);
         })
         .child(
-            framed(column(), 1.5 * SIZE).child(top).child(
-                center()
-                    .expand()
-                    .child(panel().style("Frame").min_width(40.0 * SIZE).child(content)),
-            ),
+            framed(column(), 1.5 * SIZE)
+                .child(top)
+                .child(
+                    center()
+                        .expand()
+                        .child(panel().style("Frame").min_width(40.0 * SIZE).child(content)),
+                )
+                .child(crate::ui::hints::foot()),
         )
 }
 

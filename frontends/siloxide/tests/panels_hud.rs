@@ -59,7 +59,9 @@ fn picture(inside: [u8; 3]) -> Vec<u8> {
 }
 
 /// An enemy beside the player, who has a power, a grenade and something that heals.
-fn fighting(change: impl Fn(&mut TestModule)) -> Result<(common::Content, Robot), BoxError> {
+pub(crate) fn fighting(
+    change: impl Fn(&mut TestModule),
+) -> Result<(common::Content, Robot), BoxError> {
     let mut module = use_common::module();
     module.file(
         "syn_nade.uti",
@@ -105,7 +107,7 @@ fn look(robot: &mut Robot, name: &str) -> Checked {
     Ok(())
 }
 
-fn play(robot: &mut Robot) -> Result<&mut Play, BoxError> {
+pub(crate) fn play(robot: &mut Robot) -> Result<&mut Play, BoxError> {
     robot
         .tree()
         .resource_mut::<Play>()
@@ -113,7 +115,7 @@ fn play(robot: &mut Robot) -> Result<&mut Play, BoxError> {
 }
 
 /// The kinds of what the leader does and will do.
-fn doing(robot: &mut Robot) -> Result<Vec<String>, BoxError> {
+pub(crate) fn doing(robot: &mut Robot) -> Result<Vec<String>, BoxError> {
     let rows = play(robot)?.stepper.combat_status();
     let leader = rows.into_iter().find(|row| row.leader);
     let leader = leader.ok_or("nobody leads")?;
@@ -319,7 +321,7 @@ fn look_with_mouse(robot: &mut Robot) -> Checked {
     Ok(())
 }
 
-fn tap(robot: &mut Robot, button: PadButton) -> Checked {
+pub(crate) fn tap(robot: &mut Robot, button: PadButton) -> Checked {
     for pressed in [true, false] {
         let pad = PadId(0);
         robot.game().event(InputEvent::PadButton {

@@ -62,6 +62,8 @@ fn prepare(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<(), B
         input.actions.use_sets(&[keys::WORLD]);
     }
     settings::install(tree)?;
+    // A measurement sets the window itself, and the player's settings are not for it to change.
+    let remembers_window = options.bench_out.is_none();
     ui::look(tree, fonts)?;
     fx::prepare(tree, fonts)?;
     let may_hold_mouse = options.mouse_look.unwrap_or(true);
@@ -71,6 +73,9 @@ fn prepare(tree: &mut Tree, fonts: &mut Fonts, options: Options) -> Result<(), B
     story::prepare(tree, root);
     menu::aim::spawn(tree, root, may_hold_mouse);
     menu::pad::spawn(tree, root);
+    if remembers_window {
+        settings::remember_window(tree, root);
+    }
     Ok(())
 }
 

@@ -461,7 +461,7 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
     workspace("Inventory", beside, content).name("inventory")
 }
 
-fn is_pack(tree: &Tree) -> bool {
+pub(super) fn is_pack(tree: &Tree) -> bool {
     tree.resource::<Shelf>().is_some_and(|shelf| shelf.is_pack)
 }
 

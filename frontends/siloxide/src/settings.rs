@@ -13,6 +13,7 @@ mod general;
 pub mod graphics;
 pub mod keys;
 mod rules;
+mod window;
 
 use std::path::PathBuf;
 
@@ -22,6 +23,7 @@ use siloxide::settings::{Setting, SettingValue, SettingsList, SettingsTree};
 
 pub use audio::connect as connect_sound;
 pub use rules::spawn;
+pub use window::spawn as remember_window;
 
 /// The file, beside whatever else the program keeps for this user.
 const FILE: &str = "siloxide.toml";
