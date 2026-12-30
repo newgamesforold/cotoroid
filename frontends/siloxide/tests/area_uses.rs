@@ -4,10 +4,12 @@
 use crate::common;
 use crate::look_support::{add_file, add_panel, cast, edit, mesh, show_all};
 use crate::scripts_common::{E, call, compile, d};
-use cotoroid_formats::gff::{ResRef, Value};
+use cotoroid_formats::gff::{LocString, LocSubstring, ResRef, Value};
+use cotoroid_formats::twoda::TwoDa;
 use cotoroid_protocol::{CameraOwner, EntityId, EntityKind};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::ui::hud::floating_name;
 use serde_json::json;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
@@ -35,10 +37,14 @@ fn useable(content: &common::Content, template: &str) -> Checked {
 }
 
 /// Put what is placed with this template somewhere else, in metres of the core.
-fn move_thing(content: &common::Content, template: &str, [x, y]: [f32; 2]) -> Checked {
+fn move_thing(content: &common::Content, template: &str, to: [f32; 2]) -> Checked {
+    move_in(content, "Placeable List", template, to)
+}
+
+fn move_in(content: &common::Content, kind: &str, template: &str, [x, y]: [f32; 2]) -> Checked {
     content.change("syn_area.git", |area| {
         let mut lists = area.fields.iter_mut();
-        let list = lists.find(|field| field.label == "Placeable List");
+        let list = lists.find(|field| field.label == kind);
         let Some(Value::List(things)) = list.map(|field| &mut field.value) else {
             return;
         };
@@ -169,6 +175,53 @@ fn a_use_point_borrows_what_the_room_has_at_its_place() -> Checked {
 }
 
 #[test]
+fn a_door_that_borrows_a_shape_glows_as_doors_do() -> Checked {
+    let content = content()?;
+    edit(&content, "syn_r0", |document| {
+        add_panel(
+            document,
+            "far wall",
+            ("ladder", [0.58, 0.29, -0.72], 0.14),
+            json!({}),
+            &json!({}),
+        );
+    })?;
+    // A door without a model of its own.
+    let mut doors = TwoDa::new(vec!["label".to_owned(), "modelname".to_owned()]);
+    doors.push_row(vec![Some("syn".to_owned()), Some("syn_nomodel".to_owned())]);
+    add_file(&content, "genericdoors.2da", &doors.to_binary()?)?;
+    move_in(&content, "Door List", "syn_d", [1.0, 3.2])?;
+    move_thing(&content, "syn_p", [3.5, 0.7])?;
+    move_thing(&content, "syn_p2", [3.5, 3.5])?;
+    let mut robot = content.robot()?;
+    show_all(&mut robot);
+    robot.wait(0.3)?;
+    let play = robot.tree().resource::<Play>().ok_or("no game")?;
+    let stepper = &play.stepper;
+    let door = (0..stepper.entity_count())
+        .find(|index| stepper.entity_kind(*index) == Some(EntityKind::Door))
+        .and_then(|index| stepper.entity_id(index))
+        .ok_or("no door")?;
+    let room = cast(&mut robot).rooms[0].model.clone().ok_or("no room")?;
+    let ladder = mesh(&mut robot, &room, "ladder");
+    let glows = |robot: &mut Robot| {
+        let shown = robot.tree().get::<Mesh3d>(ladder);
+        shown.map_or(0, |own| own.instance.overlays.len())
+    };
+    let place = robot.tree().global_transform(ladder);
+    point_at(
+        &mut robot,
+        place.transform_point3(Vec3::new(3.0, 1.5, -2.0)),
+    )?;
+    assert_eq!(hovered(&mut robot), Some(door));
+    assert_eq!(glows(&mut robot), 1, "no glow");
+    assert!(robot.tree().get::<Outline3d>(ladder).is_none(), "a line");
+    robot.hover_at(Vec2::new(5.0, 260.0))?.wait(0.2)?;
+    assert_eq!(glows(&mut robot), 0, "it stays");
+    Ok(())
+}
+
+#[test]
 fn the_camera_follows_the_leader_who_turns_after_a_scene() -> Checked {
     let content = common::Content::talk()?;
     let place = call("Location", vec![E::V(2.5, 3.0, 0.0), E::F(0.0)]);
@@ -230,5 +283,66 @@ fn the_camera_follows_the_leader_who_turns_after_a_scene() -> Checked {
     let back = Vec2::new(back.x - leader.x, back.z - leader.z).normalize();
     let behind = Vec2::new(facing.sin(), facing.cos());
     assert!(back.dot(behind) > 0.99, "{back} is not behind {behind}");
+    Ok(())
+}
+
+/// A thing that can be used and has a name.
+fn named(content: &common::Content, template: &str) -> Checked {
+    useable(content, template)?;
+    content.change(template, |thing| {
+        thing.fields.retain(|field| field.label != "LocName");
+        let name = LocSubstring {
+            id: 0,
+            text: "A thing".to_owned(),
+        };
+        let name = LocString {
+            strref: None,
+            substrings: vec![name],
+        };
+        thing.push("LocName", Value::LocString(name));
+    })
+}
+
+/// Point at where the box of the hall is, and say where the name floats then.
+fn name_over_the_box(robot: &mut Robot) -> Result<(Vec3, Vec3), BoxError> {
+    let body = boxed(robot)?;
+    let place = robot.tree().global_transform(body);
+    point_at(robot, place.transform_point3(Vec3::Y * 0.35))?;
+    let (name, _) = floating_name(robot.tree()).ok_or("no name")?;
+    let around = robot.tree().model_bounds(body).ok_or("no box")?;
+    Ok((
+        name,
+        Vec3::new(around.center().x, around.max.y, around.center().z),
+    ))
+}
+
+#[test]
+fn the_name_floats_over_what_is_borrowed() -> Checked {
+    let content = content()?;
+    named(&content, "syn_p2.utp")?;
+    move_thing(&content, "syn_p2", [1.9, 3.5])?;
+    let mut robot = content.robot()?;
+    robot.wait(0.3)?;
+    let (name, top) = name_over_the_box(&mut robot)?;
+    assert!(name.distance(top) < 0.01, "{name} is not at {top}");
+    Ok(())
+}
+
+#[test]
+fn the_name_floats_a_little_over_the_mark_of_what_has_nothing() -> Checked {
+    let content = content()?;
+    named(&content, "syn_p2.utp")?;
+    // Far from the box of the hall.
+    move_thing(&content, "syn_p2", [3.0, 2.0])?;
+    let mut robot = content.robot()?;
+    robot.wait(0.3)?;
+    let [_, point] = things(&mut robot)?;
+    let play = robot.tree().resource::<Play>().ok_or("no game")?;
+    let at = play.position(play.stepper.index_of(point).ok_or("no point")?);
+    point_at(&mut robot, at + Vec3::Y * 0.5)?;
+    assert_eq!(hovered(&mut robot), Some(point));
+    let (name, _) = floating_name(robot.tree()).ok_or("no name")?;
+    let over = at + Vec3::Y * 0.95;
+    assert!(name.distance(over) < 0.01, "{name} is not at {over}");
     Ok(())
 }

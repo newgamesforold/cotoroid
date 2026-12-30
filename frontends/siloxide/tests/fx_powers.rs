@@ -6,7 +6,9 @@ use cotoroid_protocol::{
     ActionId, CastFailure, CoreEvent, EffectDuration, EffectEnd, EffectKind, SaveKind, SaveResult,
     Tick,
 };
+use siloxide::asset::EmitterShape;
 use siloxide::prelude::*;
+use siloxide::world::Particles3d;
 
 type Checked = Result<(), BoxError>;
 
@@ -274,6 +276,18 @@ fn someone_who_withstands_it_is_not_held() -> Checked {
     Ok(())
 }
 
+/// How many emitters there are of the drops that the poisoned condition lets fall.
+fn poison_drops(tree: &mut Tree) -> usize {
+    let is_it = |own: &&Particles3d| {
+        matches!(
+            own.particles.emitter.shape,
+            EmitterShape::Box { extents } if extents == Vec3::new(0.2, 0.3, 0.15)
+        )
+    };
+    let all = tree.iter::<Particles3d>().map(|(_, own)| own);
+    all.filter(is_it).count()
+}
+
 #[test]
 fn whoever_is_afflicted_looks_poisoned_as_well() -> Checked {
     let mut stage = Stage::new()?;
@@ -293,13 +307,16 @@ fn whoever_is_afflicted_looks_poisoned_as_well() -> Checked {
         stage.robot.pass(2.5)?;
         stage.picture(&format!("{}_lasting", name.to_lowercase()))?;
         let skins = stage.effects().skins();
+        let drops = poison_drops(stage.robot.tree());
         end(stage, &own, EffectKind::AbilityDecrease);
         stage.robot.pass(1.5)?;
         assert_eq!(stage.effects().skins(), 0, "{name} stays");
-        Ok::<_, BoxError>(skins)
+        Ok::<_, BoxError>((skins, drops))
     };
     let plague = worn(&mut stage, "PLAGUE", 200)?;
     let affliction = worn(&mut stage, "AFFLICTION", 201)?;
-    assert_eq!((plague, affliction), (1, 2));
+    assert_eq!((plague.0, affliction.0), (1, 2));
+    // The drops are those of the condition: a box of them round the chest.
+    assert_eq!((plague.1, affliction.1), (0, 1));
     Ok(())
 }

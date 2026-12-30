@@ -4,8 +4,12 @@
 
 use siloxide::asset::{MeshData, Transform};
 use siloxide::prelude::*;
-use siloxide::render::{Material, MaterialId, MeshId, PackedMesh, ShadowCasting, SurfaceShader};
+use siloxide::render::{
+    Material, MaterialId, MeshId, Overlay, PackedMesh, ShadowCasting, SurfaceShader,
+};
 use siloxide::world::{LookId, Outline3d, PickArea3d, Rig};
+
+use super::cast::meshes;
 
 const SHADER: &str = include_str!("halo.wgsl");
 /// The colour of the line, linear. That of the glow and the ring is in the shader.
@@ -114,6 +118,16 @@ impl Halo {
             None if target.borrowed.is_empty() => {
                 on.ring = Some(self.drawn(tree)?.put_ring(tree, target));
             }
+            None if target.kind == Kind::Door => {
+                let glow = Overlay::from(self.drawn(tree)?.glow);
+                for part in &target.borrowed {
+                    for node in meshes(tree, *part, &[]) {
+                        if let Some(mesh) = tree.get_mut::<Mesh3d>(node) {
+                            mesh.instance.overlays.push(glow);
+                        }
+                    }
+                }
+            }
             None => {
                 for part in &target.borrowed {
                     tree.outline(*part, Some(Outline3d::new(GOLD)), 0.0);
@@ -142,10 +156,24 @@ impl Halo {
         for part in on.borrowed {
             if tree.contains(part) {
                 tree.outline(part, None, 0.0);
+                self.wipe_glow(tree, part);
             }
         }
         if let Some(ring) = on.ring {
             tree.free(ring);
+        }
+    }
+
+    /// Take the glow off what was borrowed, which has no look of its own to end.
+    fn wipe_glow(&self, tree: &mut Tree, part: NodeId) {
+        let Some(glow) = self.drawn.as_ref().map(|drawn| drawn.glow) else {
+            return;
+        };
+        for node in meshes(tree, part, &[]) {
+            if let Some(mesh) = tree.get_mut::<Mesh3d>(node) {
+                let overlays = &mut mesh.instance.overlays;
+                overlays.retain(|overlay| overlay.material != glow);
+            }
         }
     }
 

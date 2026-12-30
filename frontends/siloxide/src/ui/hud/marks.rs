@@ -112,6 +112,13 @@ struct Drawn {
     name: Option<(Vec3, String)>,
 }
 
+/// The name that floats in the world this frame, and where.
+#[must_use]
+pub fn floating_name(tree: &Tree) -> Option<(Vec3, String)> {
+    tree.iter::<Drawn>()
+        .find_map(|(_, drawn)| drawn.name.clone())
+}
+
 pub fn marks() -> Element<Plain> {
     plain()
         .fill()
@@ -286,13 +293,15 @@ impl Marks {
                 }
             }
             let hovered = view.hovered.and_then(|id| play.stepper.index_of(id));
+            // What shows nothing of its own says where its name belongs.
             drawn.name = hovered.and_then(|index| {
                 let height = match play.stepper.entity_kind(index)? {
                     EntityKind::Creature | EntityKind::Player => 2.2,
                     _ => 1.5,
                 };
                 let name = name_at(&play.stepper, index)?;
-                Some((play.position(index) + Vec3::Y * height, name))
+                let above = play.position(index) + Vec3::Y * height;
+                Some((view.anchor.unwrap_or(above), name))
             });
             (flats, drawn)
         };

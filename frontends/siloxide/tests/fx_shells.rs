@@ -64,3 +64,78 @@ fn a_shell_covers_the_body_for_as_long_as_the_effect_lasts() -> Checked {
     assert!(after < before + 500.0, "it stays: {before} {after}");
     Ok(())
 }
+
+/// How many shells each mesh at and below a node is drawn with.
+fn worn(tree: &Tree, node: NodeId) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut left = vec![node];
+    while let Some(node) = left.pop() {
+        if let Some(mesh) = tree.get::<Mesh3d>(node) {
+            found.push(mesh.instance.overlays.len());
+        }
+        left.extend_from_slice(tree.children(node));
+    }
+    found
+}
+
+#[test]
+fn a_shell_covers_head_and_mask_once_and_leaves_what_is_held() -> Checked {
+    let mut stage = Stage::new()?;
+    let [_, other] = stage.pair();
+    let entity = stage.id(other);
+    let tree = stage.robot.tree();
+    let member = tree.resource::<Cast>().ok_or("no cast")?.members[other].clone();
+    let body = member.body.ok_or("no body")?.node;
+    let head = member.head.ok_or("no head")?.node;
+    let [Some(weapon), _] = member.hands else {
+        return Err("nothing is held".into());
+    };
+    // Something that is worn on the head, as a mask is.
+    let mut left = vec![head];
+    let (mesh, material) = loop {
+        let node = left.pop().ok_or("the head has no mesh")?;
+        if let Some(mesh) = tree.get::<Mesh3d>(node) {
+            break (mesh.instance.mesh, mesh.instance.material);
+        }
+        left.extend_from_slice(tree.children(node));
+    };
+    let mask = tree.spawn_3d(head, "mask", siloxide::asset::Transform::default());
+    tree.insert(mask, Mesh3d::new(mesh, material));
+    stage.present(PresentationChange::VisualEffectOnObject {
+        effect: effect("VFX_DUR_SHELL"),
+        entity,
+        permanent: true,
+        ticks: 0,
+        kept: Some(72),
+        spell: None,
+        creator: None,
+    });
+    stage.robot.wait(0.5)?;
+    let tree = stage.robot.tree();
+    let held = worn(tree, weapon.node);
+    assert!(
+        !held.is_empty() && held.iter().all(|count| *count == 0),
+        "{held:?}"
+    );
+    assert_eq!(worn(tree, mask), [1], "the mask");
+    let on_head = worn(tree, head);
+    assert!(on_head.iter().all(|count| *count == 1), "{on_head:?}");
+    let all = worn(tree, body);
+    assert_eq!(
+        all.iter().filter(|count| **count == 0).count(),
+        held.len(),
+        "{all:?}"
+    );
+    assert!(all.iter().all(|count| *count <= 1), "{all:?}");
+    stage.show(|now| CoreEvent::EffectRemoved {
+        tick: now,
+        target: entity,
+        effect: 72,
+        kind: EffectKind::Invisibility,
+        reason: EffectEnd::Expired,
+    });
+    stage.robot.wait(0.2)?;
+    let after = worn(stage.robot.tree(), body);
+    assert!(after.iter().all(|count| *count == 0), "{after:?}");
+    Ok(())
+}
