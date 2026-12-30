@@ -20,7 +20,7 @@ use siloxide::ui::Control;
 use super::{aim, title};
 use crate::play::Play;
 use crate::ui::hud::{self, fight};
-use crate::ui::{Page, Shown, shown};
+use crate::ui::{Page, Shown, pazaak, shown, store};
 
 /// How far a stick has to be pushed before it counts.
 const DEAD: f32 = 0.25;
@@ -338,8 +338,10 @@ impl Behavior for Listener {
             },
             Owner::Screen => match button {
                 PadButton::East => press_key(tree, Key::Escape),
-                PadButton::West if is_loading(tree) => press_key(tree, Key::F2),
-                PadButton::North if is_loading(tree) => press_key(tree, Key::Delete),
+                PadButton::West if lists_saves(tree) => press_key(tree, Key::F2),
+                PadButton::North if lists_saves(tree) => press_key(tree, Key::Delete),
+                PadButton::West if shown(tree) == Shown::Store => store::other_list(tree),
+                PadButton::West if shown(tree) == Shown::Pazaak => pazaak::other_sign(tree),
                 PadButton::North if shown(tree) == Shown::Page(Page::Character) => {
                     press(tree, "next_party_member");
                 }
@@ -467,9 +469,13 @@ fn bound(tree: &Tree, button: PadButton) -> Option<&'static str> {
     tree.resource::<Pad>()?.bindings.action(button)
 }
 
-/// Whether the list of saves to load is open, at the title or in a game.
-fn is_loading(tree: &Tree) -> bool {
-    title::page(tree) == Some(title::Page::Load) || shown(tree) == Shown::Page(Page::Load)
+/// Whether a list of saves is open, at the title or in a game, and no name is being written, where the same keys mean
+/// something else.
+fn lists_saves(tree: &Tree) -> bool {
+    let is_open = title::page(tree) == Some(title::Page::Load)
+        || matches!(shown(tree), Shown::Page(Page::Load | Page::Save));
+    let focused = tree.focused();
+    is_open && focused.is_none_or(|node| tree.get::<LineEdit>(node).is_none())
 }
 
 /// Whether the pages are gone through with the shoulder buttons now.

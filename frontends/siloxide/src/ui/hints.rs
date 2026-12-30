@@ -28,6 +28,10 @@ enum Keys {
     /// What is done to the save that has the focus.
     Rename,
     Delete,
+    /// Closer to the map and further from it.
+    Zoom,
+    /// The button that a gamepad alone has for something.
+    Swap,
 }
 
 type Hints = Vec<(Keys, &'static str)>;
@@ -62,6 +66,9 @@ fn text(tree: &Tree, keys: Keys) -> String {
         ),
         Keys::Rename => either("X", "F2"),
         Keys::Delete => either("Y", "Del"),
+        Keys::Zoom => either("LT / RT", "PgUp / PgDn"),
+        // With keys one gets there with the arrows.
+        Keys::Swap => either("X", ""),
     }
 }
 
@@ -83,10 +90,19 @@ fn of(tree: &Tree) -> Hints {
             (Accept, "Travel"),
             (Back, "Cancel"),
         ],
-        Shown::Pazaak => vec![(Move, "Move between cards"), (Accept, "Play or choose")],
+        Shown::Pazaak => vec![
+            (Move, "Move between cards"),
+            (Accept, "Play or choose"),
+            (Swap, "Other sign"),
+        ],
         Shown::Workbench => vec![(UpDown, "Browse"), (Accept, "Select"), (Back, "Close")],
         Shown::Swoop => vec![(UpDown, "Browse"), (Accept, "Fit part"), (Back, "Close")],
-        Shown::Store => vec![(UpDown, "Browse"), (Accept, "Select"), (Back, "Close")],
+        Shown::Store => vec![
+            (UpDown, "Browse"),
+            (Accept, "Select"),
+            (Back, "Close"),
+            (Swap, "Other list"),
+        ],
         Shown::Page(page) => match page {
             Page::Inventory => {
                 let mut hints = vec![(Member, "Member")];
@@ -106,13 +122,16 @@ fn of(tree: &Tree) -> Hints {
             ],
             Page::Abilities => vec![(Accept, "Cast"), (Close("open_abilities"), "Close")],
             Page::Journal => vec![(UpDown, "Quests"), (Close("open_journal"), "Close")],
-            // The messages are scrolled with the mouse only.
-            Page::Log => vec![(Close("open_log"), "Close")],
-            Page::Map => vec![(UpDown, "Notes"), (Close("open_map"), "Close")],
+            Page::Log => vec![(UpDown, "Scroll"), (Close("open_log"), "Close")],
+            Page::Map => vec![
+                (UpDown, "Notes"),
+                (Zoom, "Zoom"),
+                (Close("open_map"), "Close"),
+            ],
             Page::Party => vec![(Move, "Move"), (Close("open_party"), "Close")],
             Page::LevelUp => move_select("Cancel"),
             Page::Pause | Page::Settings => move_select("Back"),
-            Page::Load => {
+            Page::Load | Page::Save => {
                 let mut hints = move_select("Back");
                 hints.extend([(Rename, "Rename"), (Delete, "Delete")]);
                 hints
@@ -128,16 +147,22 @@ fn line(wanted: impl Fn(&Tree) -> bool + 'static) -> Element<Follow> {
     follow(
         move |tree| {
             let hints = if wanted(tree) { of(tree) } else { Vec::new() };
-            let written = hints
-                .into_iter()
-                .map(|(keys, what)| format!("{}  {what}", text(tree, keys)));
+            let written = hints.into_iter().filter_map(|(keys, what)| {
+                let key = text(tree, keys);
+                (!key.is_empty()).then(|| format!("{key}  {what}"))
+            });
             written.collect::<Vec<_>>().join("    ")
         },
         |_, hints| -> Child {
             if hints.is_empty() {
                 return plain().untouchable().into();
             }
-            label(hints).style("Faint").name("key hints").into()
+            label(hints)
+                .style("Faint")
+                .name("key hints")
+                .wrap(Wrap::WordSmart)
+                .expand_x()
+                .into()
         },
     )
 }
@@ -156,7 +181,13 @@ pub(super) fn in_box() -> Element<Follow> {
             if *at_title {
                 saves_at_title().into()
             } else {
-                line(|tree| matches!(shown(tree), Shown::Page(Page::Pause | Page::Load))).into()
+                line(|tree| {
+                    matches!(
+                        shown(tree),
+                        Shown::Page(Page::Pause | Page::Load | Page::Save)
+                    )
+                })
+                .into()
             }
         },
     )
@@ -169,6 +200,12 @@ fn saves_at_title() -> Element<Follow> {
                 .map(|(keys, what)| format!("{}  {what}", text(tree, keys)));
             written.join("    ")
         },
-        |_, hints| label(hints).style("Faint").name("key hints"),
+        |_, hints| {
+            label(hints)
+                .style("Faint")
+                .name("key hints")
+                .wrap(Wrap::WordSmart)
+                .expand_x()
+        },
     )
 }

@@ -3,21 +3,25 @@
 //! window that Alt+Enter changes.
 
 use crate::common::install::Install;
-use crate::common::{Content, Loads};
+use crate::common::{self, Content, Loads};
 use crate::interact_common;
+use crate::items_common;
 use crate::panels_hud::{doing, fighting, play, tap};
 use crate::party_common;
-use crate::scripts_common::{E, call, d, s};
+use crate::pazaak_fixture;
+use crate::scripts_common::{E, St, TestModule, call, d, s};
+use cotoroid_formats::gff::{Struct, Value};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::pad::Pad;
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::ui::hud::fight::{Fight, visible_enemies};
 use cotoroid_siloxide::ui::{self, Page, Shown};
 use siloxide::app::{Folders, WindowMode};
-use siloxide::input::{Key, PadButton, PadId};
+use siloxide::input::{Key, PadAxis, PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::settings::{SettingValue, SettingsTree};
 use siloxide::testing::Robot;
+use siloxide::ui::{MapView, Scroll};
 
 type Checked = Result<(), BoxError>;
 
@@ -250,8 +254,11 @@ fn every_page_names_its_keys_at_its_foot() -> Checked {
         ),
         ("KeyK", "Enter  Cast    K / Escape  Close"),
         ("KeyJ", "Up / Down  Quests    J / Escape  Close"),
-        ("KeyL", "L / Escape  Close"),
-        ("KeyM", "Up / Down  Notes    M / Escape  Close"),
+        ("KeyL", "Up / Down  Scroll    L / Escape  Close"),
+        (
+            "KeyM",
+            "Up / Down  Notes    PgUp / PgDn  Zoom    M / Escape  Close",
+        ),
         ("KeyP", "Tab  Move    P / Escape  Close"),
         ("Escape", "Up / Down  Move    Enter  Select    Escape  Back"),
     ];
@@ -380,5 +387,332 @@ fn alt_and_enter_is_remembered_and_shown() -> Checked {
     assert_eq!(chosen(&mut robot), windowed);
     robot.press("Alt+Enter")?.wait(0.1)?;
     assert_eq!(chosen(&mut robot), is(WindowMode::Exclusive, "fullscreen"));
+    Ok(())
+}
+
+#[test]
+fn escape_only_stops_the_waiting_for_a_button() -> Checked {
+    let install = Install::of(Content::hall()?)?;
+    let mut robot = install.robot()?;
+    robot.expect("New Game")?.wait_for_title()?;
+    let stops = |robot: &mut Robot| -> Checked {
+        robot.click("#section gamepad")?.expect("#gamepad page")?;
+        robot.click("#pad_attack_target")?.wait(0.2)?;
+        robot.press("Escape")?.wait(0.2)?;
+        robot.expect("#gamepad page")?;
+        robot.expect("Cancelled. (Start cancels a gamepad capture.)")?;
+        Ok(())
+    };
+    robot.click("Settings")?.wait(0.3)?;
+    stops(&mut robot)?;
+    // The next one leaves, as always.
+    robot.press("Escape")?.wait(0.3)?;
+    robot.expect_gone("#gamepad page")?;
+    robot.click("New Game")?;
+    robot.wait_for_load("the game", |robot| {
+        let tree = robot.tree();
+        tree.resource::<cotoroid_siloxide::play::Play>().is_some()
+            && !cotoroid_siloxide::menu::loading::is_covering(tree)
+    })?;
+    robot.wait(0.5)?.press("Escape")?.wait(0.3)?;
+    robot.click("Settings")?.wait(0.3)?;
+    stops(&mut robot)?;
+    assert_eq!(ui::shown(robot.tree()), Shown::Page(Page::Settings));
+    robot.press("Escape")?.wait(0.3)?;
+    assert_eq!(ui::shown(robot.tree()), Shown::Page(Page::Pause));
+    Ok(())
+}
+
+#[test]
+fn the_keys_page_gives_no_buttons_of_a_gamepad() -> Checked {
+    let (_content, mut robot) = fighting(|_| ())?;
+    robot.wait(0.5)?;
+    // A file may still name a button for an action of the world.
+    let keys = vec!["KeyJ".to_owned(), "Pad West".to_owned()];
+    robot.tree().defer(move |tree| {
+        tree.set_setting("keys_screens.open_journal", SettingValue::Keys(Some(keys)));
+    });
+    connect(&mut robot)?;
+    tap(&mut robot, PadButton::West)?;
+    assert_eq!(ui::shown(robot.tree()), Shown::World);
+    robot.press("Escape")?.wait(0.3)?;
+    robot.click("Settings")?.wait(0.3)?;
+    robot.click("#section keys")?.wait(0.3)?;
+    let tree = robot.tree();
+    let line = tree.find_anywhere(tree.root(), "keys_screens.open_journal");
+    let line = line.ok_or("no line")?;
+    assert!(tree.find_anywhere(line, "keyboard").is_some());
+    assert!(tree.find_anywhere(line, "pad").is_none());
+    // Races and turrets have no other place for theirs.
+    let line = tree.find_anywhere(tree.root(), "keys_minigame.minigame_fire");
+    let line = line.ok_or("no line")?;
+    assert!(tree.find_anywhere(line, "pad").is_some());
+    Ok(())
+}
+
+fn offset(robot: &mut Robot) -> Result<f32, BoxError> {
+    robot.wait(0.1)?;
+    let tree = robot.tree();
+    let node = tree.find_anywhere(tree.root(), "messages");
+    let scroll = node.and_then(|node| tree.get::<Scroll>(node));
+    Ok(scroll.ok_or("no messages")?.offset.y)
+}
+
+#[test]
+fn the_messages_are_scrolled_with_keys_and_a_gamepad() -> Checked {
+    let (_content, mut robot) = fighting(|module| {
+        let player = || call("GetFirstPC", vec![]);
+        // Every gift of credits is a line of the log.
+        let mut body: Vec<St> = (0..80)
+            .map(|_| d("GiveGoldToCreature", vec![player(), E::I(1)]))
+            .collect();
+        body.push(d(
+            "CreateItemOnObject",
+            vec![s("syn_med"), player(), E::I(1)],
+        ));
+        module.script("syn_begin", body);
+    })?;
+    robot.wait(0.5)?;
+    robot.press("KeyL")?.wait(0.3)?;
+    assert_eq!(offset(&mut robot)?, 0.0);
+    robot.press("ArrowDown")?;
+    let one = offset(&mut robot)?;
+    assert!(one > 0.0);
+    robot.press("PageDown")?;
+    assert!(offset(&mut robot)? > one);
+    robot.press("PageUp")?.press("ArrowUp")?.press("ArrowUp")?;
+    assert_eq!(offset(&mut robot)?, 0.0);
+    connect(&mut robot)?;
+    tap(&mut robot, PadButton::DpadDown)?;
+    assert_eq!(offset(&mut robot)?, one);
+    let (pad, axis) = (PadId(0), PadAxis::RightY);
+    robot.game().event(InputEvent::PadAxis {
+        pad,
+        axis,
+        value: 1.0,
+    });
+    robot.wait(0.3)?;
+    assert!(offset(&mut robot)? > one + 100.0);
+    Ok(())
+}
+
+/// How much of the interface one of the map takes.
+fn closeness(robot: &mut Robot) -> Result<f32, BoxError> {
+    robot.wait(0.1)?;
+    let tree = robot.tree();
+    let node = tree.find_anywhere(tree.root(), "area map");
+    let node = node.ok_or("no map")?;
+    let room = tree.rect(node).ok_or("not placed")?.size();
+    let map = tree.get::<MapView>(node).ok_or("no map")?;
+    let middle = room / 2.0;
+    Ok(1.0 / (map.place_at(middle + Vec2::X, room) - map.place_at(middle, room)).x)
+}
+
+fn mapped() -> Result<(Content, Robot), BoxError> {
+    let mut module = TestModule::new();
+    let mut map = Struct::new(0);
+    for (name, value) in [
+        ("MapPt1X", 0.1),
+        ("MapPt1Y", 0.1),
+        ("MapPt2X", 0.9),
+        ("MapPt2Y", 0.9),
+        ("WorldPt1X", 0.0),
+        ("WorldPt1Y", 4.0),
+        ("WorldPt2X", 12.0),
+        ("WorldPt2Y", 0.0),
+    ] {
+        map.push(name, Value::Float(value));
+    }
+    map.push("NorthAxis", Value::Int(0));
+    map.push("MapZoom", Value::Int(1));
+    map.push("MapResX", Value::Int(18));
+    module.set("syn_area.are", "Map", Value::Struct(Box::new(map)));
+    let content = Content::of(module.files(), None)?;
+    let robot = content.robot()?;
+    Ok((content, robot))
+}
+
+#[test]
+fn the_map_is_zoomed_with_keys_and_the_triggers() -> Checked {
+    let (_content, mut robot) = mapped()?;
+    robot.wait(0.5)?.press("KeyM")?.wait(0.3)?;
+    let whole = closeness(&mut robot)?;
+    robot.press("PageUp")?.press("PageUp")?;
+    let near = closeness(&mut robot)?;
+    assert!((near / whole - 1.5625).abs() < 0.05, "{near} {whole}");
+    robot.press("PageDown")?;
+    assert!(closeness(&mut robot)? < near);
+    connect(&mut robot)?;
+    let trigger = |robot: &mut Robot, axis, value| {
+        let pad = PadId(0);
+        robot.game().event(InputEvent::PadAxis { pad, axis, value });
+    };
+    let before = closeness(&mut robot)?;
+    trigger(&mut robot, PadAxis::RightTrigger, 1.0);
+    robot.wait(0.3)?;
+    trigger(&mut robot, PadAxis::RightTrigger, 0.0);
+    let after = closeness(&mut robot)?;
+    assert!(after > before, "{after} {before}");
+    trigger(&mut robot, PadAxis::LeftTrigger, 1.0);
+    robot.wait(1.0)?;
+    trigger(&mut robot, PadAxis::LeftTrigger, 0.0);
+    assert!((closeness(&mut robot)? - whole).abs() < 1e-3);
+    Ok(())
+}
+
+/// Whether what has the focus is within the node of this name.
+fn focus_is_in(robot: &mut Robot, name: &str) -> bool {
+    let tree = robot.tree();
+    let within = tree.find_anywhere(tree.root(), name);
+    let focused = tree.focused();
+    focused.is_some_and(|node| tree.ancestors(node).any(|one| Some(one) == within))
+}
+
+#[test]
+fn x_goes_to_the_other_list_of_a_store() -> Checked {
+    let mut module = items_common::items_module();
+    let mut stock = items_common::inventory_entry("syn_blaster");
+    stock.push("Infinite", Value::Byte(0));
+    module.set("syn_m.utm", "BuySellFlag", Value::Byte(3));
+    module.set("syn_m.utm", "ItemList", Value::List(vec![stock]));
+    let player = || call("GetFirstPC", vec![]);
+    let store = call("GetObjectByTag", vec![s("SYN_STORE")]);
+    module.script(
+        "syn_begin",
+        vec![
+            d(
+                "CreateItemOnObject",
+                vec![s("syn_medpac"), player(), E::I(1)],
+            ),
+            d("OpenStore", vec![store, player(), E::I(0), E::I(0)]),
+        ],
+    );
+    module.on_module_load("syn_begin");
+    let content = common::Content::of(module.files(), None)?;
+    let mut robot = content.robot()?;
+    robot.expect("#store")?.wait(0.3)?;
+    connect(&mut robot)?;
+    tap(&mut robot, PadButton::West)?;
+    assert!(focus_is_in(&mut robot, "For sale"));
+    tap(&mut robot, PadButton::West)?;
+    assert!(focus_is_in(&mut robot, "Your pack"));
+    tap(&mut robot, PadButton::West)?;
+    assert!(focus_is_in(&mut robot, "For sale"));
+    assert_eq!(
+        hints(&mut robot)?,
+        "D-pad  Browse    A  Select    B  Close    X  Other list"
+    );
+    Ok(())
+}
+
+#[test]
+fn x_goes_to_the_other_sign_of_a_pazaak_card() -> Checked {
+    let mut module = pazaak_fixture::module();
+    // Every card that is held can be played as plus or minus.
+    for card in 1..=pazaak_fixture::CARDS_HELD {
+        let tag = Value::ExoString("G_I_PAZCARD_013".to_owned());
+        module.set(&format!("pz_c{card}.uti"), "Tag", tag);
+    }
+    let content = common::Content::of(module.files(), None)?;
+    let mut robot = content.robot()?;
+    robot.patience = std::time::Duration::from_secs(5);
+    robot
+        .expect("#pazaak")?
+        .click("Start")?
+        .expect("Your turn")?;
+    connect(&mut robot)?;
+    // Down to the first card in the hand.
+    robot.tree().defer(|tree| {
+        let card = tree.find_anywhere(tree.root(), "card 0").expect("a card");
+        let first = first_button(tree, card).expect("a sign");
+        tree.grab_focus(first);
+    });
+    tap(&mut robot, PadButton::RightStick)?;
+    let first = robot.tree().focused().ok_or("no focus")?;
+    assert!(hints(&mut robot)?.ends_with("X  Other sign"));
+    tap(&mut robot, PadButton::West)?;
+    let other = robot.tree().focused().ok_or("no focus")?;
+    assert_ne!(other, first);
+    assert!(focus_is_in(&mut robot, "card 0"));
+    tap(&mut robot, PadButton::West)?;
+    assert_eq!(robot.tree().focused(), Some(first));
+    Ok(())
+}
+
+fn first_button(tree: &Tree, node: NodeId) -> Option<NodeId> {
+    if tree.get::<Button>(node).is_some() {
+        return Some(node);
+    }
+    let mut parts = tree.children(node).iter();
+    parts.find_map(|part| first_button(tree, *part))
+}
+
+#[test]
+fn a_save_is_renamed_and_deleted_on_the_page_for_saving() -> Checked {
+    let install = Install::of(Content::hall()?)?;
+    let mut robot = install.robot()?;
+    robot.expect("New Game")?.wait_for_title()?;
+    robot.click("New Game")?;
+    robot.wait_for_load("the game", |robot| {
+        let tree = robot.tree();
+        tree.resource::<cotoroid_siloxide::play::Play>().is_some()
+            && !cotoroid_siloxide::menu::loading::is_covering(tree)
+    })?;
+    robot.wait(0.5)?.press("F5")?.wait(0.5)?;
+    robot.press("Escape")?.wait(0.3)?;
+    robot.click("Save")?.wait(0.5)?;
+    assert_eq!(
+        hints(&mut robot)?,
+        "Up / Down  Move    Enter  Select    Escape  Back    F2  Rename    Del  Delete"
+    );
+    let save = |tree: &Tree| {
+        let page = tree.find_anywhere(tree.root(), "save page")?;
+        find_save(tree, page)
+    };
+    let focus = |robot: &mut Robot| -> Checked {
+        robot.tree().defer(move |tree| {
+            let row = save(tree).expect("the save");
+            tree.grab_focus(row);
+        });
+        robot.wait(0.2)?;
+        Ok(())
+    };
+    // With the name in the field a button of the gamepad does not take letters from it.
+    connect(&mut robot)?;
+    tap(&mut robot, PadButton::North)?;
+    assert!(!robot.tree().is_modal());
+    focus(&mut robot)?;
+    robot.press("F2")?.wait(0.2)?;
+    assert!(robot.tree().is_modal(), "no other name is asked for");
+    robot.click("#dialog > Cancel")?.wait(0.3)?;
+    focus(&mut robot)?;
+    tap(&mut robot, PadButton::North)?;
+    assert!(robot.tree().is_modal(), "nothing is asked");
+    robot.click("#dialog > Delete")?.wait(0.3)?;
+    assert!(save(robot.tree()).is_none(), "the row is still there");
+    Ok(())
+}
+
+#[test]
+fn a_long_message_does_not_make_a_page_wider_than_the_window() -> Checked {
+    let (mut content, _) = (Content::hall()?, ());
+    content.size = Vec2::new(1280.0, 720.0);
+    let mut robot = content.robot()?;
+    robot
+        .tree()
+        .defer(|tree| tree.set_setting("graphics.ui_scale", "150"));
+    robot.wait(0.5)?.press("KeyI")?.wait(0.3)?;
+    let long = "A very long word of what did not work. ".repeat(8);
+    robot.stop_keeping_quiet();
+    robot.tree().defer(move |tree| ui::complain(tree, &long));
+    robot.wait(0.3)?;
+    let tree = robot.tree();
+    let window = tree.ui_size();
+    for name in ["sheet", "key hints"] {
+        let node = tree.find_anywhere(tree.root(), name).ok_or(name)?;
+        let rect = tree.rect(node).ok_or("not placed")?;
+        assert!(rect.min.cmpge(Vec2::ZERO).all(), "{name}: {rect:?}");
+        assert!(rect.max.cmple(window).all(), "{name}: {rect:?} in {window}");
+    }
     Ok(())
 }

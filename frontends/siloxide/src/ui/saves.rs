@@ -150,59 +150,75 @@ pub fn save(tree: &mut Tree) -> Element<Center> {
         (_, true) => "No saves in this run yet.",
         _ => "Saves in this run (choose one to use its name again)",
     };
-    let choices = column().gap(8.0).then(move |tree, box_| {
-        tree.add(box_, heading("Save"));
-        let faint = "Letters, digits, spaces, - and _. The game chooses where saves go.";
-        tree.add(box_, label(faint).style("Faint"));
-        let name = tree.add(
-            box_,
-            line_edit()
-                .name("name")
-                .label("Name of the save")
-                .placeholder("save name")
-                .text(&name)
-                .max_length(64)
-                .expand_x(),
-        );
-        let store = move |tree: &mut Tree| {
-            let name = tree
-                .get::<LineEdit>(name)
-                .map(|edit| edit.text().to_owned())
-                .unwrap_or_default();
-            ask_to_save(tree, name);
-        };
-        tree.on(name, move |tree, _, _: &TextSubmitted| store(tree));
-        tree.add(box_, super::section_title(words));
-        let rows = saves.into_iter().map(|save| {
-            let again = save.name.clone();
-            browse::line(&save)
-                .name(&save.file)
-                .on_press(move |tree, _| {
-                    if let Some(edit) = tree.get_mut::<LineEdit>(name) {
-                        edit.set_text(&again);
-                    }
-                })
+    let choices = column()
+        .gap(8.0)
+        .behavior(browse::Keys)
+        .then(move |tree, box_| {
+            tree.add(box_, heading("Save"));
+            let faint = "Letters, digits, spaces, - and _. The game chooses where saves go.";
+            tree.add(box_, label(faint).style("Faint"));
+            let name = tree.add(
+                box_,
+                line_edit()
+                    .name("name")
+                    .label("Name of the save")
+                    .placeholder("save name")
+                    .text(&name)
+                    .max_length(64)
+                    .expand_x(),
+            );
+            let store = move |tree: &mut Tree| {
+                let name = tree
+                    .get::<LineEdit>(name)
+                    .map(|edit| edit.text().to_owned())
+                    .unwrap_or_default();
+                ask_to_save(tree, name);
+            };
+            tree.on(name, move |tree, _, _: &TextSubmitted| store(tree));
+            tree.add(box_, super::section_title(words));
+            // Looked at again after one was renamed or deleted.
+            let run = run.clone();
+            let rows = follow(
+                |tree| {
+                    tree.resource::<browse::Changes>()
+                        .map_or(0, |changes| changes.0)
+                },
+                move |tree, _| {
+                    let mut saves = saving::list(tree).unwrap_or_default();
+                    saves.retain(|save| Some(&save.run) == run.as_ref());
+                    let rows = saves.into_iter().map(|save| {
+                        let again = save.name.clone();
+                        browse::line(&save)
+                            .name(&save.file)
+                            .on_press(move |tree, _| {
+                                if let Some(edit) = tree.get_mut::<LineEdit>(name) {
+                                    edit.set_text(&again);
+                                }
+                            })
+                    });
+                    column().gap(4.0).expand_x().children(rows)
+                },
+            );
+            tree.add(
+                box_,
+                scroll_down()
+                    .min_height(browse::list_height(tree))
+                    .child(rows.expand_x()),
+            );
+            tree.add(box_, message());
+            let deeds = row()
+                .gap(8.0)
+                .child(
+                    button("Save")
+                        .style("Primary")
+                        .name("save")
+                        .expand_x()
+                        .on_press(move |tree, _| store(tree)),
+                )
+                .child(choice("Back", |tree| open(tree, Some(Page::Pause))));
+            tree.add(box_, deeds);
+            tree.defer(move |tree| tree.grab_focus(name));
         });
-        tree.add(
-            box_,
-            scroll_down()
-                .min_height(browse::list_height(tree))
-                .child(column().gap(4.0).expand_x().children(rows)),
-        );
-        tree.add(box_, message());
-        let deeds = row()
-            .gap(8.0)
-            .child(
-                button("Save")
-                    .style("Primary")
-                    .name("save")
-                    .expand_x()
-                    .on_press(move |tree, _| store(tree)),
-            )
-            .child(choice("Back", |tree| open(tree, Some(Page::Pause))));
-        tree.add(box_, deeds);
-        tree.defer(move |tree| tree.grab_focus(name));
-    });
     modal("Frame", browse::width(tree, 0.0), choices).name("save page")
 }
 

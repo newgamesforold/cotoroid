@@ -406,6 +406,8 @@ impl Behavior for Interface {
         }
         // Escape has closed that already, and does nothing else then.
         let left_menu = hud::menu::take_closed(tree);
+        // So has the settings page, when it only stopped waiting for a gamepad's button.
+        let kept_page = crate::menu::pad::page::take_escape(tree);
         let shown = shown(tree);
         // What was open when a conversation began does not come back after it.
         let page = tree.resource::<Screens>().and_then(Screens::page);
@@ -468,6 +470,7 @@ impl Behavior for Interface {
             Shown::Page(Page::Forms) if forms => open(tree, None),
             // From the pack one comes back to what is worn.
             Shown::Page(Page::Inventory) if closes && inventory::back(tree) => {}
+            Shown::Page(Page::Settings) if closes && kept_page => {}
             Shown::Page(page) if closes => open(tree, before(page)),
             Shown::Page(page) if opened == Some(page) => open(tree, None),
             // Something may be being typed there.
@@ -534,12 +537,8 @@ pub(crate) fn sheet(
                 .child(head)
                 .child(separator(Axis::X))
                 .child(content)
-                .child(
-                    row()
-                        .gap(16.0)
-                        .child(hints::foot())
-                        .child(message_line().expand_x()),
-                ),
+                .child(message_line())
+                .child(hints::foot()),
         )
 }
 
@@ -592,7 +591,14 @@ pub(crate) fn message_line() -> Element<Follow> {
         },
         |_, message| {
             let (message, is_praise) = message.clone().unwrap_or_default();
-            label(&message).style(if is_praise { "Good" } else { "Error" })
+            if message.is_empty() {
+                return Child::from(plain().untouchable());
+            }
+            label(&message)
+                .style(if is_praise { "Good" } else { "Error" })
+                .wrap(Wrap::WordSmart)
+                .expand_x()
+                .into()
         },
     )
 }
