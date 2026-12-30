@@ -7,8 +7,10 @@ use cotoroid_frontend::session::{texture_alpha_test, texture_file};
 use siloxide::asset::{ImageData, ImageFormat};
 use siloxide::canvas::TextureId;
 use siloxide::gpu::Gpu;
+use siloxide::pictures::upload_picture;
 use siloxide::prelude::*;
-use siloxide::world::upload_image;
+
+use crate::files;
 
 /// A pixel fainter than this is empty, in a picture that does not say from where on it is.
 const FAINTEST: f32 = 0.25;
@@ -31,13 +33,13 @@ impl Logo {
         let cut = texture_alpha_test(cache, name).map(|cut| cut as f32);
         let read = || -> Result<Self, BoxError> {
             let gpu = tree.resource::<Gpu>().ok_or("there is no graphics card")?;
-            let mut image = ImageData::decode(&std::fs::read(&file)?)?;
+            let mut image = ImageData::decode(&files::read(&file)?)?;
             let foot = foot(&image, cut.unwrap_or(FAINTEST));
             if let Some(cut) = cut.filter(|cut| *cut > 0.0) {
                 image = without_faint(&image, cut)?;
             }
             Ok(Self {
-                texture: upload_image(gpu, &image)?,
+                texture: upload_picture(gpu, &image)?,
                 size: Vec2::new(image.width() as f32, image.height() as f32),
                 foot,
             })

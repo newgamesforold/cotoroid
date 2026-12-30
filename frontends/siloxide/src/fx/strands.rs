@@ -11,7 +11,11 @@ use siloxide::world::{Beam3d, BeamShape, Trail3d};
 use super::bursts::any_way;
 use super::kit::Shape;
 use super::kit::{Paint, Values, line_values, sized};
+use super::powers::Power;
 use super::scene::{Scene, ease_out, put};
+
+/// How near the camera someone else's power has to be for its screen pulse, in metres.
+const NEAR_EYE: f32 = 4.0;
 
 /// How a line looks.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -216,9 +220,40 @@ impl Scene<'_> {
         });
     }
 
+    /// A large ring of bent air, only for a player who wants all there is: of their own power, or close to the camera.
+    pub fn screen_pulse(
+        &mut self,
+        power: &Power,
+        at: Vec3,
+        radius: f32,
+        seconds: f32,
+        strength: f32,
+    ) {
+        let own = power.caster.is_some() && power.caster == self.play.stepper.player_index();
+        if self.is_ultra() && (own || self.eye.distance(at) <= NEAR_EYE) {
+            self.bend_behind(at, [radius * 0.1, radius], seconds, strength);
+        }
+    }
+
     /// A ball that bends what is behind it while it swells.
-    pub fn bend(&mut self, at: Vec3, [from, to]: [f32; 2], seconds: f32, strength: f32) {
+    pub fn bend(&mut self, at: Vec3, across: [f32; 2], seconds: f32, strength: f32) {
+        self.bend_as(at, across, seconds, (strength, false));
+    }
+
+    /// The same for one that is large: what stands in front of what it bends stays where it is.
+    pub fn bend_behind(&mut self, at: Vec3, across: [f32; 2], seconds: f32, strength: f32) {
+        self.bend_as(at, across, seconds, (strength, true));
+    }
+
+    fn bend_as(
+        &mut self,
+        at: Vec3,
+        [from, to]: [f32; 2],
+        seconds: f32,
+        (strength, is_behind): (f32, bool),
+    ) {
         let place = sized(at, from * 2.0);
+        let guard = f32::from(u8::from(is_behind));
         self.shown(Shape::Ball, Paint::Bend, place, move |_, age, own| {
             let gone = age / seconds;
             let radius = from + (to - from) * ease_out(gone, 2.0);
@@ -226,6 +261,7 @@ impl Scene<'_> {
             let alpha = 1.0 - super::scene::smooth(0.4, 1.0, gone);
             (gone < 1.0).then(|| Values {
                 color: Vec3::ONE.extend(alpha),
+                b: [guard, 0.0, 0.0, 0.0],
                 ..Values::new(Vec3::ONE, [strength, 0.0, 0.0, 0.0])
             })
         });

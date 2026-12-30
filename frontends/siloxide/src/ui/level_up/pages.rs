@@ -120,9 +120,7 @@ fn stepper(
 
 fn classes(form: Form<'_>) -> Element<Column> {
     let own = form.class.class.row;
-    let offered = form.options.classes.iter();
-    let offered = offered.filter(|class| class.held_levels > 0 || class.class.row == own);
-    let rows = offered.map(|class| {
+    let rows = form.options.classes.iter().map(|class| {
         let row_id = class.class.row;
         let words = format!(
             "{}   class level {}, held {}",

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A planet in a small world of its own that turns: its model if the asset cache has it, else a ball with its picture.
+//! A planet in a small world of its own that turns: its model if the asset cache has it, else a ball with its picture, or
+//! the Star Forge built in code.
 
 use std::path::PathBuf;
 
@@ -11,6 +12,7 @@ use siloxide::render::{MaterialId, MeshId, PackedMesh, ShadowCasting, StandardMa
 use siloxide::world::{Mesh3d, SharedPicture};
 use siloxide::{ModelViewElement, model_view};
 
+use super::star_forge;
 use crate::area::models::{AreaModel, Asked, AskedPicture};
 use crate::play::Play;
 use crate::ui::figure::with_models;
@@ -104,6 +106,13 @@ impl Globe {
                 }
                 Some(Asked::Never) | None => {}
             }
+        }
+        if self.body.icon.eq_ignore_ascii_case(star_forge::ICON) {
+            match star_forge::show(tree, holder, star_forge::HEIGHT) {
+                Ok(own) => self.own = Some(own),
+                Err(error) => log::warn!("the Star Forge cannot be shown: {error}"),
+            }
+            return true;
         }
         let Some(file) = self.picture(tree) else {
             return false;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The converted models of the asset cache, read on other threads when something needs them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -10,8 +10,7 @@ use std::time::{Duration, Instant};
 use cotoroid_assets::dds::{Dds, level_dims};
 use serde::{Deserialize, Deserializer};
 use siloxide::asset::{
-    FlatOrder, ImageData, ImageSource, Job, Loader, Model, ModelMaterial, Primitive, Swing,
-    Transform,
+    FlatOrder, ImageData, ImageSource, Job, Loader, Model, ModelMaterial, Primitive, Transform,
 };
 use siloxide::prelude::*;
 use siloxide::render::RenderError;
@@ -20,14 +19,16 @@ use siloxide::world::{
     PartMaterial, SharedMaterial, SharedPicture, Walls3d,
 };
 
-use super::dangly;
+use super::dangly::{self, Loose};
 use super::materials::{self, Extra, is_glow, is_light_mapped, notes};
 use super::orbit::GLOW;
 use super::relief;
+use super::ripples::{self, Field};
 use super::room_light::readable;
 use super::sprites::{self, Effects, Sprites};
 use super::surfaces::{self, Around, Kind, Own, Seen};
 use super::tracks::{Changed, Parts, Rest};
+use crate::files;
 
 /// A lamp of a model, as its author set it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -146,7 +147,9 @@ pub struct Notes {
     /// How each of its meshes glows and moves its picture, by the place of its node.
     pub own: BTreeMap<usize, Own>,
     /// How each of its loose meshes swings, by the place of its node.
-    swings: BTreeMap<usize, Swing>,
+    swings: BTreeMap<usize, Loose>,
+    /// The places of its materials that a shot ripples.
+    fields: BTreeSet<usize>,
     /// When what `default` does to its lamps, surfaces and emitters goes on beside another clip.
     pub rest: Rest,
 }
@@ -200,10 +203,23 @@ impl AreaModel {
 
     /// Tell a copy that has just been put into the scene how its meshes glow, swing and move their pictures.
     pub fn dress(&self, tree: &mut Tree, node: NodeId) {
-        if self.own.is_empty() && self.swings.is_empty() {
+        if self.own.is_empty() && self.swings.is_empty() && self.fields.is_empty() {
             return;
         }
-        for (part, index, _) in self.parts(tree, node) {
+        for (part, index, primitive) in self.parts(tree, node) {
+            if primitive
+                .material
+                .is_some_and(|one| self.fields.contains(&one))
+            {
+                let points = primitive
+                    .mesh
+                    .positions
+                    .iter()
+                    .map(|point| Vec3::from(*point));
+                if let Some(around) = siloxide::asset::Aabb::around(points) {
+                    tree.insert(part, Field(around));
+                }
+            }
             let own = self.own.get(&index);
             if let (Some(own), Some(mesh)) = (own, tree.get_mut::<Mesh3d>(part)) {
                 mesh.set_value("illum", own.illum);
@@ -246,7 +262,7 @@ impl AreaModel {
 
 /// Read a model and work out everything that does not need the GPU.
 fn prepare(path: &Path) -> Result<ModelFile, ModelError> {
-    let mut model = Model::open(path)?;
+    let mut model = files::model(path)?;
     let folder = path.parent().unwrap_or(Path::new(""));
     let changed = Changed::read(&model.clips);
     let emitters = sprites::Read::new(&model, &changed, folder);
@@ -290,7 +306,7 @@ fn prepare(path: &Path) -> Result<ModelFile, ModelError> {
         .map(|(name, _)| (name.clone(), None))
         .collect();
     let mut file = ModelFile::new(model, |name| {
-        let bytes = std::fs::read(folder.join(name))?;
+        let bytes = files::read(&folder.join(name))?;
         if let Some(light) = lights.get_mut(name) {
             *light = readable(&bytes);
         }
@@ -352,6 +368,9 @@ fn prepare(path: &Path) -> Result<ModelFile, ModelError> {
         })
         .prepare_walls()
         .raise_flat(FLAT, FlatOrder::LaterOnTop);
+    let fields = extras.iter().enumerate();
+    let fields = fields.filter(|(_, extra)| ripples::is_field(&extra.features));
+    let fields = fields.map(|(place, _)| place).collect();
     let file = dressed(file, extras, fogged.unwrap_or(true));
     let notes = Notes {
         transitions: changed.transitions,
@@ -364,6 +383,7 @@ fn prepare(path: &Path) -> Result<ModelFile, ModelError> {
         rest,
         own,
         swings,
+        fields,
     };
     // Those who have the model keep its notes with it.
     Ok(file.with_data(Arc::new(notes)))
@@ -401,7 +421,7 @@ fn extras(model: &Model, changed: &Changed, folder: &Path) -> Vec<Extra> {
         let ImageSource::File(name) = &model.textures.get(texture)?.source else {
             return None;
         };
-        let bytes = std::fs::read(folder.join(name)).ok()?;
+        let bytes = files::read(&folder.join(name)).ok()?;
         let (width, height, pixels) = small(&bytes)?;
         Some(Seen::of(width as usize, height as usize, &pixels))
     };
@@ -421,7 +441,7 @@ fn extras(model: &Model, changed: &Changed, folder: &Path) -> Vec<Extra> {
             if !relief.is_height {
                 return Some(picture(&relief.file)?.with_srgb(false));
             }
-            let bytes = std::fs::read(folder.join(&relief.file)).ok()?;
+            let bytes = files::read(&folder.join(&relief.file)).ok()?;
             let dds = Dds::read(&bytes).ok()?;
             let pixels = dds.decode_rgba8(0, 0)?;
             relief::from_heights([dds.width, dds.height], &pixels, relief.scale).ok()
@@ -453,7 +473,7 @@ pub fn small(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 }
 
 fn read_picture(path: &Path) -> Option<ImageData> {
-    let read = std::fs::read(path).map_err(|error| error.to_string());
+    let read = files::read(path).map_err(|error| error.to_string());
     let picture =
         read.and_then(|bytes| ImageData::decode(&bytes).map_err(|error| error.to_string()));
     picture

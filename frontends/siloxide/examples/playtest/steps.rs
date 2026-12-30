@@ -5,12 +5,13 @@ use std::collections::BTreeMap;
 
 use cotoroid_frontend::stepper::{ActionRow, TrapAction};
 use cotoroid_protocol::{
-    Affordance, CoreCommand, DefaultAction, EntityId, EntityKind, ItemId, ObjectAction,
+    Affordance, CoreCommand, CoreEvent, DefaultAction, DialogueEndReason, EntityId, EntityKind,
+    ItemId, ObjectAction,
 };
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::play::{Play, metres};
 use cotoroid_siloxide::traps::Named;
-use cotoroid_siloxide::ui::hud::bar::Deed;
+use cotoroid_siloxide::ui::hud::bar::{Deed, Slot};
 use cotoroid_siloxide::ui::hud::fight::Fight;
 use cotoroid_siloxide::ui::{Page, Shown};
 use cotoroid_siloxide::{menu::aim, saving};
@@ -92,6 +93,8 @@ pub fn stand_before_one(
 /// 1. A click on a locked door offers the ways to open it, and one of them does.
 fn door(player: &mut Player, plan: &Plan) -> Result {
     setup::enter(player, plan.door)?;
+    // Whoever comes from a later game need not know how to pick a lock.
+    let needs_skill = player.later.is_none();
     let has = |one: &Affordance, wanted| {
         let mut ways = one.extra.iter();
         ways.any(|way| way.action == wanted && way.unavailable.is_none())
@@ -100,7 +103,7 @@ fn door(player: &mut Player, plan: &Plan) -> Result {
         .into_iter()
         .filter(|one| {
             one.kind == EntityKind::Door
-                && has(one, ObjectAction::Security)
+                && (has(one, ObjectAction::Security) || !needs_skill)
                 && has(one, ObjectAction::Bash)
         })
         .map(|one| one.target)
@@ -121,7 +124,7 @@ fn door(player: &mut Player, plan: &Plan) -> Result {
     for way in ["Try to open", "Security", "Bash", "Cancel"] {
         match entries.iter().find(|one| one.text == way) {
             None => return Err(format!("the menu has no {way}").into()),
-            Some(entry) if entry.is_disabled => {
+            Some(entry) if entry.is_disabled && (needs_skill || way != "Security") => {
                 return Err(format!("{way} is greyed out, though the core would do it").into());
             }
             Some(_) => {}
@@ -129,14 +132,16 @@ fn door(player: &mut Player, plan: &Plan) -> Result {
     }
     player.swap()?;
     // With the cursor the other way is tried.
-    let way = if player.style == Style::Cursor {
+    let way = if player.style == Style::Cursor || !needs_skill {
         "Bash"
     } else {
         "Security"
     };
     player.choose(way)?;
     let what = format!("{way} opened the lock");
-    player.until(&what, 40.0, |player| {
+    // Whoever leads in a later game may miss more often.
+    let long = if needs_skill { 40.0 } else { 150.0 };
+    player.until(&what, long, |player| {
         Ok(player.play()?.stepper.object_actions(door).is_empty())
     })?;
     // Some doors open with their lock, and the others with another click.
@@ -236,10 +241,32 @@ fn talk(player: &mut Player, plan: &Plan) -> Result {
     let who = stand_before_one(player, "of the one to talk to", &people, &NEAR)?;
 
     player.point_at(who)?;
+    player.play_mut()?.heard = Some(Vec::new());
     player.click()?;
-    player.until("someone talks", 15.0, |player| {
+    let talks = player.until("someone talks", 15.0, |player| {
         Ok(player.shown() == Shown::Talk)
-    })?;
+    });
+    let heard = player.play_mut()?.heard.take().unwrap_or_default();
+    if let Err(why) = talks {
+        let ends = |wanted| {
+            let is_it = move |event: &CoreEvent| matches!(event, CoreEvent::DialogueEnded { reason, .. } if *reason == wanted);
+            heard.iter().any(is_it)
+        };
+        let is_line = |event: &&CoreEvent| matches!(event, CoreEvent::DialogueNodeEntered { .. });
+        let lines = heard.iter().filter(is_line).count();
+        if player.later.is_some() {
+            if ends(DialogueEndReason::NoStartingEntry) {
+                return Err(NotRun::because("they have nothing to say any more"));
+            }
+            if ends(DialogueEndReason::Finished) && lines == 1 {
+                return Err(NotRun::because(
+                    "they say one line, and it cannot be answered",
+                ));
+            }
+        }
+        let far = player.stands()?.distance(player.play()?.position(who));
+        return Err(format!("{why}; {far:.1} m away, and {lines} lines were said").into());
+    }
     let mut lines = 0;
     while !player.play()?.stepper.dialogue_awaiting_reply() {
         if lines > 20 || player.shown() != Shown::Talk {
@@ -313,66 +340,17 @@ pub fn orders(play: &Play) -> Vec<ActionRow> {
     })
 }
 
-/// 4. An enemy is chosen, attacked, hit with a power, and has a grenade thrown at them.
-fn fight(player: &mut Player, plan: &Plan) -> Result {
-    setup::enter(player, plan.fight)?;
-    setup::give(player, plan.grenade, 5)?;
-    let enemies = enemies(player.play()?, plan);
-    let enemy = stand_before_one(player, "enemies", &enemies, &[8.0, 6.0, 10.0])?;
-    let health = |player: &mut Player| -> Result<i32> {
-        let bars = player.play()?.stepper.hp_bars();
-        Ok(bars
-            .iter()
-            .find(|bar| bar.index == enemy)
-            .map_or(0, |bar| bar.hp))
-    };
-    let force = |player: &mut Player| -> Result<i32> {
-        let points = player.play()?.stepper.leader_force_points();
-        Ok(points.map_or(0, |points| points.0))
-    };
+fn force(player: &mut Player) -> Result<i32> {
+    let points = player.play()?.stepper.leader_force_points();
+    Ok(points.map_or(0, |points| points.0))
+}
 
-    player.go_on()?;
-    let mut target = None;
-    for _ in 0..5 {
-        player.point_at(enemy)?;
-        player.robot.frame()?.frame()?;
-        let fight = player.robot.tree().resource::<Fight>();
-        target = fight.and_then(|fight| fight.target.clone());
-        if target.as_ref().is_some_and(|target| target.index == enemy) {
-            break;
-        }
-    }
-    let target = target.ok_or("an enemy is pointed at, and nothing tells who it is")?;
-    if target.index != enemy || !target.is_enemy {
-        return Err("another than the enemy that is pointed at is told about".into());
-    }
-    player.robot.expect(&target.name)?;
-    player.look("target")?;
-    player.swap()?;
-    let had = health(player)?;
-    player.point_at(enemy)?;
-    player.click()?;
-    player.until("the attack is ordered", 3.0, |player| {
-        let orders = orders(player.play()?);
-        let is_it = |one: &ActionRow| one.kind == "attack" && one.target == Some(enemy);
-        Ok(orders.iter().any(is_it) || health(player)? < had)
-    })?;
-    player.look("attack")?;
+fn is_power(slot: &Slot) -> bool {
+    matches!(slot.deed, Some(Deed::Power(_)))
+}
 
-    // A power from the bar, at the same one.
-    let points = force(player)?;
-    let slots = player
-        .robot
-        .tree()
-        .resource::<Fight>()
-        .map(|fight| fight.slots.clone());
-    let slots = slots.unwrap_or_default();
-    let is_power =
-        |slot: &cotoroid_siloxide::ui::hud::bar::Slot| matches!(slot.deed, Some(Deed::Power(_)));
-    let place = slots
-        .iter()
-        .position(|slot| is_power(slot) && slot.is_hostile && slot.is_usable)
-        .ok_or("the bar has no power to use on an enemy")?;
+/// Use the power in this place of the bar.
+fn use_power(player: &mut Player, slots: &[Slot], place: usize, points: i32) -> Result {
     if player.style == Style::Gamepad {
         let before = slots[..place].iter().filter(|slot| is_power(slot)).count();
         let face = [
@@ -393,12 +371,90 @@ fn fight(player: &mut Player, plan: &Plan) -> Result {
         Ok(has || force(player)? < points)
     })?;
     player.look("power")?;
+    Ok(())
+}
+
+/// 4. An enemy is chosen, attacked, hit with a power, and has a grenade thrown at them.
+fn fight(player: &mut Player, plan: &Plan) -> Result {
+    setup::enter(player, plan.fight)?;
+    setup::give(player, plan.grenade, 5)?;
+    let enemies = enemies(player.play()?, plan);
+    let mut enemy = stand_before_one(player, "enemies", &enemies, &[8.0, 6.0, 10.0])?;
+    player.go_on()?;
+    let mut target = None;
+    for _ in 0..5 {
+        enemy = player.point_at_enemy(enemy, &enemies)?;
+        player.robot.frame()?.frame()?;
+        let fight = player.robot.tree().resource::<Fight>();
+        target = fight.and_then(|fight| fight.target.clone());
+        if target.as_ref().is_some_and(|target| target.index == enemy) {
+            break;
+        }
+    }
+    let target = target.ok_or("an enemy is pointed at, and nothing tells who it is")?;
+    if target.index != enemy || !target.is_enemy {
+        return Err("another than the enemy that is pointed at is told about".into());
+    }
+    player.robot.expect(&target.name)?;
+    player.look("target")?;
+    player.swap()?;
+    let enemy = player.point_at_enemy(enemy, &enemies)?;
+    let health = |player: &mut Player| -> Result<i32> {
+        let bars = player.play()?.stepper.hp_bars();
+        Ok(bars
+            .iter()
+            .find(|bar| bar.index == enemy)
+            .map_or(0, |bar| bar.hp))
+    };
+    let had = health(player)?;
+    player.click()?;
+    player.until("the attack is ordered", 3.0, |player| {
+        let orders = orders(player.play()?);
+        let is_it = |one: &ActionRow| one.kind == "attack" && one.target == Some(enemy);
+        Ok(orders.iter().any(is_it) || health(player)? < had)
+    })?;
+    player.look("attack")?;
+
+    // A power from the bar, at the same one.
+    let points = force(player)?;
+    let slots = player
+        .robot
+        .tree()
+        .resource::<Fight>()
+        .map(|fight| fight.slots.clone());
+    let slots = slots.unwrap_or_default();
+    let is_it = |slot: &Slot| is_power(slot) && slot.is_hostile && slot.is_usable;
+    let mut place = slots.iter().position(is_it);
+    while let Some(now) = place {
+        match use_power(player, &slots, now, points) {
+            // Whoever comes from a later game may know one for droids first, and one for everybody after it.
+            Err(why)
+                if player.later.is_some() && why.to_string().contains("CannotCast(DroidsOnly)") =>
+            {
+                let next = slots.iter().skip(now + 1).position(is_it);
+                place = next.map(|next| now + 1 + next);
+            }
+            result => {
+                result?;
+                break;
+            }
+        }
+    }
+    if place.is_none() {
+        let why = "the bar has no power to use on an enemy";
+        if player.later.is_none() {
+            return Err(why.into());
+        }
+        player.note = why.into();
+    }
     player.until("the enemy was hurt or is dead", 30.0, |player| {
         Ok(health(player)? < had)
     })?;
-    player.until("the power was used", 30.0, |player| {
-        Ok(force(player)? < points)
-    })?;
+    if place.is_some() {
+        player.until("the power was used", 30.0, |player| {
+            Ok(force(player)? < points)
+        })?;
+    }
 
     // A grenade: it is aimed first.
     let play = player.play()?;
@@ -435,16 +491,22 @@ fn fight(player: &mut Player, plan: &Plan) -> Result {
     // What is aimed stays so with something else in the hand.
     player.swap()?;
     player.robot.expect("Click an enemy or the floor")?;
-    match next {
-        Some(next) => player.point_at(next)?,
-        // Nobody is left. The floor will do.
-        None => {
-            let ahead = player.stands()?;
-            let view = player.robot.tree().resource::<View>().ok_or("no area")?;
-            let way = view.camera.transform.transform_vector3(Vec3::NEG_Z);
-            let way = Vec3::new(way.x, 0.0, way.z).normalize_or_zero();
-            player.look_at(ahead + way * 6.0)?;
+    let is_aimed = match next.map(|next| player.point_at(next)) {
+        // A strong party may have ended it meanwhile.
+        Some(Err(why)) if why.is::<NotRun>() => false,
+        Some(result) => {
+            result?;
+            true
         }
+        None => false,
+    };
+    if !is_aimed {
+        // Nobody is left. The floor will do.
+        let ahead = player.stands()?;
+        let view = player.robot.tree().resource::<View>().ok_or("no area")?;
+        let way = view.camera.transform.transform_vector3(Vec3::NEG_Z);
+        let way = Vec3::new(way.x, 0.0, way.z).normalize_or_zero();
+        player.look_at(ahead + way * 6.0)?;
     }
     player.click()?;
     player.robot.expect_gone("Click an enemy or the floor")?;
@@ -546,10 +608,20 @@ fn work_on(player: &mut Player, id: EntityId, deed: TrapAction) -> Result {
     };
     let had = things(player)?;
     player.choose(deed)?;
+    let mut has_failed = false;
+    let is_later = player.later.is_some();
     player.until("the mine is no longer armed", 30.0, |player| {
+        has_failed |= player.robot.sees("Could not disarm the")
+            || player.robot.sees("You are not trained for that");
         let info = player.play()?.stepper.world.trap_info(id);
-        Ok(info.is_none_or(|info| !info.armed))
+        Ok(has_failed && is_later || info.is_none_or(|info| !info.armed))
     })?;
+    if has_failed && is_later {
+        // Only whoever begins a new game is sure to have the skill.
+        return Err(NotRun::because(
+            "the leader tried it, and has not the skill",
+        ));
+    }
     player.robot.pass(0.5)?;
     player.look("after")?;
     // What is told says whether it was this one. On the way to it the leader may walk over another.

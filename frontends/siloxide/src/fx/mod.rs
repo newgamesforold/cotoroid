@@ -65,6 +65,8 @@ pub struct Effects {
     pub powers: Powers,
     /// Events that something else than the game wants to be shown.
     extra: Vec<CoreEvent>,
+    /// Places where something struck, for the force fields that are there.
+    struck: Vec<Vec3>,
     root: Option<NodeId>,
     serial: Option<(u64, u64)>,
     now: f64,
@@ -82,6 +84,17 @@ impl Effects {
     /// Show something as if the core had said it. It has no other consequence.
     pub fn show(&mut self, event: CoreEvent) {
         self.extra.push(event);
+    }
+
+    /// Ripple the force fields at a place, as a shot that is stopped there does.
+    pub fn strike_field(&mut self, at: Vec3) {
+        self.struck.push(at);
+    }
+
+    /// How many ripples are running on force fields.
+    #[must_use]
+    pub fn ripples(&self) -> usize {
+        self.shared.ripples.count()
     }
 
     /// How many things are on their way, and how many marks are left.
@@ -129,12 +142,16 @@ impl Effects {
         let seconds = if is_held { 0.0 } else { delta };
         let mut events = std::mem::take(&mut self.extra);
         events.extend(play.events.iter().cloned());
+        let struck = std::mem::take(&mut self.struck);
         let (blades, fights, conditions) =
             (&mut self.blades, &mut self.fights, &mut self.conditions);
         let (shields, visuals, powers) = (&mut self.shields, &mut self.visuals, &mut self.powers);
         let detonations = &mut self.detonations;
         self.shared
             .frame(tree, (play, cast), root, (self.now, seconds), |scene| {
+                for at in struck {
+                    scene.strike_field(at);
+                }
                 blades.see(scene, &events);
                 blades.advance(scene);
                 fights.see(scene, &events);

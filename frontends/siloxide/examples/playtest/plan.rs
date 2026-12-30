@@ -58,6 +58,61 @@ const K2: Plan = Plan {
     powers: STUN_DROID_AND_SHOCK,
 };
 
+/// For a game that began in the middle of the story. Its party may have been where the others are, and has opened, killed and
+/// disarmed all there is. No party has been in all of these.
+const K1_LATER: [Plan; 2] = [
+    Plan {
+        door: "unk_m44aa",
+        container: "unk_m44aa",
+        talk: "korr_m36aa",
+        talker: "kor36_dakvesser",
+        fight: "korr_m38aa",
+        mine: "korr_m39aa",
+        ..K1
+    },
+    Plan {
+        door: "tar_m10aa",
+        container: "tar_m10aa",
+        talk: "unk_m44aa",
+        talker: "unk44_brokdr001",
+        fight: "unk_m44aa",
+        mine: "tar_m10aa",
+        ..K1
+    },
+];
+
+const K2_LATER: [Plan; 2] = [
+    Plan {
+        door: "852nih",
+        container: "711kor",
+        talk: "503ond",
+        talker: "kiph",
+        fight: "506ond",
+        enemy: "",
+        mine: "506ond",
+        ..K2
+    },
+    Plan {
+        door: "506ond",
+        container: "305nar",
+        talk: "304nar",
+        talker: "DevThug",
+        fight: "852nih",
+        enemy: "",
+        mine: "711kor",
+        ..K2
+    },
+];
+
+/// Where else a step can be played in a later game, if the usual area has nothing left for it.
+pub fn later(profile: &str) -> &'static [Plan] {
+    match profile.split_once('-') {
+        Some(("k1", _)) => &K1_LATER,
+        Some(("k2", _)) => &K2_LATER,
+        _ => &[],
+    }
+}
+
 /// Where the pages are opened, and with what.
 #[derive(Debug, Clone, Copy)]
 pub struct Places {

@@ -28,6 +28,7 @@ pub mod dialogue_music;
 pub mod footsteps;
 pub mod gait_speeds;
 pub mod galaxy_layout;
+pub mod game_files;
 pub mod head_track;
 pub mod held_item_clips;
 pub mod input;

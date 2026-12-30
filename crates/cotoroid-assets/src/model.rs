@@ -73,7 +73,9 @@ use cotoroid_formats::mdl::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::glb::{Buffers, TARGET_ARRAY_BUFFER, TARGET_ELEMENT_ARRAY_BUFFER, write_glb};
+use crate::glb::{
+    Buffers, Clip, Part, TARGET_ARRAY_BUFFER, TARGET_ELEMENT_ARRAY_BUFFER, Tracks, write_glb,
+};
 use crate::math::{Mat4, kotor_to_gltf_quat, kotor_to_gltf_uv, kotor_to_gltf_vec3, quat_slerp};
 use crate::texture::{Blending, SurfaceTexture, TextureKind, TextureTraits};
 use crate::{AssetError, CONVERTER_NAME, CONVERTER_VERSION};
@@ -560,61 +562,56 @@ pub fn convert_model<'a>(
 
     let (animations, non_shadowed_anims) = build_animations(&mut ctx, mdl)?;
 
-    let mut root = Map::new();
-    root.insert(
-        "asset".into(),
+    let mut root: BTreeMap<&str, Part> = BTreeMap::new();
+    let mut set = |name, value| root.insert(name, Part::Value(value));
+    set(
+        "asset",
         json!({
             "version": "2.0",
             "generator": format!("{CONVERTER_NAME} {CONVERTER_VERSION}"),
         }),
     );
-    root.insert("scene".into(), json!(0));
-    root.insert("scenes".into(), json!([{ "nodes": [0] }]));
-    root.insert("nodes".into(), Value::Array(nodes_json));
+    set("scene", json!(0));
+    set("scenes", json!([{ "nodes": [0] }]));
+    set("nodes", Value::Array(nodes_json));
     if !ctx.meshes.is_empty() {
-        root.insert("meshes".into(), Value::Array(ctx.meshes.clone()));
+        set("meshes", Value::Array(ctx.meshes.clone()));
     }
     if !ctx.materials.is_empty() {
-        root.insert("materials".into(), Value::Array(ctx.materials.clone()));
+        set("materials", Value::Array(ctx.materials.clone()));
     }
     if !ctx.images.is_empty() {
         let textures: Vec<Value> = (0..ctx.images.len())
             .map(|i| json!({ "source": i, "sampler": 0 }))
             .collect();
-        root.insert("images".into(), Value::Array(ctx.images.clone()));
-        root.insert("textures".into(), Value::Array(textures));
-        root.insert(
-            "samplers".into(),
+        set("images", Value::Array(ctx.images.clone()));
+        set("textures", Value::Array(textures));
+        set(
+            "samplers",
             json!([{ "magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497 }]),
         );
     }
     if !ctx.skins.is_empty() {
-        root.insert("skins".into(), Value::Array(ctx.skins.clone()));
+        set("skins", Value::Array(ctx.skins.clone()));
     }
-    if !animations.is_empty() {
-        root.insert("animations".into(), Value::Array(animations));
-    }
-    if !ctx.buffers.is_empty() {
-        root.insert(
-            "bufferViews".into(),
-            Value::Array(ctx.buffers.views().to_vec()),
-        );
-        root.insert(
-            "accessors".into(),
-            Value::Array(ctx.buffers.accessors().to_vec()),
-        );
-        root.insert(
-            "buffers".into(),
-            json!([{ "byteLength": ctx.buffers.bin().len().next_multiple_of(4) }]),
-        );
-    }
-    root.insert(
-        "extras".into(),
+    set(
+        "extras",
         json!({ "kotor": model_extras(mdl, &non_shadowed_anims) }),
     );
 
+    let (views, accessors, bin) = ctx.buffers.into_parts();
+    if !bin.is_empty() {
+        let length = bin.len().next_multiple_of(4);
+        set("buffers", json!([{ "byteLength": length }]));
+        root.insert("bufferViews", Part::Views(views));
+        root.insert("accessors", Part::Accessors(accessors));
+    }
+    if !animations.is_empty() {
+        root.insert("animations", Part::Clips(animations));
+    }
+
     ctx.report.materials = ctx.materials.len();
-    let glb = write_glb(&Value::Object(root), ctx.buffers.bin())?;
+    let glb = write_glb(&root, &bin)?;
     Ok(ModelOutput {
         glb,
         textures: ctx.textures,
@@ -1659,7 +1656,7 @@ fn position_keys(c: &Controller) -> Option<Vec<(f32, [f32; 3])>> {
 fn build_animations<'a>(
     ctx: &mut Ctx<'a>,
     mdl: &'a Mdl,
-) -> Result<(Vec<Value>, Vec<&'a Animation>), AssetError> {
+) -> Result<(Vec<Clip>, Vec<&'a Animation>), AssetError> {
     let mut by_name: BTreeMap<String, usize> = BTreeMap::new();
     for (i, n) in mdl.nodes.iter().enumerate() {
         by_name.entry(n.name.to_ascii_lowercase()).or_insert(i);
@@ -1732,8 +1729,7 @@ fn build_animations<'a>(
         }
         non_shadowed.push(anim);
 
-        let mut channels: Vec<Value> = Vec::new();
-        let mut samplers: Vec<Value> = Vec::new();
+        let mut tracks = Tracks::default();
         // (converter version 11) Keyed controllers of emitter nodes.
         let mut emitter_tracks: Vec<Value> = Vec::new();
         // (converter version 13) Keyed controllers of light nodes.
@@ -1832,7 +1828,7 @@ fn build_animations<'a>(
                     continue;
                 }
                 let mut dense_times: Vec<f32> = Vec::new();
-                let (path, kind, data): (&str, &str, Vec<f32>) = match c.type_id {
+                let (path, kind, data): (&'static str, &'static str, Vec<f32>) = match c.type_id {
                     CONTROLLER_POSITION => {
                         let Some(keys) = position_keys(c) else {
                             continue;
@@ -1902,26 +1898,14 @@ fn build_animations<'a>(
                     false,
                     None,
                 )?;
-                samplers.push(json!({
-                    "input": input, "output": output, "interpolation": "LINEAR"
-                }));
-                channels.push(json!({
-                    "sampler": samplers.len() - 1,
-                    "target": { "node": target, "path": path },
-                }));
+                tracks.add(input, output, target, path);
             }
             if (has_rotation || has_scale) && !has_position && rest.iter().any(|v| v.abs() > 1e-6) {
                 let times = [0.0_f32];
                 let data = kotor_to_gltf_vec3(rest);
                 let input = ctx.buffers.add_f32(&times, 1, "SCALAR", true, None)?;
                 let output = ctx.buffers.add_f32(&data, 3, "VEC3", false, None)?;
-                samplers.push(json!({
-                    "input": input, "output": output, "interpolation": "LINEAR"
-                }));
-                channels.push(json!({
-                    "sampler": samplers.len() - 1,
-                    "target": { "node": target, "path": "translation" },
-                }));
+                tracks.add(input, output, target, "translation");
             }
             if (has_position || has_scale) && !has_rotation {
                 let rest_rot = mdl.nodes[target].orientation;
@@ -1934,24 +1918,18 @@ fn build_animations<'a>(
                     let data = kotor_to_gltf_quat(rest_rot);
                     let input = ctx.buffers.add_f32(&times, 1, "SCALAR", true, None)?;
                     let output = ctx.buffers.add_f32(&data, 4, "VEC4", false, None)?;
-                    samplers.push(json!({
-                        "input": input, "output": output, "interpolation": "LINEAR"
-                    }));
-                    channels.push(json!({
-                        "sampler": samplers.len() - 1,
-                        "target": { "node": target, "path": "rotation" },
-                    }));
+                    tracks.add(input, output, target, "rotation");
                 }
             }
         }
-        if channels.is_empty()
+        if tracks.is_empty()
             && emitter_tracks.is_empty()
             && light_tracks.is_empty()
             && mesh_tracks.is_empty()
         {
             continue;
         }
-        if channels.is_empty() {
+        if tracks.is_empty() {
             // A clip that only switches emitters, lights or mesh colours still
             // needs one channel (glTF wants at least one and importers drop an
             // empty animation): hold the first keyed emitter (else light, else
@@ -1967,17 +1945,11 @@ fn build_animations<'a>(
                 let data = kotor_to_gltf_vec3(mdl.nodes[node].position);
                 let input = ctx.buffers.add_f32(&times, 1, "SCALAR", true, None)?;
                 let output = ctx.buffers.add_f32(&data, 3, "VEC3", false, None)?;
-                samplers.push(json!({
-                    "input": input, "output": output, "interpolation": "LINEAR"
-                }));
-                channels.push(json!({
-                    "sampler": samplers.len() - 1,
-                    "target": { "node": node, "path": "translation" },
-                }));
+                tracks.add(input, output, node, "translation");
             }
         }
         ctx.report.animations_exported += 1;
-        ctx.report.animation_channels += channels.len();
+        ctx.report.animation_channels += tracks.len();
         let mut kotor = json!({
             "length": anim.length,
             "transition": anim.transition_time,
@@ -1999,12 +1971,7 @@ fn build_animations<'a>(
         {
             map.insert("mesh_tracks".into(), Value::Array(mesh_tracks));
         }
-        out.push(json!({
-            "name": anim.name,
-            "channels": channels,
-            "samplers": samplers,
-            "extras": { "kotor": kotor },
-        }));
+        out.push(tracks.named(anim.name.clone(), Some(json!({ "kotor": kotor }))));
     }
 
     if let Some((talk, talk_scale, talk_inherited)) = effective_talk {
@@ -2077,8 +2044,7 @@ fn build_animations<'a>(
                 // shape zero samples L/16, shape 15 samples L.
                 // Use the declared source length, never the padded export length.
                 let source_time = talk.length * ((s + 1) as f32 / 16.0);
-                let mut samplers = Vec::new();
-                let mut channels = Vec::new();
+                let mut tracks = Tracks::default();
 
                 for src in &pose_sources {
                     match src {
@@ -2107,15 +2073,7 @@ fn build_animations<'a>(
                                 ctx.buffers
                                     .add_f32(&sample_times, 1, "SCALAR", true, None)?;
                             let output = ctx.buffers.add_f32(&data, 3, "VEC3", false, None)?;
-                            samplers.push(json!({
-                                "input": input,
-                                "output": output,
-                                "interpolation": "LINEAR"
-                            }));
-                            channels.push(json!({
-                                "sampler": samplers.len() - 1,
-                                "target": { "node": target, "path": "translation" },
-                            }));
+                            tracks.add(input, output, *target, "translation");
                         }
                         PoseChannelSource::Rotation { target, keys } => {
                             let q = sample_talk_rotation(keys, source_time);
@@ -2124,27 +2082,15 @@ fn build_animations<'a>(
                                 ctx.buffers
                                     .add_f32(&sample_times, 1, "SCALAR", true, None)?;
                             let output = ctx.buffers.add_f32(&data, 4, "VEC4", false, None)?;
-                            samplers.push(json!({
-                                "input": input,
-                                "output": output,
-                                "interpolation": "LINEAR"
-                            }));
-                            channels.push(json!({
-                                "sampler": samplers.len() - 1,
-                                "target": { "node": target, "path": "rotation" },
-                            }));
+                            tracks.add(input, output, *target, "rotation");
                         }
                     }
                 }
 
                 ctx.report.animations_exported += 1;
-                ctx.report.animation_channels += channels.len();
+                ctx.report.animation_channels += tracks.len();
                 let clip_name = format!("__cotoroid_lip_pose_{s:02}");
-                out.push(json!({
-                    "name": clip_name,
-                    "channels": channels,
-                    "samplers": samplers,
-                }));
+                out.push(tracks.named(clip_name, None));
             }
         }
     }
@@ -2170,8 +2116,7 @@ fn build_animations<'a>(
             crouch_inherited && is_head_model,
         );
         let c = crouch_time(crouch.length);
-        let mut samplers = Vec::new();
-        let mut channels = Vec::new();
+        let mut tracks = Tracks::default();
         let targets: BTreeSet<usize> = lying
             .pos
             .keys()
@@ -2193,13 +2138,7 @@ fn build_animations<'a>(
                 );
                 let input = ctx.buffers.add_f32(&times, 1, "SCALAR", true, None)?;
                 let output = ctx.buffers.add_f32(&data, 3, "VEC3", false, None)?;
-                samplers.push(json!({
-                    "input": input, "output": output, "interpolation": "LINEAR"
-                }));
-                channels.push(json!({
-                    "sampler": samplers.len() - 1,
-                    "target": { "node": target, "path": "translation" },
-                }));
+                tracks.add(input, output, target, "translation");
             }
             if lying.rot.contains_key(&target) || rising.rot.contains_key(&target) {
                 let (times, data) = compose_getup_channel(
@@ -2215,29 +2154,19 @@ fn build_animations<'a>(
                 );
                 let input = ctx.buffers.add_f32(&times, 1, "SCALAR", true, None)?;
                 let output = ctx.buffers.add_f32(&data, 4, "VEC4", false, None)?;
-                samplers.push(json!({
-                    "input": input, "output": output, "interpolation": "LINEAR"
-                }));
-                channels.push(json!({
-                    "sampler": samplers.len() - 1,
-                    "target": { "node": target, "path": "rotation" },
-                }));
+                tracks.add(input, output, target, "rotation");
             }
         }
-        if !channels.is_empty() {
+        if !tracks.is_empty() {
             ctx.report.animations_exported += 1;
-            ctx.report.animation_channels += channels.len();
-            out.push(json!({
-                "name": GETUP_BACK_CLIP,
-                "channels": channels,
-                "samplers": samplers,
-                "extras": { "kotor": {
-                    "length": total,
-                    "transition": 0.25,
-                    "root": prone.anim_root,
-                    "events": Vec::<Value>::new(),
-                } },
-            }));
+            ctx.report.animation_channels += tracks.len();
+            let extras = json!({ "kotor": {
+                "length": total,
+                "transition": 0.25,
+                "root": prone.anim_root,
+                "events": Vec::<Value>::new(),
+            } });
+            out.push(tracks.named(GETUP_BACK_CLIP.to_owned(), Some(extras)));
         }
     }
     Ok((out, non_shadowed))

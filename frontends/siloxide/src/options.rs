@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Parser;
 use cotoroid_core::PlayerSpec;
+use cotoroid_frontend::game_files::use_live_assets;
 use cotoroid_frontend::menu::new_game_module;
 use cotoroid_frontend::session::{
     self, ModuleSession, SessionError, player_spec_from_options, with_force_and_skills,
@@ -26,6 +27,9 @@ pub struct Options {
     /// The folder with the converted models of `--content`.
     #[arg(long)]
     pub cache: Option<PathBuf>,
+    /// Read the converted models and textures of an asset cache, as the Godot frontend does, instead of the game's own files.
+    #[arg(long, hide = true)]
+    pub asset_cache: bool,
     /// The save to go on with at once, without the title, as the page for loading names it.
     #[arg(long)]
     pub load: Option<String>,
@@ -76,6 +80,9 @@ pub struct Options {
     /// How many seconds the area may take to load before there is no measurement.
     #[arg(long, default_value_t = 90.0)]
     pub bench_load_timeout: f32,
+    /// List classes that a character does not have yet at a new level too, which nobody knows the original to do.
+    #[arg(long)]
+    pub level_up_new_classes: bool,
     /// Whether the mouse may turn the camera without a button, if the settings want it to.
     #[arg(long, hide = true)]
     pub mouse_look: Option<bool>,
@@ -117,6 +124,11 @@ impl Options {
         with_force_and_skills(spec, &self.pc_power, &self.pc_force_points, &self.pc_skill)
     }
 
+    /// Where models and textures come from, which has to be known before a profile is opened.
+    pub fn choose_files(&self) {
+        use_live_assets(!self.asset_cache);
+    }
+
     /// Whether the program goes to a game at once.
     #[must_use]
     pub fn begins_at_once(&self) -> bool {
@@ -140,6 +152,7 @@ impl Options {
 
     /// The same with another character.
     pub fn open_with(&self, player: &PlayerSpec) -> Result<ModuleSession, SessionError> {
+        self.choose_files();
         let module = &self.first_module();
         match (&self.content, &self.cache) {
             (Some(content), Some(cache)) => {

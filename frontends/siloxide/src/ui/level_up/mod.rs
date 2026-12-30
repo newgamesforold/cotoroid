@@ -10,7 +10,7 @@ use cotoroid_protocol::{EntityId, LevelUpChoices, LevelUpOptionsView};
 use siloxide::prelude::*;
 
 pub use self::draft::Choices;
-use self::draft::{Step, picks, power_picks, steps};
+use self::draft::{Step, offered, picks, power_picks, steps};
 use self::help::Topic;
 use self::pages::{Form, first_topic};
 use super::figure::{framed, look_of};
@@ -19,6 +19,7 @@ use super::theme::{DIM, GOLD, GOOD, TEXT};
 use super::{
     Page, Screens, complain, hud, member, open, praise, section_title, with_play, workspace,
 };
+use crate::menu::Program;
 use crate::play::Play;
 
 const ABILITIES: [&str; 6] = [
@@ -48,9 +49,14 @@ fn offer(tree: &Tree) -> Option<Offer> {
     let member = member(tree)?;
     let screens = tree.resource::<Screens>()?;
     let options = tree.resource::<Play>()?.stepper.level_up_options(member);
+    let offers_new = tree
+        .resource::<Program>()
+        .is_some_and(|program| program.options.level_up_new_classes);
     Some(Offer {
         member,
-        options: options.map_err(|why| level_up_refusal_sentence(why).to_owned()),
+        options: options
+            .map(|options| offered(options, offers_new))
+            .map_err(|why| level_up_refusal_sentence(why).to_owned()),
         choices: screens.level_up.clone(),
         is_sent: screens.level_up_sent.is_some(),
     })

@@ -69,6 +69,7 @@ use crate::AssetError;
 use crate::cache::Index;
 use crate::convert::{Progress, STEP_CHECK_STORES, STEP_REMOVE_OLD};
 use crate::dds::StoredFormat;
+use crate::live::EncodedList;
 use crate::sha256_hex;
 use crate::texture::{ColourSpace, TextureKind, TextureOutput};
 
@@ -687,6 +688,7 @@ impl Scan {
 /// is read for its header only and keeps every entry of its converter version.
 /// If an index cannot be read even so, nothing is removed: its references are
 /// unknown.
+/// The lists of encoded textures of [`crate::live`] count as indexes.
 ///
 /// What the sidecars say is remembered in `<cache_root>/store-facts.json`
 /// (written with `apply` only), so the next prune reads only new entries.
@@ -774,6 +776,23 @@ fn prune_on_workers(
                 }
             }
         }
+    }
+    // What a frontend without an asset cache uses (ADR-0072).
+    for folder in crate::live::folders(cache_root) {
+        let Some(list) = EncodedList::read(&folder) else {
+            report.unreadable_indexes += 1;
+            continue;
+        };
+        report.caches_scanned += 1;
+        refs.extend(list.textures.into_values().map(|own| {
+            let quality = list.texture_quality.clone();
+            (
+                list.converter_version,
+                quality,
+                own.source_sha256,
+                own.bc7_large,
+            )
+        }));
     }
     let textures = list_store(TextureStore::new(cache_root).root());
     let models = list_store(crate::model_store::ModelStore::new(cache_root).root());

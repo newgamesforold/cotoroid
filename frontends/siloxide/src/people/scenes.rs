@@ -7,20 +7,24 @@
 //! another size than the one it was made for (`stunt_reach.gd`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use cotoroid_assets::convert::StuntVariants;
+use cotoroid_frontend::game_files::stunt_file;
 use cotoroid_frontend::stunt_pairs::world_stunt_pairs;
 use cotoroid_protocol::{EntityId, StagedActorView};
+use cotoroid_resources::ResourceManager;
 use serde_json::Value;
 use siloxide::asset::{
-    Clip, Job, Loader, LoopMode, Meeting, Model, Moment, Reach, Skeleton, StandIn, Transform,
+    Clip, GltfError, Job, Loader, LoopMode, Meeting, Moment, Reach, Skeleton, StandIn, Transform,
 };
 use siloxide::prelude::*;
 use siloxide::world::{Meeting3d, Rig};
 
 use crate::area::cast::{Cast, Part};
+use crate::files;
 use crate::play::Play;
 
 /// The layer that the clips of scenes are on. Lips go above it.
@@ -59,8 +63,12 @@ struct Script {
 
 impl Script {
     fn read(path: &Path) -> Option<Self> {
-        let mut model = Model::open(path)
-            .inspect_err(|error| log::warn!("could not read {}: {error}", path.display()))
+        let mut model = files::model(path)
+            .inspect_err(|error| match error {
+                // A head that the scene does not move has no clips of its own.
+                GltfError::Read { error, .. } if error.kind() == ErrorKind::NotFound => {}
+                _ => log::warn!("could not read {}: {error}", path.display()),
+            })
             .ok()?;
         for clip in &mut model.clips {
             let moments = moments(clip);
@@ -103,6 +111,24 @@ enum Reading {
     Done(Option<Arc<Script>>),
 }
 
+impl Reading {
+    /// What was read. `None` as long as it is being read.
+    fn poll(&mut self) -> Option<&Option<Arc<Script>>> {
+        if let Self::Now(job) = self {
+            let script = job
+                .poll()?
+                .inspect_err(|error| log::warn!("the clips of a scene: {error}"))
+                .ok()
+                .flatten();
+            *self = Self::Done(script.map(Arc::new));
+        }
+        match self {
+            Self::Done(script) => Some(script),
+            Self::Now(_) => None,
+        }
+    }
+}
+
 /// Someone who plays the part of the body that the scene was made for.
 fn stand_in(made_for: &Arc<Skeleton>) -> StandIn {
     let hands = ARMS.map(|(hand, [upper, lower])| {
@@ -125,16 +151,27 @@ struct Actor {
     made_for: Option<Arc<Skeleton>>,
 }
 
+/// The part of an asset cache that has a clip of each scene for each body, once it is open, and which cache that is.
+/// It stays from one module to the next, because its list can be long. One thread at a time adds to it.
+type Variants = Arc<Mutex<Option<(PathBuf, Option<StuntVariants>)>>>;
+
+/// Which clips are wanted.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Wanted {
+    /// Those of a scene for a body or a head.
+    For { body: String, scene: String },
+    /// Those of the model that a scene was made for.
+    Original(String),
+}
+
 /// All that a scene needs.
 #[derive(Default)]
 pub struct Scenes {
     loader: Option<Loader>,
-    /// The part of an asset cache that has a clip of each scene for each body, once it is open, and which cache that is.
-    /// It stays from one module to the next, because its list can be long.
-    variants: Option<(PathBuf, Option<StuntVariants>)>,
-    /// The file for each body and scene.
-    files: BTreeMap<(String, String), Option<PathBuf>>,
-    scripts: BTreeMap<PathBuf, Reading>,
+    variants: Variants,
+    /// The content of the present module, for the threads that convert clips.
+    content: Option<Arc<ResourceManager>>,
+    scripts: BTreeMap<Wanted, Reading>,
     actors: BTreeMap<EntityId, Actor>,
 }
 
@@ -146,30 +183,27 @@ impl std::fmt::Debug for Scenes {
     }
 }
 
-/// The file with the clips of a scene for a body or a head. The first time it can take a moment to convert it.
-fn file(
-    variants: &mut Option<(PathBuf, Option<StuntVariants>)>,
-    play: &Play,
+/// The file with the clips of a scene for a body or a head, which the asset cache did not have when the module was read. To convert
+/// it takes a while, so this belongs on a thread of its own.
+fn convert(
+    variants: &Variants,
+    content: &ResourceManager,
+    cache: &Path,
     body: &str,
     scene: &str,
 ) -> Option<PathBuf> {
-    if let Some(path) = play.models.get(&format!("stunt:{body}:{scene}")) {
-        return path.is_file().then(|| path.clone());
-    }
-    if variants
-        .as_ref()
-        .is_some_and(|(dir, _)| *dir != play.cache_dir)
-    {
+    let mut variants = variants.lock().unwrap_or_else(PoisonError::into_inner);
+    if variants.as_ref().is_some_and(|(dir, _)| dir != cache) {
         *variants = None;
     }
     let (_, variants) = variants.get_or_insert_with(|| {
-        let opened = StuntVariants::open(&play.cache_dir)
+        let opened = StuntVariants::open(cache)
             .inspect_err(|error| log::warn!("the clips of scenes: {error}"));
-        (play.cache_dir.clone(), opened.ok().flatten())
+        (cache.to_owned(), opened.ok().flatten())
     });
     variants
         .as_mut()?
-        .path(&play.audio.manager, body, scene)
+        .path(content, body, scene)
         .inspect_err(|error| log::warn!("the clips of {scene} for {body}: {error}"))
         .ok()
         .flatten()
@@ -179,8 +213,8 @@ impl Scenes {
     /// A module begins: make everything ready that its scenes may need.
     pub fn begin(&mut self, tree: &mut Tree, play: &Play) {
         self.actors.clear();
-        self.files.clear();
         self.scripts.clear();
+        self.content = None;
         tree.insert_resource(OnStage::default());
         for pair in world_stunt_pairs(&play.stepper.world) {
             let Some((body, scene)) = pair.split_once('|') else {
@@ -191,40 +225,55 @@ impl Scenes {
         }
     }
 
+    /// How many clips are still being read or converted.
+    pub fn waiting(&mut self) -> usize {
+        let all = self.scripts.values_mut();
+        all.filter_map(|reading| reading.poll().is_none().then_some(()))
+            .count()
+    }
+
     /// The clips of a scene for a body, or nothing as long as they are being read.
     fn script(&mut self, play: &Play, body: &str, scene: &str) -> Option<Arc<Script>> {
-        let pair = (body.to_ascii_lowercase(), scene.to_ascii_lowercase());
-        let path = self
-            .files
-            .entry(pair)
-            .or_insert_with_key(|(body, scene)| file(&mut self.variants, play, body, scene))
-            .clone()?;
-        self.read(path)
+        let (body, scene) = (body.to_ascii_lowercase(), scene.to_ascii_lowercase());
+        self.read(play, Wanted::For { body, scene })
     }
 
     /// The model that a scene was made for.
     fn original(&mut self, play: &Play, scene: &str) -> Option<Arc<Script>> {
-        let path = play.models.get(&scene.to_ascii_lowercase())?.clone();
-        self.read(path)
+        self.read(play, Wanted::Original(scene.to_ascii_lowercase()))
     }
 
-    fn read(&mut self, path: PathBuf) -> Option<Arc<Script>> {
-        let loader = self.loader.get_or_insert_default();
-        let reading = self.scripts.entry(path).or_insert_with_key(|path| {
-            let path = path.clone();
-            Reading::Now(loader.spawn(0, move |_| Script::read(&path)))
-        });
-        if let Reading::Now(job) = reading {
-            let result = job.poll()?;
-            let script = result
-                .inspect_err(|error| log::warn!("the clips of a scene: {error}"))
-                .ok()
-                .flatten();
-            *reading = Reading::Done(script.map(Arc::new));
+    fn read(&mut self, play: &Play, wanted: Wanted) -> Option<Arc<Script>> {
+        if !self.scripts.contains_key(&wanted) {
+            let reading = self.begin_to_read(play, &wanted);
+            self.scripts.insert(wanted.clone(), reading);
         }
-        match reading {
-            Reading::Done(script) => script.clone(),
-            Reading::Now(_) => None,
+        self.scripts.get_mut(&wanted)?.poll()?.clone()
+    }
+
+    fn begin_to_read(&mut self, play: &Play, wanted: &Wanted) -> Reading {
+        let known = match wanted {
+            Wanted::For { body, scene } => stunt_file(&play.cache_dir, body, scene)
+                .or_else(|| play.models.get(&format!("stunt:{body}:{scene}")).cloned()),
+            Wanted::Original(scene) => play.models.get(scene).cloned(),
+        };
+        let loader = self.loader.get_or_insert_default();
+        match (known, wanted) {
+            // It need not be a file: the game's own files may stand for it.
+            (Some(path), _) => Reading::Now(loader.spawn(1, move |_| Script::read(&path))),
+            (None, Wanted::For { body, scene }) => {
+                let content = self
+                    .content
+                    .get_or_insert_with(|| Arc::new(play.audio.manager.share_layers()));
+                let (content, variants) = (Arc::clone(content), Arc::clone(&self.variants));
+                let cache = play.cache_dir.clone();
+                let (body, scene) = (body.clone(), scene.clone());
+                Reading::Now(loader.spawn(0, move |_| {
+                    let path = convert(&variants, &content, &cache, &body, &scene)?;
+                    Script::read(&path)
+                }))
+            }
+            _ => Reading::Done(None),
         }
     }
 

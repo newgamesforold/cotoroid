@@ -116,16 +116,11 @@ fn worn(tree: &Tree, class: i32) -> Option<Worn> {
 }
 
 /// Why nobody stands there.
-fn why_absent(tree: &Tree, worn: &Worn) -> String {
+fn why_absent(worn: &Worn) -> String {
     if worn.bodies.iter().all(String::is_empty) {
         return "No body for this portrait.".to_owned();
     }
-    let title = tree.resource::<Title>();
-    let profile = title.and_then(|title| title.profile.as_ref());
-    format!(
-        "Not in the asset cache: run cotoroid-cli --profile {} assets build",
-        profile.map_or("", |profile| &profile.profile)
-    )
+    "The game has no model for this portrait.".to_owned()
 }
 
 /// Someone of a class, or the present one, to be turned and looked at. In place of someone who cannot be shown is the
@@ -230,8 +225,7 @@ impl Behavior for Person {
             creation.stage.models = Some(models);
         }
         if let Some(body) = dressed {
-            let absent =
-                (body.is_none()).then(|| (wanted.portrait.clone(), why_absent(tree, wanted)));
+            let absent = (body.is_none()).then(|| (wanted.portrait.clone(), why_absent(wanted)));
             if let Some(creation) = tree.resource_mut::<Creation>() {
                 let all = &mut creation.stage.absent;
                 match absent {

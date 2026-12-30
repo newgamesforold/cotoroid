@@ -14,9 +14,8 @@ use cotoroid_resources::{ResRef, ResourceManager};
 use siloxide::asset::{ImageData, ImageError};
 use siloxide::canvas::TextureId;
 use siloxide::gpu::Gpu;
-use siloxide::pictures::{AskedPicture, NamedPicture, PictureFile, Pictures};
+use siloxide::pictures::{AskedPicture, NamedPicture, PictureFile, Pictures, upload_picture};
 use siloxide::prelude::*;
-use siloxide::world::upload_image;
 
 use crate::play::Play;
 
@@ -149,7 +148,7 @@ pub fn read(tree: &Tree, file: &Path) -> Result<(TextureId, Vec2), BoxError> {
 pub fn show(tree: &Tree, bytes: &[u8]) -> Result<(TextureId, Vec2), BoxError> {
     let gpu = tree.resource::<Gpu>().ok_or("there is no graphics card")?;
     let image = ImageData::decode(bytes)?;
-    let texture = upload_image(gpu, &image)?;
+    let texture = upload_picture(gpu, &image)?;
     Ok((
         texture,
         Vec2::new(image.width() as f32, image.height() as f32),

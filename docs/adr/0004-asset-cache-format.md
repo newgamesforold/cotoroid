@@ -533,6 +533,12 @@ After a build, the superseded cache directories are removed and `prune` releases
 
 A database (SQLite) was considered for item 2 and not taken: one small table, read whole and written whole by one job, needs no new dependency. No cache or store byte changes, so `CONVERTER_VERSION` stays.
 
+### 46. A frontend without an asset cache (2026-12-29)
+
+The Siloxide frontend makes models and textures from the game's own files ([ADR-0072](0072-live-assets.md)). It uses the texture store for large textures only, and its lists of them (`<cache_root>/<profile>/live/<fingerprint>/encoded.json`) count as indexes when the stores are pruned. The Godot frontend and the CLI use the cache as before.
+
+The converter writes the same `.glb` in about a seventh of the time for a character: accessors, views, samplers and channels are typed records in place of JSON maps. Every model of the K1CP profile and every scene variant in its cache came out byte for byte as before, so `CONVERTER_VERSION` stays.
+
 ### 12. Never committed
 
 The cache is in the private cache folder, outside the repository tree, and the leak check refuses every path in the private tree. Converted assets are never added to the repository, to docs, to test fixtures or to an agent's context; tests use synthetic models built in code.

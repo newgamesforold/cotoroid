@@ -13,7 +13,8 @@ cargo run --release -- --module danm13 --picture danm13.png --after 3   # a pict
 cargo test
 ```
 
-Profiles, asset cache, saves and mods are those of the Godot frontend. Its own settings are in `siloxide.toml` beside them.
+Profiles, saves and mods are those of the Godot frontend. It needs no asset cache: models and textures come from the game's own
+files ([ADR-0072](../../docs/adr/0072-live-assets.md)). Its own settings are in `siloxide.toml` beside them.
 
 ## Working on both at once
 
@@ -48,7 +49,7 @@ The folder has to exist. Many other files in `tests` write pictures in one of th
 ## With an installed game
 
 Four tools play the real games without a window, and write down what went wrong. They need a configuration with an installed
-game and a filled asset cache (`--config`, see `config/local.paths.example.toml`). What they write comes from the game's
+game (`--config`, see `config/local.paths.example.toml`). What they write comes from the game's
 content, so their folder has to be outside the repository.
 
 ```sh
@@ -125,6 +126,17 @@ grenade, an open menu or a held key, and on the other side nothing of that may b
 fails, the next ones are still played. The results are in `session.json`.
 
 ```sh
+cargo run --example playtest -- --part session --profile k2-patched --save <file or folder>
+```
+
+**The same from a later save.** A new game has a short pack, an empty journal and few powers. With `--save`, the long game begins with a save
+of Cotoroid from the middle of the story, or once with each save of a folder. The save is copied to a temporary folder and loaded from the title, as a
+player does; the file itself is only read. Six more stops come first: the save is loaded, and is of the area and the level that the list says; all of the pack
+can be scrolled into sight; each quest of the journal can be chosen with the gamepad; every power is in its list, and can be reached on the
+wheel, on each of its pages; the map opens. The map of the galaxy comes last. A save that was made with other content is
+brought forward, which can take minutes. What comes of that is kept in the folder with the results, so the next run is quicker. The results are in `later.json`.
+
+```sh
 cargo run --example playtest -- --part opening --profile k1-patched
 ```
 
@@ -173,3 +185,8 @@ touched. The beginning of [the script](../../tooling/frontend-bench.py) has the 
 What it runs here is `cotoroid --bench-out <file>` (`src/bench.rs`). With `--bench-without ssao,msaa` and the like, that leaves parts out
 of the picture, to see what each costs. In a profile, the parts of the area's own work are called
 `area: rules`, which is the core, `area: actors` and so on.
+
+## Loading times
+
+`examples/direct_load.rs` times how long one module takes to load, from the game's own files or with `--asset-cache` from a cache
+that `cotoroid-cli assets build` has made. `tooling/direct-load-bench.py` compares the two on each graphics card.

@@ -7,12 +7,12 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 29 December 2026, against Siloxide 0.4.5 (`1bcf90d`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
+As of 30 December 2026, against Siloxide 0.4.7 (`de70990`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
 - The game can be played from the title to the credits: setup, character creation, areas, conversations, films, fights with their effects, all screens, races and turrets, saves, settings and gamepad.
-- **Nothing in the engine stops the port.** Five lists of wishes, W1 to W119, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. There is no new wish at the moment.
+- **Nothing in the engine stops the port.** Six lists of wishes, W1 to W120, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. There is no new wish at the moment.
 - With the real games every area shows, and recorded stretches of both stories play to their end. What is left in Cotoroid is mostly detail in the looks, and the updater. The largest unknowns are the sound by ear, a gamepad in the hand, and speed on other graphics cards.
 
 ## 1. State of the port
@@ -24,18 +24,18 @@ As of 29 December 2026, against Siloxide 0.4.5 (`1bcf90d`). Its own tests play s
 | Part | Godot | Siloxide | Still to do, or different |
 |---|---|---|---|
 | Rooms with light maps, hidden when they are not seen | `module.gd`, `cache_textures.gd`, `room_culling.gd`, `room_coplanar.gd` | yes | |
-| Lamps, shadows, fog, sky, the light levels | `area_lighting.gd` | yes | no reflections captured in each room, no clouds and stars |
-| Shiny, bumpy, moving and water surfaces | `surface_materials.gd` | yes | no `distort` of textures, no pass that shows only the front of holograms |
-| Emitters | `emitters.gd`, `fx_particles*.gd` | yes | smoke without volume |
+| Lamps, shadows, fog, sky, the light levels | `area_lighting.gd`, `fx_atmosphere_probes.gd` | yes | |
+| Shiny, bumpy, moving and water surfaces | `surface_materials.gd` | yes | the `distort` of textures is left out, as in the Godot frontend |
+| Emitters | `emitters.gd`, `fx_particles*.gd` | yes | smoke that only a clip turns on has no haze around it; the haze was seen in the test hall, but not yet up close in a real game |
 | Characters: body, head, mask, what they hold, clothes | `creature_model.gd`, `gear.gd`, `armour_bodies.gd` | yes | head gear and the faces of the dark side have no test |
 | Clips, loops of rooms, poses that slide into each other | `module.gd`, `clip_share.gd`, `room_loops.gd`, `pose_slide.gd` | yes | |
 | Light on characters from the room | `lightmap_probes.gd` | yes | |
-| Hair, cloth, straps; grass; lens flares | `dangly.gd`, `grass.gd`, `lens_flares.gd` | yes | cloth does not flutter |
+| Hair, cloth, straps; grass; lens flares | `dangly.gd`, `grass.gd`, `lens_flares.gd` | yes | |
 | Cameras of the player and of scenes, shaking, mouse look | `camera_style.gd`, `content_camera.gd`, `screen_shake.gd`, `control_style.gd` | yes | |
-| Actors of staged scenes, hands that meet, heads that turn, lips | `stunt_reach.gd`, `arm_reach.gd`, `head_turn.gd`, `mouth_sync.gd` | yes | clips of scenes that the cache lacks are converted while the module begins, which can halt it |
+| Actors of staged scenes, hands that meet, heads that turn, lips | `stunt_reach.gd`, `arm_reach.gd`, `head_turn.gd`, `mouth_sync.gd` | yes | |
 | Picking, with the glow around what is meant; marks of mines | `pick_halo.gd`, `trap_markers.gd` | yes | |
 | The dead, and those one walks through | `corpse_fade.gd`, `pass_fade.gd` | yes | walking through someone has no test |
-| Blades, shots, blows, Force powers, explosions, shields, conditions | `combat_fx.gd`, `visual_fx.gd`, `status_look*.gd`, `fx_*.gd`, `fx_redesign/` | yes | the rings of some powers and bursts lie flat on uneven ground, while pools and pulses follow it; force fields do not ripple when they are hit; "ultra" looks like "full"; at the lowest level blows and shots keep a simple form of the new look, not the original's |
+| Blades, shots, blows, Force powers, explosions, shields, conditions | `combat_fx.gd`, `visual_fx.gd`, `status_look*.gd`, `fx_*.gd`, `fx_redesign/` | yes | a ring on the ground follows it only 0.6 m up and down, so a wide one is cut off on a steep slope; "ultra" adds what the Godot frontend adds, but not its larger numbers of particles; at the lowest level blows and shots keep a simple form of the new look, not the original's |
 
 ### Sound
 
@@ -58,11 +58,11 @@ As of 29 December 2026, against Siloxide 0.4.5 (`1bcf90d`). Its own tests play s
 |---|---|---|---|
 | Party, target, action bar, order queue, pausing, health bars, small map | `combat_*.gd`, `hp_bars.gd`, `mini_map.gd` | yes | |
 | Conversations and computers | `dialogue_panel.gd`, `terminal_panel.gd` | yes | |
-| Things, containers, store, character, powers, level up, journal, messages, map, party | `inventory_panel.gd`, `store_panel.gd`, `character_sheet.gd`, … | yes | a new class is not offered at a level |
-| Galaxy map | `galaxy_map_panel.gd` | yes | without the jump between the stars and the model of the Star Forge (`star_forge_model.gd`) |
+| Things, containers, store, character, powers, level up, journal, messages, map, party | `inventory_panel.gd`, `store_panel.gd`, `character_sheet.gd`, … | yes | a new class is offered at a level only with `--level-up-new-classes`, as in the Godot frontend: whether the original offers one is not known |
+| Galaxy map | `galaxy_map_panel.gd` | yes | the jump between the stars was not seen in a real game yet |
 | Pazaak, workbench, swoop upgrades | `pazaak_panel.gd`, `upgrade_panel.gd`, `swoop_upgrade_panel.gd` | yes | |
 | Title with its backdrop, loading, end of the game | `title*.gd`, `start_veil.gd`, `death_screen.gd` | yes | the backdrop has no smoke and no motes |
-| First setup, character creation, mods, patches, reports | `first_run.gd`, `character_creation.gd`, `mods_page.gd`, `patch_page.gd`, `report_page.gd` | yes | applying a patch from its page has no test beyond choosing its files; started with `--config`, the page for the game's files says that no game is set up, because the shared setup does not know of that file |
+| First setup, character creation, mods, patches, reports | `first_run.gd`, `character_creation.gd`, `mods_page.gd`, `patch_page.gd`, `report_page.gd` | yes | applying a patch from its page has no test beyond choosing its files |
 | Saves: pictures, deleting, automatic ones, bringing them forward, those of the original | `save_load.gd`, `save_forward.gd`, `autosave.gd`, … | yes | original saves were converted by the command line, not from the setup page |
 | Settings, keys, gamepad with wheel and hub | `settings*.gd`, `controls_page.gd`, `gamepad.gd`, `pad_*.gd`, `force_wheel.gd` | yes | chords on a gamepad were not tried by hand; no switch back to the original's effects |
 | Updates | `updater.gd` | no | releases hold only the Godot frontend, and the program has no HTTP client |
@@ -157,7 +157,7 @@ Only the way to where a step begins is not played: `examples/playtest/setup.rs` 
 
 Each page is also looked at: whatever can be pressed has to be in the window. The way to a page is set up where the story would lead there: a script of the area opens the shop, the table for Pazaak and the choice of companions, and lets one travel. In KotOR II people of the area take the places of the companions, as no area there can make them without their story.
 
-The pages have gaps, which are reported as not run. KotOR I has no page for swoop parts. The map of the galaxy in KotOR II opens only later in the story.
+The pages have gaps, which are reported as not run. KotOR I has no page for swoop parts. The map of the galaxy in KotOR II opens only later in the story; the long game from a later save tries it there.
 
 **One long game** (`--part session`) is there for what one thing leaves over for the next. It plays 23 stops in one process, without a new game in between: most of the steps above, five saves and loads, and a way out of an area on foot, with mouse look, gamepad and cursor in turn. The party changes the area about 15 times. Right before that, and before a load, the player is in the middle of something:
 
@@ -173,11 +173,13 @@ The pages have gaps, which are reported as not run. KotOR I has no page for swoo
 
 Afterwards nobody may be chosen, nothing aimed, no menu, wheel, page or message open and no order left. No key may still act, the leader and the camera stand still by themselves, and the mouse belongs to what the player has in the hand. What could not be tried is named in the result of the stop, such as an enemy as the target where there is none.
 
+**The long game from a later save** (`--part session --save <file or folder>`) is there for what a new game does not have: a full party, high levels, a long pack and journal, many powers, and a map of the galaxy with places on it. The save is loaded from the title and brought forward if it was made with other content. Before the 23 stops it is checked that the save is of the area and level that the list says, that all of the pack can be scrolled into sight, that each quest can be chosen, that each power is in its list and on the wheel, and that the map opens. The map of the galaxy comes after them. Where a stop needs an area in which the story has already used everything up, it goes to another one. The saves come from whoever runs it; none is in the repository.
+
 **The opening** (`--part opening`) begins at the title: a character is made, section by section, and played until the party leaves the first area in which there is something to do. In KotOR I that is the Endar Spire's first deck, in KotOR II the medical level of Peragus. What to do next is decided by the project's playtest bot, which plays without a frontend elsewhere. Hands made of clicks, keys and buttons then do it: walking around corners and through doors, boxes, answers, attacks with weapons, powers and grenades, medpacs, putting things on, levels, and loading the last save after a lost fight. So nothing about the story is written down that a change to a rule could break; the README says [how it is kept from breaking](../frontends/siloxide/README.md#how-the-opening-is-kept-from-breaking). It does not cover what comes after that area, nor what the bot has no interest in, such as the journal. With a gamepad nobody writes a name.
 
 Only the usual layout of keys is changed, not the one of the original game, and no key together with Ctrl or Alt. The changed settings showed that at 150 % the buttons of four pages were below the window: a gamepad could still press them, unseen. A gamepad may now press only what is in sight.
 
-None of it covers a story beyond the first area, the journal, the map and the log, making things out of parts, throwing or using anything but a grenade and a medpac, armour, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
+None of it plays a story beyond the first area. Not covered are the log, the map beyond opening it, making things out of parts, throwing or using anything but a grenade and a medpac, armour, spikes, keys, controls by touch, sound, films, or a mouse and a gamepad in the hand. Each step is one place in one area.
 
 It found six errors in this frontend, all mended, each with a test except the last: letting go of the button chose an entry from the menu that the click had just opened; a click on a mine went to a door beside it; what is exactly in the middle lost to what is beside it; enemies behind walls were aimed at; the key that takes everything left the container open; and with a gamepad the panel could name another target than the one a press attacks.
 
@@ -196,6 +198,7 @@ What the runs showed on 29 December 2026, with everything below mended, on one c
 | The six steps, and with changed settings | 18 and 72 passed | 18 and 72 passed |
 | Pages and actions | 42 passed, 3 not run (no page for swoop parts) | 42 passed, 3 not run (the map of the galaxy) |
 | One long game | 23 stops passed | 23 stops passed |
+| The long game from later saves (30 December) | 4 saves, levels 5 to 15: 116 passed, 1 failed, 3 not run | 6 saves, levels 14 to 27: 171 passed, 1 failed, 8 not run |
 | The opening, mouse look, gamepad and cursor, with the seeds 1 and 2 | all six arrive | all six arrive |
 
 Most of what was not run is a place at which someone begins to speak as soon as the leader stands there. Areas without a try are those where the story leads elsewhere at once, or never lets the player walk: scenes, races and turrets.
@@ -224,6 +227,15 @@ What it left open was mended afterwards, in both frontends where both had it, ea
 - Parts of a swoop bike without words for players are called "Stock part" or by their number.
 - A shut door with lamps or a pane before what is solid of it was taken for a force field, so that the click went through it where the leader stood close by. It is a field only where the look meets nothing solid of the door itself.
 
+The long game from later saves found these. They are mended, in both frontends, the first three in the core:
+
+- A part that was fitted at the workbench went into every weapon of a stack, and only one part was used up. It goes into one weapon (ADR-0030 amendment 33).
+- A weapon without parts joined a stack of such weapons with parts, and had theirs then. The two are kept apart. These two are what failed at the workbench in the table above, which was not run again since.
+- Bringing forward a late save of KotOR II took minutes: 136 s for one with 38 areas kept. It takes seconds (ADR-0031 amendment 51).
+- The menu on a mine offered to disarm and to recover it to a leader who has not the skill, and the order was refused afterwards. It greys both out, as a door does.
+
+What was not run there is mostly the leader's lack of that skill, or of any power for the wheel. The saves of KotOR I end on Manaan.
+
 Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, other graphics cards, Linux with a real installation, original saves of KotOR II, and patching an installation.
 
 ### What is left to do for the speed
@@ -243,19 +255,20 @@ As of 28 December 2026. All numbers are from the first comparison above unless a
 Found in Siloxide on the way, and open there:
 
 - The tests of `siloxide-gpu` crashed seven times within half an hour, also without the changes of 0.4.3, and not once in more than 50 runs since. There is no trace of where. It may be the driver, while several devices start and stop at once.
-- 0.4.5 was not tried on Linux, on Intel's cards or with the Vulkan validation layer before its release, and its automatic checks did not run. Its tests pass on an RTX 5080 and an integrated Radeon.
+- 0.4.5 to 0.4.7 were not tried on Linux, on Intel's cards or with the Vulkan validation layer before their release. Their tests pass on Windows, those of 0.4.5 on an RTX 5080 and an integrated Radeon.
 
 In the Godot frontend, `godot_headless_synthetic_terminal_panel` failed once while the computer was busy: it waited 8 s at most for a conversation to end. It waits up to a minute now.
 
 ## 2. Work for Siloxide
 
-Siloxide's page [What Cotoroid needs from Siloxide](https://github.com/newgamesforold/Siloxide/blob/main/docs/cotoroid-requirements.md) has five lists of wishes with the same numbers as here. It also says when each is done and how much it matters.
+Siloxide's page [What Cotoroid needs from Siloxide](https://github.com/newgamesforold/Siloxide/blob/main/docs/cotoroid-requirements.md) has six lists of wishes with the same numbers as here. It also says when each is done and how much it matters.
 
 - The first, W1 to W62, is built, apart from the two that wait for hardware (W52, W53). The port uses it wherever it fits.
 - The second, W63 to W100, came from this port and is built since 0.3.0. [Below](#what-the-port-uses-of-the-second-list) is what the port does with it.
 - The third, W101 to W113, came from putting the second to use and is built since 0.4.0. [Below](#what-the-port-uses-of-the-third-list) is what the port does with it.
 - The fourth, W114 to W117, came from putting the third to use and is built since 0.4.1. [Below](#what-the-port-uses-of-the-fourth-list) is what the port does with it.
 - The fifth, W118 and W119, came from the real games and is built since 0.4.2. [Below](#what-the-port-uses-of-the-fifth-list) is what the port does with it.
+- The sixth is W120 alone: a material without highlights takes no reflections from a probe either. It is built since 0.4.7. `area/materials.rs` switches them off for all that is dull, and `reflections_do_not_shine_on_what_is_dull` in `tests/look_depth.rs` checks it. Before, people, trees and sand turned white in rooms with a probe.
 
 Cotoroid is GPL: none of its code may be copied into Siloxide. The files named here are there to read the *behaviour* from. They are in `frontends/siloxide/src`.
 
