@@ -100,6 +100,8 @@ pub struct View {
     pub camera: Camera,
     /// What the mouse is on, of what one can do something with.
     pub hovered: Option<EntityId>,
+    /// Where the name of what is hovered floats, if that shows nothing of its own.
+    pub anchor: Option<Vec3>,
     /// What the exact middle of the picture is on, while that points.
     pub middle: Option<EntityId>,
     /// Whom the player chose to act on.
@@ -902,6 +904,15 @@ impl Area {
         })
     }
 
+    fn anchor(&self, tree: &mut Tree, stepper: &Stepper, id: EntityId) -> Option<Vec3> {
+        let index = stepper.index_of(id)?;
+        let kind = stepper.entity_kind(index)?;
+        let actor = self.actors.get(index)?;
+        let is_bare =
+            matches!(kind, EntityKind::Door | EntityKind::Placeable) && !actor.can_be_seen(tree);
+        is_bare.then(|| self.borrowing.name_place(tree, actor, index))
+    }
+
     /// Whose place or model a node is, or belongs to.
     fn owner(&self, tree: &Tree, node: NodeId) -> Option<usize> {
         let above = std::iter::once(node)
@@ -989,6 +1000,7 @@ impl Area {
         if let Err(error) = self.halo.set(tree, target.as_ref()) {
             log::error!("could not mark what is under the mouse: {error}");
         }
+        let anchor = hovered.and_then(|id| self.anchor(tree, stepper, id));
         let camera = tree
             .get::<Camera3d>(self.camera)
             .map_or_else(player_camera, |camera| camera.0);
@@ -1009,6 +1021,7 @@ impl Area {
         view.compiling = self.compiling.left;
         view.camera = camera;
         view.hovered = hovered;
+        view.anchor = anchor;
         view.middle = middle;
         view.selected = view.selected.filter(|id| {
             stepper

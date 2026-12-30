@@ -96,6 +96,24 @@ struct Style {
 }
 
 /// How a condition looks.
+/// Make someone look poisoned: green veins from the chest down, and drops that fall until `ends`. Whoever asks for it takes
+/// the skin off again. It stands `stands_off` metres out, so that it can lie over another one.
+pub(super) fn poisoned(
+    scene: &mut Scene<'_>,
+    index: usize,
+    stands_off: f32,
+    times: [f32; 2],
+    ends: &Ends,
+) -> Option<SkinId> {
+    let style = style(StatusLook::Poison);
+    float(scene, index, style.motes, None, ends);
+    let skin = Skin {
+        stands_off,
+        ..style.skin
+    };
+    scene.wear(index, skin, times, None)
+}
+
 fn style(look: StatusLook) -> Style {
     let skin = |color: Vec3, level: f32, breath: f32, beats: f32| Skin {
         tint: color,

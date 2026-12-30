@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The shells of `visualeffects.2da` (`progfx` 1401 to 1499): the body drawn again a hair larger, with an effect texture that
-//! is added as light, such as for a shield or for stealth. The rules are those of `prog_fx.gd`.
+//! is added as light, such as for a shield or for stealth. They cover everything of the character, such as a head and a mask,
+//! but not what it holds. The rules are those of `prog_fx.gd`.
 
 use std::collections::BTreeMap;
 
 use siloxide::asset::ImageData;
 use siloxide::prelude::*;
-use siloxide::render::{Material, MaterialId, Value};
-use siloxide::world::{LookId, Rig, SharedPicture};
+use siloxide::render::{Material, MaterialId, Overlay, Value};
+use siloxide::world::SharedPicture;
 
 use super::kit::shader;
 use super::scene::Scene;
 use super::visuals::Life;
+use crate::area::cast::meshes;
 use crate::files;
 
 /// No more than so many at once.
@@ -25,8 +27,8 @@ struct Shell {
     life: Life,
     picture: Picture,
     material: MaterialId,
-    /// The bodies that it is on, and its name on each.
-    on: Vec<(NodeId, LookId)>,
+    /// The meshes that it is on.
+    on: Vec<NodeId>,
     age: f32,
 }
 
@@ -121,25 +123,34 @@ impl Scene<'_> {
         all.retain_mut(|shell| {
             shell.age += seconds;
             let is_over = shell.life.is_over(shell.age);
-            let bodies: Vec<NodeId> = match self.member(shell.index).filter(|_| !is_over) {
-                Some(member) => [&member.body, &member.head]
-                    .into_iter()
-                    .filter_map(|part| Some(part.as_ref()?.node))
-                    .collect(),
+            let meshes = match self.member(shell.index).filter(|_| !is_over) {
+                Some(member) => {
+                    let body = member.body.as_ref().map(|body| body.node);
+                    let hands = member.hands.iter().flatten();
+                    let hands: Vec<NodeId> = hands.map(|hand| hand.node).collect();
+                    body.map_or_else(Vec::new, |body| meshes(self.tree, body, &hands))
+                }
                 None => Vec::new(),
             };
-            if !shell.on.iter().map(|(node, _)| node).eq(bodies.iter()) {
-                for (node, look) in std::mem::take(&mut shell.on) {
-                    if let Some(rig) = self.tree.get_mut::<Rig>(node) {
-                        rig.looks.end(look, 0.0);
-                    }
-                }
-                for node in bodies {
-                    if let Some(rig) = self.tree.get_mut::<Rig>(node) {
-                        shell.on.push((node, rig.looks.add(shell.material, 0.0)));
-                    }
+            for node in std::mem::take(&mut shell.on) {
+                if !meshes.contains(&node)
+                    && let Some(mesh) = self.tree.get_mut::<Mesh3d>(node)
+                {
+                    let overlays = &mut mesh.instance.overlays;
+                    overlays.retain(|overlay| overlay.material != shell.material);
                 }
             }
+            // What is put on later is covered too.
+            for node in &meshes {
+                if let Some(mesh) = self.tree.get_mut::<Mesh3d>(*node)
+                    && (mesh.instance.overlays.iter())
+                        .all(|overlay| overlay.material != shell.material)
+                {
+                    let shell = Overlay::from(shell.material);
+                    mesh.instance.overlays.push(shell);
+                }
+            }
+            shell.on = meshes;
             if let Ok(renderer) = self.tree.renderer() {
                 if is_over {
                     renderer.remove_material(shell.material);

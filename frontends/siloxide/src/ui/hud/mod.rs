@@ -25,6 +25,8 @@ pub mod soft;
 mod strip;
 mod target;
 
+pub use marks::floating_name;
+
 use cotoroid_frontend::stepper::{ActionRow, Stepper};
 use cotoroid_protocol::EntityId;
 use siloxide::input::{Modifiers, MouseButton};

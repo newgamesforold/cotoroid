@@ -12,6 +12,7 @@ use siloxide::world::PickArea3d;
 
 use super::actors::Actor;
 use super::cast::Part;
+use super::halo::RING_BONES;
 use super::is_pickable;
 use super::surfaces::is_see_through;
 use crate::play::Play;
@@ -34,28 +35,55 @@ const FLAT: f32 = 0.5;
 const SPAN: f32 = 1.0;
 /// The smallest a place to click on is along each side.
 const LEAST: f32 = 0.3;
+/// The name over what has a shape borrowed is at its top, but no higher above its place than this.
+const NAME_HIGHEST: f32 = 2.2;
+/// What has nothing at all has its name over the hook of its model, or so high above its place, and then a little higher.
+const MARK_HEIGHT: f32 = 0.5;
+const MARK_LIFT: f32 = 0.45;
 
 #[derive(Debug, Default)]
 struct Borrowed {
     /// What the line goes around. Nothing, if there was nothing to borrow.
     parts: Vec<NodeId>,
     areas: Vec<NodeId>,
+    /// Where all of it is, in the world.
+    around: Option<Aabb>,
 }
+
+/// Who has borrowed nothing yet is looked at every so many frames, a part of them in each frame. Most of them offer nothing
+/// and never will, and an area can have hundreds.
+const LOOK_EVERY: usize = 8;
 
 /// What has been borrowed, by the number of who borrows.
 #[derive(Debug, Default)]
-pub struct Borrowing(BTreeMap<usize, Borrowed>);
+pub struct Borrowing {
+    borrowed: BTreeMap<usize, Borrowed>,
+    frame: usize,
+}
 
 impl Borrowing {
     /// The nodes of the area are gone already.
     pub fn forget(&mut self) {
-        self.0.clear();
+        self.borrowed.clear();
     }
 
     /// What someone borrows.
     #[must_use]
     pub fn parts(&self, index: usize) -> &[NodeId] {
-        self.0.get(&index).map_or(&[], |own| &own.parts)
+        self.borrowed.get(&index).map_or(&[], |own| &own.parts)
+    }
+
+    /// Where the name of a door or a thing floats that has nothing of its own to see.
+    #[must_use]
+    pub fn name_place(&self, tree: &mut Tree, actor: &Actor, index: usize) -> Vec3 {
+        let at = Vec3::from(tree.global_transform(actor.holder).translation);
+        if let Some(around) = self.borrowed.get(&index).and_then(|own| own.around) {
+            let top = around.max.y.min(at.y + NAME_HIGHEST);
+            return Vec3::new(around.center().x, top, around.center().z);
+        }
+        let mut hooks = RING_BONES.iter();
+        let hook = hooks.find_map(|name| actor.hook(tree, name));
+        hook.unwrap_or(at + Vec3::Y * MARK_HEIGHT) + Vec3::Y * MARK_LIFT
     }
 
     /// Find a shape for everyone who needs one, once all that could be borrowed is there.
@@ -67,7 +95,11 @@ impl Borrowing {
         rooms: &[Option<&Part>],
     ) {
         let stepper = &play.stepper;
+        self.frame = (self.frame + 1) % LOOK_EVERY;
         for (index, actor) in actors.iter().enumerate() {
+            if !self.borrowed.contains_key(&index) && index % LOOK_EVERY != self.frame {
+                continue;
+            }
             let kind = stepper.entity_kind(index);
             if !matches!(kind, Some(EntityKind::Door | EntityKind::Placeable))
                 || actor.waits
@@ -77,16 +109,16 @@ impl Borrowing {
             }
             // What was borrowed may have gone since.
             let is_lost = self
-                .0
+                .borrowed
                 .get(&index)
                 .is_some_and(|own| own.parts.iter().any(|part| !tree.contains(*part)));
-            if is_lost && let Some(own) = self.0.remove(&index) {
+            if is_lost && let Some(own) = self.borrowed.remove(&index) {
                 for area in own.areas {
                     tree.free(area);
                 }
                 tree.insert(actor.holder, actor.halo_kind().area());
             }
-            if let Some(own) = self.0.get(&index) {
+            if let Some(own) = self.borrowed.get(&index) {
                 // It gets its ball back whenever its body changes.
                 if !own.areas.is_empty() {
                     tree.remove::<PickArea3d>(actor.holder);
@@ -99,6 +131,7 @@ impl Borrowing {
             let Some((parts, boxes)) = find(tree, play, actors, rooms, index) else {
                 continue;
             };
+            let around = boxes.iter().copied().reduce(Aabb::union);
             let areas = boxes
                 .into_iter()
                 .map(|around| lay(tree, actor.holder, around))
@@ -106,7 +139,14 @@ impl Borrowing {
             if !areas.is_empty() {
                 tree.remove::<PickArea3d>(actor.holder);
             }
-            self.0.insert(index, Borrowed { parts, areas });
+            self.borrowed.insert(
+                index,
+                Borrowed {
+                    parts,
+                    areas,
+                    around,
+                },
+            );
         }
     }
 }

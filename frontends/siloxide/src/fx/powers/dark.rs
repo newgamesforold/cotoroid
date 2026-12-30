@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The dark side's grip on a body: sickness, a choking hand, and life that is drawn out.
 
-use glam::Vec4;
 use siloxide::asset::EmitterShape;
 use siloxide::prelude::*;
 
@@ -9,10 +8,10 @@ use super::Power;
 use super::designs::Look;
 use super::parts::{Spot, dust, ink, round, specks};
 use crate::fx::bursts::{Ring, Spray};
+use crate::fx::conditions;
 use crate::fx::kit::{Paint, Shape, Values, sized};
 use crate::fx::palette::{
-    DARK_BLOOD, DARK_CRIMSON, DARK_INK, FORCE_CORE, FORCE_DEEP, FORCE_RIM, POISON_BILE, SLOW_SLATE,
-    WEAK_RED, shown,
+    DARK_BLOOD, DARK_CRIMSON, DARK_INK, FORCE_CORE, FORCE_DEEP, FORCE_RIM, SLOW_SLATE, WEAK_RED,
 };
 use crate::fx::scene::{Ends, Scene, put, smooth};
 use crate::fx::skins::{Motif, Skin, SkinId, Zone};
@@ -167,7 +166,8 @@ pub fn linger(
     let creeps = if is_plague { 1.4 } else { 1.8 };
     let skin = scene.wear(index, skin, [creeps, 0.7], None);
     // The core calls it a weakness, but one sees that it poisons.
-    let poisoned = (power.look == Look::Affliction).then(|| poisoned(scene, index, ends));
+    let poisoned = (power.look == Look::Affliction)
+        .then(|| conditions::poisoned(scene, index, 0.016, [0.3, 0.4], ends));
     let count = if is_plague { 4 } else { 2 };
     let own = power.clone();
     scene.trickle(index, Spot::Chest, 0.3, &[ends], move |scene, at| {
@@ -199,43 +199,6 @@ pub fn linger(
         }
     });
     skin.into_iter().chain(poisoned.flatten()).collect()
-}
-
-/// The look of poison, as that of the condition in `conditions.rs`: green veins from the chest down, and drops that fall.
-fn poisoned(scene: &mut Scene<'_>, index: usize, ends: &Ends) -> Option<SkinId> {
-    let skin = Skin {
-        tint: POISON_BILE,
-        high: POISON_BILE,
-        edge: Vec4::ZERO,
-        accent: Vec4::ZERO,
-        ink: shown(0.05, 0.09, 0.02).extend(0.55),
-        threads: true,
-        motif: Motif::Veins,
-        strength: 0.7,
-        creep: -0.18,
-        level: 1.3,
-        breath: 0.25,
-        beats: 0.6,
-        rim: 1.7,
-        torn: 0.0,
-        stands_off: 0.016,
-        rises: false,
-        zone: Zone::ChestAndBelow,
-        ..Skin::default()
-    };
-    scene.trickle(index, Spot::Chest, 0.5, &[ends], move |scene, at| {
-        let drops = Spray {
-            way: Vec3::NEG_Y,
-            spread: 180.0,
-            speed: [0.0, 0.04],
-            lift: -1.6,
-            seconds: 1.0,
-            shape: EmitterShape::Sphere { radius: 0.2 },
-            ..specks(4, POISON_BILE)
-        };
-        scene.throw(&drops, at);
-    });
-    scene.wear(index, skin, [0.3, 0.4], None)
 }
 
 /// Rings that sink slowly at someone who can hardly move.
