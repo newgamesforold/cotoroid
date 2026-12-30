@@ -352,6 +352,8 @@ struct Interface {
     chosen: Option<choices::Choices>,
     /// The menu opens in this frame, after the picture for a report was taken in the one before.
     pauses: bool,
+    /// Escape was pressed and nothing over the page has used it.
+    closes: bool,
 }
 
 impl Interface {
@@ -389,7 +391,17 @@ impl Behavior for Interface {
         true
     }
 
+    /// The one place where Escape closes a page. It does not arrive here if a dialog or an open
+    /// list has closed with it, or a wait for a key or a button has taken it.
+    fn unhandled_input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
+        let input = tree.resource::<Input>();
+        let close = input.and_then(|input| input.actions.matches("close_panel", event));
+        self.closes |= close.is_some_and(|close| close.pressed && !close.repeat);
+        false
+    }
+
     fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
+        let closes = std::mem::take(&mut self.closes);
         galaxy::watch(tree, node, delta);
         self.follow_settings(tree);
         level_up::finish(tree);
@@ -406,8 +418,6 @@ impl Behavior for Interface {
         }
         // Escape has closed that already, and does nothing else then.
         let left_menu = hud::menu::take_closed(tree);
-        // So has the settings page, when it only stopped waiting for a gamepad's button.
-        let kept_page = crate::menu::pad::page::take_escape(tree);
         let shown = shown(tree);
         // What was open when a conversation began does not come back after it.
         let page = tree.resource::<Screens>().and_then(Screens::page);
@@ -422,7 +432,6 @@ impl Behavior for Interface {
         let Some(input) = tree.resource::<Input>() else {
             return;
         };
-        let closes = input.actions.pressed("close_panel");
         let opened = KEYS
             .iter()
             .find(|(key, _)| input.actions.pressed(key))
@@ -470,7 +479,6 @@ impl Behavior for Interface {
             Shown::Page(Page::Forms) if forms => open(tree, None),
             // From the pack one comes back to what is worn.
             Shown::Page(Page::Inventory) if closes && inventory::back(tree) => {}
-            Shown::Page(Page::Settings) if closes && kept_page => {}
             Shown::Page(page) if closes => open(tree, before(page)),
             Shown::Page(page) if opened == Some(page) => open(tree, None),
             // Something may be being typed there.

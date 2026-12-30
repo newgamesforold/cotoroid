@@ -35,6 +35,7 @@ mod transition_common;
 mod use_common;
 
 pub mod area;
+pub mod dialog_escape;
 pub mod fx_blades;
 pub mod fx_conditions;
 pub mod fx_explosions;
