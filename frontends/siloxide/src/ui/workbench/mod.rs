@@ -168,7 +168,7 @@ fn shop(tree: &Tree) -> Option<Shop> {
     })
 }
 
-pub fn screen() -> Element<Panel> {
+pub fn screen() -> Element<Plain> {
     let head = follow(
         |tree| {
             shop(tree).map(|shop| {

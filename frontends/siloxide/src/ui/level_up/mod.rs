@@ -62,7 +62,7 @@ fn offer(tree: &Tree) -> Option<Offer> {
     })
 }
 
-pub fn screen(tree: &mut Tree) -> Element<Panel> {
+pub fn screen(tree: &mut Tree) -> Element<Plain> {
     if let Some(screens) = tree.resource_mut::<Screens>() {
         screens.level_up = Choices::default();
     }

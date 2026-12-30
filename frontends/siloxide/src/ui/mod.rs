@@ -5,6 +5,7 @@
 //! searched. Only which page of their own things the player looks at is decided here ([`Screens`]). The widgets are built
 //! again whenever what they show has changed (`follow`), so none of them has to be told.
 
+pub mod backdrop;
 pub mod character;
 pub mod chart;
 pub mod choices;
@@ -35,6 +36,7 @@ pub mod workbench;
 use cotoroid_frontend::stepper::Stepper;
 use cotoroid_protocol::{CommandId, EntityId};
 use siloxide::prelude::*;
+use siloxide::ui::{Control, Grow, Widget};
 
 use crate::area::View;
 use crate::menu::{report, settings_page};
@@ -280,6 +282,7 @@ fn next_member(tree: &mut Tree, by: isize) {
 pub fn look(tree: &mut Tree, fonts: &mut Fonts) -> Result<(), BoxError> {
     tree.set_theme(theme::theme(fonts)?);
     tree.set_design_height(Some(HEIGHT));
+    backdrop::install(tree);
     Ok(())
 }
 
@@ -498,8 +501,21 @@ fn before(page: Page) -> Option<Page> {
     }
 }
 
-/// A page that covers the world: a title, what belongs beside it, the content and a foot.
+/// A page that covers the world: a [`sheet`] in front of the grid, which takes the clicks beside it.
 pub(crate) fn workspace(
+    title: &str,
+    beside: impl Into<Child>,
+    content: impl Into<Child>,
+) -> Element<Plain> {
+    plain()
+        .fill()
+        .mouse(MouseFilter::Stop)
+        .draw(backdrop::draw)
+        .child(sheet(title, beside, content))
+}
+
+/// The framed part of a page: a title, what belongs beside it, the content and a foot.
+pub(crate) fn sheet(
     title: &str,
     beside: impl Into<Child>,
     content: impl Into<Child>,
@@ -509,9 +525,7 @@ pub(crate) fn workspace(
         .child(label(title).uppercase().style("Heading"))
         .child(row().expand_x().align_y(Align::Center).child(beside));
     let content = margin(0.0).expand().child(content);
-    panel()
-        .style("Frame")
-        .place(Place::Full, 40.0)
+    framed(panel().style("Frame").name("sheet"), 40.0)
         .mouse(MouseFilter::Stop)
         .child(
             column()
@@ -521,6 +535,46 @@ pub(crate) fn workspace(
                 .child(content)
                 .child(message_line()),
         )
+}
+
+/// Fill the window less a margin, but no wider than 16:9, in the middle: a wider window has room at the sides then, and no
+/// stretched page. The rule is that of `workspace_rect` in `ui_kit.gd`.
+pub(crate) fn framed<W: Widget>(page: Element<W>, margin: f32) -> Element<W> {
+    page.place(Place::Full, margin)
+        .grow(Grow::Both, Grow::End)
+        // At once as well: the behaviour first runs in the next frame, and the page would be seen wide until then.
+        .then(move |tree, node| Framed { margin }.keep(tree, node))
+        .behavior(Framed { margin })
+}
+
+/// The widest that a page gets in a window of this height.
+fn widest(height: f32, margin: f32) -> f32 {
+    (height - 2.0 * margin).max(0.0) * 16.0 / 9.0
+}
+
+/// Keeps a page to its shape, also when the window or the size of the interface changes.
+#[derive(Debug)]
+struct Framed {
+    margin: f32,
+}
+
+impl Framed {
+    fn keep(&self, tree: &mut Tree, node: NodeId) {
+        let most = widest(tree.ui_size().y, self.margin);
+        let has = tree.get::<Control>(node).map(|control| control.max_size.x);
+        // To change a control costs a new layout, even if it is as it was.
+        if has != Some(most)
+            && let Some(control) = tree.control(node)
+        {
+            control.max_size.x = most;
+        }
+    }
+}
+
+impl Behavior for Framed {
+    fn process(&mut self, tree: &mut Tree, node: NodeId, _: f32) {
+        self.keep(tree, node);
+    }
 }
 
 /// The last thing that did not work, for the foot of a page.

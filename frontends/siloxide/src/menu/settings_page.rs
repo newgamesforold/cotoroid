@@ -66,7 +66,7 @@ fn sections<'a>(tree: &'a Tree, page: &[&str]) -> Vec<&'a str> {
 }
 
 /// The settings over the whole window.
-pub fn screen(tree: &mut Tree) -> Element<Panel> {
+pub fn screen(tree: &mut Tree) -> Element<Plain> {
     let group = ButtonGroup::new();
     let is_at_title = title::page(tree).is_some();
     let pages = PAGES

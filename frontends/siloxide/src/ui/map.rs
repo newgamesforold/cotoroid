@@ -124,7 +124,7 @@ fn way_back() -> Element<Follow> {
     )
 }
 
-pub fn screen(tree: &mut Tree) -> Element<Panel> {
+pub fn screen(tree: &mut Tree) -> Element<Plain> {
     let beside = row()
         .gap(12.0)
         .expand_x()

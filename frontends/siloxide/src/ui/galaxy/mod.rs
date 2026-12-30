@@ -20,7 +20,7 @@ pub use jump::{Jump, watch};
 
 use super::kit::u;
 use super::theme::{CYAN, DIM, GOLD, TEXT};
-use super::{ask, icons, section_title, with_play, workspace};
+use super::{ask, icons, section_title, sheet, with_play};
 use crate::play::Play;
 use globe::{Body, globe};
 
@@ -160,7 +160,7 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
         .expand()
         .child(row().gap(u(1.0)).expand().child(map).child(card))
         .child(strip);
-    let page = workspace("Galaxy map", beside, content).style("SkyFrame");
+    let page = sheet("Galaxy map", beside, content).style("SkyFrame");
     plain()
         .fill()
         .mouse(MouseFilter::Stop)

@@ -29,7 +29,7 @@ const HOW_TO: [&str; 6] = [
 ];
 
 /// The page over the title.
-pub fn screen() -> Element<Panel> {
+pub fn screen() -> Element<Plain> {
     let content = column()
         .gap(0.5 * SIZE)
         .child(follow(changes, |tree, _| folder(tree)))
