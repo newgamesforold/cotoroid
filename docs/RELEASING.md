@@ -29,14 +29,16 @@ Command:
 tooling/package-linux.sh --version 0.4.0 --godot /path/to/Godot_v4.8-stable_linux.x86_64
 ```
 
-Options (from `--help`): `--version <semver>` (default: the workspace version in `Cargo.toml`), `--godot <path>`, `--out <dir>` (default `target/package-linux`), `--skip-build` (reuse the binaries in `target/release` instead of running `cargo build`), `-h`/`--help`.
+Options (from `--help`): `--version <semver>` (default: the workspace version in `Cargo.toml`), `--godot <path>`, `--out <dir>` (default `target/package-linux`), `--trial` (below), `--skip-build` (reuse the binaries in `target/release` instead of running `cargo build`; needs `--trial`), `-h`/`--help`.
+
+It refuses uncommitted or untracked files, and a `HEAD` that is not the tag `v<version>`. With `--trial` it packs them all the same, for a package to try before the tag exists; `BUILD.txt` in the package then says so.
 
 It builds `libcotoroid_godot.so` and `cotoroid-cli` in release mode, exports the `Linux` preset of `frontends/godot/export_presets.cfg` as `cotoroid` and `cotoroid.pck` (stamping the version into `project.godot` for the export and restoring it afterwards), and stages the engine files, `config/install-identities.toml`, the smoke flipbooks that `cotoroid-cli assets smoke-bake` makes from no game content, `tools/bsdtar` with its licence (it opens `.7z` and `.rar` mods; built from source and tested on both by `tooling/build-bsdtar.sh`), a `.desktop` file, the icon and `install-desktop.sh` (which installs or, with `--uninstall`, removes a per-user launcher). It then refuses to pack if a staged file has a banned extension or contains a path of the building computer, runs `cotoroid-cli leak-check`, and writes:
 
 - `target/package-linux/Cotoroid-<version>-linux-x86_64.tar.gz`
 - `target/package-linux/Cotoroid-<version>-linux-x86_64.tar.gz.sha256`
 
-The Linux script does not tag, check the tree or publish. Do those yourself (see "Publishing").
+The Linux script does not tag or publish. Do those yourself (see "Publishing").
 
 ## Windows installer
 
@@ -46,7 +48,7 @@ Prerequisites:
 2. **Inno Setup 6**, for example `winget install JRSoftware.InnoSetup --scope user`. The script looks at `-IsccExe`, the `ISCC` environment variable, `PATH` and the usual Inno Setup 6 folders. Players never need it.
 3. The **Rust toolchain** pinned by `rust-toolchain.toml`.
 4. `config/install-identities.toml` in the checkout (the edition and patch hash manifest, ADR-0061). The script stops if it is missing.
-5. For publishing only: the GitHub CLI (`gh`) signed in with write access to the public repository.
+5. For publishing only: the GitHub CLI (`gh`) signed in with write access to the public repository, and [uv](https://docs.astral.sh/uv/) for the check of the finished files.
 
 Commands, from the repository root:
 
@@ -77,7 +79,7 @@ Parameters:
 | `-LinuxPackage` | With `-Upload`: the Linux tarball of the same tag, attached to the same release. |
 | `-ReleaseKey` | Required with `-Upload`: the secret release key file. `SHA256SUMS.txt` is signed with it. |
 
-Before building anything, `-Upload` refuses: uncommitted or untracked files; no local tag `v<version>`, or a tag that is not `HEAD`; a checkout none of whose remotes is `github.com/<Repo>`; a `HEAD` that tracks material that belongs to the private archive; a missing `gh`; a missing `-LinuxPackage` file, or one not named `Cotoroid-<version>-linux-x86_64.tar.gz`; a missing `-ReleaseKey`; and `config/release-key.pub` still saying `none`.
+Before building anything, `-Upload` refuses: uncommitted or untracked files; no local tag `v<version>`, or a tag that is not `HEAD`; a checkout none of whose remotes is `github.com/<Repo>`; a `HEAD` that tracks material that belongs to the private archive; a missing `gh` or `uv`; a missing `-LinuxPackage` file, or one not named `Cotoroid-<version>-linux-x86_64.tar.gz`; a missing `-ReleaseKey`; and `config/release-key.pub` still saying `none`.
 
 Steps, in order, stopping at the first failure:
 
@@ -86,7 +88,7 @@ Steps, in order, stopping at the first failure:
 3. Export the `Windows Desktop` preset of `frontends/godot` to `Cotoroid.exe` and `Cotoroid.pck`. For the export only, the script writes the version and the Windows file details into `export_presets.cfg` and `project.godot` and puts both files back afterwards, also on failure (a copy left by an interrupted run is restored at the next start).
 4. Stage the engine: `Cotoroid.exe`, `Cotoroid.pck`, `cotoroid_godot.dll`, `cotoroid-cli.exe`, `config\install-identities.toml`, `LICENSE.txt` (the repository `LICENSE`), `README.txt` (the repository `README.md`) and the baked smoke flipbooks `fx-smoke`. The script refuses to pack if any staged file has a game, save or converted-asset extension. It also refuses if any staged file contains a path of the building computer.
 5. Draw the wizard images from `frontends/godot/brand` with `tooling\installer\make-wizard-art.ps1`, then compile `tooling\installer\cotoroid.iss` with Inno Setup into `Cotoroid-<version>-Setup.exe`.
-6. With `-Upload`: stop if the build changed a tracked file; write `cotoroid-<version>-source.zip` from `git archive` of the tag and `SHA256SUMS.txt` over every asset; sign it as `SHA256SUMS.txt.sig` with `cotoroid-cli release sign`, and stop unless `cotoroid-cli release verify` accepts it with the key built into this build; then `gh release create v<version> --verify-tag` on `<Repo>` with the installer, the source archive, the Linux tarball (if given), the checksums and their signature. `--verify-tag` means GitHub never creates the tag at another commit.
+6. With `-Upload`: stop if the build changed a tracked file; write `cotoroid-<version>-source.zip` from `git archive` of the tag and `SHA256SUMS.txt` over every asset; sign it as `SHA256SUMS.txt.sig` with `cotoroid-cli release sign`, and stop unless `cotoroid-cli release verify` accepts it with the key built into this build; copy all of it to `<OutDir>\release` and stop unless `tooling/check-release.py` finds nothing there; then `gh release create v<version> --verify-tag` on `<Repo>` with the installer, the source archive, the Linux tarball (if given), the checksums and their signature. `--verify-tag` means GitHub never creates the tag at another commit.
 
 `cotoroid_godot.dll` must sit beside `Cotoroid.exe`; the export copies the library named by the `windows.release.x86_64` entry of `frontends/godot/cotoroid.gdextension`, and the script copies it again. In a checkout with no debug build, Godot logs "GDExtension dynamic library not found" during the export; it is harmless, because the editor looks for the debug library and the export uses the release one.
 
@@ -110,6 +112,7 @@ After the export, `tooling\installer\add-window-icon.ps1` adds `frontends/godot/
 - `config/install-identities.toml`: hashes only, no content.
 - The smoke flipbooks, which Cotoroid's own code makes with no game content.
 - `LICENSE` and the README.
+- `BUILD.txt`: the version, the commit and its tag, whether the checkout was clean, and whether the binaries were built for this package.
 - On the release page: the source archive of the tag (the GPL source offer) and `SHA256SUMS.txt`.
 
 ## What a package never contains
@@ -119,7 +122,15 @@ After the export, `tooling\installer\add-window-icon.ps1` adds `frontends/godot/
 - Saves, logs, local configuration, or code-signing secrets.
 - Paths of the computer that built it, which would name its user.
 
-The packagers refuse to pack a staged file with a banned extension, and the Linux packager runs `cotoroid-cli leak-check`. Neither looks inside `Cotoroid.pck`, the installer or the archives. Before publishing, extract the source archive, the installer (for example `innoextract`, or install it in a scratch account) and the `.pck`, and check that nothing in them has a banned extension or was converted from game content.
+- The name of whoever built it: no user name, home folder or build folder in a file, no owner in the Linux archive (`tar` writes the builder's user name beside every file unless told otherwise), and no text, date or camera data in a picture.
+
+The packagers refuse to pack a staged file with a banned extension or a path of the building computer, and the Linux packager runs `cotoroid-cli leak-check`. `tooling/check-release.py` then looks through the finished files, also inside the Linux archive, the source archive and the Godot pack:
+
+```bash
+uv run tooling/check-release.py <folder with the files of the release> --stage target/package/stage
+```
+
+It also checks that `SHA256SUMS.txt` lists exactly these files, that all are of one version, that the source archive and, by their `BUILD.txt`, both packages are of the tag, and that a signature is there (`--unsigned` before it is). It reads the setup's content from the folder that it was made from, as the setup itself is compressed. It needs [uv](https://docs.astral.sh/uv/). It cannot tell whether an image or a table was converted from game content; look at what is new in a release yourself.
 
 ## The release key
 
@@ -139,7 +150,8 @@ An update asks for the release list at `api.github.com` without a token. GitHub 
 3. On Linux, from a clean checkout of the tag, run `tooling/package-linux.sh`.
 4. On Windows, from a clean checkout of the tag, run `tooling\package-windows.ps1 -Upload -Repo newgamesforold/cotoroid -LinuxPackage <the tarball> -ReleaseKey <the secret key file>`. A release is offered to installed copies as soon as it is published; mark a test build as a pre-release (a `-rc` version) so only players who asked for test versions get it.
 5. Replace the short notes the script wrote with a filled-in copy of [release-notes-template.md](release-notes-template.md): `gh release edit v<version> --repo newgamesforold/cotoroid --notes-file <copy>`.
-6. Open the release page, check the attached files and checksums, and check the notes state that the packages are unsigned, that you need your own copy of the game, and that Cotoroid is not affiliated with the game's publishers or studios.
+6. If you put the release together by hand, from packages that were tested before, run `tooling/check-release.py` on the files before you publish; `-Upload` does it by itself.
+7. Open the release page, check the attached files and checksums, and check the notes state that the packages are unsigned, that you need your own copy of the game, and that Cotoroid is not affiliated with the game's publishers or studios.
 
 ## Known limits
 

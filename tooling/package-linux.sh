@@ -4,7 +4,10 @@
 # Builds the portable Linux release tarball of Cotoroid (ADR-0061 amendment 5).
 #
 # Usage:
-#   tooling/package-linux.sh [--version 0.1.0] [--godot /path/to/godot4] [--out target/package-linux] [--skip-build]
+#   tooling/package-linux.sh [--version 0.1.0] [--godot /path/to/godot4] [--out target/package-linux] [--trial] [--skip-build]
+#
+# Without --trial it packs only a clean checkout of the tag v<version>.
+# Tested by tooling/package-linux-test.sh.
 
 set -euo pipefail
 
@@ -16,7 +19,8 @@ Options:
   --version <semver>   Release version (default: workspace version in Cargo.toml)
   --godot <path>       Path to Godot 4.8+ Linux binary (default: GODOT_BIN / GODOT / PATH)
   --out <dir>          Output folder (default: target/package-linux)
-  --skip-build         Reuse existing target/release binaries instead of running cargo build
+  --trial              Allow uncommitted files and a commit without the tag; the package says so
+  --skip-build         Reuse existing target/release binaries instead of running cargo build (needs --trial)
   -h, --help           Show this help
 EOF
 }
@@ -29,6 +33,7 @@ out_dir="target/package-linux"
 version=""
 godot_bin="${GODOT_BIN:-${GODOT:-}}"
 skip_build=0
+trial=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -43,6 +48,10 @@ while [ "$#" -gt 0 ]; do
     --out)
       out_dir="${2:-}"
       shift 2
+      ;;
+    --trial)
+      trial=1
+      shift
       ;;
     --skip-build)
       skip_build=1
@@ -73,6 +82,28 @@ case "$out_dir" in
   *) out_abs="$repo_root/$out_dir" ;;
 esac
 stage="$out_abs/stage/Cotoroid-$version-linux-x86_64"
+
+# What is built: written into the package as BUILD.txt, so that it can be traced to its source.
+tag="v$version"
+head="$(git -C "$repo_root" rev-parse HEAD)"
+tagged="$(git -C "$repo_root" rev-parse --verify --quiet "refs/tags/$tag^{commit}" || true)"
+tree=clean
+if [ -n "$(git -C "$repo_root" status --porcelain --untracked-files=normal)" ]; then
+  tree=changed
+fi
+if [ "$trial" = 0 ]; then
+  refuse() {
+    echo "package-linux: $1 A release is built from a clean checkout of its tag; --trial builds a package to try." >&2
+    exit 1
+  }
+  [ "$skip_build" = 0 ] || refuse "--skip-build packs binaries that may be of another commit."
+  [ "$tree" = clean ] || refuse "the checkout has uncommitted or untracked files."
+  [ -n "$tagged" ] || refuse "there is no tag $tag."
+  [ "$tagged" = "$head" ] || refuse "the tag $tag is commit $tagged, not HEAD ($head)."
+fi
+[ "$tagged" = "$head" ] || tag=none
+binaries=built
+[ "$skip_build" = 0 ] || binaries=reused
 
 step() {
   printf '\n==> %s\n' "$1"
@@ -198,6 +229,12 @@ cp -f "$identities_file" "$stage/config/install-identities.toml"
 cp -f "$license_file" "$stage/LICENSE"
 cp -f "$cmudict_license" "$stage/LICENSE-cmudict.txt"
 cp -f "$readme_file" "$stage/README.md"
+if [ "$(git -C "$repo_root" rev-parse HEAD)" != "$head" ]; then
+  echo "package-linux: the checkout moved to another commit during the build." >&2
+  exit 1
+fi
+printf 'version %s\ncommit %s\ntag %s\ntree %s\nbinaries %s\n' \
+  "$version" "$head" "$tag" "$tree" "$binaries" > "$stage/BUILD.txt"
 
 step "Building the archive tool for .7z and .rar mods"
 "$repo_root/tooling/build-bsdtar.sh" "$stage/tools"
@@ -268,6 +305,7 @@ done
 
 step "Writing release tarball and checksum"
 tarball="$out_abs/Cotoroid-$version-linux-x86_64.tar.gz"
-tar -czf "$tarball" -C "$(dirname "$stage")" "$(basename "$stage")"
+# Without the name and number of whoever builds it, which tar would write beside every file.
+tar --owner=0 --group=0 --numeric-owner -cf - -C "$(dirname "$stage")" "$(basename "$stage")" | gzip -n > "$tarball"
 (cd "$out_abs" && sha256sum "$(basename "$tarball")" > "$(basename "$tarball").sha256")
 printf 'Packaged: %s\nChecksum: %s.sha256\n' "$tarball" "$tarball"
