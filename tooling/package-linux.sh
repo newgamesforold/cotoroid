@@ -266,6 +266,7 @@ done
 
 step "Writing release tarball and checksum"
 tarball="$out_abs/Cotoroid-$version-linux-x86_64.tar.gz"
-tar -czf "$tarball" -C "$(dirname "$stage")" "$(basename "$stage")"
+# Without the name and number of whoever builds it, which tar would write beside every file.
+tar --owner=0 --group=0 --numeric-owner -cf - -C "$(dirname "$stage")" "$(basename "$stage")" | gzip -n > "$tarball"
 (cd "$out_abs" && sha256sum "$(basename "$tarball")" > "$(basename "$tarball").sha256")
 printf 'Packaged: %s\nChecksum: %s.sha256\n' "$tarball" "$tarball"

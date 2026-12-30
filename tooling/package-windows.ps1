@@ -127,6 +127,7 @@ if ($Upload) {
     if (-not $Repo) { Stop-Package '-Upload needs -Repo owner/name (the PUBLIC repository).' }
     if ($Repo -notmatch '^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$') { Stop-Package "-Repo must be owner/name, not '$Repo'." }
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Stop-Package '-Upload needs the GitHub CLI (gh) on PATH.' }
+    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { Stop-Package '-Upload needs uv on PATH, for tooling\check-release.py.' }
     if ($LinuxPackage -and -not (Test-Path -LiteralPath $LinuxPackage -PathType Leaf)) {
         Stop-Package "-LinuxPackage not found: $LinuxPackage"
     }
@@ -418,6 +419,14 @@ if ($Upload) {
     & $cli release verify $sums
     if ($LASTEXITCODE -ne 0) { Stop-Package 'The signature does not match config/release-key.pub: -ReleaseKey is not the release key. Nothing was uploaded.' }
     $assets += "$sums.sig"
+
+    Write-Step 'Checking the files of the release'
+    $releaseDir = Join-Path $outAbs 'release'
+    if (Test-Path -LiteralPath $releaseDir) { Remove-Item -LiteralPath $releaseDir -Recurse -Force }
+    New-Item -ItemType Directory -Path $releaseDir | Out-Null
+    Copy-Item -LiteralPath $assets -Destination $releaseDir
+    & uv run --script (Join-Path $repoRoot 'tooling\check-release.py') $releaseDir --stage $stage
+    if ($LASTEXITCODE -ne 0) { Stop-Package 'The release holds something that must not be published. Nothing was uploaded.' }
 
     Write-Step 'Creating the GitHub release with gh'
     $notes = "Cotoroid $Version, built from tag $tag ($head). Needs your own copy of Star Wars: Knights of the Old Republic. " +
