@@ -108,6 +108,9 @@ class MockWorld extends Node:
 			"shapes": PackedByteArray([0, 15])
 		}
 
+	func forget_voices() -> void:
+		pass
+
 	func sample_lip(times: PackedFloat32Array, shapes: PackedByteArray, time: float) -> Dictionary:
 		if times.is_empty():
 			return {"left_shape": 0, "right_shape": 0, "blend": 0.0}

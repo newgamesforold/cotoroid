@@ -212,4 +212,43 @@ mod tests {
         assert!(read(&dir.path().join("models/door.glb")).is_err());
         assert_eq!(stunt_file(dir.path(), "body", "scene"), None);
     }
+
+    /// Lips read a head by themselves, and no file is there for one (ADR-0071).
+    /// Local only: skips without a `config/local.paths.toml` naming an install.
+    #[test]
+    fn the_mouth_of_a_head_is_found_without_an_asset_cache() {
+        for (id, name) in [
+            (ProfileId::K1Patched, "p_carthh"),
+            (ProfileId::K2Patched, "p_attonh"),
+        ] {
+            let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let Some(install_root) = cotoroid_resources::developer_install(here, id) else {
+                eprintln!("SKIPPED: {id}: no install in config/local.paths.toml");
+                continue;
+            };
+            if cotoroid_resources::find_path_ci(&install_root, "chitin.key").is_none() {
+                eprintln!("SKIPPED: {id}: no game there");
+                continue;
+            }
+            let content = ContentProfile {
+                id,
+                install_root,
+                language: "en".into(),
+                k1cp_version: None,
+                k1cp_hotfix: None,
+                mod_set: None,
+            };
+            let stack = StackOptions::default();
+            let quality = stack.texture_quality;
+            let (manager, _) = ResourceManager::open_profile(&content, stack).expect("opens");
+            let print =
+                cotoroid_assets::cache::fingerprint(&content, quality, None).expect("known");
+            let cache = tempfile::tempdir().expect("a folder");
+            let own = LiveAssets::open(manager, cache.path(), &print).expect("live assets");
+            let file = own.models()[name].clone();
+            lock().push(Arc::new(own));
+            assert!(!file.exists());
+            assert!(crate::speech::head(&file).is_some(), "{id}: {name}");
+        }
+    }
 }

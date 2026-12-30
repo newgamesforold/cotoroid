@@ -273,5 +273,6 @@ All ADRs are in `docs/adr/`.
 - [0067](adr/0067-saves-in-runs.md) Saves in runs: a folder per playthrough
 - [0068](adr/0068-save-schema-version.md) The save schema version and the public save baseline
 - [0069](adr/0069-report-a-problem.md) Report a problem: the pause menu's issue reporter
+- [0071](adr/0071-generated-lip-tracks.md) Lips from the voice and its words
 
 ADRs 0003 (frontend selection) and 0005 (behaviour-evidence strategy, now section 4 above) were reserved and not written.

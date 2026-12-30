@@ -14,6 +14,8 @@
 # - a BarkString moves the mouth; a second bark of the same speaker replaces it
 # - a shape byte above 15 shows pose 15, through the native sampler
 # - a droid's talk glow reaches mesh_fx as a weighted colour
+# - Enhanced: the poses are read at the artists' keys, the phase follows the voice that is heard, and the
+#   mouth shuts in the pauses of a real decoded sound
 # - restoring a save restarts a speaking line's mouth from zero; a module change cuts everything
 
 extends Node
@@ -24,6 +26,18 @@ const MESH_FX := preload("res://scripts/mesh_fx.gd")
 class MockAudioFrontend extends Node:
 	var playing := true
 	var paused := false
+	var node := -1
+	var heard := -1.0
+	var stream: AudioStream = null
+
+	func voice_line_node() -> int:
+		return node if playing else -1
+
+	func get_voice_playback_time() -> float:
+		return heard
+
+	func voice_stream(_resref: String) -> AudioStream:
+		return stream
 
 	func is_voice_playing() -> bool:
 		return playing
@@ -48,6 +62,12 @@ class MockWorld extends Node:
 	var entity_kind_override := "creature"
 	var entity_alive_override := true
 	var dialogue_state := {}
+	## What the voice says, and what is found in it instead of what the native world finds.
+	var text := ""
+	var said := {}
+	var is_heard := true
+	## Whether the mouth of a voice came with the program.
+	var knows := false
 	## resref -> prepared LIP; anything else is the default two-key LIP.
 	var lips := {}
 
@@ -77,6 +97,58 @@ class MockWorld extends Node:
 
 	func sample_lip(times: PackedFloat32Array, shapes: PackedByteArray, time: float) -> Dictionary:
 		return _native.sample_lip(times, shapes, time)
+
+	func keyed_lip_time(shape: int, length: float) -> float:
+		return _native.keyed_lip_time(shape, length)
+
+	func follow_voice(phase: float, delta: float, heard: float) -> float:
+		return _native.follow_voice(phase, delta, heard)
+
+	func entity_head(_idx: int) -> String:
+		return ""
+
+	func entity_model(_idx: int) -> String:
+		return ""
+
+	func model_path(_model: String) -> String:
+		return ""
+
+	func voice_text(_strref: int, _embedded: bool) -> String:
+		return text
+
+	func hear_voice(key: String, frames: PackedVector2Array, rate: int, own: String, files: PackedStringArray) -> void:
+		_native.hear_voice(key, frames, rate, own, files)
+
+	func know_voice(_key: String, _voice: String, _files: PackedStringArray) -> bool:
+		return knows
+
+	func heard_voice(key: String) -> Dictionary:
+		if not is_heard:
+			return {}
+		return said if not said.is_empty() else _native.heard_voice(key)
+
+	## A line that may be spoken soon, named once, and whether the world stands still for one.
+	var ahead := {}
+	var is_awaited := false
+
+	func voice_ahead() -> Dictionary:
+		var line := ahead
+		ahead = {}
+		return line
+
+	func await_voice(awaits: bool) -> void:
+		is_awaited = awaits
+
+	func forget_voices() -> void:
+		if is_instance_valid(_native):   # freed before the scene at the end
+			_native.forget_voices()
+
+	## A mouth for the head only.
+	func mouth_pose(_key: String, part: int, seconds: float) -> Dictionary:
+		return {"jaw": Vector3(0.0, 10.0 + seconds, 0.0)} if part == 0 and not said.is_empty() else {}
+
+	func shut_lip_in_pauses(times: PackedFloat32Array, shapes: PackedByteArray, pauses: PackedVector2Array) -> Dictionary:
+		return _native.shut_lip_in_pauses(times, shapes, pauses)
 
 	func audio_presentation_json() -> String:
 		return JSON.stringify(dialogue_state)
@@ -121,6 +193,12 @@ func _process(_delta: float) -> void:
 		_test_shape_clamp()
 		_test_head_and_body()
 		_test_droid_glow()
+		_test_enhanced_poses()
+		_test_enhanced_clock()
+		_test_enhanced_pauses()
+		_test_enhanced_said()
+		_test_enhanced_ahead()
+		_test_enhanced_known()
 		_test_restore_and_module_change()
 		_mouth.cut()
 	elif _frames == 2:
@@ -201,6 +279,7 @@ func _entered(conversation: int, voice: String, lip := "synth_lip") -> String:
 		"speaker": {"index": 0, "generation": 1},
 		"voice_resref": voice,
 		"lip_resrefs": [lip],
+		"text": {"strref": 1, "embedded": false},
 	}}])
 
 
@@ -212,6 +291,13 @@ func _reset_mocks() -> void:
 	_mouth.cut()
 	_audio.playing = true
 	_audio.paused = false
+	_audio.node = -1
+	_audio.heard = -1.0
+	_audio.stream = null
+	_world.said = {}
+	_world.is_heard = true
+	_world.knows = false
+	_mouth.enhanced_setting = Callable()
 	_world.entity_kind_override = "creature"
 	_world.entity_alive_override = true
 	_world.lips = {}
@@ -220,6 +306,227 @@ func _reset_mocks() -> void:
 
 
 # ---------------------------------------------------------------- tests
+
+## Gives a speaker's `talk` clip a jaw keyed as the heads are: shape s at s / 30 s, here y = s.
+func _key_talk(fixture: Dictionary) -> void:
+	var talk: Animation = (fixture.player as AnimationPlayer).get_animation("talk")
+	var t := talk.add_track(Animation.TYPE_POSITION_3D)
+	talk.track_set_path(t, NodePath("Skeleton3D:jaw"))
+	for s in 16:
+		talk.position_track_insert_key(t, s / 30.0, Vector3(0.0, float(s), 0.0))
+
+
+func _enhance() -> void:
+	_mouth.enhanced_setting = func() -> bool: return true
+
+
+func _test_enhanced_poses() -> void:
+	_reset_mocks()
+	var f := _speaker(0.0)
+	_key_talk(f)
+	_mod.head_player = f.player
+	_mouth._on_step_events(_entered(1, ""))
+	_step(0.0)
+	assert(is_equal_approx(_jaw_y(f, _mouth.session_of(0)), -0.04))   # Original: the baked pose
+	_mouth.cut()
+	_enhance()
+	_mouth._on_step_events(_entered(1, ""))
+	_step(0.0)
+	assert(absf(_jaw_y(f, _mouth.session_of(0)) - 4.0) < 0.001)
+	# Part is no track of this `talk`: its baked pose stays.
+	assert(is_equal_approx((f.part as Node3D).position.z, -0.08))
+	_mouth.cut()
+	f.root.queue_free()
+
+
+func _test_enhanced_clock() -> void:
+	_reset_mocks()
+	_enhance()
+	var f := _speaker(0.0)
+	_mod.head_player = f.player
+	var line: Array = JSON.parse_string(_entered(1, "synth_voice"))
+	line[0].DialogueNodeEntered.node = 7
+	_audio.node = 7
+	_audio.heard = 0.0
+	_mouth._on_step_events(JSON.stringify(line))
+	_step(0.1)
+	_step(0.1)
+	assert(is_zero_approx(_mouth.session_of(0).phase))   # playing, but nothing heard yet
+	_audio.heard = 0.5
+	_step(0.1)
+	assert(is_equal_approx(_mouth.session_of(0).phase, 0.5))
+	# Another line's voice, or none, is not followed.
+	_audio.node = 8
+	_step(0.1)
+	assert(is_equal_approx(_mouth.session_of(0).phase, 0.6))
+	_mouth.cut()
+	f.root.queue_free()
+
+
+func _test_enhanced_pauses() -> void:
+	_reset_mocks()
+	_enhance()
+	var f := _speaker(0.0)
+	_mod.head_player = f.player
+	# A second of tone, a second of silence, a second of tone.
+	var data := PackedByteArray()
+	data.resize(3 * 22050 * 2)
+	for i in 3 * 22050:
+		var on := i < 22050 or i >= 2 * 22050
+		data.encode_s16(i * 2, int(12000.0 * sin(i * 0.2)) if on else 0)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 22050
+	wav.data = data
+	_audio.stream = wav
+	_world.lips["long_lip"] = {
+		"resref": "long_lip", "length_seconds": 3.0,
+		"times": PackedFloat32Array([0.0, 1.5, 3.0]), "shapes": PackedByteArray([4, 2, 8]),
+	}
+	_mouth._on_step_events(_entered(1, "synth_voice", "long_lip"))
+	var session: Object = _mouth.session_of(0)
+	for i in 200:
+		if _mouth._decoding.is_empty() and _mouth._hearing.is_empty():
+			break
+		OS.delay_msec(10)
+		_mouth._collect_voices()
+	assert(session.shapes == PackedByteArray([4, 11, 11, 8]))
+	assert(absf(session.times[1] - 1.04) < 0.03 and absf(session.times[2] - 1.86) < 0.03)
+	# Known by now: the next line with that voice has them at once.
+	_mouth._on_step_events(_entered(1, "synth_voice", "long_lip"))
+	assert(_mouth.session_of(0).shapes.size() == 4 and _mouth._decoding.is_empty())
+	_mouth.cut()
+	f.root.queue_free()
+
+# A line whose words were found in its voice does not use its LIP, and needs none.
+func _test_enhanced_said() -> void:
+	for lip in ["synth_lip", "missing"]:
+		_reset_mocks()
+		_enhance()
+		_world.said = {"said": true, "length": 2.0, "pauses": PackedVector2Array()}
+		var wav := AudioStreamWAV.new()
+		wav.format = AudioStreamWAV.FORMAT_16_BITS
+		wav.mix_rate = 22050
+		wav.data = PackedByteArray()
+		wav.data.resize(2000)
+		_audio.stream = wav
+		var f := _speaker(0.0)
+		_mod.head_player = f.player
+		_world.is_heard = false
+		_mouth._on_step_events(_entered(1, "said_voice", lip))
+		var session: Object = _mouth.session_of(0)
+		assert(session != null and session.listening)
+		_step(0.1)
+		_step(0.5)
+		_step(2.0 if lip == "missing" else 0.1)
+		assert(_mouth.session_of(0) == session)   # it waits for the voice, however long
+		session.phase = 0.5
+		_world.is_heard = true
+		for i in 200:
+			if not session.listening:
+				break
+			OS.delay_msec(10)
+			_mouth._collect_voices()
+		assert(session.said and is_equal_approx(session.length, 2.0))
+		_step(0.5)
+		assert(absf(_jaw_y(f, session) - 11.0) < 0.001)
+		_step(1.5)
+		assert(session.state == MouthSync.State.NATURAL)
+		_step(0.6)
+		assert(_mouth.session_of(0) == null)
+		_mouth.reset()
+		f.root.queue_free()
+
+
+# A line that was listened to before it is heard moves the mouth from its first moment, and for another the world waits
+# until it is known, but not for long.
+func _test_enhanced_ahead() -> void:
+	for how in ["ahead", "late", "never"]:
+		_reset_mocks()
+		_enhance()
+		_world.text = "Hello there."
+		_world.said = {"said": true, "length": 2.0, "pauses": PackedVector2Array()}
+		var wav := AudioStreamWAV.new()
+		wav.format = AudioStreamWAV.FORMAT_16_BITS
+		wav.mix_rate = 22050
+		wav.data = PackedByteArray()
+		wav.data.resize(2000)
+		_audio.stream = wav
+		var f := _speaker(0.0)
+		_mod.head_player = f.player
+		var ready: int = _mouth.counts.ready
+		if how == "ahead":
+			_world.ahead = {"voice": "said_voice", "entity": 0, "strref": 1, "embedded": false}
+			_mouth._process(0.01)
+			assert(not _mouth._decoding.is_empty())
+			for i in 200:
+				if not _mouth._heard.is_empty():
+					break
+				OS.delay_msec(10)
+				_mouth._process(0.01)
+		_world.is_heard = how != "never"
+		_mouth._on_step_events(_entered(1, "said_voice", "synth_lip"))
+		var session: Object = _mouth.session_of(0)
+		if how == "ahead":
+			assert(session.said and session.joined == 1.0 and not _world.is_awaited)
+			assert(_mouth.counts.ready == ready + 1)
+		else:
+			assert(session.listening and _world.is_awaited)
+			_mouth._process(0.1)
+			if how == "never":
+				assert(_world.is_awaited)
+				_mouth._process(0.1)
+				assert(session.listening)
+			else:
+				for i in 200:
+					if session.said:
+						break
+					OS.delay_msec(10)
+					_mouth._process(0.0)
+				assert(session.said and session.joined > 0.0)
+			assert(not _world.is_awaited)
+		_world.is_heard = true
+		_mouth.reset()
+		f.root.queue_free()
+
+
+# The mouth of a voice that came with the program is there at once, and the voice is not even decoded. One that is known
+# but cannot be shown by these heads is listened to after all.
+func _test_enhanced_known() -> void:
+	for is_ahead in [true, false]:
+		_reset_mocks()
+		_enhance()
+		_world.knows = true
+		_world.text = ""
+		_world.said = {"said": true, "length": 2.0, "pauses": PackedVector2Array()}
+		var f := _speaker(0.0)
+		_mod.head_player = f.player
+		if is_ahead:
+			_world.ahead = {"voice": "said_voice", "entity": 0, "strref": 1, "embedded": false}
+			_mouth._process(0.01)
+			assert(_mouth._decoding.is_empty() and _mouth._heard.size() == 1)
+		_mouth._on_step_events(_entered(1, "said_voice", "synth_lip"))
+		var session: Object = _mouth.session_of(0)
+		assert(session.said and session.joined == 1.0 and not _world.is_awaited)
+		_mouth.reset()
+		f.root.queue_free()
+	_reset_mocks()
+	_enhance()
+	_world.knows = true
+	_world.said = {"unknown": true}
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 22050
+	wav.data = PackedByteArray()
+	wav.data.resize(2000)
+	_audio.stream = wav
+	var f := _speaker(0.0)
+	_mod.head_player = f.player
+	_mouth._on_step_events(_entered(1, "said_voice", "synth_lip"))
+	assert(_mouth._decoding.size() == 1 and _mouth.session_of(0).listening)
+	_mouth.reset()
+	f.root.queue_free()
+
 
 func _test_sample_lip() -> void:
 	var times := PackedFloat32Array([0.0, 0.5, 1.0])

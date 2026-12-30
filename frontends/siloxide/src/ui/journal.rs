@@ -50,7 +50,7 @@ fn shown(tree: &Tree) -> (Vec<Quest>, usize) {
 }
 
 /// The quests at the left, and what is written about the chosen one (`journal_panel.gd`).
-pub fn screen() -> Element<Panel> {
+pub fn screen() -> Element<Plain> {
     let content = follow(shown, |_, (quests, place)| {
         let Some(chosen) = quests.get(*place) else {
             return Child::from(label("No quests yet").style("Faint"));
@@ -108,7 +108,7 @@ pub fn screen() -> Element<Panel> {
     .name("journal")
 }
 
-pub fn log() -> Element<Panel> {
+pub fn log() -> Element<Plain> {
     let content = follow(
         |tree| {
             tree.resource::<Play>()

@@ -20,6 +20,7 @@ cotoroid-resources = { workspace = true }
 cotoroid-rules = { workspace = true }
 cotoroid-save = { workspace = true }
 cotoroid-setup = { workspace = true }
+flate2 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -27,6 +28,7 @@ zip = { workspace = true }
 cotoroid-hack = { version = "0.9", path = "../cotoroid-hack" }
 
 [dev-dependencies]
+proptest = { workspace = true }
 cotoroid-ncs = { workspace = true }
 tempfile = { workspace = true }
 

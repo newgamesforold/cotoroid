@@ -6,6 +6,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: new lip sync. The jaw, the lips and the tongue follow the words of the voice you hear: lips shut for m, p and b and stay round through "oo", loud words open the mouth wider, and it rests when a speaker pauses. The movements for the voices of both games, with and without their community patches, and of the mods of the recommended full builds come with Cotoroid, so they cost no time. Other voices are listened to on your computer, mostly before they are spoken. The games' own mouth shapes are still used for alien speech, for speech that is not English and for the few faces that cannot move this way, now shown as the artists made them. The setting "Lip sync" brings the original's back ([ADR-0071](docs/adr/0071-generated-lip-tracks.md), [ADR-0034](docs/adr/0034-faithful-lip-sync.md) amendment 8).
 - Both games: the mod manager applies mods whose installer has a message for a missing file but names no file to look for. It refused them, and with them the whole mod set. A blank file name no longer counts as a missing file, and with several required files each has its own message ([ADR-0054](docs/adr/0054-mod-manager.md) amendment 2). Mod sets have to be applied once more.
 - KotOR II: the mod manager applies mods that add placeables or workbench upgrades. It held their tables to KotOR I's limits on rows, which the game's own tables already exceed ([ADR-0054](docs/adr/0054-mod-manager.md) amendment 3).
 - Both games: the mod manager reads a text with a negative language number as English, with a warning. It refused the whole mod ([ADR-0054](docs/adr/0054-mod-manager.md) amendment 4).
@@ -14,6 +15,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 - The Linux package no longer names whoever built it: its archive had the user name beside every file. `tooling/check-release.py` looks through the finished files of a release for names, home folders, notes in pictures and game files, and compares their checksums, versions and tag ([Releasing](docs/RELEASING.md)).
 - Both packages have a `BUILD.txt` with the commit they were built from. `tooling/package-linux.sh` packs only a clean checkout of the release's tag, unless `--trial` is given.
+- In the Siloxide frontend, the settings, the inventory and the other full pages are no wider than 16:9 and stay in the middle, as in the Godot frontend. On an ultrawide screen they were stretched over the whole window. The drifting grid of the Godot frontend is behind them, where the world showed.
 
 ## 0.9.1
 

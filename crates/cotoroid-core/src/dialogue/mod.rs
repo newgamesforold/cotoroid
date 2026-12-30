@@ -31,6 +31,7 @@
 //! Nothing here reads a clock, iterates a hash container or names a tag,
 //! resref or module of the game.
 
+pub mod ahead;
 pub mod cameras;
 pub mod library;
 mod runtime;
