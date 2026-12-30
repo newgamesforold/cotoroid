@@ -7,7 +7,7 @@
 // The light map is the look of the area as its artists made it, so the picture and the light are multiplied as the numbers in
 // their files, as the original does. Lamps add to that; the ambient light does not, because it is in the light map already.
 //
-// Defines: LIGHT_MAP LIGHT_ON_FIRST_UV CUT BLEND MASK GLOW SKY CLAMP ENV_CUBE ENV_BALL ENV_SKY RELIEF CYCLE SCROLL WATER DECAL FIELD KEYED FLUTTER.
+// Defines: LIGHT_MAP LIGHT_ON_FIRST_UV CUT BLEND MASK GLOW SKY CLAMP ENV_CUBE ENV_BALL ENV_SKY RELIEF CYCLE SCROLL WATER DECAL FIELD KEYED FLUTTER SOFT.
 render_mode diffuse_lambert;
 
 #if CLAMP
@@ -397,11 +397,22 @@ fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
         alpha = own.a;
     }
 #endif
+#if SOFT
+    if globals.effects_level >= 1.0 {
+        // Gone where something solid is right behind, and whole from 90 cm in front of it on.
+        alpha *= smoothstep(0.0, 0.9, in.position.z - scene_position(in.screen_uv).z);
+    }
+#endif
     s.alpha *= alpha;
 #else
     s.roughness = params.roughness;
     s.metallic = params.metallic;
+#if LIGHT_MAP
     s.specular = 0.0;
+#else
+    // Only seen where the material has highlights at all.
+    s.specular = 0.5;
+#endif
     var baked = vec3f(0.0);
     var lit_amount = globals.around_light;
 #if LIGHT_MAP

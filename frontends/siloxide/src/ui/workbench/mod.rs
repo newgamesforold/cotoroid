@@ -3,8 +3,8 @@
 
 use cotoroid_frontend::stepper::{UpgradeUiError, reject_name};
 use cotoroid_protocol::{
-    CommandId, CommandOutcome, CraftPiece, CraftScreenView, ItemId, RejectReason, UpgradeItemView,
-    UpgradeRefusal, UpgradeScreenView,
+    CommandId, CommandOutcome, CraftPiece, CraftRecipeView, CraftScreenView, CraftStation, ItemId,
+    RejectReason, UpgradeItemView, UpgradeRefusal, UpgradeScreenView,
 };
 use siloxide::prelude::*;
 
@@ -13,7 +13,7 @@ mod parts;
 use super::container::line_with;
 use super::inventory::thing;
 use super::store::sentence;
-use super::{Screens, complain, section_title, with_play, workspace};
+use super::{Screens, complain, praise, section_title, with_play, workspace};
 use crate::play::Play;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +49,8 @@ pub struct Bench {
     /// This is only done if the player says so again, and why.
     sure: Option<(Deed, String)>,
     sent: Option<(CommandId, Option<Deed>)>,
+    /// What is said once it has been done.
+    done: Option<String>,
 }
 
 fn bench(tree: &mut Tree) -> Option<&mut Bench> {
@@ -80,7 +82,11 @@ pub fn finish(tree: &mut Tree) {
         return;
     };
     bench.sent = None;
+    let done = bench.done.take();
     let CommandOutcome::Rejected(reason) = outcome else {
+        if let Some(done) = done {
+            praise(tree, done);
+        }
         return;
     };
     if reason == RejectReason::CannotUpgrade(UpgradeRefusal::WouldUnequip)
@@ -168,7 +174,20 @@ fn shop(tree: &Tree) -> Option<Shop> {
     })
 }
 
-pub fn screen() -> Element<Plain> {
+/// What the page is called: after the station, and after what can be done there.
+fn title(tree: &Tree) -> &'static str {
+    let play = tree.resource::<Play>();
+    let screen = play.and_then(|play| play.stepper.upgrade_screen_view());
+    if screen.is_some_and(|screen| screen.station == CraftStation::LabStation) {
+        "Lab station"
+    } else if play.is_some_and(|play| play.stepper.craft_screen_view().is_some()) {
+        "Workbench"
+    } else {
+        "Upgrade items"
+    }
+}
+
+pub fn screen(tree: &Tree) -> Element<Plain> {
     let head = follow(
         |tree| {
             shop(tree).map(|shop| {
@@ -217,7 +236,7 @@ pub fn screen() -> Element<Plain> {
                 .style("Choice")
                 .on_press(|tree, _| close(tree)),
         );
-    workspace("Workbench", head, content.expand()).name("workbench")
+    workspace(title(tree), head, content.expand()).name("workbench")
 }
 
 pub fn close(tree: &mut Tree) {
@@ -233,6 +252,7 @@ fn send(
     if let Some(screens) = tree.resource_mut::<Screens>() {
         screens.message.clear();
         screens.bench.sure = None;
+        screens.bench.done = None;
     }
     match result {
         Some(Ok(id)) => {
@@ -247,6 +267,8 @@ fn send(
 
 /// Do it. `is_sure` if the player was asked already.
 fn act(tree: &mut Tree, deed: Deed, is_sure: bool) {
+    // Said from how things are now: what is broken down is gone afterwards.
+    let done = words_for(tree, deed);
     send(tree, Some(deed), |play| {
         let stepper = &mut play.stepper;
         match deed {
@@ -264,6 +286,31 @@ fn act(tree: &mut Tree, deed: Deed, is_sure: bool) {
             Deed::BreakDown(item) => stepper.break_down_item(item),
         }
     });
+    if let Some(bench) = bench(tree) {
+        bench.done = done;
+    }
+}
+
+/// What the player is told when `deed` has been done. A part that is put in is seen in its slot.
+fn words_for(tree: &Tree, deed: Deed) -> Option<String> {
+    let craft = tree.resource::<Play>()?.stepper.craft_screen_view()?;
+    match deed {
+        Deed::Install { .. } => None,
+        Deed::Create(recipe) => {
+            let made = craft.recipes.iter().find(|one| one.recipe == recipe)?;
+            Some(format!("Made {}.", name_of(made)))
+        }
+        Deed::BreakDown(item) => {
+            let gone = craft.breakdown.iter().find(|one| one.item.item == item)?;
+            let kind = pieces(&craft);
+            Some(format!("Broken down into {} {kind}.", gone.gives))
+        }
+    }
+}
+
+fn name_of(recipe: &CraftRecipeView) -> String {
+    let name = recipe.text.name.clone().filter(|name| !name.is_empty());
+    name.unwrap_or_else(|| recipe.template.clone())
 }
 
 /// Do it now, or after asking whether it is really meant.
@@ -305,8 +352,7 @@ fn recipes(tree: &Tree, craft: &CraftScreenView) -> Element<Column> {
     let rows = craft.recipes.iter().filter(|recipe| recipe.template_known);
     let rows: Vec<_> = rows
         .map(|recipe| {
-            let name = recipe.text.name.clone().filter(|name| !name.is_empty());
-            let name = name.unwrap_or_else(|| recipe.template.clone());
+            let name = name_of(recipe);
             let skill = play.stepper.skill_name(recipe.skill).unwrap_or_default();
             let style = |is_met: bool| if is_met { "Faint" } else { "Error" };
             let deed = Deed::Create(recipe.recipe);

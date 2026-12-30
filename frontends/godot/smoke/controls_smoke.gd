@@ -276,6 +276,9 @@ func _pad_logic() -> void:
 	_pad_check(KEYMAP.pad_button(KEYMAP.NEXT_PARTY_MEMBER) == JOY_BUTTON_A and KEYMAP.pad_button(KEYMAP.ATTACK_TARGET) == JOY_BUTTON_Y, "the changes are read back")
 	KEYMAP.pad_reset_all()
 	_pad_check(KEYMAP.pad_button(KEYMAP.NEXT_PARTY_MEMBER) == JOY_BUTTON_Y and KEYMAP.pad_changes().is_empty(), "reset puts the defaults back")
+	KEYMAP.pad_resolve(KEYMAP.ATTACK_TARGET, JOY_BUTTON_Y, "swap")
+	KEYMAP.pad_reset(KEYMAP.ATTACK_TARGET)
+	_pad_check(KEYMAP.pad_button(KEYMAP.ATTACK_TARGET) == JOY_BUTTON_X and KEYMAP.pad_button(KEYMAP.NEXT_PARTY_MEMBER) == JOY_BUTTON_Y, "a reset gives no button to two actions")
 	_write(pad_file, "[pad]
 attack_target=2
 quick_throw=2

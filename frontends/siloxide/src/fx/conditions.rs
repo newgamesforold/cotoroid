@@ -95,6 +95,24 @@ struct Style {
     flares: bool,
 }
 
+/// Make someone look poisoned: green veins from the chest down, and drops that fall until `ends`. Whoever asks for it takes
+/// the skin off again. It stands `stands_off` metres out, so that it can lie over another one.
+pub(super) fn poisoned(
+    scene: &mut Scene<'_>,
+    index: usize,
+    stands_off: f32,
+    times: [f32; 2],
+    ends: &Ends,
+) -> Option<SkinId> {
+    let style = style(StatusLook::Poison);
+    float(scene, index, style.motes, None, ends);
+    let skin = Skin {
+        stands_off,
+        ..style.skin
+    };
+    scene.wear(index, skin, times, None)
+}
+
 /// How a condition looks.
 fn style(look: StatusLook) -> Style {
     let skin = |color: Vec3, level: f32, breath: f32, beats: f32| Skin {
@@ -399,14 +417,21 @@ impl Conditions {
         }
     }
 
-    /// Show the conditions that there are now, except those for which something else is shown.
+    /// Show the conditions that there are now, except those for which something else is shown. With `is_shown` off the
+    /// player wants none of them.
     pub fn advance(
         &mut self,
         scene: &mut Scene<'_>,
+        is_shown: bool,
         is_replaced: impl Fn(usize, StatusLook) -> bool,
     ) {
         let mut wanted: Vec<(usize, u8)> = Vec::new();
-        for now in scene.play.stepper.status_looks() {
+        let looks = if is_shown {
+            scene.play.stepper.status_looks()
+        } else {
+            Vec::new()
+        };
+        for now in looks {
             let has = wanted
                 .iter()
                 .filter(|(index, _)| *index == now.index)

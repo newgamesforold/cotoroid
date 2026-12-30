@@ -55,6 +55,18 @@ fn lay_out(tree: &mut Tree, layout: Layout) {
     }
 }
 
+/// Take the buttons of a gamepad out of what an action has: a file may still name some.
+fn drop_buttons(tree: &mut Tree, action: &str) {
+    if let Some(input) = tree.resource_mut::<Input>() {
+        let all = input.actions.bindings(action);
+        if all.iter().any(|binding| binding.trigger.is_pad()) {
+            let keys = all.iter().filter(|binding| !binding.trigger.is_pad());
+            let keys: Vec<_> = keys.copied().collect();
+            input.actions.set_bindings(action, keys);
+        }
+    }
+}
+
 pub fn add(list: SettingsList) -> SettingsList {
     let layouts = Setting::choice(
         "controls.layout",
@@ -77,7 +89,16 @@ pub fn add(list: SettingsList) -> SettingsList {
         list = list.section(&format!("{PREFIX}{group}"), title);
     }
     all().fold(list, |list, (group, action, title)| {
-        list.add(Setting::keys(&name(group, &action), &title, &action))
+        let setting = Setting::keys(&name(group, &action), &title, &action);
+        // The buttons of a gamepad are chosen on the page of the gamepad. One that is given here as well would act beside
+        // what that page says. Only races and turrets have their buttons here.
+        list.add(if group == "minigame" {
+            setting
+        } else {
+            setting
+                .key_slots(2, 0)
+                .on_change(move |tree, _| drop_buttons(tree, &action))
+        })
     })
 }
 

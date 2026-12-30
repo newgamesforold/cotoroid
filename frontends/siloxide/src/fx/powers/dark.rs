@@ -8,6 +8,7 @@ use super::Power;
 use super::designs::Look;
 use super::parts::{Spot, dust, ink, round, specks};
 use crate::fx::bursts::{Ring, Spray};
+use crate::fx::conditions;
 use crate::fx::kit::{Paint, Shape, Values, sized};
 use crate::fx::palette::{
     DARK_BLOOD, DARK_CRIMSON, DARK_INK, FORCE_CORE, FORCE_DEEP, FORCE_RIM, SLOW_SLATE, WEAK_RED,
@@ -164,6 +165,9 @@ pub fn linger(
     };
     let creeps = if is_plague { 1.4 } else { 1.8 };
     let skin = scene.wear(index, skin, [creeps, 0.7], None);
+    // The core calls it a weakness, but one sees that it poisons.
+    let poisoned = (power.look == Look::Affliction)
+        .then(|| conditions::poisoned(scene, index, 0.016, [0.3, 0.4], ends));
     let count = if is_plague { 4 } else { 2 };
     let own = power.clone();
     scene.trickle(index, Spot::Chest, 0.3, &[ends], move |scene, at| {
@@ -194,7 +198,7 @@ pub fn linger(
             scene.throw(&spores, at);
         }
     });
-    skin.into_iter().collect()
+    skin.into_iter().chain(poisoned.flatten()).collect()
 }
 
 /// Rings that sink slowly at someone who can hardly move.

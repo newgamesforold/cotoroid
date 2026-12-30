@@ -113,7 +113,8 @@ fn seen(rays: &[RoomRay]) -> Vec<Seen> {
 }
 
 /// From amounts of light to the numbers of a picture, which go on beyond 1.
-fn stored(light: Vec3) -> Vec3 {
+#[must_use]
+pub fn stored(light: Vec3) -> Vec3 {
     let curve = |value: f32| {
         if value <= 0.003_130_8 {
             value * 12.92

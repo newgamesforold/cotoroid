@@ -226,10 +226,7 @@ fn saves_of(tree: &mut Tree, run: &str) -> Element<Column> {
             shown.get(place).map(|save| (*save).clone())
         },
         |_, _, save| match save {
-            Some(save) => {
-                let line = row().gap(6.0).expand_x().child(entry(save));
-                deeds(line, Thing::Save(save.clone()))
-            }
+            Some(save) => save_row(entry(save), save),
             None => row(),
         },
     )
@@ -474,6 +471,12 @@ fn deeds(line: Element<Row>, thing: Thing) -> Element<Row> {
         .child(deed("Delete").on_press(move |tree, _| ask_to_delete(tree, other.clone())))
 }
 
+/// The row of a save, with its buttons for the mouse beside it.
+pub(super) fn save_row(line: Element<ButtonBox>, save: &Saved) -> Element<Row> {
+    let row = row().gap(6.0).expand_x().child(line);
+    deeds(row, Thing::Save(save.clone()))
+}
+
 fn ask_to_delete(tree: &mut Tree, thing: Thing) {
     let text = match &thing {
         Thing::Save(save) => format!("Delete save '{}'? This cannot be undone.", save.name),
@@ -552,6 +555,10 @@ fn ask_for_name(tree: &mut Tree, thing: Thing, typed: Option<&str>, why: &str) {
     }
 }
 
+/// How often a save or a run was renamed or deleted, for a list that is to look again.
+#[derive(Debug)]
+pub(super) struct Changes(pub u64);
+
 /// Say what was done, and look which saves there are now.
 fn tell(tree: &mut Tree, news: &str) {
     let saves = saving::list(tree).unwrap_or_default();
@@ -563,11 +570,13 @@ fn tell(tree: &mut Tree, news: &str) {
         screens.message.clear();
     }
     title::read_saves(tree);
+    let changes = tree.resource::<Changes>().map_or(0, |changes| changes.0);
+    tree.insert_resource(Changes(changes + 1));
 }
 
 /// F2 and Delete do the same to the row that has the focus.
 #[derive(Debug)]
-struct Keys;
+pub(super) struct Keys;
 
 impl Behavior for Keys {
     fn unhandled_input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
@@ -578,13 +587,11 @@ impl Behavior for Keys {
         let Some(name) = tree.focused().map(|node| tree.name(node).to_owned()) else {
             return false;
         };
-        let Some(browser) = tree.resource::<Browser>() else {
-            return false;
-        };
-        let save = browser.saves.iter().find(|save| save.file == name);
+        let saves = saving::list(tree).unwrap_or_default();
+        let save = saves.iter().find(|save| save.file == name);
         let of_run = |run: &Run| !run.folder.is_empty() && format!("run {}", run.folder) == name;
         let thing = save.cloned().map(Thing::Save).or_else(|| {
-            let found = runs(&browser.saves).into_iter().find(of_run);
+            let found = runs(&saves).into_iter().find(of_run);
             found.map(Thing::Run)
         });
         match thing {

@@ -96,6 +96,10 @@ fn at(tree: &Tree) -> Option<usize> {
     place.filter(|_| hub.is_open)
 }
 
+pub fn is_open(tree: &Tree) -> bool {
+    at(tree).is_some()
+}
+
 /// Whether the button was for this.
 pub fn press(tree: &mut Tree, button: PadButton) -> bool {
     let Some(at) = at(tree) else { return false };

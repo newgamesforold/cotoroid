@@ -21,6 +21,9 @@ const HUGE: f32 = 300.0;
 const SKY_SIDE: f32 = 500.0;
 /// A sky is not all of one colour.
 const SKY_SPREAD: f32 = 0.04;
+/// A flat sheet: its thinnest side is at most this share of the middle one, which is at least so long, in metres.
+const FLATNESS: f32 = 0.12;
+const SHEET_SIDE: f32 = 1.0;
 
 /// What a material's `extras.kotor` says.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -128,6 +131,8 @@ pub struct Features {
     pub alpha_is_mask: bool,
     /// Its picture is on it once.
     pub is_once: bool,
+    /// It is a flat sheet that adds light, which fades where it meets something solid instead of ending in a hard line.
+    pub is_soft: bool,
     /// It hangs loose, and flutters while it swings.
     pub flutters: bool,
     /// It is on a body that a clip makes appear and go, such as someone made of light. Only the front of it is seen.
@@ -146,6 +151,7 @@ impl Features {
             || self.glows
             || self.is_keyed
             || self.flutters
+            || self.is_soft
     }
 }
 
@@ -252,6 +258,19 @@ fn is_once(part: &Primitive) -> bool {
     let whole = -SLACK..=1.0 + SLACK;
     let uvs = &part.mesh.uvs;
     !uvs.is_empty() && uvs.iter().flatten().all(|at| whole.contains(at))
+}
+
+/// Whether one sees through parts of it. The alpha of some says how much they reflect instead.
+pub(crate) fn is_see_through(material: &ModelMaterial) -> bool {
+    let own: Notes = notes(material.extras.as_deref());
+    let is_mask = material.alpha == AlphaMode::Blend && alpha_is_mask(&own);
+    material.alpha != AlphaMode::Opaque && !is_mask
+}
+
+fn is_sheet(part: &Primitive) -> bool {
+    let mut sides = size(part).to_array();
+    sides.sort_by(f32::total_cmp);
+    sides[1] >= SHEET_SIDE && sides[0] <= sides[1] * FLATNESS
 }
 
 /// Whether it is a level sheet that faces up.
@@ -361,6 +380,7 @@ fn features(material: &ModelMaterial, meshes: &Meshes, is_sky: bool, is_spot: bo
         alpha_is_mask: is_blended && alpha_is_mask(&notes),
         is_once,
         flutters: meshes.flutters,
+        is_soft: kind == Kind::Glow && meshes.parts.iter().any(|part| is_sheet(part)),
         is_figure: false,
     }
 }

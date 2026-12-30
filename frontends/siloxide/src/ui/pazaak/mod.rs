@@ -168,6 +168,34 @@ fn act(tree: &mut Tree, deed: Deed) {
     });
 }
 
+/// From one sign of a card to the other, the size kept (`swap_sign`). The two stand side by side.
+pub fn other_sign(tree: &mut Tree) {
+    let Some(focused) = tree.focused() else {
+        return;
+    };
+    let Some(row) = tree.parent(focused) else {
+        return;
+    };
+    let in_card = tree
+        .parent(row)
+        .is_some_and(|card| tree.name(card).starts_with("card "));
+    if !in_card {
+        return;
+    }
+    let other = tree
+        .children(row)
+        .iter()
+        .copied()
+        .find(|one| *one != focused);
+    let other = other.filter(|one| {
+        let button = tree.get::<siloxide::ui::Control>(*one);
+        button.is_some_and(|button| !button.disabled)
+    });
+    if let Some(other) = other {
+        tree.grab_focus(other);
+    }
+}
+
 /// Take back what was asked about, such as with Escape.
 pub fn think_again(tree: &mut Tree) {
     if let Some(choices) = choices(tree) {

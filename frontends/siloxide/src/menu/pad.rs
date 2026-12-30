@@ -5,7 +5,9 @@
 //! it follows when the player gives something another key. The sticks are held here for the area to ask for. Over the world
 //! the interface moves the focus by itself, and only what it leaves over comes here.
 
+pub mod bindings;
 mod hub;
+pub mod page;
 mod wheel;
 mod world;
 
@@ -15,9 +17,10 @@ use siloxide::input::{Binding, Key, PadAxis, PadButton, PadId, Trigger};
 use siloxide::prelude::*;
 use siloxide::ui::Control;
 
-use super::aim;
+use super::{aim, title};
 use crate::play::Play;
-use crate::ui::{Page, Shown, hud, shown};
+use crate::ui::hud::{self, fight};
+use crate::ui::{Page, Shown, pazaak, shown, store};
 
 /// How far a stick has to be pushed before it counts.
 const DEAD: f32 = 0.25;
@@ -58,6 +61,8 @@ pub struct Pad {
     /// Which power of a line is cast, by character and line.
     tiers: std::collections::BTreeMap<(String, i32), i32>,
     hub: hub::Hub,
+    /// Which button does what, where the player has chosen.
+    pub bindings: bindings::Bindings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +88,11 @@ pub fn take_goes_behind(tree: &mut Tree) -> bool {
 
 /// Listen to gamepads for as long as the program runs.
 pub fn spawn(tree: &mut Tree, parent: NodeId) {
-    tree.insert_resource(Pad::default());
+    tree.insert_resource(Pad {
+        bindings: bindings::load(tree),
+        ..Pad::default()
+    });
+    tree.insert_resource(page::Rebinding::default());
     let node = tree.spawn(parent, "gamepad");
     tree.attach(node, Listener::default());
     hub::spawn(tree, parent);
@@ -243,12 +252,20 @@ struct Listener {
     owner: Option<Owner>,
     stick: Held,
     down: Held,
+    /// The button on which the last order is taken back, while it is down.
+    takes_back: Option<PadButton>,
+    /// The button other than the left stick that shows the hit-chance reasons while it is down.
+    shows_terms: Option<PadButton>,
     /// Since it was last seen to that something has the focus.
     looked: f32,
 }
 
 impl Behavior for Listener {
     fn input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
+        // A button that is awaited for an action is for nothing else.
+        if page::catch(tree, event) {
+            return true;
+        }
         let owner = owner(tree);
         match event {
             InputEvent::PadAxis {
@@ -268,11 +285,7 @@ impl Behavior for Listener {
                 button, pressed, ..
             } if owner == Owner::World => {
                 if *pressed {
-                    match button {
-                        PadButton::LeftStick => self.stick.begin(),
-                        PadButton::DpadDown => self.down.begin(),
-                        _ => world::press(tree, *button),
-                    }
+                    self.press_in_world(tree, *button);
                 } else {
                     self.let_go(tree, *button);
                 }
@@ -290,6 +303,19 @@ impl Behavior for Listener {
     }
 
     fn unhandled_input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
+        // On a page that was opened nothing has the focus, and the arrow keys would not find anything.
+        if let InputEvent::Key {
+            key: Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight,
+            pressed: true,
+            ..
+        } = event
+        {
+            let is_page = tree.resource::<Play>().is_some()
+                && !tree.is_modal()
+                && owner(tree) == Owner::Screen
+                && shown(tree) != Shown::Minigame;
+            return is_page && focus_first(tree);
+        }
         let button = match event {
             InputEvent::PadButton {
                 button,
@@ -312,6 +338,13 @@ impl Behavior for Listener {
             },
             Owner::Screen => match button {
                 PadButton::East => press_key(tree, Key::Escape),
+                PadButton::West if lists_saves(tree) => press_key(tree, Key::F2),
+                PadButton::North if lists_saves(tree) => press_key(tree, Key::Delete),
+                PadButton::West if shown(tree) == Shown::Store => store::other_list(tree),
+                PadButton::West if shown(tree) == Shown::Pazaak => pazaak::other_sign(tree),
+                PadButton::North if shown(tree) == Shown::Page(Page::Character) => {
+                    press(tree, "next_party_member");
+                }
                 PadButton::West if shown(tree) == Shown::Container => press(tree, "loot_take_all"),
                 PadButton::North if shown(tree) == Shown::Page(Page::Inventory) => {
                     press(tree, "inventory_prev_member");
@@ -355,7 +388,8 @@ impl Behavior for Listener {
             wheel::open(tree);
         }
         if is_world {
-            if self.stick.goes_on(delta, STICK_HELD) {
+            let holds_terms = bound(tree, PadButton::LeftStick) == Some("show_hit_terms");
+            if self.stick.goes_on(delta, STICK_HELD) && holds_terms {
                 hold(tree, "show_hit_terms", true, false);
             }
             if self.down.goes_on(delta, DOWN_HELD) {
@@ -366,21 +400,49 @@ impl Behavior for Listener {
 }
 
 impl Listener {
+    fn press_in_world(&mut self, tree: &mut Tree, button: PadButton) {
+        let action = bound(tree, button);
+        // What is aimed is put down first.
+        if button == PadButton::East && !world::is_chord(tree, button) && fight::disarm(tree) {
+            return;
+        }
+        match action {
+            Some("clear_last_order") if !world::is_chord(tree, button) => {
+                self.takes_back = Some(button);
+                self.down.begin();
+            }
+            Some("show_hit_terms") | None if button == PadButton::LeftStick => self.stick.begin(),
+            Some("show_hit_terms") if !world::is_chord(tree, button) => {
+                self.shows_terms = Some(button);
+                hold(tree, "show_hit_terms", true, false);
+            }
+            _ => world::press(tree, button),
+        }
+    }
+
     fn let_go(&mut self, tree: &mut Tree, button: PadButton) {
-        match button {
-            PadButton::LeftStick => match self.stick.end() {
-                Some(true) => hold(tree, "show_hit_terms", false, false),
-                Some(false) => {
+        if self.takes_back == Some(button) {
+            self.takes_back = None;
+            if self.down.end() == Some(false) {
+                press(tree, "clear_last_order");
+            }
+        }
+        if self.shows_terms == Some(button) {
+            self.shows_terms = None;
+            hold(tree, "show_hit_terms", false, false);
+        }
+        if button == PadButton::LeftStick {
+            match self.stick.end() {
+                Some(true) if bound(tree, button) == Some("show_hit_terms") => {
+                    hold(tree, "show_hit_terms", false, false);
+                }
+                Some(_) => {
                     if let Some(pad) = tree.resource_mut::<Pad>() {
                         pad.walks = !pad.walks;
                     }
                 }
                 None => {}
-            },
-            PadButton::DpadDown if self.down.end() == Some(false) => {
-                press(tree, "clear_last_order");
             }
-            _ => {}
         }
     }
 
@@ -394,11 +456,31 @@ impl Listener {
             }
             return;
         }
-        if self.stick.end() == Some(true) {
+        let held = self.stick.end() == Some(true);
+        if held || self.shows_terms.take().is_some() {
             hold(tree, "show_hit_terms", false, false);
         }
-        self.down = Held::default();
+        (self.down, self.takes_back) = (Held::default(), None);
     }
+}
+
+/// The action that the player has put on a button.
+fn bound(tree: &Tree, button: PadButton) -> Option<&'static str> {
+    tree.resource::<Pad>()?.bindings.action(button)
+}
+
+/// Whether a list of saves is open, at the title or in a game, and no name is being written, where the same keys mean
+/// something else.
+fn lists_saves(tree: &Tree) -> bool {
+    let is_open = title::page(tree) == Some(title::Page::Load)
+        || matches!(shown(tree), Shown::Page(Page::Load | Page::Save));
+    let focused = tree.focused();
+    is_open && focused.is_none_or(|node| tree.get::<LineEdit>(node).is_none())
+}
+
+/// Whether the pages are gone through with the shoulder buttons now.
+pub fn goes_through_pages(tree: &Tree) -> bool {
+    hub::is_open(tree)
 }
 
 /// Whether a gamepad was used last.
@@ -411,7 +493,8 @@ pub fn uses_pad(tree: &Tree) -> bool {
 /// How the button for something that is done in the world is written, if the gamepad was used last. Empty if it has none.
 #[must_use]
 pub fn button_text(tree: &Tree, action: &str) -> Option<String> {
-    uses_pad(tree).then(|| world::text_of(action).to_owned())
+    let pad = tree.resource::<Pad>().filter(|_| uses_pad(tree))?;
+    Some(world::text_of(action, &pad.bindings).to_owned())
 }
 
 /// The same for each slot of the action bar.
@@ -489,7 +572,12 @@ fn look_for_focus(tree: &mut Tree, button: PadButton) -> bool {
         button,
         PadButton::DpadUp | PadButton::DpadDown | PadButton::DpadLeft | PadButton::DpadRight
     );
-    if !is_arrow || tree.focused().is_some() {
+    is_arrow && focus_first(tree)
+}
+
+/// Give the first widget the focus, if none has it.
+fn focus_first(tree: &mut Tree) -> bool {
+    if tree.focused().is_some() {
         return false;
     }
     let root = tree.root();

@@ -59,6 +59,17 @@ pub fn is_soft(tree: &Tree) -> bool {
     tree.resource::<Aim>().is_some_and(|aim| aim.is_soft)
 }
 
+/// Whether the controls are those of mouse look, whether or not the mouse is held just now.
+pub fn looks(tree: &Tree) -> bool {
+    tree.resource::<Aim>().is_some_and(|aim| aim.is_allowed)
+        && settings::choice(tree, STYLE) == MOUSE_LOOK
+}
+
+/// Whether the player asked for the pointer while they look around with the mouse.
+pub fn is_freed(tree: &Tree) -> bool {
+    tree.resource::<Aim>().is_some_and(|aim| aim.is_freed)
+}
+
 /// The point of the window, in pixels, with which the player points at the world: the mouse, or the middle in its place.
 pub fn pointer(tree: &Tree) -> Option<Vec2> {
     if is_soft(tree) {

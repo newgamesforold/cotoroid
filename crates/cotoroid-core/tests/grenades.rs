@@ -787,3 +787,32 @@ fn a_save_between_the_release_and_the_impact_keeps_the_blast() {
     assert_eq!(impact_ticks(&events), vec![want], "once, on schedule");
     assert_eq!(hp(&restored, creature()), 12);
 }
+
+// ---- who a throw would hit ----------------------------------------------
+
+#[test]
+fn who_a_throw_would_hit_is_whom_its_script_harms_there() {
+    let world = load(&blast_module(Some(8)));
+    let hash = || cotoroid_core::world_save::state_hash(&world, None).expect("hash");
+    let before = hash();
+    let struck = |x_mm, y_mm| {
+        let place = Position::new(x_mm, y_mm, 0);
+        let struck = world.struck_at(player(), GRENADE, place);
+        struck.into_iter().collect::<Vec<_>>()
+    };
+    // The script harms the first creature it finds, the nearest: an enemy
+    // near the place, or the thrower at their own feet.
+    assert_eq!(struck(2_000, 500), [creature()]);
+    let feet = position_of(&world, player());
+    assert_eq!(struck(feet.x_mm, feet.y_mm), [player()]);
+    assert!(struck(60_000, 60_000).is_empty(), "nobody is there");
+    assert_eq!(hash(), before, "asking changes nothing");
+}
+
+#[test]
+fn a_blast_that_harms_nobody_strikes_nobody() {
+    let world = load(&blast_module(None));
+    let place = Position::new(2_000, 500, 0);
+    assert!(world.struck_at(player(), GRENADE, place).is_empty());
+    assert!(world.struck_at(player(), 99_999, place).is_empty());
+}

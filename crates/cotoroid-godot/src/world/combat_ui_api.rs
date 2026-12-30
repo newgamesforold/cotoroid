@@ -330,6 +330,29 @@ impl CotoroidWorld {
         d
     }
 
+    /// Who would be hit if the leader threw something with power `spell`,
+    /// which reaches `radius` metres, at `point` now, by index: friend and foe
+    /// (ADR-0047 amendment 9). For every frame in which the player aims: the
+    /// answer is kept while the same people are in reach.
+    #[func]
+    fn struck_at(&mut self, spell: i64, point: Vector3, radius: f64) -> PackedInt32Array {
+        let (Some(s), Ok(spell)) = (self.stepper.as_ref(), i32::try_from(spell)) else {
+            return PackedInt32Array::new();
+        };
+        let point = [f64::from(point.x), f64::from(point.y), f64::from(point.z)];
+        let struck = self.strikes.look(s, spell, point, radius);
+        struck
+            .iter()
+            .filter_map(|i| i32::try_from(*i).ok())
+            .collect()
+    }
+
+    /// Nothing is aimed any more: the next [`Self::struck_at`] asks afresh.
+    #[func]
+    fn stop_aiming(&mut self) {
+        self.strikes.stop();
+    }
+
     /// Queues `ClearOrders`: `actor` below 0 is the leader; `action` below 0
     /// clears every order of the actor, else the order with that action id.
     /// Returns the command's id, or -1.

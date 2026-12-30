@@ -486,11 +486,11 @@ fn fight(player: &mut Player, plan: &Plan) -> Result {
     } else {
         player.key("quick_throw")?;
     }
-    player.robot.expect("Click an enemy or the floor")?;
+    player.robot.expect("Click the floor")?;
     player.look("grenade")?;
     // What is aimed stays so with something else in the hand.
     player.swap()?;
-    player.robot.expect("Click an enemy or the floor")?;
+    player.robot.expect("Click the floor")?;
     let is_aimed = match next.map(|next| player.point_at(next)) {
         // A strong party may have ended it meanwhile.
         Some(Err(why)) if why.is::<NotRun>() => false,
@@ -508,8 +508,18 @@ fn fight(player: &mut Player, plan: &Plan) -> Result {
         let way = Vec3::new(way.x, 0.0, way.z).normalize_or_zero();
         player.look_at(ahead + way * 6.0)?;
     }
+    if let Some(next) = next.filter(|_| is_aimed) {
+        // It goes to the floor, so it has to be the floor they stand on. Whoever would be hit there is marked.
+        let feet = player.play()?.position(next);
+        player.point_at_floor(feet)?;
+        player.until("somebody would be hit", 5.0, |player| {
+            let tree = &*player.robot.tree();
+            Ok(tree.find_anywhere(tree.root(), "struck").is_some())
+        })?;
+    }
+    player.look("grenade aimed")?;
     player.click()?;
-    player.robot.expect_gone("Click an enemy or the floor")?;
+    player.robot.expect_gone("Click the floor")?;
     player.until("the grenade was thrown", 30.0, |player| {
         Ok(count_of(player.play()?, item) < grenades)
     })?;
