@@ -401,7 +401,12 @@ fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
 #else
     s.roughness = params.roughness;
     s.metallic = params.metallic;
+#if LIGHT_MAP
     s.specular = 0.0;
+#else
+    // Only seen where the material has highlights at all.
+    s.specular = 0.5;
+#endif
     var baked = vec3f(0.0);
     var lit_amount = globals.around_light;
 #if LIGHT_MAP

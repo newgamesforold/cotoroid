@@ -259,6 +259,7 @@ impl<W> Figure<W> {
             self.parts = Default::default();
             self.head = None;
             let body = tree.spawn_model(holder, &model.model, Transform::default());
+            model.tell_looks(tree, body);
             stand(tree, body);
             self.body = Some((body, Arc::clone(&model)));
         }
@@ -334,7 +335,9 @@ fn put(
     let (on, model) = on?;
     let own = own?;
     let bone = bone(tree, on, &model, hook)?;
-    part.node = Some(tree.spawn_model(bone, &own.model, Transform::default()));
+    let node = tree.spawn_model(bone, &own.model, Transform::default());
+    own.tell_looks(tree, node);
+    part.node = Some(node);
     Some(own)
 }
 

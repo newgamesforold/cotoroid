@@ -6,6 +6,7 @@ mod backdrop;
 pub mod cards;
 mod logo;
 mod look;
+mod smoke;
 
 use std::path::Path;
 

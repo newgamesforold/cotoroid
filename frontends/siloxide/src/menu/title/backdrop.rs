@@ -3,6 +3,7 @@
 //! those of `frontends/godot/scripts/title_backdrop.gd`.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::path::PathBuf;
 
 use cotoroid_frontend::session_save::read_title_sith_lord;
@@ -12,13 +13,14 @@ use siloxide::asset::{LoopMode, Transform};
 use siloxide::gpu::{CanvasMaterial, CanvasShader, Gpu};
 use siloxide::prelude::*;
 use siloxide::render::{
-    Camera, Environment, Fog, FogKind, Glow, GlowBlend, Light, Projection, Shadow, Tonemap,
+    Camera, Environment, Fog, FogKind, Glow, GlowBlend, Light, Projection, Shadow,
 };
-use siloxide::world::{Rig, Screen3d};
+use siloxide::world::{Rig, Screen3d, SharedMaterial};
 
-use super::{Page, Title};
+use super::{Page, Title, smoke};
 use crate::area::actors::{bone, set_layers};
 use crate::area::light::{self, ACTORS, Lamps};
+use crate::area::materials::{is_glow, is_light_mapped};
 use crate::area::models::{AreaModel, Asked, Models};
 use crate::area::tiers::Tiers;
 use crate::{saving, settings};
@@ -63,6 +65,10 @@ struct Backdrop {
     stage: NodeId,
     models: Option<Models>,
     lamps: Lamps,
+    /// The materials of the scene that have highlights.
+    shiny: Vec<SharedMaterial>,
+    /// What the player wants to see, as far as it has been put into effect.
+    tiers: Tiers,
     state: State,
     sight: Sight,
     clock: f32,
@@ -96,8 +102,8 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> NodeId {
         ..Curtain::default()
     });
     tree.add(node, curtain());
-    let lamps = Tiers::read(tree).lamps();
-    tree.insert_resource(lamps);
+    let tiers = Tiers::read(tree);
+    set_tiers(tree, &tiers);
     let backdrop = Backdrop {
         world,
         camera,
@@ -105,6 +111,8 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> NodeId {
         stage,
         models: None,
         lamps: Lamps::default(),
+        shiny: Vec::new(),
+        tiers,
         state: State::New,
         sight: Sight::Nothing,
         clock: 0.0,
@@ -119,6 +127,15 @@ fn camera_of(fov_y: f32) -> Camera {
         near: 0.1,
         far: 6000.0,
         ..Camera::default()
+    }
+}
+
+/// Tell the lamps and the shader of surfaces what the player wants to see. Nothing else does before the first area is there, also
+/// not for the characters that are made here, and the last area has left its own light behind.
+fn set_tiers(tree: &mut Tree, tiers: &Tiers) {
+    tree.insert_resource(tiers.lamps());
+    if let Err(error) = light::set_surfaces(tree, &AreaLightingView::default(), tiers, false) {
+        log::error!("could not set the light behind the menu: {error}");
     }
 }
 
@@ -152,6 +169,14 @@ impl Behavior for Backdrop {
         // These have a room of their own.
         let is_covered = matches!(title.page, Page::Creation | Page::FirstRun);
         let seen = title.seen;
+        let tiers = Tiers::read(tree);
+        if tiers != self.tiers {
+            self.tiers = tiers;
+            set_tiers(tree, &tiers);
+            if let Some(screen) = tree.get_mut::<Screen3d>(self.screen) {
+                screen.environment = scene_environment(&tiers);
+            }
+        }
         tree.set_visible(self.world, !is_covered);
         if is_covered {
             return;
@@ -208,9 +233,8 @@ impl Backdrop {
             log::info!("there is nothing behind the menu: {scene} is not in the asset cache");
             return;
         }
-        let tiers = Tiers::read(tree);
         if let Some(screen) = tree.get_mut::<Screen3d>(self.screen) {
-            screen.environment = scene_environment(&tiers);
+            screen.environment = scene_environment(&self.tiers);
         }
         // They light what moves. The light of the rest is in its light maps.
         let lamps = [
@@ -218,15 +242,13 @@ impl Backdrop {
             ([0.45, 0.7, 1.0], 1.8, [-18.0, 158.0], false),
         ];
         for (color, energy, [down, around], has_shadow) in lamps {
-            let turn = Quat::from_rotation_y(f32::to_radians(around))
-                * Quat::from_rotation_x(f32::to_radians(down));
             let color = light::linear(Vec3::from(color));
             let beam = Light {
                 layers: ACTORS,
                 shadow: has_shadow.then(Shadow::default),
-                ..Light::directional(turn * Vec3::NEG_Z, color, energy)
+                ..Light::directional(Vec3::NEG_Z, color, energy)
             };
-            let node = tree.spawn_3d(self.stage, "light", Transform::default());
+            let node = tree.spawn_3d(self.stage, "light", light::turned(down, around));
             tree.insert(node, Light3d(beam));
         }
         self.state = State::Placing(scene);
@@ -246,9 +268,14 @@ impl Backdrop {
     }
 
     fn put(&mut self, tree: &mut Tree, model: &AreaModel) {
-        let node = tree.spawn_model(self.stage, &model.model, Transform::default());
+        let node = model.spawn(tree, self.stage, Transform::default());
         set_layers(tree, node, model, false);
+        self.shiny = shine(tree, node, model);
         self.lamps.add(tree, node, model);
+        smoke::light_up(tree, node, model);
+        if let Err(error) = smoke::add_motes(tree, self.stage) {
+            log::warn!("nothing falls through the smoke behind the menu: {error}");
+        }
         play_longest(tree, node);
         let title = tree.resource::<Title>();
         for hidden in title.map_or(&[][..], |title| title.game.hidden) {
@@ -303,26 +330,66 @@ fn models(paths: BTreeMap<String, PathBuf>) -> Option<Models> {
         .ok()
 }
 
+/// Give the surfaces of a scene highlights. Those of an area have none, because its lamps make none, but the two lights here do:
+/// they lift the dark wall a little and draw the edges of whoever stands in front of it.
+fn shine(tree: &mut Tree, node: NodeId, model: &AreaModel) -> Vec<SharedMaterial> {
+    let materials = &model.model.model.materials;
+    let mut made: BTreeMap<usize, SharedMaterial> = BTreeMap::new();
+    for (part, _, primitive) in model.parts(tree, node) {
+        let place = primitive.material;
+        let Some((place, own)) = place.and_then(|place| Some((place, materials.get(place)?)))
+        else {
+            continue;
+        };
+        if is_glow(own) || is_light_mapped(own) {
+            continue;
+        }
+        let new = match made.entry(place) {
+            Entry::Occupied(known) => known.get().id(),
+            Entry::Vacant(free) => match shiny(tree, part) {
+                Ok(new) => free.insert(new).id(),
+                Err(error) => {
+                    log::warn!("{} has no highlights behind the menu: {error}", own.name);
+                    continue;
+                }
+            },
+        };
+        if let Some(mesh) = tree.get_mut::<Mesh3d>(part) {
+            mesh.instance.material = new;
+        }
+    }
+    made.into_values().collect()
+}
+
+/// The material of a mesh, with highlights.
+fn shiny(tree: &mut Tree, part: NodeId) -> Result<SharedMaterial, BoxError> {
+    let mesh = tree.get::<Mesh3d>(part).ok_or("it is not a mesh")?;
+    let id = mesh.instance.material;
+    let material = tree.renderer()?.material(id);
+    let mut new = material.ok_or("its material is gone")?.clone();
+    new.state.specular = true;
+    Ok(tree.share_material(new)?)
+}
+
 /// Black behind everything, hardly any light around, and a little fog.
 fn scene_environment(tiers: &Tiers) -> Environment {
+    let area = light::environment(&AreaLightingView::default(), Vec3::ZERO, tiers);
     Environment {
+        background: Vec3::ZERO,
         ambient: light::linear(Vec3::new(0.32, 0.42, 0.62)) * 0.12,
         fog: Some(Fog::new(
             light::linear(Vec3::new(0.02, 0.03, 0.06)),
             FogKind::Exponential { density: 0.004 },
         )),
-        glow: Some(Glow {
+        // The curve and the colours are those of an area, and there is no glow where an area has none.
+        glow: area.glow.is_some().then(|| Glow {
             intensity: 0.8,
             bloom: 0.06,
             threshold: 0.9,
             blend: GlowBlend::Screen,
             ..Glow::default()
         }),
-        tonemap: Tonemap::Agx {
-            white: 16.29,
-            contrast: 1.1,
-        },
-        ..light::environment(&AreaLightingView::default(), Vec3::ZERO, tiers)
+        ..area
     }
 }
 

@@ -13,10 +13,17 @@ const ORIENTATION: u32 = 20;
 const COLOR: u32 = 76;
 const RADIUS: u32 = 88;
 const MULTIPLIER: u32 = 140;
+const BIRTH_RATE: u32 = 88;
+const GLOW: u32 = 100;
+const LIFE: u32 = 120;
+const SIZES: [u32; 3] = [144, 232, 148];
+const COLORS: [u32; 3] = [392, 284, 380];
 
 pub const BODY: &str = "syn_body";
 pub const HEAD: &str = "syn_head";
 pub const BLADE: &str = "syn_blade";
+/// The emitter in the scene behind the menu.
+pub const SMOKE: &str = "fx_puffysand01";
 
 /// Every model with its name.
 pub fn models() -> Vec<SyntheticModel> {
@@ -81,6 +88,7 @@ pub fn pictures() -> Vec<(&'static str, Vec<u8>)> {
             picture(&|x, _| if x < 16 { [40, 60, 150] } else { [60, 90, 190] }),
         ),
         ("metal", picture(&striped)),
+        ("fx_smoke", picture(&|_, _| [255; 3])),
         // Some lamps ask for it. It is too dark to be seen.
         ("flare01", picture(&|_, _| [0; 3])),
         ("skin", picture(&|_, _| [205, 160, 130])),
@@ -264,7 +272,8 @@ pub fn body(name: &str, bitmap: &str) -> SyntheticModel {
     model
 }
 
-/// What is behind the menu: someone who waves, left of where the camera is meant to look.
+/// What is behind the menu: someone who waves, left of where the camera is meant to look, with smoke at their feet and a sign
+/// that glows above them.
 fn title_scene() -> SyntheticModel {
     let name = "mainmenu";
     let mut model = SyntheticModel::new(name);
@@ -279,8 +288,35 @@ fn title_scene() -> SyntheticModel {
         let down = if arm_name.ends_with("leg") { -0.7 } else { 0.5 };
         model.add(mesh(arm_name, torso, [side, 0.0, down], arm.clone()));
     }
+    let sign = cuboid([0.0; 3], [0.3, 0.1, 0.3], "skin");
+    model.add(SynNode {
+        controllers: vec![key(GLOW, 3, &[0.0], &[1.0; 3])],
+        ..mesh("sign", 0, [-0.9, 7.0, 2.4], sign)
+    });
+    let mut smoke = vec![
+        key(BIRTH_RATE, 1, &[0.0], &[10.0]),
+        key(LIFE, 1, &[0.0], &[2.0]),
+    ];
+    smoke.extend(SIZES.map(|size| key(size, 1, &[0.0], &[0.3])));
+    smoke.extend(COLORS.map(|color| key(color, 3, &[0.0], &[0.1; 3])));
+    model.add(SynNode {
+        position: [-0.9, 6.0, 0.6],
+        kind: SynKind::Emitter,
+        controllers: smoke,
+        ..SynNode::dummy(SMOKE, Some(0))
+    });
     model.animations = vec![swing("default", 2.0, 0.8, name)];
     model
+}
+
+/// The emitters of the synthetic models throw pieces of a model. Have them throw pictures, as smoke does.
+pub fn without_pieces(mdl: &mut [u8]) {
+    const PIECES: &[u8] = b"chunk\0";
+    for start in 0..mdl.len().saturating_sub(PIECES.len()) {
+        if mdl[start..].starts_with(PIECES) {
+            mdl[start..start + PIECES.len()].fill(0);
+        }
+    }
 }
 
 /// Arms and legs swing by an angle, once in `length` seconds.
