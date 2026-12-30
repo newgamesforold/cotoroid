@@ -556,8 +556,8 @@ fn main() -> Result<(), BoxError> {
     if arguments.get(1).is_some_and(|mode| mode == "bake") {
         let folder = arguments
             .get(2)
-            .ok_or("usage: lipdemo bake <folder> [config]")?;
-        return bake::run(Path::new(folder), arguments.get(3).map(Path::new));
+            .ok_or("usage: lipdemo bake <folder> [config ...] [--sounds <folder>]")?;
+        return bake::run(Path::new(folder), &arguments[3..]);
     }
     if let Some(mode @ ("check" | "faces")) = arguments.get(1).map(String::as_str) {
         let (Some(game), Some(work)) = (arguments.get(2), arguments.get(3)) else {

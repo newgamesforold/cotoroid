@@ -131,15 +131,15 @@ Fifteen heads of each game, women and aliens among them, were looked at saying a
 
 ## Amendment 2: the mouths of the games' voices come with Cotoroid (2026-12-30)
 
-- **Status:** Accepted (the maintainer's decision), and built in both frontends. No protocol or save change. The parts of decision 2 and amendment 1 that say nothing is stored hold only for the voices of mods.
+- **Status:** Accepted (the maintainer's decision), and built in both frontends. No protocol or save change. The parts of decision 2 and amendment 1 that say nothing is stored hold only for voices that the file does not have.
 - **Why.** Listening to a line takes some 50 ms on a fast processor, and was never measured on a slow one. The voices are the same for everybody, so it need be done once.
-- **The file `mouths.bin`** lies beside the program. For each voice it has the seven curves of decision 1 at 60 moments a second, or its pauses if it does not say its text (decision 3). The rest, which bones move and how far, is worked out for each head in play, as before. No sound, word, text or name is in it.
+- **The file `mouths.bin`** is made beforehand. For each voice it has the seven curves of decision 1 at 60 moments a second, or its pauses if it does not say its text (decision 3). The rest, which bones move and how far, is worked out for each head in play, as before. No sound, word, text or name is in it.
 - **A voice is known by its file:** the key is the first 64 bits of the SHA-256 of the voice as the game or patch has it. So one file serves both games, with and without their patches, and a voice that a mod replaced is not taken for the game's.
-- **What it does not know is listened to,** as amendment 1 has it: voices of mods, and lines whose speaker has no mouth that can be moved, whose pauses are needed. A program without the file, or with a broken one, does so for every voice.
-- **`METHOD`** in `speech/mouths.rs` rises with every change that makes the curves come out otherwise. A file of another method is not used, and the packaging scripts refuse it.
-- **Made by** `lipdemo bake` (`tooling/lip-tracks`) from both installed games with and without their patches: 27,319 voices with curves, 45.7 hours, and 1,639 with pauses. It takes under two minutes on 12 threads. The file has 14.8 MB.
+- **What it does not know is listened to,** as amendment 1 has it: voices of other mods or other versions of them, and lines whose speaker has no mouth that can be moved, whose pauses are needed.
+- **`METHOD`** in `speech/mouths.rs` rises with every change that makes the curves come out otherwise. A file of another method is not used, and a test fails until it is made again.
+- **Made by** `lipdemo bake` (`tooling/lip-tracks`) from both installed games, with and without their patches, and with the mods of the recommended full builds that bring speech: 27,466 voices with curves, 46 hours, and 1,684 with pauses. The mods add 0.1 MB. Text that a conversation holds itself counts as well as that of the talk table. It takes some two and a half minutes on 12 threads. The file has 14.9 MB.
 - **Against listening on the spot,** on 412 voices of each game (`lipdemo check`): all were in the file, the curves differ by the rounding of the file only, but for a voice of KotOR II with more than one text, and one takes 0.2 ms to look up.
-- **In a checkout** the frontends look beside their program and then in the four folders above the asset cache.
+- **In the repository** (the maintainer's decision, 2026-12-30): it is `crates/cotoroid-frontend/data/mouths.bin`, beside the speech model, and compiled into the program like that. So a build from source has it, and there is nothing to find or to package. It is our own work and no game material (AGENTS.md rule 1). Every new version of it stays in the history with its whole size: make it again only when the curves change.
 
 ### The games' own files with our movement
 

@@ -79,7 +79,7 @@ pub fn run(mut session: ProfileSession, own_head: &str, work: &Path) -> Result<(
     let texts = std::fs::read_to_string(work.join("texts.tsv"))?;
     let (mut normal, mut many, mut took) = (Vec::new(), Vec::new(), Vec::new());
     let mut lines = BTreeMap::new();
-    let shipped = Mouths::open(&work.join("..").join(mouths::FILE)).ok();
+    let shipped = Mouths::shipped();
     let (mut finds, mut apart, mut unknown, mut others) = (Vec::new(), Vec::new(), 0, 0);
     for row in texts.lines() {
         let mut parts = row.splitn(3, '\t');

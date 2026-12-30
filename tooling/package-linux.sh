@@ -4,7 +4,7 @@
 # Builds the portable Linux release tarball of Cotoroid (ADR-0061 amendment 5).
 #
 # Usage:
-#   tooling/package-linux.sh --mouths /path/to/mouths.bin [--version 0.1.0] [--godot /path/to/godot4] [--out target/package-linux] [--skip-build]
+#   tooling/package-linux.sh [--version 0.1.0] [--godot /path/to/godot4] [--out target/package-linux] [--skip-build]
 
 set -euo pipefail
 
@@ -16,8 +16,6 @@ Options:
   --version <semver>   Release version (default: workspace version in Cargo.toml)
   --godot <path>       Path to Godot 4.8+ Linux binary (default: GODOT_BIN / GODOT / PATH)
   --out <dir>          Output folder (default: target/package-linux)
-  --mouths <file>      Required: the mouth movements of both games' voices (ADR-0071 amendment 2),
-                       made by 'lipdemo bake' (tooling/lip-tracks/README.md)
   --skip-build         Reuse existing target/release binaries instead of running cargo build
   -h, --help           Show this help
 EOF
@@ -31,7 +29,6 @@ out_dir="target/package-linux"
 version=""
 godot_bin="${GODOT_BIN:-${GODOT:-}}"
 skip_build=0
-mouths=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -45,10 +42,6 @@ while [ "$#" -gt 0 ]; do
       ;;
     --out)
       out_dir="${2:-}"
-      shift 2
-      ;;
-    --mouths)
-      mouths="${2:-}"
       shift 2
       ;;
     --skip-build)
@@ -72,14 +65,6 @@ if [ -z "$version" ]; then
 fi
 if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
   echo "package-linux: invalid semver version '$version'" >&2
-  exit 2
-fi
-
-# A build ignores a file of mouths made by another method, so refuse it before the build.
-mouths_method="$(sed -n 's/^pub const METHOD: u32 = \([0-9]*\);/\1/p' "$repo_root/crates/cotoroid-frontend/src/speech/mouths.rs")"
-if [ ! -f "$mouths" ] || [ "$(head -c 8 "$mouths" | tr -d '\0')" != "CTMOUTH1" ] \
-  || [ "$(od -An -tu4 -j8 -N4 "$mouths" | tr -d ' ')" != "$mouths_method" ]; then
-  echo "package-linux: --mouths needs a mouths.bin of method $mouths_method, made by 'lipdemo bake'; got '$mouths'" >&2
   exit 2
 fi
 
@@ -212,7 +197,6 @@ mkdir -p "$stage/config"
 cp -f "$identities_file" "$stage/config/install-identities.toml"
 cp -f "$license_file" "$stage/LICENSE"
 cp -f "$cmudict_license" "$stage/LICENSE-cmudict.txt"
-cp -f "$mouths" "$stage/mouths.bin"
 cp -f "$readme_file" "$stage/README.md"
 
 step "Building the archive tool for .7z and .rar mods"

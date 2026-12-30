@@ -561,7 +561,7 @@ impl Lips {
     pub fn begin(&mut self, tree: &mut Tree, play: &mut Play) {
         self.end(tree);
         self.forget();
-        self.shipped = Mouths::find(&play.cache_dir).map(Arc::new);
+        self.shipped = Mouths::shipped().map(Arc::new);
         play.stepper.await_voice(false);
         let Some(talk) = play
             .stepper

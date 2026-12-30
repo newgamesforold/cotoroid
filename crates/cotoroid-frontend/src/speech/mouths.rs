@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The mouths of the games' voices, worked out before Cotoroid is packaged (ADR-0071 amendment 2).
+//! The mouths of the games' voices, worked out beforehand (ADR-0071 amendment 2).
 //!
-//! `lipdemo bake` (`tooling/lip-tracks/demo`) makes the file from the voices of both games. It has the curves of the
+//! `lipdemo bake` (`tooling/lip-tracks/demo`) makes `data/mouths.bin` from the voices of both games. It has the curves of the
 //! mouth for each voice, or its pauses if it does not say its text, and is asked by what the voice's own file holds.
 //! No sound, word or name is in it.
 //!
@@ -12,18 +12,16 @@
 //!   pauses (`u32` from and to, in ms), then for each part of the mouth in turn the moments of all its voices: steps of
 //!   [`STEPS`] from one moment to the next, a byte each.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::io::{self, Read, Write};
+use std::path::PathBuf;
 
 use super::movement::Movement;
 use super::{Heard, Said, Speech, head};
 use crate::lip_style::Span;
 
-/// The name of the file.
-pub const FILE: &str = "mouths.bin";
+const SHIPPED: &[u8] = include_bytes!("../../data/mouths.bin");
 /// Rises when the curves of a voice come out otherwise than before: a file of another method is not used.
 pub const METHOD: u32 = 1;
 
@@ -40,10 +38,10 @@ const MOST_IN_BLOCK: u64 = 1 << 25;
 /// What is known of a voice: seven curves, 60 moments a second, or without them its pauses.
 pub type Row = (Vec<[f32; PARTS]>, Vec<Span>);
 
-/// An open file of mouths. Only what is asked for is read.
+/// A file of mouths. Only what is asked for is unpacked.
 #[derive(Debug)]
 pub struct Mouths {
-    file: Mutex<File>,
+    bytes: Cow<'static, [u8]>,
     keys: Vec<u64>,
     ends: Vec<u32>,
 }
@@ -63,45 +61,37 @@ fn broken(what: &str) -> io::Error {
 }
 
 impl Mouths {
-    /// The file that came with the program, or else one in a folder above this asset cache, such as that of all caches.
-    /// A broken one is as none.
+    /// The mouths that come with Cotoroid.
     #[must_use]
-    pub fn find(cache: &Path) -> Option<Self> {
-        let program = std::env::current_exe().ok();
-        let beside = program.as_deref().and_then(Path::parent);
-        let mut folders = beside.into_iter().chain(cache.ancestors().skip(1).take(4));
-        folders.find_map(|folder| Self::open(&folder.join(FILE)).ok())
+    pub fn shipped() -> Option<Self> {
+        Self::new(Cow::Borrowed(SHIPPED)).ok()
     }
 
     /// # Errors
     ///
-    /// If there is no such file, or it is not one of this [`METHOD`].
-    pub fn open(file: &Path) -> io::Result<Self> {
-        let mut file = File::open(file)?;
-        let mut head = [0; HEAD];
-        file.read_exact(&mut head)?;
-        let mut parts = numbers(&head[8..]).map(u32::from_le_bytes);
-        let mut part = || parts.next().unwrap_or_default() as usize;
-        let (method, count, blocks) = (part(), part(), part());
+    /// If these are not the bytes of a file of this [`METHOD`].
+    pub fn new(bytes: Cow<'static, [u8]>) -> io::Result<Self> {
+        let short = || broken("it is cut short");
+        let (head, rest) = bytes.split_at_checked(HEAD).ok_or_else(short)?;
+        let (method, count, blocks) = {
+            let mut parts = numbers(&head[8..]).map(u32::from_le_bytes);
+            let mut part = || parts.next().unwrap_or_default() as usize;
+            (part(), part(), part())
+        };
         if &head[..8] != MAGIC || method != METHOD as usize {
             return Err(broken("no file of mouths, or of another method"));
         }
         if count > MOST || blocks != count.div_ceil(BLOCK) {
             return Err(broken("its size is wrong"));
         }
-        let mut index = vec![0; 8 * count + 4 * blocks];
-        file.read_exact(&mut index)?;
+        let index = rest.get(..8 * count + 4 * blocks).ok_or_else(short)?;
         let (keys, ends) = index.split_at(8 * count);
         let keys: Vec<u64> = numbers(keys).map(u64::from_le_bytes).collect();
         let ends: Vec<u32> = numbers(ends).map(u32::from_le_bytes).collect();
         if !keys.is_sorted() || !ends.is_sorted() {
             return Err(broken("its index is not in order"));
         }
-        Ok(Self {
-            file: Mutex::new(file),
-            keys,
-            ends,
-        })
+        Ok(Self { bytes, keys, ends })
     }
 
     /// How many voices are known.
@@ -130,17 +120,14 @@ impl Mouths {
     }
 
     fn block(&self, at: usize) -> io::Result<Vec<u8>> {
-        let before = at.checked_sub(1).map_or(0, |before| self.ends[before]);
+        let before = at.checked_sub(1).map_or(0, |before| self.ends[before]) as usize;
         let blocks = HEAD + 8 * self.keys.len() + 4 * self.ends.len();
-        let mut packed = Vec::new();
-        {
-            let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
-            file.seek(SeekFrom::Start(blocks as u64 + u64::from(before)))?;
-            let size = u64::from(self.ends[at] - before);
-            (&mut *file).take(size).read_to_end(&mut packed)?;
-        }
+        let packed = self
+            .bytes
+            .get(blocks + before..blocks + self.ends[at] as usize);
+        let packed = packed.ok_or_else(|| broken("it is cut short"))?;
         let mut bytes = Vec::new();
-        flate2::read::ZlibDecoder::new(&packed[..])
+        flate2::read::ZlibDecoder::new(packed)
             .take(MOST_IN_BLOCK)
             .read_to_end(&mut bytes)?;
         Ok(bytes)
@@ -277,20 +264,25 @@ mod tests {
             .collect()
     }
 
-    fn opened(bytes: &[u8]) -> (tempfile::TempDir, io::Result<Mouths>) {
-        let folder = tempfile::tempdir().expect("a folder");
-        let file = folder.path().join(FILE);
-        std::fs::write(&file, bytes).expect("a file");
-        let own = Mouths::open(&file);
-        (folder, own)
+    fn opened(bytes: &[u8]) -> io::Result<Mouths> {
+        Mouths::new(Cow::Owned(bytes.to_vec()))
+    }
+
+    /// Fails when [`METHOD`] rose and the file was not made again.
+    #[test]
+    fn the_file_that_ships_can_be_used() {
+        let own = Mouths::shipped().expect("a file of this method");
+        assert!(own.len() > 20_000);
+        for key in own.keys.iter().step_by(BLOCK) {
+            assert!(own.row(*key).is_some());
+        }
     }
 
     #[test]
     fn every_voice_is_read_as_it_was_but_for_what_cannot_be_seen() {
         let voices = voices();
         let bytes = write(&voices).expect("bytes");
-        let (_folder, own) = opened(&bytes);
-        let own = own.expect("a file of mouths");
+        let own = opened(&bytes).expect("a file of mouths");
         assert_eq!(own.len(), voices.len());
         for (key, (rows, pauses)) in &voices {
             let (read, rests) = own.row(*key).expect("a voice");
@@ -313,8 +305,8 @@ mod tests {
     fn a_file_of_another_method_is_not_used() {
         let mut bytes = write(&voices()).expect("bytes");
         bytes[8] += 1;
-        assert!(opened(&bytes).1.is_err());
-        assert!(opened(b"CTMOUTH1").1.is_err());
+        assert!(opened(&bytes).is_err());
+        assert!(opened(b"CTMOUTH1").is_err());
     }
 
     #[test]
@@ -332,7 +324,7 @@ mod tests {
             let at = at % bytes.len();
             bytes[at] = value;
             bytes.truncate(bytes.len().saturating_sub(cut));
-            if let (_folder, Ok(own)) = opened(&bytes) {
+            if let Ok(own) = opened(&bytes) {
                 for key in own.keys.clone() {
                     _ = own.row(key);
                 }

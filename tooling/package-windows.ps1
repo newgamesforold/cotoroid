@@ -40,10 +40,6 @@
     A sign command for Inno Setup's SignTool, with $f for the file to sign, for example
     'signtool.exe sign /fd sha256 /a $f'. Signs the setup and the uninstaller. Not printed.
 
-.PARAMETER Mouths
-    mouths.bin, the mouth movements of both games' voices (ADR-0071 amendment 2), made by
-    'lipdemo bake' (tooling/lip-tracks/README.md). Ships beside Cotoroid.exe.
-
 .PARAMETER Upload
     Create a GitHub release with gh and attach the installer and the source archive.
 
@@ -62,7 +58,7 @@
 
 .EXAMPLE
     $env:GODOT = 'C:\Tools\Godot\Godot_v4.8-stable_win64.exe'
-    tooling\package-windows.ps1 -Version 0.4.0 -Mouths D:\Lab\mouths.bin
+    tooling\package-windows.ps1 -Version 0.4.0
 #>
 [CmdletBinding()]
 param(
@@ -77,9 +73,6 @@ param(
     [string]$OutDir = 'target\package',
 
     [string]$SignCommand,
-
-    [Parameter(Mandatory = $true)]
-    [string]$Mouths,
 
     [switch]$Upload,
 
@@ -174,17 +167,6 @@ if ($Upload) {
         $first = ($tracked | Select-Object -First 3) -join ', '
         Stop-Package "HEAD tracks private material ($first ...). This is not the public repository."
     }
-}
-
-# The mouths of the voices: a build ignores a file made by another method, so refuse it before the build.
-if (-not (Test-Path -LiteralPath $Mouths -PathType Leaf)) { Stop-Package "-Mouths not found: $Mouths" }
-$mouthsSource = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'crates\cotoroid-frontend\src\speech\mouths.rs')
-if ($mouthsSource -notmatch 'pub const METHOD: u32 = (\d+);') { Stop-Package 'No METHOD in mouths.rs.' }
-$mouthsMethod = [uint32]$Matches[1]
-$mouthsBytes = [System.IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $Mouths).Path)
-if ($mouthsBytes.Length -lt 20 -or [System.Text.Encoding]::ASCII.GetString($mouthsBytes, 0, 8) -ne 'CTMOUTH1' -or
-    [System.BitConverter]::ToUInt32($mouthsBytes, 8) -ne $mouthsMethod) {
-    Stop-Package "$Mouths is no file of mouths of method $mouthsMethod. Make it again with 'lipdemo bake'."
 }
 
 # a. Inno Setup compiler
@@ -341,7 +323,6 @@ Copy-Item -LiteralPath $identities -Destination (Join-Path $stage 'config\instal
 Copy-Item -LiteralPath $license -Destination (Join-Path $stage 'LICENSE.txt')
 Copy-Item -LiteralPath $readme -Destination (Join-Path $stage 'README.txt')
 Copy-Item -LiteralPath $cmudictLicense -Destination (Join-Path $stage 'LICENSE-cmudict.txt')
-Copy-Item -LiteralPath $Mouths -Destination (Join-Path $stage 'mouths.bin')
 
 # The smoke flipbooks: baked by our own code from no game content, byte-identical every run, so they
 # ship with the engine and a first run does not bake them (measured). Baked

@@ -681,7 +681,7 @@ impl CotoroidWorld {
                 }
                 self.classic = ClassicController::new();
                 stunt_prefetch_api::prepare_stunt_variants(&session.cache_dir);
-                self.mouths = Mouths::find(&session.cache_dir).map(Arc::new);
+                self.mouths = Mouths::shipped().map(Arc::new);
                 self.cache_dir = Some(session.cache_dir);
                 self.icon_paths.borrow_mut().clear();
                 self.audio_resources = Some(session.audio);

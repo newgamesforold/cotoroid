@@ -18,7 +18,7 @@
 
 ## 2. Packaging and releases
 
-- **Build:** the Godot export (Windows, the Forward+ renderer), `cotoroid_godot.dll`, `cotoroid-cli.exe`, the edition and K1CP hash manifest (§3.3), the mouths of the games' voices (`mouths.bin`, ADR-0071 am. 2). Release profile. C runtime linked statically (`-C target-feature=+crt-static`). The packager renames the folders of the building computer in the binaries and refuses to pack a file that still names one.
+- **Build:** the Godot export (Windows, the Forward+ renderer), `cotoroid_godot.dll`, `cotoroid-cli.exe`, the edition and K1CP hash manifest (§3.3). Release profile. C runtime linked statically (`-C target-feature=+crt-static`). The packager renames the folders of the building computer in the binaries and refuses to pack a file that still names one.
 - **Signing:** every executable and the installer can be code-signed (Azure Trusted Signing or an OV certificate). The first public release is unsigned (ADR-0061 am. 6); unsigned builds raise a SmartScreen warning.
 - **Publishing:** `tooling/package-windows.ps1` compiles `tooling/installer/cotoroid.iss` with Inno Setup, then (with `-Upload`) `gh release create --verify-tag` on the **public** source repository, from a clean checkout of it whose `HEAD` is the release tag. The release attaches the source archive of that tag (GPL source offer) and `SHA256SUMS.txt` (ADR-0061 am. 6).
 - **Update feed:** the repository's GitHub releases, each with `SHA256SUMS.txt` signed by the offline release key (`SHA256SUMS.txt.sig`); see section 8 (ADR-0061 am. 7).

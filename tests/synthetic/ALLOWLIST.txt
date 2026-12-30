@@ -9,4 +9,5 @@
 # starting with '#' are ignored. The allowlist lifts only the protected-extension
 # and size rules; a path containing a `private/` component always fails.
 #
-# Entries (none yet):
+# Entries:
+crates/cotoroid-frontend/data/mouths.bin  # our own mouth movements for the games' voices, no game data (ADR-0071 amendment 2)

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Works out the mouth for every voiced line of the installed games. Counts only; no text is printed.
-// lipdemo bake <folder outside the repository> [config]
-// Writes <folder>/mouths.bin (`cotoroid_frontend::speech::mouths`). All profiles go into one file, and a voice that
-// several have is there once.
+// lipdemo bake <folder> [config ...] [--sounds <folder>]
+// Writes <folder>/mouths.bin (`cotoroid_frontend::speech::mouths`). All profiles of all configs go into one file, and a
+// voice that several have is there once. A modded profile counts with the mods that its config has applied. The sounds
+// of `--sounds` are the other versions of a mod's lines, those of options not chosen: each has the text of its name.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Mutex;
@@ -11,14 +12,21 @@ use std::time::Instant;
 
 use cotoroid_core::dialogue::library::load_dialogue;
 use cotoroid_core::dialogue::library::voice_name;
-use cotoroid_core::dialogue::text::TalkTable;
+use cotoroid_core::dialogue::text::{TalkTable, resolve};
 use cotoroid_frontend::session::resolve_config;
 use cotoroid_frontend::speech::{Speech, mouths};
 use cotoroid_resources::{ResRef, ResourceKey, ResourceManager, ResourceType, StackOptions};
 use cotoroid_siloxide::people::lips::pauses_of;
 use siloxide::prelude::*;
 
-const PROFILES: [&str; 4] = ["k1-vanilla", "k1-patched", "k2-vanilla", "k2-patched"];
+const PROFILES: [&str; 6] = [
+    "k1-vanilla",
+    "k1-patched",
+    "k1-modded",
+    "k2-vanilla",
+    "k2-patched",
+    "k2-modded",
+];
 const RATE: u32 = 24_000;
 /// A voice with more texts than this is alien speech, and only so many are tried.
 const TEXTS: usize = 6;
@@ -45,8 +53,9 @@ fn talks(
         let Some(own) = load_dialogue(&name, &bytes, &mut |_| None, &mut tables) else {
             continue;
         };
-        for (at, node) in own.dlg.entries.iter().enumerate() {
-            let text = own.entry_text(at).and_then(|text| table.text(text.strref?));
+        for node in &own.dlg.entries {
+            // A conversation of a patch or a mod often holds its text itself.
+            let text = resolve(Some(table), node.text.as_ref(), &[], None);
             if let (Some(voice), Some(text)) = (voice_name(node), text) {
                 texts
                     .entry(voice)
@@ -56,6 +65,19 @@ fn talks(
         }
     }
     Ok(names.len())
+}
+
+/// The sounds in `folder` and below, by name.
+fn loose(folder: &Path, sounds: &mut Vec<(String, Vec<u8>)>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            loose(&path, sounds)?;
+        } else if let Some(name) = path.file_stem().and_then(|name| name.to_str()) {
+            sounds.push((name.to_ascii_lowercase(), std::fs::read(&path)?));
+        }
+    }
+    Ok(())
 }
 
 /// The mouth of a voice, or its pauses.
@@ -87,12 +109,30 @@ fn work(bytes: &[u8], texts: &BTreeSet<String>) -> Option<mouths::Row> {
     })
 }
 
-pub fn run(folder: &Path, config: Option<&Path>) -> Result<(), BoxError> {
-    let mut all: BTreeMap<u64, (Vec<u8>, BTreeSet<String>)> = BTreeMap::new();
+type Voices = BTreeMap<u64, (Vec<u8>, BTreeSet<String>)>;
+
+fn add(all: &mut Voices, bytes: Vec<u8>, texts: BTreeSet<String>) -> Result<(), BoxError> {
+    let key = mouths::key(&cotoroid_assets::sha256_hex(&bytes)).ok_or("no key")?;
+    all.entry(key)
+        .or_insert_with(|| (bytes, BTreeSet::new()))
+        .1
+        .extend(texts);
+    Ok(())
+}
+
+/// Adds the voices of all profiles of `config`, and what they say to `said`.
+fn voices(config: Option<&Path>, all: &mut Voices, said: &mut Texts) -> Result<(), BoxError> {
     for profile in PROFILES {
         let clock = Instant::now();
         let content = resolve_config(config, Path::new("."), profile)?.active_profile();
-        let table = content.talk_table_bytes()?.ok_or("no dialog.tlk")?;
+        let table = match content.talk_table_bytes() {
+            Ok(table) => table.ok_or("no dialog.tlk")?,
+            Err(e) if profile.ends_with("modded") => {
+                println!("{profile}: left out, {e}");
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        };
         let table = TalkTable::parse(table)?;
         let (mut manager, _) = ResourceManager::open_profile(&content, StackOptions::default())?;
         let mut texts = Texts::new();
@@ -119,11 +159,8 @@ pub fn run(folder: &Path, config: Option<&Path>) -> Result<(), BoxError> {
                 continue;
             };
             found += 1;
-            let key = mouths::key(&cotoroid_assets::sha256_hex(&bytes)).ok_or("no key")?;
-            all.entry(key)
-                .or_insert_with(|| (bytes, BTreeSet::new()))
-                .1
-                .extend(texts);
+            said.entry(voice).or_default().extend(texts.iter().cloned());
+            add(all, bytes, texts)?;
         }
         println!(
             "{profile}: {count} conversations, {found} voices with a text, {} new; {:.0} s",
@@ -131,6 +168,33 @@ pub fn run(folder: &Path, config: Option<&Path>) -> Result<(), BoxError> {
             clock.elapsed().as_secs_f32()
         );
     }
+    Ok(())
+}
+
+pub fn run(folder: &Path, options: &[String]) -> Result<(), BoxError> {
+    let (mut all, mut said) = (Voices::new(), Texts::new());
+    let (mut configs, mut sounds) = (Vec::new(), Vec::new());
+    let mut options = options.iter();
+    while let Some(option) = options.next() {
+        if option == "--sounds" {
+            loose(Path::new(options.next().ok_or("no folder")?), &mut sounds)?;
+        } else {
+            configs.push(Path::new(option));
+        }
+    }
+    if configs.is_empty() {
+        voices(None, &mut all, &mut said)?;
+    }
+    for config in configs {
+        voices(Some(config), &mut all, &mut said)?;
+    }
+    let (before, count) = (all.len(), sounds.len());
+    for (name, bytes) in sounds {
+        if let Some(texts) = said.get(&name) {
+            add(&mut all, bytes, texts.clone())?;
+        }
+    }
+    println!("{count} loose sounds, {} new voices", all.len() - before);
 
     let clock = Instant::now();
     let all: Vec<_> = all.into_iter().collect();
@@ -165,6 +229,6 @@ pub fn run(folder: &Path, config: Option<&Path>) -> Result<(), BoxError> {
         bytes.len() as f32 / 1e6,
         clock.elapsed().as_secs_f32()
     );
-    std::fs::write(folder.join(mouths::FILE), bytes)?;
+    std::fs::write(folder.join("mouths.bin"), bytes)?;
     Ok(())
 }

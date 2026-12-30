@@ -42,12 +42,12 @@ A head is a converted model of the asset cache: `<cache>/<profile>/assets/<LATES
 ## The file that ships
 
 ```
-cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- bake <folder> [config]
+cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- bake crates/cotoroid-frontend/data [config ...] [--sounds <folder>]
 ```
 
-It writes `<folder>/mouths.bin`, the mouths of all voices of both games (ADR-0071 amendment 2), in about two minutes. Both games have to be installed, with and without their patches. The packaging scripts take the file with `-Mouths` or `--mouths`. In a checkout, put it into a folder above the asset cache, such as the one with all caches, and both frontends use it.
+It writes `mouths.bin` into the folder, the mouths of all voices of both games (ADR-0071 amendment 2), in two to three minutes. Both games have to be installed, with and without their patches. A game with mods counts too if its config has applied some (`cotoroid-cli mods apply`): give more than one config for mods, or options of a mod, that exclude each other. `--sounds` takes a folder of unpacked mods: a sound in it that has the name of a known line is added. The file is compiled into the program.
 
-Make it again when the curves change: the model, the dictionary, or the code of `cotoroid_frontend::speech`. Raise `METHOD` in `speech/mouths.rs` then, so that an old file is not used.
+Make it again when the curves change: the model, the dictionary, or the code of `cotoroid_frontend::speech`. Raise `METHOD` in `speech/mouths.rs` then, so that an old file is not used. Each version stays in the history of the repository with its whole size, so do not commit one that changes nothing.
 
 ## The demo
 
@@ -71,7 +71,7 @@ cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- check 
 cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- faces k1 <folder> <config> p_carthh,p_bastilah,n_duros
 ```
 
-`check` measures every head and some hundred voices, and compares the bones with those of `make_movement.py`. With a `mouths.bin` in the work folder it also compares that with what is made on the spot. `faces` shows the named heads saying Carth's or Atton's lines; N is the next one.
+`check` measures every head and some hundred voices, and compares the bones with those of `make_movement.py`. It also compares `mouths.bin` with what is made on the spot. `faces` shows the named heads saying Carth's or Atton's lines; N is the next one.
 
 ### The games' files with our movement
 
