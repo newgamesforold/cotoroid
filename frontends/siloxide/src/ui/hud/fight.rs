@@ -535,7 +535,7 @@ fn odds(stepper: &Stepper, index: usize, what: Option<Use>, choices: &Choices) -
         Some(Use::Mode(mode)) => Some(HintUse::Weapon(Some(mode))),
         Some(Use::Power(power)) => Some(HintUse::Power(power)),
         Some(Use::Throw(item, _)) => Some(HintUse::Item(item)),
-        Some(Use::Give(_)) => None,
+        Some(Use::Skill(_) | Use::Give(_)) => None,
     };
     let hint = used
         .filter(|_| choices.shows_hints)

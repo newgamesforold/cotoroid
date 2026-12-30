@@ -28,6 +28,14 @@ const MODES: [(AttackMode, &str, &str); 6] = [
     (AttackMode::PowerBlast, "power-blast", "Power Blast"),
 ];
 
+/// Why what someone wears or holds does not let them use a power.
+pub(crate) fn blocked_text(why: &CastRefusal) -> &'static str {
+    match why {
+        CastRefusal::MissingEquipment => "Needs a lightsaber",
+        _ => "Can't be used in armour",
+    }
+}
+
 /// What is written on the slot of a way to attack.
 #[must_use]
 pub fn mode_label(mode: AttackMode) -> &'static str {
@@ -131,10 +139,7 @@ impl Known {
             cost: power.cost,
             is_hostile: power.hostile,
             is_affordable: power.affordable,
-            blocked: power.blocked.map(|why| match why {
-                CastRefusal::MissingEquipment => "Needs a lightsaber",
-                _ => "Can't be used in armour",
-            }),
+            blocked: power.blocked.as_ref().map(blocked_text),
             icon: stepper.power_icon_resref(power.spell),
         });
         Self {

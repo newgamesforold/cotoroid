@@ -668,7 +668,7 @@ impl Sought {
 }
 
 /// The picture of clothes or of a face. Where a variation is missing, the first one takes its place.
-fn cloth_file(cache: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn cloth_file(cache: &Path, name: &str) -> Option<PathBuf> {
     texture_file(cache, name).or_else(|| {
         let (own, variation) = name.split_at_checked(name.len().checked_sub(2)?)?;
         let is_number = variation.bytes().all(|byte| byte.is_ascii_digit());

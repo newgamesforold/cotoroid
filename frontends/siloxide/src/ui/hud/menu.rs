@@ -16,7 +16,7 @@ use crate::play::{Play, metres};
 use crate::traps::shape::is_meant;
 
 /// The number of the skill in the rules.
-const COMPUTER_USE: i32 = 0;
+pub(crate) const COMPUTER_USE: i32 = 0;
 
 /// What an entry of a menu does.
 #[derive(Debug, Clone, Copy)]
