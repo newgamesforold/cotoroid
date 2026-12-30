@@ -631,7 +631,7 @@ impl Stepper {
     fn near(&self, point_m: [f64; 3], radius_m: f64) -> Vec<usize> {
         let is_near = |at: Position| {
             let at = core_to_frontend_m(at);
-            let off = at.iter().zip(point_m).map(|(a, b)| (a - b).powi(2));
+            let off = at.iter().zip(point_m).map(|(a, b)| (a - b) * (a - b));
             off.sum::<f64>() <= radius_m * radius_m
         };
         let creatures = self.current.entities.iter().filter(|view| {
