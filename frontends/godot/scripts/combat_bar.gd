@@ -130,7 +130,7 @@ func ten(world: Object, leader: int, key: String, in_combat: bool) -> Array:
 
 func _auto_slots(world: Object, leader: int, in_combat: bool, key := "") -> Array:
 	var modes: Array = world.attack_modes()
-	var powers: Array = world.leader_powers()
+	var powers := bar_powers(world)
 	var lines := power_lines(powers)
 	var sig := _signature(modes, powers)
 	var kept: Dictionary = _layouts.get(leader, {})
@@ -201,6 +201,12 @@ func _power_entry(p: Dictionary) -> Dictionary:
 ## The line a power row belongs to: the core's `line`, else the power itself.
 static func line_of(p: Dictionary) -> int:
 	return int(p.get("line", p["spell"]))
+
+
+## The leader's powers that can go on a bar or the Force wheel: all but those only a conversation
+## checks for (`conversation`, ADR-0047 amendment 8), which do nothing when cast.
+static func bar_powers(world: Object) -> Array:
+	return world.leader_powers().filter(func(p: Dictionary) -> bool: return not bool(p.get("conversation", false)))
 
 
 ## Power rows grouped by line, the lines in the order their first power comes in `powers`:
@@ -293,7 +299,7 @@ func catalog(world: Object, key := "") -> Array:
 		e["section"] = "attack"
 		e["fits"] = bool(m["fits"])
 		out.append(e)
-	for g in power_lines(world.leader_powers()):
+	for g in power_lines(bar_powers(world)):
 		var e := _line_entry(key, g)
 		e["section"] = "force_hostile" if bool(e["hostile"]) else "force_support"
 		e["fits"] = true
@@ -328,7 +334,7 @@ func _custom_slots(world: Object, key: String, in_combat: bool, full: bool) -> A
 	if not in_combat:
 		# A line learned since: the first empty slot, once. A higher tier of a line already
 		# seen adds nothing: the line's slot takes it as its default.
-		for p in world.leader_powers():
+		for p in bar_powers(world):
 			var pid := "power:%d" % line_of(p)
 			if not d["seen"].has(pid):
 				d["seen"].append(pid)
@@ -365,15 +371,23 @@ func _custom_slots(world: Object, key: String, in_combat: bool, full: bool) -> A
 
 
 # A stored id naming a power that is not the first of its line (a layout from before lines were
-# grouped) becomes its line's id; a second slot of the same line is emptied. True when changed.
+# grouped) becomes its line's id; a second slot of the same line is emptied, and so is one that
+# holds a conversation power (a layout from before those were left out). True when changed.
 func _lines_from_tiers(world: Object, d: Dictionary) -> bool:
 	var line_of_spell := {}
+	var talk := {}
 	for p in world.leader_powers():
 		line_of_spell[int(p["spell"])] = line_of(p)
+		if bool(p.get("conversation", false)):
+			talk[int(p["spell"])] = true
 	var changed := false
 	for i in MAX_KEYED:
 		var parsed := parse_id(str(d["slots"][i]))
 		if parsed.get("kind", "") != "power" or not line_of_spell.has(int(parsed["spell"])):
+			continue
+		if talk.has(int(parsed["spell"])):
+			d["slots"][i] = ""
+			changed = true
 			continue
 		var lid := "power:%d" % int(line_of_spell[int(parsed["spell"])])
 		if lid != d["slots"][i]:
@@ -409,7 +423,7 @@ func _begin(world: Object, leader: int, key: String, in_combat: bool) -> Diction
 	if not d.is_empty():
 		return d
 	d = {"slots": layout(world, leader, key, in_combat), "seen": [], "labels": {}}
-	for p in world.leader_powers():
+	for p in bar_powers(world):
 		var pid := "power:%d" % line_of(p)
 		if not d["seen"].has(pid):
 			d["seen"].append(pid)

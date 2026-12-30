@@ -10,6 +10,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - Both games: the mod manager applies mods whose installer has a message for a missing file but names no file to look for. It refused them, and with them the whole mod set. A blank file name no longer counts as a missing file, and with several required files each has its own message ([ADR-0054](docs/adr/0054-mod-manager.md) amendment 2). Mod sets have to be applied once more.
 - KotOR II: the mod manager applies mods that add placeables or workbench upgrades. It held their tables to KotOR I's limits on rows, which the game's own tables already exceed ([ADR-0054](docs/adr/0054-mod-manager.md) amendment 3).
 - Both games: the mod manager reads a text with a negative language number as English, with a warning. It refused the whole mod ([ADR-0054](docs/adr/0054-mod-manager.md) amendment 4).
+- KotOR I: Affect Mind and Dominate Mind are no longer on the action bar, in its picker or on the gamepad's Force wheel. They only work in conversations, where nothing changes. A slot of your own bar that held one is now free ([ADR-0047](docs/adr/0047-combat-orders.md) amendment 8).
 
 ### For contributors
 

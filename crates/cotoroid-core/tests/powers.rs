@@ -105,6 +105,10 @@ fn spells_2da() -> Vec<u8> {
                 "Grenade", "55", "0", "****", "1", "ip5", "****", "1", "S", "syn_imp", "170",
                 "1330", "0", "****", "throw", "throw", "1", "1",
             ],
+            &[
+                "Persuade", "56", "0", "****", "1", "ip6", "****", "1", "****", "syn_imp", "500",
+                "500", "0", "****", "up", "up", "0", "1",
+            ],
         ],
     )
     .to_binary()
@@ -2543,4 +2547,20 @@ fn an_instant_cast_resets_a_running_round_clock_to_1500_ms() {
     world.test_set_round_clock(player(), 171);
     let (_, s) = until_started(&mut world, 5);
     assert_eq!(world.test_round_clock(player()), Some(s.0 + 90));
+}
+
+#[test]
+fn a_power_without_a_range_is_marked_for_conversations() {
+    // ADR-0047 amendment 8: it is listed, and a frontend can tell it from one to cast.
+    const PERSUADE: i32 = 6;
+    let mut world = load_with(&module(), &spec(20), 0);
+    world.learn_power(player(), PERSUADE);
+    world.learn_power(player(), MEND);
+    let marked = |spell: i32| {
+        let mut list = world.power_views(player()).into_iter();
+        list.find(|p| p.spell == spell)
+            .map(|p| (p.conversation, p.hostile))
+    };
+    assert_eq!(marked(PERSUADE), Some((true, false)));
+    assert_eq!(marked(MEND), Some((false, false)));
 }
