@@ -116,6 +116,13 @@ pub struct Player {
     clock: Instant,
 }
 
+/// How far the mouse goes in one frame to bring a place to the middle that is so many pixels from it. No hand is quicker than the
+/// longest of these: a jump past the place and an equal one back would go on for ever.
+fn mouse_turn(off: Vec2) -> Vec2 {
+    const LONGEST: f32 = 90.0;
+    (off * 0.3).clamp_length_max(LONGEST)
+}
+
 impl Player {
     pub fn new(robot: Robot, style: Style, change: Change, out: PathBuf) -> Self {
         let mut player = Self {
@@ -469,7 +476,7 @@ impl Player {
                 let position = self.robot.game().input().pointer().unwrap_or_default();
                 self.robot.game().event(InputEvent::MouseMotion {
                     position,
-                    delta: by * 0.3,
+                    delta: mouse_turn(by),
                     modifiers: Modifiers::default(),
                 });
             }
@@ -1419,5 +1426,22 @@ mod tests {
         assert_eq!(untried(&tried, 2, ways), Some(DpadUp));
         tried.extend([DpadUp, DpadDown, DpadRight].map(|way| (2, way, 2)));
         assert_eq!(untried(&tried, 1, ways), None);
+    }
+
+    #[test]
+    fn one_frame_of_the_mouse_does_not_skip_what_the_picture_shows() {
+        // Radians for a pixel of the mouse, and the picture: its width, and what it shows to one side of the middle.
+        const PIXEL: f32 = 0.0035;
+        const WIDTH: f32 = 1280.0;
+        let side = (27.5_f32.to_radians().tan() * 16.0 / 9.0).atan();
+        for far in [WIDTH / 2.0, WIDTH, WIDTH * 20.0] {
+            for off in [Vec2::X, Vec2::NEG_X, Vec2::ONE] {
+                let turn = mouse_turn(off * far);
+                assert!(turn.length() * PIXEL < side, "{turn} for {far}");
+                assert!(turn.dot(off) > 0.0);
+            }
+        }
+        // Near the middle it is as careful as before.
+        assert!(mouse_turn(Vec2::X * 100.0).distance(Vec2::X * 30.0) < 0.001);
     }
 }
