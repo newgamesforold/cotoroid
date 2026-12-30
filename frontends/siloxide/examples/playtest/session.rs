@@ -549,6 +549,7 @@ fn arrive_clean(player: &mut Player, middle: Option<Middle>) -> Result {
         left.push("the clock stands still".to_owned());
     }
     player.take_control()?;
+    follow_the_story(player)?;
     left.extend(left_over(player)?);
     if let Some(session) = &mut player.session {
         session.changes += 1;
@@ -563,6 +564,39 @@ fn arrive_clean(player: &mut Player, middle: Option<Middle>) -> Result {
         left.join("; ")
     )
     .into())
+}
+
+/// In a later game a scene may begin with the leader walking to someone, although the player has the camera. It goes on until they are there,
+/// and is noted.
+fn follow_the_story(player: &mut Player) -> Result {
+    // An attack, a power and the use of a thing have names of their own.
+    let is_led = |player: &mut Player| -> Result<bool> {
+        Ok(orders(player.play()?).iter().any(|one| one.kind == "other"))
+    };
+    if player.later.is_none() || !is_led(player)? {
+        return Ok(());
+    }
+    if let Some(session) = &mut player.session {
+        let what = "a clean arrival (the story leads the leader on)";
+        session.missed.push(what.into());
+    }
+    // They speak, and may walk on together after that.
+    for _ in 0..10 {
+        let from = player.stands()?;
+        player.until("the leader is where the story leads them", 30.0, |player| {
+            Ok(player.shown() != Shown::World || !is_led(player)?)
+        })?;
+        let far = from.distance(player.stands()?);
+        let then = player.shown();
+        player.tell(&format!(
+            "the story led the leader {far:.1} m, and then {then:?} is shown"
+        ));
+        player.take_control()?;
+        if !is_led(player)? {
+            return Ok(());
+        }
+    }
+    Err("the story leads the leader on without an end".into())
 }
 
 fn is_fighting(player: &mut Player) -> Result<bool> {

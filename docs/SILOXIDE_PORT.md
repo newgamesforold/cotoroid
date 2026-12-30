@@ -198,6 +198,7 @@ What the runs showed on 29 December 2026, with everything below mended, on one c
 | The six steps, and with changed settings | 18 and 72 passed | 18 and 72 passed |
 | Pages and actions | 42 passed, 3 not run (no page for swoop parts) | 42 passed, 3 not run (the map of the galaxy) |
 | One long game | 23 stops passed | 23 stops passed |
+| The long game from later saves (30 December) | 4 saves, levels 5 to 15: 116 passed, 1 failed, 3 not run | 6 saves, levels 14 to 27: 171 passed, 1 failed, 8 not run |
 | The opening, mouse look, gamepad and cursor, with the seeds 1 and 2 | all six arrive | all six arrive |
 
 Most of what was not run is a place at which someone begins to speak as soon as the leader stands there. Areas without a try are those where the story leads elsewhere at once, or never lets the player walk: scenes, races and turrets.
@@ -225,6 +226,15 @@ What it left open was mended afterwards, in both frontends where both had it, ea
 - Hints name buttons while a gamepad is used, Y customises on the page with the classes, and with a gamepad the first entry of a page and the first answer that is awaited have the focus at once. The Godot frontend did the last already.
 - Parts of a swoop bike without words for players are called "Stock part" or by their number.
 - A shut door with lamps or a pane before what is solid of it was taken for a force field, so that the click went through it where the leader stood close by. It is a field only where the look meets nothing solid of the door itself.
+
+The long game from later saves found these. They are open, and the first three are in the core, so in both frontends:
+
+- A part that is fitted at the workbench goes into every weapon of a stack, and only one part is used up.
+- A weapon without parts joins a stack of such weapons with parts, and has theirs then. These two are what fails at the workbench in the table above.
+- Bringing forward a late save of KotOR II takes minutes: 136 s for one with 38 areas kept.
+- The menu on a mine offers to disarm and to recover it to a leader who has not the skill, and the order is refused afterwards. A door greys such an entry out. This was only looked at here.
+
+What was not run there is mostly the leader's lack of that skill, or of any power for the wheel. The saves of KotOR I end on Manaan.
 
 Not yet tried: the sound by ear, a captured mouse and a gamepad in the hand, other graphics cards, Linux with a real installation, original saves of KotOR II, and patching an installation.
 

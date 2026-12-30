@@ -1070,10 +1070,19 @@ impl Player {
 
     /// Open a page: with its key, or by going through all of them with the shoulder buttons.
     pub fn open(&mut self, page: Page) -> Result {
-        // In a later game, people begin to speak in more places.
-        if self.later.is_some() && self.shown() == Shown::Talk {
+        let mut result = self.open_once(page);
+        // In a later game, people begin to speak in more places, and maybe right then.
+        for _ in 0..3 {
+            if result.is_ok() || self.later.is_none() || self.shown() != Shown::Talk {
+                break;
+            }
             self.take_control()?;
+            result = self.open_once(page);
         }
+        result
+    }
+
+    fn open_once(&mut self, page: Page) -> Result {
         let before = (
             self.shown(),
             cotoroid_siloxide::story::holds_keys(self.robot.tree()),
