@@ -21,6 +21,7 @@
 #   shot <name>                    a picture
 #   buttons                        print the visible buttons (node names, whether enabled)
 #   tags                           print the tags and kinds of everything here
+#   mouths                         print how many lines moved a mouth, and how many of them by their words (`said`)
 #   where                          print the module, leader, party size and what is open
 #   node <entity>                 print where the body of entity <entity> is drawn and what it is made of
 #   anim <entity>                 print the clip entity <entity> plays
@@ -126,6 +127,8 @@ func _step(p: PackedStringArray) -> void:
 		"tags":
 			for i in _world.entity_count():
 				print("  %d %s %s" % [i, _world.entity_kind(i), _world.entity_tag(i)])
+		"mouths":
+			print("  mouths %s" % JSON.stringify(_main._mouth_sync.counts))
 		"where":
 			_where()
 		"mem":

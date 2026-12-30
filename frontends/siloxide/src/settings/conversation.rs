@@ -55,6 +55,19 @@ pub fn add(list: SettingsList) -> SettingsList {
             ),
         )
         .add(
+            Setting::choice(
+                "dialogue.lip_sync",
+                "Lip sync",
+                &[("enhanced", "Enhanced"), ("original", "Original")],
+                "enhanced",
+            )
+            .help(
+                "Enhanced: jaw, lips and tongue follow the words of the voice you hear. Alien speech, and speech that is not \
+                 English, uses the game's own mouth shapes. Original: mouths move as in the original game. Takes effect from \
+                 the next line.",
+            ),
+        )
+        .add(
             Setting::switch("dialogue.typewriter", "Terminal text types out", true).help(
                 "On: a computer terminal's text appears as if typed (any key or click shows it all). Off: at once.",
             ),

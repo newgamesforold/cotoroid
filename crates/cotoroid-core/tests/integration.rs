@@ -47,6 +47,7 @@ pub mod creature_sheet;
 pub mod danger_window;
 pub mod deflection;
 pub mod dialogue;
+pub mod dialogue_ahead;
 pub mod dialogue_cameras;
 pub mod dialogue_facing;
 pub mod dialogue_fade;

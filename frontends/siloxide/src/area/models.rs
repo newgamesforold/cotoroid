@@ -113,6 +113,8 @@ const FLAT: f32 = 0.0005;
 /// A model that is ready to be shown, with what is known about it.
 #[derive(Debug)]
 pub struct AreaModel {
+    /// The converted file.
+    pub file: PathBuf,
     pub model: Arc<LoadedModel>,
     notes: Arc<Notes>,
     /// What its emitters show.
@@ -680,7 +682,10 @@ impl Models {
             *state = match asked {
                 Some(Brought::Wait) => return Asked::Wait,
                 Some(Brought::Here(model)) => match complete(tree, sprites, model) {
-                    Ok(model) => State::Ready(Arc::new(model)),
+                    Ok(mut model) => {
+                        model.file = PathBuf::from(&*file);
+                        State::Ready(Arc::new(model))
+                    }
                     Err(error) => {
                         log::warn!("could not load the model {name}: {error}");
                         State::Missing
@@ -746,6 +751,7 @@ fn complete(
     let notes = Arc::clone(notes.ok_or("nothing is known about it")?);
     let emitters = std::mem::take(&mut *lock(&notes.emitters));
     Ok(AreaModel {
+        file: PathBuf::new(),
         notes,
         effects: sprites.upload(tree, emitters)?,
         model,

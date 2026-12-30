@@ -440,6 +440,8 @@ dependencies = [
  "cotoroid-rules",
  "cotoroid-save",
  "cotoroid-setup",
+ "flate2",
+ "proptest",
  "serde",
  "serde_json",
  "tempfile",
