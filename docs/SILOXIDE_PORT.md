@@ -7,12 +7,12 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 29 December 2026, against Siloxide 0.4.6 (`a978171`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
+As of 30 December 2026, against Siloxide 0.4.7 (`de70990`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
 - The game can be played from the title to the credits: setup, character creation, areas, conversations, films, fights with their effects, all screens, races and turrets, saves, settings and gamepad.
-- **Nothing in the engine stops the port.** Five lists of wishes, W1 to W119, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. There is one new wish, [W120](#open-wishes).
+- **Nothing in the engine stops the port.** Six lists of wishes, W1 to W120, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. There is no new wish at the moment.
 - With the real games every area shows, and recorded stretches of both stories play to their end. What is left in Cotoroid is mostly detail in the looks, and the updater. The largest unknowns are the sound by ear, a gamepad in the hand, and speed on other graphics cards.
 
 ## 1. State of the port
@@ -243,28 +243,22 @@ As of 28 December 2026. All numbers are from the first comparison above unless a
 Found in Siloxide on the way, and open there:
 
 - The tests of `siloxide-gpu` crashed seven times within half an hour, also without the changes of 0.4.3, and not once in more than 50 runs since. There is no trace of where. It may be the driver, while several devices start and stop at once.
-- 0.4.5 and 0.4.6 were not tried on Linux, on Intel's cards or with the Vulkan validation layer before their release. Their tests pass on Windows, those of 0.4.5 on an RTX 5080 and an integrated Radeon.
+- 0.4.5 to 0.4.7 were not tried on Linux, on Intel's cards or with the Vulkan validation layer before their release. Their tests pass on Windows, those of 0.4.5 on an RTX 5080 and an integrated Radeon.
 
 In the Godot frontend, `godot_headless_synthetic_terminal_panel` failed once while the computer was busy: it waited 8 s at most for a conversation to end. It waits up to a minute now.
 
 ## 2. Work for Siloxide
 
-Siloxide's page [What Cotoroid needs from Siloxide](https://github.com/newgamesforold/Siloxide/blob/main/docs/cotoroid-requirements.md) has five lists of wishes with the same numbers as here. It also says when each is done and how much it matters.
+Siloxide's page [What Cotoroid needs from Siloxide](https://github.com/newgamesforold/Siloxide/blob/main/docs/cotoroid-requirements.md) has six lists of wishes with the same numbers as here. It also says when each is done and how much it matters.
 
 - The first, W1 to W62, is built, apart from the two that wait for hardware (W52, W53). The port uses it wherever it fits.
 - The second, W63 to W100, came from this port and is built since 0.3.0. [Below](#what-the-port-uses-of-the-second-list) is what the port does with it.
 - The third, W101 to W113, came from putting the second to use and is built since 0.4.0. [Below](#what-the-port-uses-of-the-third-list) is what the port does with it.
 - The fourth, W114 to W117, came from putting the third to use and is built since 0.4.1. [Below](#what-the-port-uses-of-the-fourth-list) is what the port does with it.
 - The fifth, W118 and W119, came from the real games and is built since 0.4.2. [Below](#what-the-port-uses-of-the-fifth-list) is what the port does with it.
-- One is new and not on that page yet: [W120](#open-wishes).
+- The sixth is W120 alone: a material without highlights takes no reflections from a probe either. It is built since 0.4.7. `area/materials.rs` switches them off for all that is dull, and `reflections_do_not_shine_on_what_is_dull` in `tests/look_depth.rs` checks it. Before, people, trees and sand turned white in rooms with a probe.
 
 Cotoroid is GPL: none of its code may be copied into Siloxide. The files named here are there to read the *behaviour* from. They are in `frontends/siloxide/src`.
-
-### Open wishes
-
-| # | What | In the port |
-|---|---|---|
-| W120 | A surface without gloss takes no reflection from a probe. With `specular_disabled` the light of a probe is added in full, instead of not at all: `sx_shade` in `lighting.wgsl` weighs it only `if SPECULAR`, but always adds it. People and trees turned white in every room with a probe | `area/materials.rs` leaves the gloss on and sets it to 0, which costs a little for each lamp; `tests/look_depth.rs` checks it |
 
 ### What the port uses of the second list
 
