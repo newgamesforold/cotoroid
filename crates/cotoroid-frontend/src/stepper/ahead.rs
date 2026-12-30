@@ -39,6 +39,11 @@ impl VoicesAhead {
         )
     }
 
+    /// Name a voice again, when people are looked at the next time: who says it is not there yet.
+    pub fn later(&mut self, line: LineAhead) {
+        self.asked.remove(&(line.voice, line.speaker));
+    }
+
     fn choose(
         &mut self,
         node: Option<DialogueNodeId>,
@@ -95,5 +100,16 @@ mod tests {
         assert_eq!(next(Some(1), REST, &["x"], &later).as_deref(), Some("c"));
         assert_eq!(next(Some(1), REST, &[], &later), None, "each only once");
         assert_eq!(next(None, 2 * REST, &[], &["a", "e"]).as_deref(), Some("e"));
+    }
+
+    #[test]
+    fn a_voice_put_off_is_named_again_after_a_while() {
+        let mut own = VoicesAhead::default();
+        let next = |own: &mut VoicesAhead, tick| own.choose(None, tick, Vec::new, || lines(&["a"]));
+        let line = next(&mut own, 0).expect("a line");
+        own.later(line.clone());
+        assert_eq!(next(&mut own, 1), None);
+        assert_eq!(next(&mut own, REST), Some(line));
+        assert_eq!(next(&mut own, 2 * REST), None);
     }
 }

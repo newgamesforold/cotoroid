@@ -14,6 +14,7 @@ mod acoustic;
 mod fourier;
 mod head;
 mod lexicon;
+pub mod mouths;
 mod movement;
 
 use std::collections::BTreeMap;
@@ -150,6 +151,13 @@ impl Speech {
             .map(|(_, margin)| margin)
     }
 
+    /// The curves of the mouth, 60 places a second, for `tooling/lip-tracks`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn rows(&self) -> Vec<[f32; 7]> {
+        self.0.rows()
+    }
+
     /// How long the voice is, in seconds.
     #[must_use]
     pub fn length(&self) -> f32 {
@@ -163,11 +171,24 @@ impl Speech {
     }
 }
 
+/// Whether all of these heads were measured already, so that [`head`] need not read a file.
+#[must_use]
+pub fn are_measured(models: &[Option<PathBuf>]) -> bool {
+    let heads = heads().lock().unwrap_or_else(PoisonError::into_inner);
+    models.iter().flatten().all(|file| heads.contains_key(file))
+}
+
+type Heads = BTreeMap<PathBuf, Option<Arc<Head>>>;
+
+fn heads() -> &'static Mutex<Heads> {
+    static HEADS: OnceLock<Mutex<Heads>> = OnceLock::new();
+    HEADS.get_or_init(Mutex::default)
+}
+
 /// The head of a converted model, or `None` if it has no mouth that can be moved. Every file is measured once.
 #[must_use]
 pub fn head(file: &Path) -> Option<Arc<Head>> {
-    static HEADS: OnceLock<Mutex<BTreeMap<PathBuf, Option<Arc<Head>>>>> = OnceLock::new();
-    let heads = HEADS.get_or_init(Mutex::default);
+    let heads = heads();
     if let Some(known) = heads
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

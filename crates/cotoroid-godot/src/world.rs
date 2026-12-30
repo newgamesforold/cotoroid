@@ -14,9 +14,11 @@
 
 use cotoroid_frontend::join_on_drop::JoinOnDrop;
 use cotoroid_frontend::lip_style::{self, LipStyle};
+use cotoroid_frontend::speech::mouths::Mouths;
 use cotoroid_frontend::speech::{self, Heard};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use cotoroid_assets::audio::{AudioCache, AudioOutputEncoding};
 use cotoroid_core::PlayerSpec;
@@ -220,6 +222,8 @@ pub struct CotoroidWorld {
     lip_cache: BTreeMap<String, Option<CachedLip>>,
     /// The voices that are listened to, and what was found in them, by the key the mouth script gave.
     voices: BTreeMap<String, Listened>,
+    /// The mouths of the games' voices that came with the program.
+    mouths: Option<Arc<Mouths>>,
     /// Which voices were asked for before they are heard.
     ahead: VoicesAhead,
     /// Bumps whenever a complete session is installed, including same-module
@@ -299,8 +303,15 @@ struct CachedLip {
 /// A voice that is listened to for its lips.
 #[derive(Debug)]
 enum Listened {
-    Under(JoinOnDrop<Heard>),
+    /// `None` comes of a voice that is known, but nobody who speaks has a mouth for it.
+    Under(JoinOnDrop<Option<Heard>>),
     Done(Heard),
+}
+
+/// The converted models of who speaks, as the scripts name them. An empty name is none.
+fn head_files(files: &PackedStringArray) -> Vec<Option<PathBuf>> {
+    let file = |file: &GString| (!file.is_empty()).then(|| PathBuf::from(file.to_string()));
+    files.as_slice().iter().map(file).collect()
 }
 
 fn lip_to_dict(lip: &CachedLip) -> VarDictionary {
@@ -386,6 +397,7 @@ impl INode for CotoroidWorld {
             audio_runtime: AudioRuntime::default(),
             lip_cache: BTreeMap::new(),
             voices: BTreeMap::new(),
+            mouths: None,
             ahead: VoicesAhead::default(),
             audio_install_serial: 0,
             models: BTreeMap::new(),
@@ -669,6 +681,7 @@ impl CotoroidWorld {
                 }
                 self.classic = ClassicController::new();
                 stunt_prefetch_api::prepare_stunt_variants(&session.cache_dir);
+                self.mouths = Mouths::find(&session.cache_dir).map(Arc::new);
                 self.cache_dir = Some(session.cache_dir);
                 self.icon_paths.borrow_mut().clear();
                 self.audio_resources = Some(session.audio);
@@ -1465,6 +1478,36 @@ impl CotoroidWorld {
         own.map_or_else(GString::new, |own| GString::from(own.as_str()))
     }
 
+    /// Enhanced lip sync: whether the mouth of `voice` came with the program (`speech::mouths`), so that it need not be
+    /// listened to. `heard_voice` has it by `key` at once, or after the heads of `files` were measured on a thread.
+    #[func]
+    fn know_voice(&mut self, key: GString, voice: GString, files: PackedStringArray) -> bool {
+        let (Some(mouths), Some(resources)) = (&self.mouths, &self.audio_resources) else {
+            return false;
+        };
+        let Ok(Some((_, bytes))) = resources.resolve(&voice.to_string()) else {
+            return false;
+        };
+        let own = speech::mouths::key(&cotoroid_assets::sha256_hex(&bytes));
+        let Some(own) = own.filter(|own| mouths.knows(*own)) else {
+            return false;
+        };
+        let files = head_files(&files);
+        let listened = if speech::are_measured(&files) {
+            match mouths.heard(own, &files) {
+                Some(heard) => Listened::Done(heard),
+                None => return false,
+            }
+        } else {
+            let mouths = Arc::clone(mouths);
+            Listened::Under(JoinOnDrop::new(std::thread::spawn(move || {
+                mouths.heard(own, &files)
+            })))
+        };
+        self.voices.insert(key.to_string(), listened);
+        true
+    }
+
     /// Enhanced lip sync: listens to a voice on a thread of its own (`cotoroid_frontend::speech`). `frames` is its
     /// decoded sound, `text` what it says, and `files` the converted models of who speaks. `key` names it from then on.
     #[func]
@@ -1481,28 +1524,32 @@ impl CotoroidWorld {
             .iter()
             .map(|frame| f32::midpoint(frame.x, frame.y))
             .collect();
-        let files: Vec<Option<PathBuf>> = files
-            .as_slice()
-            .iter()
-            .map(|file| (!file.is_empty()).then(|| PathBuf::from(file.to_string())))
-            .collect();
+        let files = head_files(&files);
         let text = Some(text.to_string()).filter(|text| !text.is_empty());
         let rate = u32::try_from(rate).unwrap_or(0);
-        let listens =
-            std::thread::spawn(move || speech::listen(text.as_deref(), &samples, rate, &files));
+        let listens = std::thread::spawn(move || {
+            Some(speech::listen(text.as_deref(), &samples, rate, &files))
+        });
         self.voices
             .insert(key.to_string(), Listened::Under(JoinOnDrop::new(listens)));
     }
 
     /// What was found in a voice: `said`, whether `mouth_pose` knows how it is said, its `length` in seconds, and else
-    /// its `pauses` (x from, y to, seconds). Empty while it is still listened to.
+    /// its `pauses` (x from, y to, seconds). Empty while it is still listened to. `unknown` if it has to be listened to
+    /// after `know_voice`.
     #[func]
     fn heard_voice(&mut self, key: GString) -> VarDictionary {
         let key = key.to_string();
         let mut result = VarDictionary::new();
         let own = match self.voices.remove(&key) {
             Some(Listened::Under(listens)) if !listens.is_finished() => Listened::Under(listens),
-            Some(Listened::Under(listens)) => Listened::Done(listens.join().unwrap_or_default()),
+            Some(Listened::Under(listens)) => match listens.join() {
+                Ok(None) => {
+                    result.set("unknown", true);
+                    return result;
+                }
+                own => Listened::Done(own.ok().flatten().unwrap_or_default()),
+            },
             Some(done) => done,
             None => Listened::Done(Heard::default()),
         };

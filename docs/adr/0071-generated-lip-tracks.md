@@ -128,3 +128,35 @@ Fifteen heads of each game, women and aliens among them, were looked at saying a
 - **In the games:** of 51 lines of five conversations in both games and frontends, 48 were known when they began. The other three were in the scene with which Citadel Station begins, and waited.
 - **How long the opening lines take:** six busy areas had 13 to 163 of them. With six games running at once, five areas were done within 11 s but for a line or two, and the largest (`tar_m02ae`), within 21 s.
 - **Tests.** `tests/dialogue_ahead.rs` of the core; `the_world_stands_still_while_a_voice_is_awaited`; `stepper::ahead::tests`; `mouth_smoke.gd` `_test_enhanced_ahead`; `people::lips::tests::the_world_goes_on_*` and `people_talk::a_voice_that_may_come_next_is_named_once`.
+
+## Amendment 2: the mouths of the games' voices come with Cotoroid (2026-12-30)
+
+- **Status:** Accepted (the maintainer's decision), and built in both frontends. No protocol or save change. The parts of decision 2 and amendment 1 that say nothing is stored hold only for the voices of mods.
+- **Why.** Listening to a line takes some 50 ms on a fast processor, and was never measured on a slow one. The voices are the same for everybody, so it need be done once.
+- **The file `mouths.bin`** lies beside the program. For each voice it has the seven curves of decision 1 at 60 moments a second, or its pauses if it does not say its text (decision 3). The rest, which bones move and how far, is worked out for each head in play, as before. No sound, word, text or name is in it.
+- **A voice is known by its file:** the key is the first 64 bits of the SHA-256 of the voice as the game or patch has it. So one file serves both games, with and without their patches, and a voice that a mod replaced is not taken for the game's.
+- **What it does not know is listened to,** as amendment 1 has it: voices of mods, and lines whose speaker has no mouth that can be moved, whose pauses are needed. A program without the file, or with a broken one, does so for every voice.
+- **`METHOD`** in `speech/mouths.rs` rises with every change that makes the curves come out otherwise. A file of another method is not used, and the packaging scripts refuse it.
+- **Made by** `lipdemo bake` (`tooling/lip-tracks`) from both installed games with and without their patches: 27,319 voices with curves, 45.7 hours, and 1,639 with pauses. It takes under two minutes on 12 threads. The file has 14.8 MB.
+- **Against listening on the spot,** on 412 voices of each game (`lipdemo check`): all were in the file, the curves differ by the rounding of the file only, but for a voice of KotOR II with more than one text, and one takes 0.2 ms to look up.
+- **In a checkout** the frontends look beside their program and then in the four folders above the asset cache.
+
+### The games' own files with our movement
+
+Tried first, since it would need no file at all: the LIP says which sound is said when, and the parts of decision 1 make the movement. Both were given the same time before the voice. Share of sounds whose shape is there when they are heard, about 150 lines of each game, KotOR I / KotOR II:
+
+| | m, p, b: lips shut | f, v: lip under teeth | Pauses: mouth shut |
+|---|---|---|---|
+| The LIP with the heads' poses | 39 / 46 % | 23 / 54 % | 0 / 1 % |
+| The LIP with separate parts | 64 / 56 % | 74 / 69 % | 26 / 8 % |
+| and the loudness and pauses of the voice | 65 / 58 % | 74 / 71 % | 100 / 100 % |
+| Our sounds with the heads' poses | 94 / 96 % | 99 / 99 % | 95 / 92 % |
+| Our sounds with separate parts | 100 / 100 % | 100 / 100 % | 94 / 96 % |
+
+The times that count as right are those of our own aligner, which favours the last two rows. Side by side, the maintainer found the last row better than the others.
+
+**The files' keys** come 125 ms before the middle of their sound in both games, mostly 100 to 150 ms for a line, and do not drift. (The 75 to 80 ms above are to its start.) Our movement leads by 50 ms. So where the Enhanced style plays a LIP, its keys come 75 ms later (ADR-0034 amendment 8).
+
+- **In the games:** in conversations played in both games and frontends, every voice was in the file. A thread was needed once for each head that was not measured yet, and for the few whose voice has to be listened to after all, such as droids.
+- **In Siloxide,** a line is prepared only once the model of its speaker is there. Before, it was listened to for nobody, and again when it was spoken.
+- **Tests.** `speech::mouths::tests`; `mouth_smoke.gd` `_test_enhanced_known`; `lipdemo check` compares the file with what is made on the spot.

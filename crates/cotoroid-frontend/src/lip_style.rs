@@ -24,6 +24,8 @@ const STEPS: usize = 100;
 /// The mouth is shut this long after the voice stops, and until this long before it goes on.
 const CLOSE: f32 = 0.04;
 const OPEN: f32 = 0.14;
+/// The keys of the games' files come 0.125 s before the middle of their sounds, and our own mouth 0.05 s before.
+const EARLY: f32 = 0.075;
 
 /// Farther than this from the voice, in seconds, the mouth jumps to it.
 const JUMP: f32 = 0.15;
@@ -111,13 +113,18 @@ pub fn pauses(samples: impl IntoIterator<Item = f32>, rate: u32) -> Vec<Span> {
     found
 }
 
-/// The keys of a LIP with the mouth shut in these pauses. The first and the last key stay, which a LIP needs.
-/// Keys that are not in the order of time are left as they are.
+/// The keys of a LIP as far ahead of the voice as `speech` moves a mouth, and shut in these pauses. The first and the
+/// last key stay, which a LIP needs. Keys that are not in the order of time are left as they are.
 #[must_use]
 pub fn shut_in_pauses(times: &[f32], shapes: &[u8], pauses: &[Span]) -> (Vec<f32>, Vec<u8>) {
     let (mut times, mut shapes) = (times.to_vec(), shapes.to_vec());
     if times.len() < 2 || times.len() != shapes.len() || !times.is_sorted() {
         return (times, shapes);
+    }
+    let last = times.len() - 1;
+    let end = times[last];
+    for time in &mut times[1..last] {
+        *time = (*time + EARLY).min(end);
     }
     for (from, to) in pauses {
         let (shut, open) = (from + CLOSE, to - OPEN);
@@ -217,7 +224,8 @@ mod tests {
         let shapes = [2, 3, 2, 2, 4, 0];
         let (new_times, new_shapes) = shut_in_pauses(&times, &shapes, &[(1.0, 2.0)]);
         assert_eq!(new_shapes, [2, 3, 11, 11, 4, 0]);
-        let wanted = [0.0, 0.9, 1.04, 1.86, 1.95, 3.0];
+        // The keys are 75 ms later than in the file, where the pause leaves them.
+        let wanted = [0.0, 0.975, 1.04, 1.86, 2.025, 3.0];
         assert!(
             new_times.iter().zip(wanted).all(|(a, b)| near(*a, b, 1e-5)),
             "{new_times:?}"

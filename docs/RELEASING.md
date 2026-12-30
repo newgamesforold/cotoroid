@@ -21,15 +21,16 @@ Prerequisites:
 - The matching Godot Linux export template at `${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/<version>/linux_release.x86_64`. The version must match the editor exactly (for example `4.8.stable`). The script stops and says where it looked if it is missing.
 - The Rust toolchain pinned by `rust-toolchain.toml`.
 - For the package's own `bsdtar`: a C compiler, `make`, `curl`, `xz` and the static compression libraries (Debian and Ubuntu: `zlib1g-dev liblzma-dev libbz2-dev`). `tooling/build-bsdtar.sh` downloads the pinned libarchive release once and checks its hash.
+- `mouths.bin`, the mouth movements of the voices of both games, which is not in the repository: `lipdemo bake` makes it from both installed games ([tooling/lip-tracks](../tooling/lip-tracks/README.md)), and one file serves both systems. The scripts refuse one that the build would not use.
 - `config/install-identities.toml` and `frontends/godot/brand/icon.png` in the checkout.
 
 Command:
 
 ```bash
-tooling/package-linux.sh --version 0.4.0 --godot /path/to/Godot_v4.8-stable_linux.x86_64
+tooling/package-linux.sh --version 0.4.0 --mouths /path/to/mouths.bin --godot /path/to/Godot_v4.8-stable_linux.x86_64
 ```
 
-Options (from `--help`): `--version <semver>` (default: the workspace version in `Cargo.toml`), `--godot <path>`, `--out <dir>` (default `target/package-linux`), `--skip-build` (reuse the binaries in `target/release` instead of running `cargo build`), `-h`/`--help`.
+Options (from `--help`): `--mouths <file>` (required), `--version <semver>` (default: the workspace version in `Cargo.toml`), `--godot <path>`, `--out <dir>` (default `target/package-linux`), `--skip-build` (reuse the binaries in `target/release` instead of running `cargo build`), `-h`/`--help`.
 
 It builds `libcotoroid_godot.so` and `cotoroid-cli` in release mode, exports the `Linux` preset of `frontends/godot/export_presets.cfg` as `cotoroid` and `cotoroid.pck` (stamping the version into `project.godot` for the export and restoring it afterwards), and stages the engine files, `config/install-identities.toml`, the smoke flipbooks that `cotoroid-cli assets smoke-bake` makes from no game content, `tools/bsdtar` with its licence (it opens `.7z` and `.rar` mods; built from source and tested on both by `tooling/build-bsdtar.sh`), a `.desktop` file, the icon and `install-desktop.sh` (which installs or, with `--uninstall`, removes a per-user launcher). It then refuses to pack if a staged file has a banned extension or contains a path of the building computer, runs `cotoroid-cli leak-check`, and writes:
 
@@ -46,7 +47,8 @@ Prerequisites:
 2. **Inno Setup 6**, for example `winget install JRSoftware.InnoSetup --scope user`. The script looks at `-IsccExe`, the `ISCC` environment variable, `PATH` and the usual Inno Setup 6 folders. Players never need it.
 3. The **Rust toolchain** pinned by `rust-toolchain.toml`.
 4. `config/install-identities.toml` in the checkout (the edition and patch hash manifest, ADR-0061). The script stops if it is missing.
-5. For publishing only: the GitHub CLI (`gh`) signed in with write access to the public repository.
+5. `mouths.bin`, as for Linux.
+6. For publishing only: the GitHub CLI (`gh`) signed in with write access to the public repository.
 
 Commands, from the repository root:
 
@@ -55,12 +57,12 @@ Commands, from the repository root:
 $env:GODOT = 'C:\Path\To\Godot_v4.8-stable_win64.exe'
 
 # Build the installer only. Output: target\package\Cotoroid-0.4.0-Setup.exe
-tooling\package-windows.ps1 -Version 0.4.0
+tooling\package-windows.ps1 -Version 0.4.0 -Mouths path\to\mouths.bin
 
 # Build and publish, from a clean checkout of the public repository at the tag
 git tag -a v0.4.0 -m 'Cotoroid 0.4.0'
 git push origin v0.4.0
-tooling\package-windows.ps1 -Version 0.4.0 -Upload -Repo newgamesforold/cotoroid -LinuxPackage path\to\Cotoroid-0.4.0-linux-x86_64.tar.gz -ReleaseKey D:\keys\release-key.secret
+tooling\package-windows.ps1 -Version 0.4.0 -Mouths path\to\mouths.bin -Upload -Repo newgamesforold/cotoroid -LinuxPackage path\to\Cotoroid-0.4.0-linux-x86_64.tar.gz -ReleaseKey D:\keys\release-key.secret
 ```
 
 Parameters:
@@ -68,6 +70,7 @@ Parameters:
 | Parameter | Meaning |
 | --- | --- |
 | `-Version` | Required. Semver, for example `0.4.0` or `0.4.0-rc1`. |
+| `-Mouths` | Required. `mouths.bin`, shipped beside `Cotoroid.exe`. |
 | `-GodotExe` | The Godot editor. Default `$env:GODOT`. |
 | `-IsccExe` | `ISCC.exe`. Default `$env:ISCC`, then found. |
 | `-OutDir` | Output folder, relative to the repository root unless absolute. Default `target\package`. |
@@ -84,7 +87,7 @@ Steps, in order, stopping at the first failure:
 1. Find `ISCC.exe`.
 2. `cargo build --release -p cotoroid-godot -p cotoroid-cli` with a static C runtime (`-C target-feature=+crt-static`), so no C runtime redistributable is needed, and with the builder's user, cargo, rustup and checkout folders renamed in the source paths the compiler writes into the binaries. Both flags apply to that process only.
 3. Export the `Windows Desktop` preset of `frontends/godot` to `Cotoroid.exe` and `Cotoroid.pck`. For the export only, the script writes the version and the Windows file details into `export_presets.cfg` and `project.godot` and puts both files back afterwards, also on failure (a copy left by an interrupted run is restored at the next start).
-4. Stage the engine: `Cotoroid.exe`, `Cotoroid.pck`, `cotoroid_godot.dll`, `cotoroid-cli.exe`, `config\install-identities.toml`, `LICENSE.txt` (the repository `LICENSE`), `README.txt` (the repository `README.md`) and the baked smoke flipbooks `fx-smoke`. The script refuses to pack if any staged file has a game, save or converted-asset extension. It also refuses if any staged file contains a path of the building computer.
+4. Stage the engine: `Cotoroid.exe`, `Cotoroid.pck`, `cotoroid_godot.dll`, `cotoroid-cli.exe`, `config\install-identities.toml`, `LICENSE.txt` (the repository `LICENSE`), `README.txt` (the repository `README.md`), `mouths.bin` and the baked smoke flipbooks `fx-smoke`. The script refuses to pack if any staged file has a game, save or converted-asset extension. It also refuses if any staged file contains a path of the building computer.
 5. Draw the wizard images from `frontends/godot/brand` with `tooling\installer\make-wizard-art.ps1`, then compile `tooling\installer\cotoroid.iss` with Inno Setup into `Cotoroid-<version>-Setup.exe`.
 6. With `-Upload`: stop if the build changed a tracked file; write `cotoroid-<version>-source.zip` from `git archive` of the tag and `SHA256SUMS.txt` over every asset; sign it as `SHA256SUMS.txt.sig` with `cotoroid-cli release sign`, and stop unless `cotoroid-cli release verify` accepts it with the key built into this build; then `gh release create v<version> --verify-tag` on `<Repo>` with the installer, the source archive, the Linux tarball (if given), the checksums and their signature. `--verify-tag` means GitHub never creates the tag at another commit.
 
@@ -108,6 +111,7 @@ After the export, `tooling\installer\add-window-icon.ps1` adds `frontends/godot/
 - The Godot export of `frontends/godot` (scenes, scripts, shaders, fonts, `brand`, `data`; the `smoke/` test scenes are excluded).
 - `cotoroid_godot.dll` or `libcotoroid_godot.so` (the gdext adapter) and `cotoroid-cli`, built in release mode.
 - `config/install-identities.toml`: hashes only, no content.
+- `mouths.bin`: how the mouth moves in the voices of both games (ADR-0071 amendment 2). No sound, text or name.
 - The smoke flipbooks, which Cotoroid's own code makes with no game content.
 - `LICENSE` and the README.
 - On the release page: the source archive of the tag (the GPL source offer) and `SHA256SUMS.txt`.
@@ -136,8 +140,8 @@ An update asks for the release list at `api.github.com` without a token. GitHub 
 
 1. Merge the release into `main` and let the checks pass (`tooling/merge-gate.sh --full` or the steps in AGENTS.md).
 2. Tag the commit `v<version>` and push the tag to the public repository.
-3. On Linux, from a clean checkout of the tag, run `tooling/package-linux.sh`.
-4. On Windows, from a clean checkout of the tag, run `tooling\package-windows.ps1 -Upload -Repo newgamesforold/cotoroid -LinuxPackage <the tarball> -ReleaseKey <the secret key file>`. A release is offered to installed copies as soon as it is published; mark a test build as a pre-release (a `-rc` version) so only players who asked for test versions get it.
+3. On Linux, from a clean checkout of the tag, run `tooling/package-linux.sh --mouths <mouths.bin>`.
+4. On Windows, from a clean checkout of the tag, run `tooling\package-windows.ps1 -Mouths <the same mouths.bin> -Upload -Repo newgamesforold/cotoroid -LinuxPackage <the tarball> -ReleaseKey <the secret key file>`. A release is offered to installed copies as soon as it is published; mark a test build as a pre-release (a `-rc` version) so only players who asked for test versions get it.
 5. Replace the short notes the script wrote with a filled-in copy of [release-notes-template.md](release-notes-template.md): `gh release edit v<version> --repo newgamesforold/cotoroid --notes-file <copy>`.
 6. Open the release page, check the attached files and checksums, and check the notes state that the packages are unsigned, that you need your own copy of the game, and that Cotoroid is not affiliated with the game's publishers or studios.
 

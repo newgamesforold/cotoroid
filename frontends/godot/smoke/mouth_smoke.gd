@@ -66,6 +66,8 @@ class MockWorld extends Node:
 	var text := ""
 	var said := {}
 	var is_heard := true
+	## Whether the mouth of a voice came with the program.
+	var knows := false
 	## resref -> prepared LIP; anything else is the default two-key LIP.
 	var lips := {}
 
@@ -116,6 +118,9 @@ class MockWorld extends Node:
 
 	func hear_voice(key: String, frames: PackedVector2Array, rate: int, own: String, files: PackedStringArray) -> void:
 		_native.hear_voice(key, frames, rate, own, files)
+
+	func know_voice(_key: String, _voice: String, _files: PackedStringArray) -> bool:
+		return knows
 
 	func heard_voice(key: String) -> Dictionary:
 		if not is_heard:
@@ -193,6 +198,7 @@ func _process(_delta: float) -> void:
 		_test_enhanced_pauses()
 		_test_enhanced_said()
 		_test_enhanced_ahead()
+		_test_enhanced_known()
 		_test_restore_and_module_change()
 		_mouth.cut()
 	elif _frames == 2:
@@ -290,6 +296,7 @@ func _reset_mocks() -> void:
 	_audio.stream = null
 	_world.said = {}
 	_world.is_heard = true
+	_world.knows = false
 	_mouth.enhanced_setting = Callable()
 	_world.entity_kind_override = "creature"
 	_world.entity_alive_override = true
@@ -481,6 +488,44 @@ func _test_enhanced_ahead() -> void:
 		_world.is_heard = true
 		_mouth.reset()
 		f.root.queue_free()
+
+
+# The mouth of a voice that came with the program is there at once, and the voice is not even decoded. One that is known
+# but cannot be shown by these heads is listened to after all.
+func _test_enhanced_known() -> void:
+	for is_ahead in [true, false]:
+		_reset_mocks()
+		_enhance()
+		_world.knows = true
+		_world.text = ""
+		_world.said = {"said": true, "length": 2.0, "pauses": PackedVector2Array()}
+		var f := _speaker(0.0)
+		_mod.head_player = f.player
+		if is_ahead:
+			_world.ahead = {"voice": "said_voice", "entity": 0, "strref": 1, "embedded": false}
+			_mouth._process(0.01)
+			assert(_mouth._decoding.is_empty() and _mouth._heard.size() == 1)
+		_mouth._on_step_events(_entered(1, "said_voice", "synth_lip"))
+		var session: Object = _mouth.session_of(0)
+		assert(session.said and session.joined == 1.0 and not _world.is_awaited)
+		_mouth.reset()
+		f.root.queue_free()
+	_reset_mocks()
+	_enhance()
+	_world.knows = true
+	_world.said = {"unknown": true}
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 22050
+	wav.data = PackedByteArray()
+	wav.data.resize(2000)
+	_audio.stream = wav
+	var f := _speaker(0.0)
+	_mod.head_player = f.player
+	_mouth._on_step_events(_entered(1, "said_voice", "synth_lip"))
+	assert(_mouth._decoding.size() == 1 and _mouth.session_of(0).listening)
+	_mouth.reset()
+	f.root.queue_free()
 
 
 func _test_sample_lip() -> void:

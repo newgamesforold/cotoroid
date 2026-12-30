@@ -3,9 +3,12 @@
 // does; the third moves the jaw, the lips and the tongue each by itself (`../movement.py`, `moves.rs`).
 // lipdemo <k1|k2> <work folder> [config]
 // The work folder holds what the tools made from the game: <k1|k2>/tracks.tsv and <k1|k2>/movement.tsv.
+// `lipdemo lips <k1|k2> <work folder> [config]`: the second face moves like the third, but by the original's file
+// (<k1|k2>/movement-lip.tsv, `../from_lip.py`).
 // `lipdemo blind <work folder> [config]` asks which of two mouths looks better, with both speakers: `blind.rs`.
 // `lipdemo blind-lead <work folder> [config]` looks for how early the mouth moves best: `lead.rs`.
 // LIPDEMO_PICTURES=<folder> takes pictures of the first line, a frame every 1/30 s, without a window or a sound.
+mod bake;
 mod blind;
 mod check;
 mod faces;
@@ -35,6 +38,8 @@ const LAYER: &str = "mouth";
 /// How early the third mouth moves, in seconds. Its curves already start towards a sound before it is heard, so this is
 /// little: people take a picture slightly ahead of the voice for in time, and one behind it not.
 const LEAD: f32 = 0.05;
+/// How long before the middle of its sound a key of the original's files is.
+const KEYS_EARLY: f32 = 0.125;
 const IDEAS: [&str; 5] = [
     "",
     "separate parts",
@@ -73,6 +78,8 @@ struct Line {
     calm: Arc<AdmittedLip>,
     silences: Vec<(f32, f32)>,
     moves: Moves,
+    /// The same movement, made from the original's file.
+    by_file: Moves,
 }
 
 /// A track made from a voice and its words: name, length, then time,shape pairs.
@@ -119,6 +126,8 @@ struct Demo {
     paused: bool,
     /// The second mouth plays our track, not the original's.
     is_ours: bool,
+    /// The second mouth moves as the third does, by the original's file.
+    compares: bool,
     people: [Person; 3],
     ready: bool,
     holders: [NodeId; 3],
@@ -188,7 +197,9 @@ impl Demo {
             for part in &person.parts {
                 if let Some(rig) = tree.get_mut::<Rig>(*part) {
                     rig.player.remove_layer(LAYER);
-                    lips::start(&mut rig.player, lip, style);
+                    if !(self.compares && style == LipStyle::Enhanced) {
+                        lips::start(&mut rig.player, lip, style);
+                    }
                 }
             }
         }
@@ -198,14 +209,19 @@ impl Demo {
 
     /// Gives the third mouth its curves, which can change in the middle of a line.
     fn pose(&self, tree: &mut Tree) {
-        for part in &self.people[2].parts {
+        let line = &self.lines[self.line];
+        let second = self.people[1].parts.iter().filter(|_| self.compares);
+        let second = second.map(|part| (part, &line.by_file, usize::from(self.is_ours)));
+        let third = self.people[2].parts.iter();
+        for (part, moves, way) in second.chain(third.map(|part| (part, &line.moves, self.without)))
+        {
             if let Some(rig) = tree.get_mut::<Rig>(*part) {
                 rig.player.remove_layer(LAYER);
-                if let Some(clip) = rig.player.clip("talk").and_then(|talk| {
-                    self.lines[self.line]
-                        .moves
-                        .clip(talk, self.without, self.amount)
-                }) {
+                if let Some(clip) = rig
+                    .player
+                    .clip("talk")
+                    .and_then(|talk| moves.clip(talk, way, self.amount))
+                {
                     rig.player.insert(Arc::new(clip));
                     _ = rig.player.layer(LAYER).play(moves::NAME);
                 }
@@ -229,7 +245,11 @@ impl Demo {
         set(
             tree,
             "second",
-            if self.is_ours {
+            if self.compares && self.is_ours {
+                "original file + loudness and pauses of the voice"
+            } else if self.compares {
+                "original file, new movement"
+            } else if self.is_ours {
                 "our track, artists' poses"
             } else {
                 "the game's track, artists' poses"
@@ -374,12 +394,15 @@ impl Behavior for Demo {
             tree.insert_resource(moves::At(self.heard));
         }
         let ats = [
-            if self.is_silent {
+            if self.compares {
+                // As far ahead of the voice as the others, so that only the shapes and the movement differ.
+                (self.heard + self.lead - KEYS_EARLY).max(0.0)
+            } else if self.is_silent {
                 self.heard
             } else {
                 self.clock
             },
-            self.heard,
+            self.heard + if self.compares { self.lead } else { 0.0 },
             self.heard + self.lead,
         ];
         for (person, at) in self.people.iter_mut().zip(ats) {
@@ -414,6 +437,7 @@ fn lines(
     setup: &Setup,
     tracks: &str,
     mut moves: BTreeMap<String, Moves>,
+    mut by_file: BTreeMap<String, Moves>,
 ) -> Vec<Line> {
     if let Err(error) = session.audio.set_module(setup.module) {
         eprintln!("module: {error}");
@@ -454,6 +478,7 @@ fn lines(
         let moves = moves.remove(&name).unwrap_or_default();
         found.push(Line {
             moves,
+            by_file: by_file.remove(&name).unwrap_or_default(),
             name,
             sound,
             lip: Arc::new(lip),
@@ -484,7 +509,9 @@ fn open(
     let moves =
         Moves::read(&work.join(&setup.profile[..2]).join("movement.tsv")).unwrap_or_default();
     let mut session = open_profile_only(file.as_deref(), Path::new("."), setup.profile)?;
-    let lines = lines(&mut session, setup, &tracks, moves);
+    let by_file =
+        Moves::read(&work.join(&setup.profile[..2]).join("movement-lip.tsv")).unwrap_or_default();
+    let lines = lines(&mut session, setup, &tracks, moves, by_file);
     println!("{}: {} lines", setup.title, lines.len());
     if lines.is_empty() {
         return Err(format!("{}: no lines", setup.title).into());
@@ -526,6 +553,12 @@ fn main() -> Result<(), BoxError> {
             config,
         );
     }
+    if arguments.get(1).is_some_and(|mode| mode == "bake") {
+        let folder = arguments
+            .get(2)
+            .ok_or("usage: lipdemo bake <folder> [config]")?;
+        return bake::run(Path::new(folder), arguments.get(3).map(Path::new));
+    }
     if let Some(mode @ ("check" | "faces")) = arguments.get(1).map(String::as_str) {
         let (Some(game), Some(work)) = (arguments.get(2), arguments.get(3)) else {
             return Err("usage: lipdemo <check|faces> <k1|k2> <work folder> [config]".into());
@@ -547,6 +580,12 @@ fn main() -> Result<(), BoxError> {
         }
         return check::run(session, setup.head, &Path::new(work).join(game));
     }
+    let compares = arguments.get(1).is_some_and(|mode| mode == "lips");
+    let mut arguments = arguments;
+    if compares {
+        arguments.remove(1);
+    }
+    let config = arguments.get(3).map(String::as_str);
     let is_second = arguments.get(1).is_none_or(|game| game != "k1");
     let setup: &'static Setup = if is_second { &K2 } else { &K1 };
     let work = PathBuf::from(
@@ -557,6 +596,9 @@ fn main() -> Result<(), BoxError> {
     let (lines, paths) = open(setup, &work, config)?;
     if lines.iter().any(|line| line.moves.is_empty()) {
         return Err("no movement.tsv for these lines: make it with make_movement.py".into());
+    }
+    if compares && lines.iter().any(|line| line.by_file.is_empty()) {
+        return Err("no movement-lip.tsv for these lines: make it with from_lip.py".into());
     }
     let pictures = std::env::var_os("LIPDEMO_PICTURES").map(PathBuf::from);
     let (is_silent, length) = (pictures.is_some(), lines[0].lip.length);
@@ -614,15 +656,39 @@ fn main() -> Result<(), BoxError> {
         };
         tree.add(
             root,
-            side("Original", label("as Cotoroid plays it now")).place(Place::TopLeft, 32.0),
+            side(
+                "Original",
+                label(if compares {
+                    "timed like the others"
+                } else {
+                    "as Cotoroid plays it now"
+                }),
+            )
+            .place(Place::TopLeft, 32.0),
         );
         tree.add(
             root,
-            side("Enhanced", label(" ").name("second")).place(Place::Top, 32.0),
+            side(
+                if compares {
+                    "File + new movement"
+                } else {
+                    "Enhanced"
+                },
+                label(" ").name("second"),
+            )
+            .place(Place::Top, 32.0),
         );
         tree.add(
             root,
-            side("Separate parts", label(" ").name("third")).place(Place::TopRight, 32.0),
+            side(
+                if compares {
+                    "Full new version"
+                } else {
+                    "Separate parts"
+                },
+                label(" ").name("third"),
+            )
+            .place(Place::TopRight, 32.0),
         );
         tree.add(root, panel().child(column().child(label("").name("line")).child(label("").name("state")).child(label(
             "1 parts   2 priority   3 strength   4 overlap: off and on    Up / Down: more / less movement    Left / Right: earlier / later    0: reset",
@@ -640,6 +706,7 @@ fn main() -> Result<(), BoxError> {
             without: 0,
             paused: false,
             is_ours: false,
+            compares,
             people: Default::default(),
             ready: false,
             holders,

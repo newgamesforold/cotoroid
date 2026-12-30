@@ -399,6 +399,36 @@ impl Movement {
         movement(&heard, samples.len() as f32 / RATE as f32)
     }
 
+    pub(crate) fn from_rows(rows: &[[f32; 7]]) -> Self {
+        let mouth = |&[teeth, opening, wide, out, up, forward, tuck]: &[f32; 7]| Mouth {
+            teeth,
+            opening,
+            wide,
+            out,
+            tongue: [up, forward],
+            tuck,
+        };
+        Self {
+            mouths: rows.iter().map(mouth).collect(),
+        }
+    }
+
+    pub(crate) fn rows(&self) -> Vec<[f32; 7]> {
+        let row = |own: &Mouth| {
+            let [up, forward] = own.tongue;
+            [
+                own.teeth,
+                own.opening,
+                own.wide,
+                own.out,
+                up,
+                forward,
+                own.tuck,
+            ]
+        };
+        self.mouths.iter().map(row).collect()
+    }
+
     /// How long the line is, in seconds.
     pub(crate) fn length(&self) -> f32 {
         self.mouths.len().saturating_sub(1) as f32 * STEP

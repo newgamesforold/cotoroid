@@ -7,6 +7,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use cotoroid_frontend::session::ProfileSession;
+use cotoroid_frontend::speech::mouths::{self, Mouths};
 use cotoroid_frontend::speech::{Speech, head};
 use siloxide::prelude::*;
 
@@ -30,22 +31,19 @@ fn say(what: &str, mut all: Vec<f32>) {
     );
 }
 
-fn samples(session: &mut ProfileSession, name: &str) -> Option<Vec<f32>> {
+/// The sound of a voice, and its key in `mouths.bin`.
+fn samples(session: &mut ProfileSession, name: &str) -> Option<(Vec<f32>, u64)> {
     let (provider, bytes) = session.audio.resolve(name).ok()??;
-    let file = session
-        .audio_cache
-        .prepare(name, &provider, &bytes)
-        .ok()?
-        .path;
-    let sound = Sound::from_bytes(std::fs::read(file).ok()?).ok()?;
+    let asset = session.audio_cache.prepare(name, &provider, &bytes).ok()?;
+    let sound = Sound::from_bytes(std::fs::read(asset.path).ok()?).ok()?;
     let (audio, mut out) = Audio::offline(RATE);
     let _voice = audio.play(&sound);
-    Some(
-        out.render((sound.duration() * f64::from(RATE)) as usize)
-            .iter()
-            .map(|frame| f32::midpoint(frame[0], frame[1]))
-            .collect(),
-    )
+    let samples = out
+        .render((sound.duration() * f64::from(RATE)) as usize)
+        .iter()
+        .map(|frame| f32::midpoint(frame[0], frame[1]))
+        .collect();
+    Some((samples, mouths::key(&asset.source_sha256)?))
 }
 
 pub fn run(mut session: ProfileSession, own_head: &str, work: &Path) -> Result<(), BoxError> {
@@ -81,15 +79,33 @@ pub fn run(mut session: ProfileSession, own_head: &str, work: &Path) -> Result<(
     let texts = std::fs::read_to_string(work.join("texts.tsv"))?;
     let (mut normal, mut many, mut took) = (Vec::new(), Vec::new(), Vec::new());
     let mut lines = BTreeMap::new();
+    let shipped = Mouths::open(&work.join("..").join(mouths::FILE)).ok();
+    let (mut finds, mut apart, mut unknown, mut others) = (Vec::new(), Vec::new(), 0, 0);
     for row in texts.lines() {
         let mut parts = row.splitn(3, '\t');
         let (Some(name), Some(count), Some(text)) = (parts.next(), parts.next(), parts.next())
         else {
             continue;
         };
-        let Some(samples) = samples(&mut session, name) else {
+        let Some((samples, key)) = samples(&mut session, name) else {
             continue;
         };
+        if let Some(shipped) = shipped.as_ref().filter(|_| count != "many") {
+            let clock = Instant::now();
+            let row = shipped.row(key);
+            finds.push(1000.0 * clock.elapsed().as_secs_f32());
+            let live = Speech::new(text, &samples, RATE).map_or_else(Vec::new, |own| own.rows());
+            match row {
+                None => unknown += 1,
+                Some((rows, _)) if rows.len() != live.len() => others += 1,
+                Some((rows, _)) => apart.extend(
+                    rows.iter()
+                        .flatten()
+                        .zip(live.iter().flatten())
+                        .map(|(a, b)| (a - b).abs()),
+                ),
+            }
+        }
         if count == "own" {
             lines.insert(name.to_owned(), (text.to_owned(), samples));
             continue;
@@ -116,6 +132,11 @@ pub fn run(mut session: ProfileSession, own_head: &str, work: &Path) -> Result<(
     say("margin of usual voices", normal);
     say("margin of voices with many texts", many);
     say("ms for a voice", took);
+    if shipped.is_some() {
+        println!("  mouths.bin: {unknown} voices are not in it, {others} are otherwise than here");
+        say("ms to look a voice up", finds);
+        say("its curves against those made here", apart);
+    }
 
     // The same bones as in Python?
     let (mut off, mut missing) = (BTreeMap::<String, Vec<f32>>::new(), 0);

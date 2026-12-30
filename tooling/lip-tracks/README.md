@@ -13,6 +13,7 @@ The prototype of [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md), and th
 | `train.py` | Learns the sounds from the voices of installed games |
 | `ship_model.py` | Writes a trained model as Cotoroid reads it |
 | `texts.py` | Voices and subtitles for `lipdemo check` |
+| `from_lip.py` | Our movement by the games' own LIP files, and how much of the gain is the files and how much the movement |
 | `measure.py` | Measures a game's own LIPs: what shapes mean, how early keys are, what silences show |
 | `make_tracks.py` | Makes tracks for some voices; `--calm` for the version in between |
 | `timing.py` | Measures how long before the voice the mouth moves, from lip closures heard in the sound |
@@ -38,6 +39,16 @@ uv run tooling/lip-tracks/mouth.py --head k1=<p_carthh.glb> --head k2=<p_attonh.
 
 A head is a converted model of the asset cache: `<cache>/<profile>/assets/<LATEST>/models/<head>.glb`.
 
+## The file that ships
+
+```
+cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- bake <folder> [config]
+```
+
+It writes `<folder>/mouths.bin`, the mouths of all voices of both games (ADR-0071 amendment 2), in about two minutes. Both games have to be installed, with and without their patches. The packaging scripts take the file with `-Mouths` or `--mouths`. In a checkout, put it into a folder above the asset cache, such as the one with all caches, and both frontends use it.
+
+Make it again when the curves change: the model, the dictionary, or the code of `cotoroid_frontend::speech`. Raise `METHOD` in `speech/mouths.rs` then, so that an old file is not used.
+
 ## The demo
 
 It needs a `tracks.tsv` and a `movement.tsv` for each game: Carth's voices for `k1` and Atton's for `k2`.
@@ -60,7 +71,16 @@ cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- check 
 cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- faces k1 <folder> <config> p_carthh,p_bastilah,n_duros
 ```
 
-`check` measures every head and some hundred voices, and compares the bones with those of `make_movement.py`. `faces` shows the named heads saying Carth's or Atton's lines; N is the next one.
+`check` measures every head and some hundred voices, and compares the bones with those of `make_movement.py`. With a `mouths.bin` in the work folder it also compares that with what is made on the spot. `faces` shows the named heads saying Carth's or Atton's lines; N is the next one.
+
+### The games' files with our movement
+
+```
+uv run tooling/lip-tracks/from_lip.py --game <install> ... --head <head.glb> --voices nm02aacart --work <folder>/k1
+cargo run --release --manifest-path tooling/lip-tracks/demo/Cargo.toml -- lips k1 <folder> [config]
+```
+
+`from_lip.py` prints the comparison of ADR-0071 amendment 2, and `lips` shows it: from the left the game's track with the heads' poses, the same track with separate parts, and ours.
 
 ### The blind tests
 

@@ -152,7 +152,7 @@ var module: Node
 ## Set by the module: `func() -> bool`, whether the setting "Lip sync" is on Enhanced.
 var enhanced_setting: Callable
 
-## Voice key -> Decoding under way; -> true while the world listens; and -> what was found (`heard_voice`).
+## Voice key -> Decoding under way; -> [voice, text, files] while the world listens; and -> what was found (`heard_voice`).
 var _decoding := {}
 var _hearing := {}
 var _heard := {}
@@ -164,7 +164,7 @@ var _sessions: Array = []
 ## Conversation id -> DialogueKind name, from DialogueStarted.
 var _kinds := {}
 ## Counters for the checks and the HUD.
-var counts := {"started": 0, "no_lip": 0, "no_recipient": 0, "natural": 0, "released": 0, "cut": 0, "barks": 0, "glow": 0, "said": 0, "ready": 0, "waited": 0, "prepared": 0}
+var counts := {"started": 0, "no_lip": 0, "no_recipient": 0, "natural": 0, "released": 0, "cut": 0, "barks": 0, "glow": 0, "said": 0, "ready": 0, "waited": 0, "prepared": 0, "known": 0, "listened": 0}
 
 
 func setup(core_world: Object, audio: Node, mod: Node) -> void:
@@ -352,7 +352,7 @@ func _follow_voice(conversation: int, line: Dictionary) -> void:
 				var strref: Variant = line.text.get("strref")
 				text = String(world.voice_text(int(strref) if strref != null else -1, line.text.get("embedded", false) == true))
 			_listen(session, text)
-			if session.listening and session.state == State.WAITING and text != "":
+			if session.listening and session.state == State.WAITING and (text != "" or _hearing.has(session.key)):
 				_wait()
 
 
@@ -368,19 +368,30 @@ func _listen(session: Session, text: String) -> void:
 		session.listening = _decoding.has(session.key) or _hearing.has(session.key)
 
 
-# Listens to how entity slot `entity` says `text` with `voice`, unless that is known or under way. Returns its key.
-func _hear(entity: int, voice: String, text: String) -> String:
+# Finds out how entity slot `entity` says `text` with `voice`, unless that is known or under way. Returns its key.
+# The mouth of most voices came with the program, and only another voice is listened to.
+func _hear(entity: int, voice: String, text: String, is_ahead := false) -> String:
 	var files := PackedStringArray()
 	for model in [world.entity_head(entity), world.entity_model(entity)]:
 		files.append("" if String(model) == "" else String(world.model_path(model)))
 	var key := voice + "|" + "|".join(files)
 	if _heard.has(key) or _decoding.has(key) or _hearing.has(key):
 		return key
+	if world.has_method("know_voice") and world.know_voice(key, voice, files):
+		counts.known += 1
+		_hearing[key] = [voice, text, files]
+		_collect_heard(key)
+	elif text != "" or not is_ahead:
+		_decode(key, voice, text, files)
+	return key
+
+
+func _decode(key: String, voice: String, text: String, files: PackedStringArray) -> void:
 	if audio_frontend == null or not audio_frontend.has_method("voice_stream"):
-		return key
+		return
 	var stream: AudioStream = audio_frontend.voice_stream(voice)
 	if stream == null:
-		return key
+		return
 	var decoding := Decoding.new()
 	decoding.stream = stream
 	decoding.rate = maxi(1, int(AudioServer.get_mix_rate()))
@@ -388,7 +399,7 @@ func _hear(entity: int, voice: String, text: String) -> String:
 	decoding.files = files
 	decoding.task = WorkerThreadPool.add_task(decoding.run)
 	_decoding[key] = decoding
-	return key
+	counts.listened += 1
 
 
 # Listens to one voice that may be heard soon, when no other is listened to.
@@ -399,9 +410,8 @@ func _prepare() -> void:
 	if line.is_empty():
 		return
 	var text := String(world.voice_text(int(line.strref), bool(line.embedded)))
-	if text != "":
-		_hear(int(line.entity), String(line.voice), text)
-		counts.prepared += 1
+	_hear(int(line.entity), String(line.voice), text, true)
+	counts.prepared += 1
 
 
 # The world waits, and the voice with it, until it is known how the line is said.
@@ -439,16 +449,24 @@ func _collect_voices() -> void:
 		WorkerThreadPool.wait_for_task_completion(decoding.task)
 		_decoding.erase(key)
 		world.hear_voice(key, decoding.frames, decoding.rate, decoding.text, decoding.files)
-		_hearing[key] = true
+		_hearing[key] = []
 	for key in _hearing.keys():
-		var heard: Dictionary = world.heard_voice(key)
-		if heard.is_empty():
-			continue
-		_hearing.erase(key)
-		_heard[key] = heard
-		for session in _sessions:
-			if session.key == key:
-				_learn(session)
+		_collect_heard(key)
+
+
+func _collect_heard(key: String) -> void:
+	var heard: Dictionary = world.heard_voice(key)
+	if heard.is_empty():
+		return
+	var asked: Array = _hearing[key]
+	_hearing.erase(key)
+	if heard.get("unknown", false):
+		_decode(key, asked[0], asked[1], asked[2])
+		return
+	_heard[key] = heard
+	for session in _sessions:
+		if session.key == key:
+			_learn(session)
 
 
 # The session's voice was heard: the mouth follows what it says, or its LIP with the pauses shut.
@@ -467,8 +485,6 @@ func _learn(session: Session) -> void:
 
 func _shut_in_pauses(session: Session) -> void:
 	var pauses: PackedVector2Array = _heard[session.key].pauses
-	if pauses.is_empty():
-		return
 	var lip: Dictionary = world.shut_lip_in_pauses(session.times, session.shapes, pauses)
 	session.times = lip.times
 	session.shapes = lip.shapes

@@ -6,8 +6,9 @@
 //! original's way.
 //!
 //! With the setting for enhanced lips the file has no part in it: the jaw, the lips and the tongue follow the voice and its
-//! words (`cotoroid_frontend::speech`). They are worked out on a thread, for lines that may be spoken soon before they are
-//! (`VoicesAhead`), and for another when it begins, for which the world waits a moment. Where that cannot be, such as
+//! words (`cotoroid_frontend::speech`). For the games' own voices they came with the program. Those of another are worked
+//! out on a thread, for lines that may be spoken soon before they are
+//! (`VoicesAhead`), and for the rest when one begins, for which the world waits a moment. Where that cannot be, such as
 //! for alien speech, the file is played with what `cotoroid_frontend::lip_style` changes.
 
 use std::collections::BTreeMap;
@@ -17,6 +18,7 @@ use std::thread::JoinHandle;
 
 use cotoroid_formats::lip::{AdmittedLip, Lip};
 use cotoroid_frontend::lip_style::{self, LipStyle, SHAPES, Span};
+use cotoroid_frontend::speech::mouths::{self, Mouths};
 use cotoroid_frontend::speech::{self, Head, Heard, Said, Speech};
 use cotoroid_frontend::stepper::{Stepper, VoicesAhead};
 use cotoroid_protocol::{
@@ -107,6 +109,8 @@ pub struct Lips {
     remark: Option<ConversationId>,
     /// What was found in the voices of this module.
     known: BTreeMap<Key, Heard>,
+    /// The mouths of the games' voices that came with the program.
+    shipped: Option<Arc<Mouths>>,
     ahead: VoicesAhead,
     /// A voice that is listened to before it is heard.
     under: Option<(Key, JoinHandle<Heard>)>,
@@ -114,16 +118,37 @@ pub struct Lips {
     hold: f32,
 }
 
-/// Begin to listen to a voice on a thread, if there is one.
-fn hear(play: &mut Play, key: &Key, text: Option<DialogueText>) -> Option<JoinHandle<Heard>> {
+/// What is found in a voice, or where it is listened to.
+enum Ear {
+    Known(Heard),
+    Listens(JoinHandle<Heard>),
+}
+
+/// Find out what a voice says, if there is one. It is only listened to if that is not known, on a thread.
+fn hear(
+    play: &mut Play,
+    mouths: Option<&Arc<Mouths>>,
+    key: &Key,
+    text: Option<DialogueText>,
+) -> Option<Ear> {
     let (name, models) = key;
     let (provider, bytes) = play.audio.resolve(name).ok()??;
-    let file = play.audio_cache.prepare(name, &provider, &bytes).ok()?.path;
+    let asset = play.audio_cache.prepare(name, &provider, &bytes).ok()?;
+    let known = mouths.zip(mouths::key(&asset.source_sha256));
+    let known = known.filter(|(mouths, own)| mouths.knows(*own));
+    if speech::are_measured(models)
+        && let Some(heard) = known.and_then(|(mouths, own)| mouths.heard(own, models))
+    {
+        return Some(Ear::Known(heard));
+    }
+    let known = known.map(|(mouths, own)| (Arc::clone(mouths), own));
     let text = text.and_then(|text| play.stepper.voice_text(text));
     let models = models.clone();
-    Some(std::thread::spawn(move || {
-        listen(&file, text.as_deref(), &models)
-    }))
+    Some(Ear::Listens(std::thread::spawn(move || {
+        known
+            .and_then(|(mouths, own)| mouths.heard(own, &models))
+            .unwrap_or_else(|| listen(&asset.path, text.as_deref(), &models))
+    })))
 }
 
 fn key_of(tree: &Tree, who: EntityId, voice: &str) -> Key {
@@ -506,8 +531,19 @@ impl Lips {
             return;
         };
         let key = key_of(tree, line.speaker, &line.voice);
-        if !self.known.contains_key(&key) && play.stepper.voice_text(line.text).is_some() {
-            self.under = hear(play, &key, Some(line.text)).map(|listens| (key, listens));
+        if key.1.iter().all(Option::is_none) {
+            self.ahead.later(line);
+            return;
+        }
+        if self.known.contains_key(&key)
+            || (self.shipped.is_none() && play.stepper.voice_text(line.text).is_none())
+        {
+            return;
+        }
+        match hear(play, self.shipped.as_ref(), &key, Some(line.text)) {
+            Some(Ear::Known(heard)) => _ = self.known.insert(key, heard),
+            Some(Ear::Listens(listens)) => self.under = Some((key, listens)),
+            None => {}
         }
     }
 
@@ -525,6 +561,7 @@ impl Lips {
     pub fn begin(&mut self, tree: &mut Tree, play: &mut Play) {
         self.end(tree);
         self.forget();
+        self.shipped = Mouths::find(&play.cache_dir).map(Arc::new);
         play.stepper.await_voice(false);
         let Some(talk) = play
             .stepper
@@ -574,12 +611,18 @@ impl Lips {
         let search = voice.as_ref().filter(|_| style == LipStyle::Enhanced);
         let key = search.map(|name| key_of(tree, who, name));
         let known = key.as_ref().and_then(|key| self.known.get(key)).cloned();
-        let listens = key.as_ref().filter(|_| known.is_none()).and_then(|key| {
+        let ear = key.as_ref().and_then(|key| {
             let under = self.under.take_if(|(own, _)| own == key);
-            under
-                .map(|(_, listens)| listens)
-                .or_else(|| hear(play, key, text))
+            known
+                .map(Ear::Known)
+                .or_else(|| Some(Ear::Listens(under?.1)))
+                .or_else(|| hear(play, self.shipped.as_ref(), key, text))
         });
+        let (known, listens) = match ear {
+            Some(Ear::Known(heard)) => (Some(heard), None),
+            Some(Ear::Listens(listens)) => (None, Some(listens)),
+            None => (None, None),
+        };
         let is_said = text.is_some_and(|text| play.stepper.voice_text(text).is_some());
         if waits.is_some() && listens.is_some() && is_said {
             self.hold = HOLD;

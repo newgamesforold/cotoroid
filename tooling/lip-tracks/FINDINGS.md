@@ -2,7 +2,7 @@
 
 # Lip sync: what was found, and what is next
 
-State on 2026-12-29. What the game does now is in [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md): the separate parts below are its lip sync. This page has the measurements on the way there. The rows of poses and the blind tests are kept as a record; nothing in the game uses them.
+State on 2026-12-30. What the game does now is in [ADR-0071](../../docs/adr/0071-generated-lip-tracks.md): the separate parts below are its lip sync. This page has the measurements on the way there. The rows of poses and the blind tests are kept as a record; nothing in the game uses them.
 
 ## In short
 
@@ -86,6 +86,8 @@ The maintainer was still not happy with the shapes and movements, so `movement.p
 Measured on the skin, the lips were shut in all of 120 m, p and b (60 of each man).
 
 The mouth leads the voice by 50 ms, which the maintainer chose by eye: lips are shut 50 ms before the closure is heard, and the way there starts earlier by itself. The 130 ms of the games' tracks do not carry over, as those have no overlap of their own. The maintainer found it much better than the other two faces of the demo. It uses the bones the heads have (the jaw, the upper lip, two of the lower lip, two corners and the tip of the tongue), and was tried on two heads only.
+
+The games' own files with this movement are compared in ADR-0071 amendment 2: they get about two thirds of the closures. In the first trial of it they were shown 50 ms too early, since the 75 ms to the start of a sound was taken for the time to its middle, 125 ms; the maintainer saw it.
 
 ## Next
 
