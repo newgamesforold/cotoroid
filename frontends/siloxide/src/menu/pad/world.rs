@@ -79,7 +79,7 @@ pub fn press(tree: &mut Tree, button: PadButton) {
         (PadButton::South, Some(_), _) => aim::act(tree, Modifiers::default()),
         // With something aimed the shoulder buttons choose whom it is for.
         (_, Some(Use::Give(_)), Some(by)) => step_member(tree, by),
-        (_, Some(Use::Throw(..)), Some(by)) => fight::step_target(tree, by),
+        (_, Some(Use::Throw(..)), Some(by)) => fight::snap_throw(tree, by),
         _ => match action {
             Some(action) => press_action(tree, action),
             None => match button {

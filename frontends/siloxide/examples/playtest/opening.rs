@@ -882,7 +882,7 @@ fn throw(player: &mut Player, item: ItemId, point: Position) -> Result {
     } else {
         player.key("quick_throw")?;
     }
-    player.robot.expect("Click an enemy or the floor")?;
+    player.robot.expect("Click the floor")?;
     player.point_at_floor(from_core(point) + Vec3::Y * 0.1)?;
     player.click()?;
     player.until("the grenade was thrown", 15.0, |player| {

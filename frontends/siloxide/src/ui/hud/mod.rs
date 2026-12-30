@@ -481,7 +481,7 @@ impl Hud {
                 let armed = fight.armed.as_ref().map(|armed| armed.what);
                 matches!(armed, Some(Use::Throw(item, _)) if item == kind.thing.item)
             });
-            // The same key once more throws it at whom the player looks at.
+            // The same key once more throws it at where the player points.
             if is_aimed {
                 fight::confirm(tree, is_order);
             } else {
@@ -513,7 +513,7 @@ fn sayings() -> Element<Follow> {
             let fight = tree.resource::<Fight>().filter(|fight| fight.is_played)?;
             let armed = fight.armed.as_ref().map(|armed| {
                 let on = if armed.what.takes_floor() {
-                    "Click an enemy or the floor"
+                    "Click the floor"
                 } else {
                     "Click a target"
                 };

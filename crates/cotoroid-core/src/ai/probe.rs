@@ -457,7 +457,40 @@ pub struct ProbeAim {
     pub canonical: bool,
 }
 
+/// What a run is aimed at.
+#[derive(Debug, Clone, Copy)]
+enum RunAim {
+    Creature(ProbeAim),
+    /// A place on the floor, as a thrown item is.
+    Place(Position),
+}
+
 impl World {
+    /// The living creatures that `caster`'s power `spell` would act on if it
+    /// were thrown at `place` now, by id: those its impact script takes hit
+    /// points from or holds, and those it asks for a saving throw or a Force
+    /// resistance check, whether they pass it or not. Friends and the caster
+    /// count like anyone else. It comes down where a throw does
+    /// ([`Self::throw_point`]). Empty where nothing can be thrown, and when
+    /// the power has no impact script.
+    /// Changes nothing; costs one copy of the world (ADR-0047 amendment 9).
+    #[must_use]
+    pub fn struck_at(&self, caster: EntityId, spell: i32, place: Position) -> BTreeSet<EntityId> {
+        let run = self.throw_point(place).and_then(|place| {
+            self.probe_run(caster, spell, RunAim::Place(place), ForcedSave::Fail)
+        });
+        let Some((touched, run, _)) = run else {
+            return BTreeSet::new();
+        };
+        let harmed = touched.iter().filter(|(_, t)| t.harmed()).map(|(id, _)| id);
+        harmed
+            .chain(run.saves.keys())
+            .chain(&run.resisted)
+            .copied()
+            .filter(|id| !self.is_dead(*id))
+            .collect()
+    }
+
     /// Runs `caster`'s power `spell` on a copy of the world aimed at
     /// `aim.target` (see the module docs). `None` when the power has no
     /// impact script, the script is not loaded or the caster or target is
@@ -470,13 +503,15 @@ impl World {
         spell: i32,
         aim: ProbeAim,
     ) -> (Option<TalentProbe>, u32) {
-        let Some((failed, run, area)) = self.probe_run(caster, spell, aim, ForcedSave::Fail) else {
+        let Some((failed, run, area)) =
+            self.probe_run(caster, spell, RunAim::Creature(aim), ForcedSave::Fail)
+        else {
             return (None, 1);
         };
         let (saved, runs) = if run.saves.is_empty() {
             (failed.clone(), 1)
         } else {
-            match self.probe_run(caster, spell, aim, ForcedSave::Succeed) {
+            match self.probe_run(caster, spell, RunAim::Creature(aim), ForcedSave::Succeed) {
                 Some((saved, _, _)) => (saved, 2),
                 None => return (None, 2),
             }
@@ -502,11 +537,17 @@ impl World {
         &self,
         caster: EntityId,
         spell: i32,
-        aim: ProbeAim,
+        aim: RunAim,
         forced: ForcedSave,
     ) -> Option<(BTreeMap<EntityId, Touched>, ProbeRun, Option<ProbeArea>)> {
         self.entities.get(&caster)?;
-        let at: Position = self.entities.get(&aim.target)?.position;
+        let (target, at): (Option<EntityId>, Position) = match aim {
+            RunAim::Creature(aim) => {
+                let at = self.entities.get(&aim.target)?.position;
+                (Some(aim.target), at)
+            }
+            RunAim::Place(place) => (None, place),
+        };
         let row = self.power(spell)?;
         let name = row.impact_script?;
         let program = self.script.as_deref()?.engine.program(&name).cloned()?;
@@ -516,7 +557,9 @@ impl World {
             ..ProbeRun::default()
         });
         copy.env.rng.set_midpoint();
-        if aim.canonical {
+        if let RunAim::Creature(aim) = aim
+            && aim.canonical
+        {
             let max = copy.max_vitality(aim.target).map(|v| v.0);
             if let (Some(max), Some(sheet)) = (max, copy.sheet_mut(aim.target)) {
                 sheet.hit_points = max.max(1);
@@ -529,18 +572,25 @@ impl World {
                 }
             }
         }
-        if aim.hurt
+        if let RunAim::Creature(aim) = aim
+            && aim.hurt
             && let Some(sheet) = copy.sheet_mut(aim.target)
         {
             sheet.hit_points = sheet.hit_points.min(1);
         }
         let caster_at = copy.entities.get(&caster)?.position;
+        let location = LocationValue {
+            x_mm: at.x_mm,
+            y_mm: at.y_mm,
+            z_mm: at.z_mm,
+            facing: 0,
+        };
         // (ADR-0056 amendment 3) What a cast notes before its script runs:
         // KotOR II's medpacs heal `GetSpellTarget(OBJECT_SELF)`.
         let record = copy.caster_record_mut(caster);
         record.last_power = Some(spell);
-        record.last_target = Some(aim.target);
-        record.last_location = None;
+        record.last_target = target;
+        record.last_location = target.is_none().then_some(location);
         copy.begin_blast_record();
         let points = |w: &World| -> BTreeMap<EntityId, i32> {
             w.entities
@@ -556,13 +606,8 @@ impl World {
             spell: Some(SpellEvent {
                 spell,
                 caster: Some(caster),
-                target: Some(aim.target),
-                location: Some(LocationValue {
-                    x_mm: at.x_mm,
-                    y_mm: at.y_mm,
-                    z_mm: at.z_mm,
-                    facing: 0,
-                }),
+                target,
+                location: Some(location),
                 harmful: row.hostile,
                 impact: true,
             }),

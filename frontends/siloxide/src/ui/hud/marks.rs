@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What is drawn on the world itself: rings below those whom the leader's orders are about and discs with the orders over
-//! them (`combat_markers.gd`), the reach of what is being aimed (`combat_area.gd`), the health of enemies (`hp_bars.gd`)
+//! them (`combat_markers.gd`), the reach of what is being aimed and whom a throw would hit (`combat_area.gd`), the health of enemies (`hp_bars.gd`)
 //! and the name of what the mouse is on (`hover_name.gd`).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+use cotoroid_frontend::stepper::StrikeWatch;
 use cotoroid_protocol::EntityKind;
 use glam::Vec4;
 use siloxide::asset::{MeshData, Transform};
@@ -17,7 +18,8 @@ use siloxide::render::{
     StandardMaterial,
 };
 
-use super::fight::{Fight, floor_at};
+use super::commands::Use;
+use super::fight::{Fight, throw_place};
 use super::plan::Ring;
 use super::{icon_of, name_at};
 use crate::area::View;
@@ -59,6 +61,9 @@ enum Paint {
     /// Seen through everything.
     Aim,
     AimFill,
+    /// Below whom a throw would hit, seen through everything.
+    Struck,
+    StruckFill,
 }
 
 impl Paint {
@@ -69,12 +74,14 @@ impl Paint {
             Self::Back => (STEEL, 0.5),
             Self::Aim => (GOLD, 0.95),
             Self::AimFill => (GOLD, 0.14),
+            Self::Struck => (ERROR, 1.0),
+            Self::StruckFill => (ERROR, 0.12),
         };
         let linear = |part: u8| (f32::from(part) / 255.0).powf(2.2);
         let state = DrawState {
             alpha: AlphaMode::Blend,
             depth_write: DepthWrite::Never,
-            depth_test: !matches!(self, Self::Aim | Self::AimFill),
+            depth_test: matches!(self, Self::Now | Self::Order | Self::Back),
             cull: Cull::None,
             unshaded: true,
             fog: false,
@@ -140,6 +147,7 @@ struct Marks {
     has_failed: bool,
     /// How far each power reaches, in metres, and whether around the leader. The core tries it out, which takes a while.
     reaches: RefCell<BTreeMap<i32, Option<(f32, bool)>>>,
+    strikes: RefCell<StrikeWatch>,
 }
 
 /// The place over someone's head, and how much room they take on the floor.
@@ -191,12 +199,20 @@ impl Marks {
     }
 
     /// The reach of what is being aimed or looked at on the bar: around the target, the floor below the mouse, or the
-    /// leader.
-    fn aimed(&self, tree: &Tree, play: &Play, fight: &Fight, view: &View) -> Vec<Flat> {
+    /// leader. And whom a throw would hit there.
+    fn aimed(
+        &self,
+        tree: &Tree,
+        cast: &Cast,
+        play: &Play,
+        fight: &Fight,
+        view: &View,
+    ) -> Vec<Flat> {
         let armed = fight.armed.as_ref().map(|armed| armed.what);
+        let what = armed.or(fight.looked_at);
+        let is_throw = armed.is_some_and(Use::takes_floor);
         let place = || {
-            let what = armed.or(fight.looked_at)?;
-            let (radius, on_caster) = self.reach(play, what.power()?)?;
+            let (radius, on_caster) = self.reach(play, what?.power()?)?;
             if radius <= 0.0 {
                 return None;
             }
@@ -204,31 +220,53 @@ impl Marks {
                 play.position(play.focus()?)
             } else {
                 let hovered = view.hovered.and_then(|id| play.stepper.index_of(id));
-                let is_armed = armed.is_some();
-                let mouse = aim::pointer(tree);
-                match hovered.filter(|_| is_armed) {
+                match hovered.filter(|_| armed.is_some()) {
+                    _ if is_throw => throw_place(tree, play, fight, aim::pointer(tree))?,
                     Some(index) => play.position(index),
-                    None if is_armed && what.takes_floor() => {
-                        floor_at(tree, &play.stepper, mouse?)?
-                    }
                     None => play.position(fight.target.as_ref()?.index),
                 }
             };
-            Some((at + Vec3::Y * AREA_LIFT, radius))
+            Some((at, radius))
         };
-        let Some((at, radius)) = place() else {
+        let mut strikes = self.strikes.borrow_mut();
+        let found = place();
+        let power = what.and_then(Use::power).filter(|_| is_throw);
+        let struck = match found.zip(power) {
+            Some(((at, radius), power)) => {
+                let at = at.to_array().map(f64::from);
+                strikes.look(&play.stepper, power, at, f64::from(radius))
+            }
+            None => {
+                strikes.stop();
+                &[]
+            }
+        };
+        let Some((at, radius)) = found else {
             return Vec::new();
         };
+        let at = at + Vec3::Y * AREA_LIFT;
         let flat = |shape, paint| Flat {
             shape,
             paint,
             at,
             radius,
         };
-        vec![
+        let mut flats = vec![
             flat(Shape::Disc, Paint::AimFill),
             flat(Shape::Thin, Paint::Aim),
-        ]
+        ];
+        for index in struck {
+            let (_, room) = body_of(tree, cast, play, *index);
+            let below = |shape, paint| Flat {
+                shape,
+                paint,
+                at: play.position(*index) + Vec3::Y * AREA_LIFT,
+                radius: room.clamp(RINGS[0], RINGS[1]),
+            };
+            flats.push(below(Shape::Disc, Paint::StruckFill));
+            flats.push(below(Shape::Ring, Paint::Struck));
+        }
+        flats
     }
 
     fn look(&self, tree: &mut Tree) -> Option<(Vec<Flat>, Drawn)> {
@@ -279,7 +317,7 @@ impl Marks {
                 let top = metres(place) + Vec3::Y * FLOOR_ICON;
                 wanted.push((top, vec![(step.number, icon)]));
             }
-            flats.extend(self.aimed(tree, play, fight, view));
+            flats.extend(self.aimed(tree, cast, play, fight, view));
 
             let mut drawn = Drawn::default();
             for (index, share) in &fight.bars {
@@ -364,7 +402,11 @@ impl Marks {
         }
         match self.instance(tree, flat) {
             Ok(mesh) => {
-                let node = tree.spawn_3d(stage, "mark", Transform::at(flat.at));
+                let name = match flat.paint {
+                    Paint::Struck => "struck",
+                    _ => "mark",
+                };
+                let node = tree.spawn_3d(stage, name, Transform::at(flat.at));
                 tree.insert(node, mesh);
                 Some(node)
             }

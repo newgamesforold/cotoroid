@@ -33,7 +33,7 @@ pub enum Use {
 }
 
 impl Use {
-    /// It can be aimed at the floor as well.
+    /// It goes to a place on the floor, and never to someone.
     #[must_use]
     pub fn takes_floor(self) -> bool {
         matches!(self, Self::Throw(..))

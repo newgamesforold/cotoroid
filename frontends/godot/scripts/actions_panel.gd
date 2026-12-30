@@ -263,7 +263,7 @@ func _arm(kind: String, id: int, label: String, mode: String = "") -> void:
 ## "mode", "skill" or "attack"; `queue` "order" sends a feat, power or throw as an order.
 func arm(kind: String, id: int, label: String, mode: String = "", queue: String = "") -> void:
 	_armed = {"kind": kind, "id": id, "label": label, "mode": mode, "queue": queue}
-	_hint.text = ("Click an enemy or the floor for %s (Esc cancels)" if kind == "item" else "Click a target for %s (Esc cancels)") % label
+	_hint.text = ("Click the floor for %s (Esc cancels)" if kind == "item" else "Click a target for %s (Esc cancels)") % label
 	UI.show_chip(_hint_chip, _hint, true)
 
 

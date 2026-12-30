@@ -6,7 +6,7 @@ use crate::common::install::Install;
 use crate::common::{self, Content, Loads};
 use crate::interact_common;
 use crate::items_common;
-use crate::panels_hud::{doing, fighting, play, tap};
+use crate::panels_hud::{doing, fighting, play, tap, thrown};
 use crate::party_common;
 use crate::pazaak_fixture;
 use crate::scripts_common::{E, St, TestModule, call, d, s};
@@ -120,10 +120,12 @@ fn the_shoulder_buttons_aim_a_throw_at_an_enemy() -> Checked {
     let chosen = chosen.and_then(|id| stepper.index_of(id));
     assert!(chosen.is_some_and(|index| stepper.is_attackable(index)));
     assert!(armed(&mut robot));
+    // It comes down at their feet, wherever the player looks.
+    let feet = play(&mut robot)?.position(chosen.ok_or("nobody is chosen")?);
     tap(&mut robot, PadButton::South)?;
-    robot.wait_until("it is thrown", |robot| {
-        doing(robot).is_ok_and(|doing| doing.contains(&"item".to_owned()))
-    })?;
+    let (place, is_for_someone) = thrown(&mut robot)?;
+    let off = place.ok_or("not at the floor")?.distance(feet);
+    assert!(off < 0.3 && !is_for_someone, "{off} m from the enemy");
     Ok(())
 }
 

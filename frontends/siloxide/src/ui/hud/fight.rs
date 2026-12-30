@@ -38,6 +38,8 @@ const REASON: f32 = 3.0;
 const CUE: f32 = 4.0;
 /// The choices above a slot stay for this long after the mouse has left them.
 const GRACE: f32 = 0.25;
+/// A throw stays at the feet of whom a shoulder button chose until the camera has turned this far, in radians.
+const SNAP_TURN: f32 = 0.005;
 /// Some things take the core a while to work out and change little: they are asked for once in so many frames.
 const SLOW: u32 = 15;
 /// No more than this is between a floor as it is drawn and where one walks, in metres.
@@ -141,6 +143,8 @@ pub struct Fight {
     pub examined: Option<usize>,
     /// Hostile characters that have a bar over their heads: their health, from 0 to 1.
     pub bars: Vec<(usize, f32)>,
+    /// Where a shoulder button put the throw, and where the camera looked then.
+    snapped: Option<(Vec3, Vec3)>,
     lingers: f32,
     hand: AtHand,
     pause: AutoPause,
@@ -193,6 +197,9 @@ impl Fight {
         }
         self.pass_time(delta);
 
+        if self.armed.is_none() {
+            self.snapped = None;
+        }
         self.look(tree, play, &choices);
         let hovered = index_of(
             &play.stepper,
@@ -680,12 +687,72 @@ fn used_target(play: &Play, tree: &Tree) -> Option<usize> {
     index_of(&play.stepper, aimed).or_else(|| soft::target(tree, play, aim::target(tree)))
 }
 
+/// Where what is thrown goes: to the feet of whom a shoulder button chose, or else to the floor that the player points at,
+/// whoever stands there.
+#[must_use]
+pub fn throw_place(tree: &Tree, play: &Play, fight: &Fight, at: Option<Vec2>) -> Option<Vec3> {
+    let snapped = fight.snapped.filter(|(_, way)| {
+        let now = looks_along(tree);
+        now.is_some_and(|now| now.angle_between(*way) < SNAP_TURN)
+    });
+    match snapped {
+        Some((place, _)) => Some(place),
+        None => floor_at(tree, &play.stepper, at?),
+    }
+}
+
+fn looks_along(tree: &Tree) -> Option<Vec3> {
+    let camera = &tree.resource::<View>()?.camera;
+    Some(camera.transform.transform_vector3(Vec3::NEG_Z))
+}
+
+/// Throw what is armed. It stays armed if there is no floor.
+fn throw(tree: &Tree, fight: &mut Fight, play: &mut Play, at: Option<Vec2>, is_order: bool) {
+    let Some(Armed {
+        what: Use::Throw(item, _),
+        is_order: is_queued,
+        ..
+    }) = fight.armed
+    else {
+        return;
+    };
+    let Some(place) = throw_place(tree, play, fight, at) else {
+        fight.say("No floor there", true);
+        return;
+    };
+    fight.armed = None;
+    let queue = if is_order || is_queued {
+        QueueMode::Order
+    } else {
+        QueueMode::Replace
+    };
+    let place = place.to_array().map(f64::from);
+    let sent = play.stepper.use_item_at_queued(item, place, queue);
+    fight.sent(sent, Watch::Fight);
+}
+
+/// Choose the next enemy, or the one before, and aim the throw at their feet until the camera turns.
+pub fn snap_throw(tree: &mut Tree, step: isize) {
+    step_target(tree, step);
+    with_fight(tree, |fight, play, tree| {
+        let chosen = tree.resource::<View>().and_then(|view| view.selected);
+        let chosen = index_of(&play.stepper, chosen);
+        if let Some((index, way)) = chosen.zip(looks_along(tree)) {
+            fight.snapped = Some((play.position(index), way));
+        }
+    });
+}
+
 /// What Enter does: carry out what is aimed, or attack.
 pub fn confirm(tree: &mut Tree, is_order: bool) {
     with_fight(tree, |fight, play, tree| {
         fight.wake();
         // A skill is not for an enemy, but for what can be used.
         let what = fight.armed.as_ref().map(|armed| armed.what);
+        if matches!(what, Some(Use::Throw(..))) {
+            throw(tree, fight, play, aim::pointer(tree), is_order);
+            return;
+        }
         let is_skill = matches!(what, Some(Use::Skill(_)));
         let target = if is_skill {
             used_target(play, tree)
@@ -713,12 +780,16 @@ pub fn confirm(tree: &mut Tree, is_order: bool) {
     });
 }
 
-/// Use what is armed on whoever or whatever was clicked. Returns whether anything was armed.
+/// Use what is armed on whoever or whatever was clicked, or throw it at the floor there. Returns whether anything was armed.
 pub fn fire(tree: &mut Tree, at: Vec2, is_order: bool) -> bool {
     with_fight(tree, |fight, play, tree| {
         let Some(armed) = fight.armed.clone() else {
             return false;
         };
+        if armed.what.takes_floor() {
+            throw(tree, fight, play, Some(at), is_order);
+            return true;
+        }
         let hovered = tree.resource::<View>().and_then(|view| view.hovered);
         let hovered = index_of(&play.stepper, hovered);
         let is_order = is_order || armed.is_order;
@@ -728,19 +799,6 @@ pub fn fire(tree: &mut Tree, at: Vec2, is_order: bool) -> bool {
                 fight.armed = None;
                 fight.send(&mut play.stepper, armed.what, Some(target), is_order);
             }
-        } else if armed.what.takes_floor()
-            && let Use::Throw(item, _) = armed.what
-            && let Some(place) = floor_at(tree, &play.stepper, at)
-        {
-            fight.armed = None;
-            let queue = if is_order {
-                QueueMode::Order
-            } else {
-                QueueMode::Replace
-            };
-            let place = place.to_array().map(f64::from);
-            let sent = play.stepper.use_item_at_queued(item, place, queue);
-            fight.sent(sent, Watch::Fight);
         }
         true
     })

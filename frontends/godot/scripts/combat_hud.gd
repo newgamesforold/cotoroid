@@ -1581,12 +1581,13 @@ func _press_slot(slot: Dictionary, shift: bool, by_key := false) -> void:
 # group's default item. While the pointer is on a slot with two or more items, a row of them
 # opens above it; a click on one makes it the default and does not use it.
 func _refresh_quick() -> void:
-	var seen := "%d|%d|%s" % [world.item_serial(), world.leader_index(), _on_pad()]
+	# The pad changes: a button moved on the Controls page changes what a slot shows.
+	var seen := "%d|%d|%s|%s" % [world.item_serial(), world.leader_index(), _on_pad(), KEYMAP.pad_changes()]
 	if seen == _quick_seen:
 		return
 	_quick_seen = seen
 	var items: Array = bar.quick_items(world)
-	var sig := "%d|%d|%s" % [int(_u), items.size(), _on_pad()]
+	var sig := "%d|%d|%s|%s" % [int(_u), items.size(), _on_pad(), KEYMAP.pad_changes()]
 	for q in items:
 		sig += "|%d:%s:%s" % [q["key_index"], q["group"], q["key"]]
 	if sig != _quick_sig:
@@ -2297,6 +2298,8 @@ func _refresh_area() -> void:
 		_area = AREA.new(self)
 	if actions == null or not actions.armed():
 		_armed_mouse = Vector2.INF
+		if world.has_method("stop_aiming"):
+			world.stop_aiming()
 	var power := _armed_power()
 	var armed := power >= 0
 	if not armed:
@@ -2320,6 +2323,19 @@ func _refresh_area() -> void:
 		_area.hide_area()
 	else:
 		_area.show_at(centre, float(area["radius"]))
+		_area.mark_struck(_struck_people(power, centre, float(area["radius"])) if aims_at_floor() else [])
+
+
+# Those whom the armed thrown item would hit at `place`, for combat_area.gd.
+func _struck_people(power: int, place: Vector3, reach: float) -> Array:
+	var out: Array = []
+	if not world.has_method("struck_at"):
+		return out
+	for index in world.struck_at(power, place, reach):
+		var at: Variant = _entity_place(index)
+		if at != null:
+			out.append({"at": at, "radius": MARKERS.ring_radius(node_of.call(index))})
+	return out
 
 
 func _entity_place(index: int) -> Variant:
