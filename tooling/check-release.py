@@ -19,7 +19,8 @@ It fails when
   - a picture carries text, a date or camera data;
   - a file of the game or a save is inside, also inside the Godot pack;
   - SHA256SUMS.txt does not list exactly these files with their hashes;
-  - the source archive is not of the tag, or the version differs between files.
+  - the source archive or a package is not of the tag (its BUILD.txt says what it was
+    built from), or the version differs between files.
 Whether the signature is right is for `cotoroid-cli release verify`.
 """
 
@@ -117,8 +118,22 @@ def file_problems(name: str, data: bytes, own_names: set[str], is_source: bool =
     return found
 
 
-def tar_problems(name: str, data: bytes, own_names: set[str]) -> list[str]:
+def build_problems(name: str, record: bytes | None, version: str, commit: str | None) -> list[str]:
+    """What BUILD.txt of a package says against its being the release."""
+    if record is None:
+        return [f"{name}: has no BUILD.txt, so nothing says what it was built from"]
+    wanted = {"version": version, "commit": commit, "tag": f"v{version}", "tree": "clean", "binaries": "built"}
+    said = dict(line.split(" ", 1) for line in record.decode(errors="replace").splitlines() if " " in line)
+    return [
+        f"{name}: BUILD.txt says {key} {said.get(key)}, not {value}"
+        for key, value in wanted.items()
+        if value is not None and said.get(key) != value
+    ]
+
+
+def tar_problems(name: str, data: bytes, own_names: set[str], version: str, commit: str | None) -> list[str]:
     found = []
+    record = None
     if data[3] & 0b1_1000:
         found.append(f"{name}: the gzip header has a file name or a comment")
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
@@ -130,8 +145,11 @@ def tar_problems(name: str, data: bytes, own_names: set[str]) -> list[str]:
             found.append(f"{name}: has the number of a user or a group")
         for m in members:
             if m.isfile():
-                found += file_problems(f"{name}/{m.name}", tar.extractfile(m).read(), own_names)
-    return found
+                body = tar.extractfile(m).read()
+                found += file_problems(f"{name}/{m.name}", body, own_names)
+                if PurePosixPath(m.name).name == "BUILD.txt":
+                    record = body
+    return found + build_problems(name, record, version, commit)
 
 
 def zip_problems(name: str, data: bytes, own_names: set[str], commit: str | None) -> list[str]:
@@ -183,15 +201,16 @@ def release_problems(folder: Path, stage: Path, own_names: set[str], tag_commit,
             found.append(f"{name}: does not belong to a release")
     if len(set(versions.values())) > 1:
         found.append(f"different versions: {versions}")
-    commit = None
+    commit, version = None, ""
     if versions:
-        tag = f"v{next(iter(versions.values()))}"
+        version = next(iter(versions.values()))
+        tag = f"v{version}"
         commit = tag_commit(tag)
         if commit is None:
             found.append(f"there is no tag {tag}")
     for name, data in files.items():
         if name.endswith(".tar.gz"):
-            found += tar_problems(name, data, own_names)
+            found += tar_problems(name, data, own_names, version, commit)
         elif name.endswith(".zip"):
             found += zip_problems(name, data, own_names, commit)
         else:
@@ -199,6 +218,9 @@ def release_problems(folder: Path, stage: Path, own_names: set[str], tag_commit,
     staged = [p for p in sorted(stage.rglob("*")) if p.is_file()] if stage.is_dir() else []
     if not staged:
         found.append(f"{stage}: nothing there, so what is in the setup was not looked at (--stage)")
+    else:
+        record = stage / "BUILD.txt"
+        found += build_problems("stage", record.read_bytes() if record.is_file() else None, version, commit)
     for p in staged:
         found += file_problems(f"stage/{p.relative_to(stage).as_posix()}", p.read_bytes(), own_names)
     return found

@@ -29,14 +29,16 @@ Command:
 tooling/package-linux.sh --version 0.4.0 --godot /path/to/Godot_v4.8-stable_linux.x86_64
 ```
 
-Options (from `--help`): `--version <semver>` (default: the workspace version in `Cargo.toml`), `--godot <path>`, `--out <dir>` (default `target/package-linux`), `--skip-build` (reuse the binaries in `target/release` instead of running `cargo build`), `-h`/`--help`.
+Options (from `--help`): `--version <semver>` (default: the workspace version in `Cargo.toml`), `--godot <path>`, `--out <dir>` (default `target/package-linux`), `--trial` (below), `--skip-build` (reuse the binaries in `target/release` instead of running `cargo build`; needs `--trial`), `-h`/`--help`.
+
+It refuses uncommitted or untracked files, and a `HEAD` that is not the tag `v<version>`. With `--trial` it packs them all the same, for a package to try before the tag exists; `BUILD.txt` in the package then says so.
 
 It builds `libcotoroid_godot.so` and `cotoroid-cli` in release mode, exports the `Linux` preset of `frontends/godot/export_presets.cfg` as `cotoroid` and `cotoroid.pck` (stamping the version into `project.godot` for the export and restoring it afterwards), and stages the engine files, `config/install-identities.toml`, the smoke flipbooks that `cotoroid-cli assets smoke-bake` makes from no game content, `tools/bsdtar` with its licence (it opens `.7z` and `.rar` mods; built from source and tested on both by `tooling/build-bsdtar.sh`), a `.desktop` file, the icon and `install-desktop.sh` (which installs or, with `--uninstall`, removes a per-user launcher). It then refuses to pack if a staged file has a banned extension or contains a path of the building computer, runs `cotoroid-cli leak-check`, and writes:
 
 - `target/package-linux/Cotoroid-<version>-linux-x86_64.tar.gz`
 - `target/package-linux/Cotoroid-<version>-linux-x86_64.tar.gz.sha256`
 
-The Linux script does not tag, check the tree or publish. Do those yourself (see "Publishing").
+The Linux script does not tag or publish. Do those yourself (see "Publishing").
 
 ## Windows installer
 
@@ -110,6 +112,7 @@ After the export, `tooling\installer\add-window-icon.ps1` adds `frontends/godot/
 - `config/install-identities.toml`: hashes only, no content.
 - The smoke flipbooks, which Cotoroid's own code makes with no game content.
 - `LICENSE` and the README.
+- `BUILD.txt`: the version, the commit and its tag, whether the checkout was clean, and whether the binaries were built for this package.
 - On the release page: the source archive of the tag (the GPL source offer) and `SHA256SUMS.txt`.
 
 ## What a package never contains
@@ -127,7 +130,7 @@ The packagers refuse to pack a staged file with a banned extension or a path of 
 uv run tooling/check-release.py <folder with the files of the release> --stage target/package/stage
 ```
 
-It also checks that `SHA256SUMS.txt` lists exactly these files, that all are of one version, that the source archive is of the tag, and that a signature is there (`--unsigned` before it is). It reads the setup's content from the folder that it was made from, as the setup itself is compressed. It needs [uv](https://docs.astral.sh/uv/). It cannot tell whether an image or a table was converted from game content; look at what is new in a release yourself.
+It also checks that `SHA256SUMS.txt` lists exactly these files, that all are of one version, that the source archive and, by their `BUILD.txt`, both packages are of the tag, and that a signature is there (`--unsigned` before it is). It reads the setup's content from the folder that it was made from, as the setup itself is compressed. It needs [uv](https://docs.astral.sh/uv/). It cannot tell whether an image or a table was converted from game content; look at what is new in a release yourself.
 
 ## The release key
 

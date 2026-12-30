@@ -24,8 +24,12 @@ COMMIT = "0123456789" * 4
 SETUP, LINUX, SOURCE = "Cotoroid-1.2.3-Setup.exe", "Cotoroid-1.2.3-linux-x86_64.tar.gz", "cotoroid-1.2.3-source.zip"
 
 
-def tarball(files: dict[str, bytes], owner: str = "", number: int = 0, header_name: str = "") -> bytes:
+RECORD = f"version 1.2.3\ncommit {COMMIT}\ntag v1.2.3\ntree clean\nbinaries built\n".encode()
+
+
+def tarball(files: dict[str, bytes | None], owner: str = "", number: int = 0, header_name: str = "") -> bytes:
     plain, packed = io.BytesIO(), io.BytesIO()
+    files = {name: data for name, data in ({"BUILD.txt": RECORD} | files).items() if data is not None}
     with tarfile.open(fileobj=plain, mode="w") as tar:
         for name, data in files.items():
             member = tarfile.TarInfo(name)
@@ -72,7 +76,8 @@ class Release(unittest.TestCase):
             written = files | {"SHA256SUMS.txt": sums.encode()} | ({"SHA256SUMS.txt.sig": b"s"} if signed else {})
             for name, data in written.items():
                 (folder / name).write_bytes(data)
-            for name, data in ({"Cotoroid.exe": b"MZ"} if stage is None else stage).items():
+            stage = {"BUILD.txt": RECORD, "Cotoroid.exe": b"MZ"} if stage is None else stage and {"BUILD.txt": RECORD} | stage
+            for name, data in stage.items():
                 (staged / name).write_bytes(data)
             return check.release_problems(folder, staged, {"pat"}, {"v1.2.3": COMMIT}.get)
 
@@ -126,8 +131,16 @@ class Release(unittest.TestCase):
         self.one("not the source of the tag", files={SOURCE: source({}, commit="f" * 40)})
         self.one("0 files for the setup", files={SETUP: None})
         self.one("does not belong", files={"notes.txt": b"x"})
-        newer = {LINUX: None, LINUX.replace("1.2.3", "1.2.4"): tarball({"a": b"x"})}
+        newer = {SOURCE: None, SOURCE.replace("1.2.3", "1.2.4"): source({})}
         self.one("different versions", files=newer)
+
+    def test_a_package_says_that_it_was_built_from_the_tag(self):
+        self.one("has no BUILD.txt", files={LINUX: tarball({"BUILD.txt": None})})
+        for said, wrong in (("tree clean", "tree changed"), ("tag v1.2.3", "tag none"), ("binaries built", "binaries reused"),
+                            (COMMIT, "f" * 40), ("version 1.2.3", "version 1.2.2")):
+            record = RECORD.replace(said.encode(), wrong.encode())
+            self.one("BUILD.txt says", files={LINUX: tarball({"BUILD.txt": record})})
+            self.one("stage: BUILD.txt says", stage={"BUILD.txt": record})
 
     def test_a_setup_whose_content_was_not_seen_does_not_pass(self):
         self.one("was not looked at", stage={})

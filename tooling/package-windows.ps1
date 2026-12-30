@@ -170,6 +170,13 @@ if ($Upload) {
     }
 }
 
+# What is built: written into the package as BUILD.txt, so that it can be traced to its source.
+$buildCommit = & git -C $repoRoot rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { Stop-Package 'git rev-parse HEAD failed.' }
+$buildTag = 'none'
+if ((& git -C $repoRoot rev-parse --verify --quiet "refs/tags/v$Version^{commit}") -eq $buildCommit) { $buildTag = "v$Version" }
+$buildTree = if (& git -C $repoRoot status --porcelain --untracked-files=normal) { 'changed' } else { 'clean' }
+
 # a. Inno Setup compiler
 Write-Step 'Finding the Inno Setup compiler'
 if (-not $IsccExe) {
@@ -322,6 +329,9 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stage 'config') | Out-Null
 Copy-Item -LiteralPath $identities -Destination (Join-Path $stage 'config\install-identities.toml')
 Copy-Item -LiteralPath $license -Destination (Join-Path $stage 'LICENSE.txt')
 Copy-Item -LiteralPath $readme -Destination (Join-Path $stage 'README.txt')
+if ((& git -C $repoRoot rev-parse HEAD) -ne $buildCommit) { Stop-Package 'The checkout moved to another commit during the build.' }
+[System.IO.File]::WriteAllText((Join-Path $stage 'BUILD.txt'),
+    "version $Version`ncommit $buildCommit`ntag $buildTag`ntree $buildTree`nbinaries built`n")
 
 # The smoke flipbooks: baked by our own code from no game content, byte-identical every run, so they
 # ship with the engine and a first run does not bake them (measured). Baked
