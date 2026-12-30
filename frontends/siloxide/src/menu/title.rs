@@ -467,10 +467,7 @@ impl Behavior for Screen {
             .resource::<Title>()
             .is_some_and(|title| title.page != Page::Menu && title.is_armed);
         // The event itself is asked, so an Escape that a dialog has used does not leave the page.
-        let input = tree.resource::<Input>();
-        let close = input.and_then(|input| input.actions.matches("close_panel", event));
-        let closes = close.is_some_and(|close| close.pressed && !close.repeat);
-        if is_open && (closes || event.is_press(Key::Escape)) {
+        if is_open && event.is_press(Key::Escape) {
             match title_page {
                 Some(Page::Load) => browse::step_back(tree),
                 Some(Page::Creation) => creation::step_back(tree),
