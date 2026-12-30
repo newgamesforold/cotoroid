@@ -662,11 +662,26 @@ pub fn use_item(tree: &mut Tree, item: ItemId, name: &str) {
     });
 }
 
+/// What a skill is meant for: what the player aims at, or else the usable thing that the leader stands before.
+fn used_target(play: &Play, tree: &Tree) -> Option<usize> {
+    let party = &play.stepper.control().party;
+    let aimed = tree.resource::<View>()?.hovered;
+    let aimed = aimed.filter(|id| !party.contains(id));
+    index_of(&play.stepper, aimed).or_else(|| soft::target(tree, play, aim::target(tree)))
+}
+
 /// What Enter does: carry out what is aimed, or attack.
 pub fn confirm(tree: &mut Tree, is_order: bool) {
     with_fight(tree, |fight, play, tree| {
         fight.wake();
-        let target = take_target(fight, play, tree);
+        // A skill is not for an enemy, but for what can be used.
+        let what = fight.armed.as_ref().map(|armed| armed.what);
+        let is_skill = matches!(what, Some(Use::Skill(_)));
+        let target = if is_skill {
+            used_target(play, tree)
+        } else {
+            take_target(fight, play, tree)
+        };
         match (target, fight.armed.take()) {
             (Some(target), Some(armed)) => {
                 let is_order = is_order || armed.is_order;
@@ -677,7 +692,12 @@ pub fn confirm(tree: &mut Tree, is_order: bool) {
             }
             (None, armed) => {
                 fight.armed = armed;
-                fight.say("No target - press F", true);
+                let why = if is_skill {
+                    "Nothing to use it on"
+                } else {
+                    "No target - press F"
+                };
+                fight.say(why, true);
             }
         }
     });

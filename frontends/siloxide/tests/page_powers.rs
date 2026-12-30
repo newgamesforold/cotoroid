@@ -2,16 +2,21 @@
 //! The page of the powers: what is left of the Force, why a power cannot be used, the ways to attack and the skills, and
 //! that what is meant for someone waits until one has said for whom.
 
+use cotoroid_formats::gff::Value;
 use cotoroid_formats::twoda::TwoDa;
-use cotoroid_protocol::AttackMode;
+use cotoroid_protocol::{AttackMode, EntityKind};
+use cotoroid_siloxide::menu::aim;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::hud::commands::Use;
 use cotoroid_siloxide::ui::hud::fight::Fight;
 use cotoroid_siloxide::ui::{Shown, shown};
+use siloxide::app::MouseMode;
+use siloxide::input::{PadAxis, PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
 use crate::common;
+use crate::interact_common;
 use crate::use_common;
 
 type Checked = Result<(), BoxError>;
@@ -99,5 +104,79 @@ fn ways_to_attack_and_skills_wait_for_their_target_too() -> Checked {
         .click("Computer Use")?
         .wait(0.2)?;
     assert_eq!(armed(&mut robot), Some(Use::Skill(0)));
+    Ok(())
+}
+
+/// A locked door beside the player and nobody else near, and Computer Use waiting for what it is meant for.
+fn before_a_door() -> Result<(common::Content, Robot, usize), BoxError> {
+    let mut module = use_common::module();
+    use_common::locked_door(&mut module);
+    module.set("syn_d.utd", "OpenLockDC", Value::Byte(1));
+    interact_common::move_object(&mut module, "Creature List", 0, 11.0, 5.0);
+    interact_common::move_object(&mut module, "Door List", 0, 2.5, 1.0);
+    interact_common::move_object(&mut module, "Placeable List", 0, 9.0, 1.0);
+    let mut content = common::Content::furnished(module.files(), Some("beta:2"), &[])?;
+    content.allowed.push("icon");
+    let mut robot = content.robot()?;
+    robot.patience = std::time::Duration::from_secs(20);
+    let stepper = &play(&mut robot)?.stepper;
+    let is_door = |index: &usize| stepper.entity_kind(*index) == Some(EntityKind::Door);
+    let door = (0..stepper.entity_count()).find(is_door);
+    let door = door.ok_or("no door")?;
+    robot
+        .press("KeyK")?
+        .click("Computer Use")?
+        .expect_gone("#abilities")?;
+    Ok((content, robot, door))
+}
+
+#[test]
+fn a_skill_is_used_with_the_keyboard_on_what_one_looks_at() -> Checked {
+    let (_content, mut robot, door) = before_a_door()?;
+    aim::allow(robot.tree(), true);
+    robot.wait_until("the mouse looks", |robot| {
+        robot.game().window().mouse_mode() == MouseMode::Captured
+    })?;
+    robot
+        .hold(Key::KeyE, true)?
+        .wait_until("it is in the middle", |robot| {
+            aim::target(robot.tree()) == Some(door)
+        })?;
+    robot.hold(Key::KeyE, false)?.wait(0.1)?;
+    assert_eq!(armed(&mut robot), Some(Use::Skill(0)));
+    robot.press("Enter")?.wait(0.2)?;
+    assert_eq!(armed(&mut robot), None);
+    Ok(())
+}
+
+#[test]
+fn a_skill_is_used_with_the_gamepad_on_what_one_stands_before() -> Checked {
+    let (_content, mut robot, door) = before_a_door()?;
+    let pad = PadId(0);
+    let name = "a gamepad".to_owned();
+    robot.game().event(InputEvent::PadConnected { pad, name });
+    let tilt = |value| InputEvent::PadAxis {
+        pad,
+        axis: PadAxis::RightX,
+        value,
+    };
+    robot.game().event(tilt(1.0));
+    robot.wait_until("it is in the middle", |robot| {
+        aim::target(robot.tree()) == Some(door)
+    })?;
+    robot.game().event(tilt(0.0));
+    robot.wait(0.1)?;
+    assert_eq!(armed(&mut robot), Some(Use::Skill(0)));
+    let button = PadButton::West;
+    for pressed in [true, false] {
+        robot.game().event(InputEvent::PadButton {
+            pad,
+            button,
+            pressed,
+        });
+        robot.frame()?.frame()?;
+    }
+    robot.wait(0.2)?;
+    assert_eq!(armed(&mut robot), None);
     Ok(())
 }
