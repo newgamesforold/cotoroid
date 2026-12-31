@@ -239,7 +239,7 @@ impl Chart {
                     radius: size * 0.6,
                 }
             };
-            let name = name_at(&play.stepper, index).unwrap_or_else(|| "Party member".to_owned());
+            let name = name_at(&play.stepper, index).unwrap_or_else(|| "Unnamed".to_owned());
             // The core's angles go the other way round, from the east.
             let turn = FRAC_PI_2 - facing - turned.to_radians();
             marks.push(MapMark::new(place, look).turn(turn).text(&name));

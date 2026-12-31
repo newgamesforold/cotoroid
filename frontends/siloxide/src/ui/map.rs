@@ -251,7 +251,7 @@ fn legend(tree: &Tree) -> Element<Column> {
     let mut others = Vec::new();
     if let Some(play) = tree.resource::<Play>() {
         for (index, is_leader, ..) in play.stepper.map_party() {
-            let name = name_at(&play.stepper, index).unwrap_or_else(|| "Party member".to_owned());
+            let name = name_at(&play.stepper, index).unwrap_or_else(|| "Unnamed".to_owned());
             if is_leader {
                 leads = name;
             } else {

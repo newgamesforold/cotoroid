@@ -14,6 +14,8 @@ use crate::ui::{Shown, shown, with_play};
 /// How long each line stays, the last part of which it fades.
 const SECONDS: f32 = 4.0;
 const FADE: f32 = 0.6;
+/// How many letters are read in a second: a long line stays longer.
+const READ: f32 = 14.0;
 const MOST: usize = 4;
 /// How far the lines go down when the display closes in, in units.
 const CLOSED: f32 = 5.0;
@@ -40,7 +42,7 @@ impl News {
             number: self.count,
             text: text.to_owned(),
             color,
-            left: SECONDS + FADE,
+            left: SECONDS.max(text.chars().count() as f32 / READ) + FADE,
         });
         while self.lines.len() > MOST {
             self.lines.pop_front();
@@ -113,14 +115,19 @@ pub fn lines() -> Element<Follow> {
                 .map(|line| (line.number, line.text.clone(), line.color))
                 .collect::<Vec<_>>()
         },
-        |_, lines| {
+        |tree, lines| {
+            let most = tree.ui_size().x * 0.6;
             let chips = lines.iter().map(|(number, text, color)| {
+                let mut words = label(text).style("Strong").ink(*color).name("news");
+                if text.chars().count() as f32 * 9.0 > most {
+                    words = words.wrap(Wrap::WordSmart).min_width(most);
+                }
                 panel()
                     .style("Chip")
                     .untouchable()
                     .align_x(Align::Center)
                     .behavior(Fading(*number))
-                    .child(label(text).style("Strong").ink(*color).name("news"))
+                    .child(words)
             });
             column().gap(4.0).children(chips.collect::<Vec<_>>())
         },
@@ -160,6 +167,9 @@ mod tests {
         assert_eq!(news.lines.len(), MOST);
         news.pass_time(FADE);
         assert!(news.lines.is_empty());
+        news.add(&"long ".repeat(28), COLORS.text);
+        news.pass_time(SECONDS * 2.0);
+        assert_eq!(news.lines.len(), 1);
         assert_eq!(color_of(ItemNoticeKind::CreditsLost), COLORS.worse);
     }
 }
