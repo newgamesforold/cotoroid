@@ -6,6 +6,7 @@ mod backdrop;
 pub mod cards;
 mod logo;
 mod look;
+mod smoke;
 
 use std::path::Path;
 
@@ -465,10 +466,8 @@ impl Behavior for Screen {
         let is_open = tree
             .resource::<Title>()
             .is_some_and(|title| title.page != Page::Menu && title.is_armed);
-        let closes = tree
-            .resource::<Input>()
-            .is_some_and(|input| input.actions.pressed("close_panel"));
-        if is_open && (closes || event.is_press(Key::Escape)) {
+        // The event itself is asked, so an Escape that a dialog has used does not leave the page.
+        if is_open && event.is_press(Key::Escape) {
             match title_page {
                 Some(Page::Load) => browse::step_back(tree),
                 Some(Page::Creation) => creation::step_back(tree),

@@ -15,8 +15,8 @@ use std::collections::{BTreeSet, VecDeque};
 use cotoroid_protocol::{
     ActionId, AttackEndReason, AttackMode, AttackPreviewRefusal, AttackPreviewView,
     CombatActionKind, CombatActionView, CommandId, CommandOutcome, CoreCommand, CoreEvent,
-    EntityId, ItemId, PowerAreaCentre, PreviewTermKind, Query, QueryResult, QueueMode,
-    QuickbarEntry, Tick,
+    EntityId, EntityKind, ItemId, Position, PowerAreaCentre, PreviewTermKind, Query, QueryResult,
+    QueueMode, QuickbarEntry, Tick,
 };
 
 use super::{ActionUiError, Stepper, core_to_frontend_m, frontend_m_to_core};
@@ -25,6 +25,69 @@ use super::{ActionUiError, Stepper, core_to_frontend_m, frontend_m_to_core};
 pub const NOTICE_CAP: usize = 64;
 /// The most order commands and order action ids remembered.
 const ORDER_MEMORY: usize = 256;
+
+/// How often [`StrikeWatch::look`] must be called before it asks again though the
+/// same people are in reach.
+const STRIKE_CALLS: u32 = 30;
+
+/// Who would be hit where the player aims, kept from frame to frame: to ask
+/// the core costs a copy of the world, so it is asked when others come into
+/// reach, and now and then while the aim or the world moves.
+#[derive(Debug, Default)]
+pub struct StrikeWatch {
+    asked: Option<Asked>,
+    calls: u32,
+    struck: Vec<usize>,
+}
+
+#[derive(Debug, PartialEq)]
+struct Asked {
+    power: i32,
+    near: Vec<usize>,
+    point_m: [f64; 3],
+    tick: Tick,
+}
+
+impl StrikeWatch {
+    /// Who would be hit by `power`, which reaches `radius_m`, at `point_m`
+    /// now, by index. For every frame in which the player aims.
+    pub fn look(
+        &mut self,
+        stepper: &Stepper,
+        power: i32,
+        point_m: [f64; 3],
+        radius_m: f64,
+    ) -> &[usize] {
+        let now = Asked {
+            power,
+            near: stepper.near(point_m, radius_m),
+            point_m,
+            tick: stepper.tick(),
+        };
+        self.calls = self.calls.saturating_add(1);
+        let is_due = match &self.asked {
+            Some(asked) if asked.power == power && asked.near == now.near => {
+                self.calls >= STRIKE_CALLS && *asked != now
+            }
+            _ => true,
+        };
+        if is_due {
+            self.struck = if now.near.is_empty() {
+                Vec::new()
+            } else {
+                stepper.struck_at(power, point_m)
+            };
+            self.asked = Some(now);
+            self.calls = 0;
+        }
+        &self.struck
+    }
+
+    /// Forgets the answer: nothing is aimed any more.
+    pub fn stop(&mut self) {
+        *self = Self::default();
+    }
+}
 
 /// The queue word of a GDScript call: `replace`, `append`, `order` or `free`.
 #[must_use]
@@ -544,6 +607,41 @@ impl Stepper {
                 let radius = a.radius_mm as f64 / 1000.0;
                 (radius, a.centre == PowerAreaCentre::Caster)
             })
+    }
+
+    /// Who would be hit if the leader threw something with power `power` at
+    /// `point_m` (frontend metres) now, by index: friend and foe, as the
+    /// power's own script chooses (`World::struck_at`, ADR-0047 amendment 9).
+    /// Runs that script on a copy of the world, so a caller asks through a
+    /// [`StrikeWatch`].
+    #[must_use]
+    pub fn struck_at(&self, power: i32, point_m: [f64; 3]) -> Vec<usize> {
+        let (Some(actor), Some(place)) = (self.current.control.leader, frontend_m_to_core(point_m))
+        else {
+            return Vec::new();
+        };
+        let struck = self.world.struck_at(actor, power, place);
+        struck
+            .into_iter()
+            .filter_map(|id| self.index_of(id))
+            .collect()
+    }
+
+    /// The living creatures within `radius_m` of `point_m`, by index.
+    fn near(&self, point_m: [f64; 3], radius_m: f64) -> Vec<usize> {
+        let is_near = |at: Position| {
+            let at = core_to_frontend_m(at);
+            let off = at.iter().zip(point_m).map(|(a, b)| (a - b) * (a - b));
+            off.sum::<f64>() <= radius_m * radius_m
+        };
+        let creatures = self.current.entities.iter().filter(|view| {
+            matches!(view.kind, EntityKind::Creature | EntityKind::Player)
+                && is_near(view.position)
+                && !self.world.is_dead(view.id)
+        });
+        creatures
+            .filter_map(|view| self.index_of(view.id))
+            .collect()
     }
 
     /// Queues `ClearOrders`: `actor` (the leader when `None`) loses the order

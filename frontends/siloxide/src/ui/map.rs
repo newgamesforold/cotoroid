@@ -4,6 +4,7 @@
 
 use cotoroid_frontend::stepper::TransitOutcome;
 use cotoroid_protocol::CommandId;
+use siloxide::input::{Key, PadAxis};
 use siloxide::prelude::*;
 
 use super::chart::Chart;
@@ -200,12 +201,78 @@ fn notes(tree: &Tree) -> Element<Panel> {
         .child(words)
 }
 
+/// So much closer is one with a press of a key, and with a trigger held for a second.
+const STEP: f32 = 1.25;
+const TRIGGERS: f32 = 6.0;
+
 /// Keeps the marks on the map as they are now.
 #[derive(Debug)]
 struct Marks;
 
+/// Closer to the map, or further from it: so many times. All of the map is as far as it goes, and eight times that as close,
+/// which are the limits of the wheel too.
+fn zoom(tree: &mut Tree, node: NodeId, by: f32) {
+    let Some(room) = tree.rect(node).map(|rect| rect.size()) else {
+        return;
+    };
+    let Some(old) = tree.get::<MapView>(node) else {
+        return;
+    };
+    let Some(size) = old.image.map(|image| image.size) else {
+        return;
+    };
+    // How much of the widget one of the map takes now, also while all of it is just fitted in.
+    let apart = old.place_at(room / 2.0 + Vec2::X, room) - old.place_at(room / 2.0, room);
+    let whole = (room / size).min_element().max(1e-6);
+    let zoom = (by / apart.x.max(1e-6)).clamp(whole, whole * 8.0);
+    // A view that is not told to fit all of it in keeps what it is told here.
+    let mut new = MapView::default();
+    new.image = old.image;
+    new.filter = old.filter;
+    new.marks.clone_from(&old.marks);
+    new.fog = old.fog;
+    new.zoom = zoom;
+    new.center = if zoom <= whole {
+        size / 2.0
+    } else {
+        old.center.clamp(Vec2::ZERO, size)
+    };
+    if let Some(map) = tree.get_mut::<MapView>(node) {
+        *map = new;
+    }
+    tree.redraw(node);
+}
+
 impl Behavior for Marks {
-    fn process(&mut self, tree: &mut Tree, node: NodeId, _: f32) {
+    fn input(&mut self, tree: &mut Tree, node: NodeId, event: &InputEvent) -> bool {
+        let by = match event {
+            InputEvent::Key {
+                key, pressed: true, ..
+            } => match key {
+                Key::PageUp => STEP,
+                Key::PageDown => 1.0 / STEP,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        if tree.is_modal() {
+            return false;
+        }
+        zoom(tree, node, by);
+        true
+    }
+
+    fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
+        let pulled = tree.resource::<Input>().and_then(|input| {
+            let (pad, _) = input.pads().next()?;
+            let [out, closer] = [PadAxis::LeftTrigger, PadAxis::RightTrigger];
+            Some(input.pad_axis(pad, closer) - input.pad_axis(pad, out))
+        });
+        // A view that has the focus follows the triggers by itself.
+        let is_own = tree.is_modal() || tree.focused() == Some(node);
+        if let Some(way) = pulled.filter(|way| way.abs() > 0.15 && !is_own) {
+            zoom(tree, node, TRIGGERS.powf(way * delta));
+        }
         let chosen = tree.resource::<Journey>().and_then(|journey| journey.note);
         let marks = tree
             .resource::<Chart>()

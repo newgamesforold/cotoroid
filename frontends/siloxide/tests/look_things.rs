@@ -3,6 +3,7 @@
 
 use crate::common;
 use crate::look_support::{add_file, cast, edit, mesh, show_all};
+use cotoroid_formats::gff::Value;
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::area::leaving::Leaving;
 use cotoroid_siloxide::area::models::{Asked, Models};
@@ -22,6 +23,12 @@ const NSS: &[u8] =
 fn content() -> Result<common::Content, BoxError> {
     let content = common::Content::hall()?;
     add_file(&content, "nwscript.nss", NSS)?;
+    content.change("syn_p.utp", |chest| {
+        for name in ["Useable", "HasInventory"] {
+            chest.fields.retain(|field| field.label != name);
+            chest.push(name, Value::Byte(1));
+        }
+    })?;
     Ok(content)
 }
 

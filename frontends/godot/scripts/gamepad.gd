@@ -41,6 +41,12 @@
 # Test hooks: `key_sink` (Callable(action) taking the place of the key press), `axis_source` (Callable(axis: int) -> float, default Input.get_joy_axis on the first pad)
 # and `pad_connected` (Callable() -> bool).
 #
+# The table is the default layout. The player can move the actions of keymap.gd PAD_REBINDABLE
+# (Controls page), and a press does the action on that button now; a tap or hold goes with its
+# action. The rest of the table is fixed. A button with no action does what is its own: A acts, B
+# removes the last order, L3 clicks walk, R3 recentres. An action put there takes its place; closing
+# the panel (B), confirming an aim (A) and choosing while one is armed (LB / RB) still come first.
+#
 # Buttons other than the chords press the bound key of a key-map action (keymap.gd `key_event`)
 # through the normal input path, so a rebind moves the pad with it and every panel sees a key.
 # The sticks hold the movement actions in the Rust adapter (CotoroidWorld.input_action), the same
@@ -63,7 +69,7 @@ const TRIGGER_RELEASE := 0.3
 ## The right stick past this, with LT held, opens the wheel.
 const WHEEL_PUSH := 0.5
 const L3_HOLD_SECONDS := 0.25
-const DOWN_HOLD_SECONDS := 0.4
+const CLEAR_HOLD_SECONDS := 0.4
 
 var act: Callable
 var turn: Callable
@@ -87,12 +93,16 @@ var _rt := false
 var _chord: StringName = &""
 var _release_next: Array = []
 var _route_was: StringName = &""
+# L3 is down and its release may toggle walking.
 var _l3_down := false
-var _l3_time := 0.0
-var _l3_hold := false
-var _down_down := false
-var _down_time := 0.0
-var _down_fired := false
+# The button holding the hit-chance reasons (-1: none), and whether they show yet.
+var _terms_button := -1
+var _terms_time := 0.0
+var _terms_held := false
+# The button that removes the last order on a tap and clears them all on a hold (-1: not down).
+var _clear_button := -1
+var _clear_time := 0.0
+var _clear_fired := false
 var _wheel: Node = null
 
 
@@ -121,12 +131,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if route != &"world":
 		return
-	# Releases that matter: L3 (click or hold) and D-pad down (tap or hold).
+	# Releases that matter: a click or hold, and a tap or hold.
 	if not event.pressed:
-		if button == JOY_BUTTON_LEFT_STICK:
-			_l3_released()
-		elif button == JOY_BUTTON_DPAD_DOWN:
-			_down_released()
+		_released(button)
 		return
 	_on_button(button)
 
@@ -145,43 +152,63 @@ func _on_button(button: int) -> void:
 		_press(KEYMAP.OPEN_FORMS)
 		return
 	match button:
-		JOY_BUTTON_A:
-			if _aim_armed() and hud != null and hud.confirm_aim():
-				return
-			if act.is_valid():
-				act.call()
-		JOY_BUTTON_B:
-			_press(KEYMAP.CLOSE_PANEL if cancel_wanted.is_valid() and bool(cancel_wanted.call()) else KEYMAP.CLEAR_LAST_ORDER)
-		JOY_BUTTON_X:
-			_press(KEYMAP.ATTACK_TARGET)
-		JOY_BUTTON_Y:
-			_press(KEYMAP.NEXT_PARTY_MEMBER)
-		JOY_BUTTON_LEFT_SHOULDER:
-			_bumper(-1)
-		JOY_BUTTON_RIGHT_SHOULDER:
-			_bumper(1)
-		JOY_BUTTON_DPAD_UP:
-			_press(KEYMAP.QUICK_ITEM_1)
-		JOY_BUTTON_DPAD_RIGHT:
-			_press(KEYMAP.QUICK_ITEM_2)
-		JOY_BUTTON_DPAD_LEFT:
-			_press(KEYMAP.QUICK_THROW)
-		JOY_BUTTON_DPAD_DOWN:
-			_down_down = true
-			_down_time = 0.0
-			_down_fired = false
-		JOY_BUTTON_LEFT_STICK:
-			_l3_down = true
-			_l3_time = 0.0
-			_l3_hold = false
-		JOY_BUTTON_RIGHT_STICK:
-			if recentre.is_valid():
-				recentre.call()
 		JOY_BUTTON_START:
 			if open_hub.is_valid():
 				open_hub.call()
-		JOY_BUTTON_BACK:
-			_press(KEYMAP.TACTICAL_PAUSE)
+			return
+		JOY_BUTTON_A:
+			if _aim_armed() and hud != null and hud.confirm_aim():
+				return
+		JOY_BUTTON_B:
+			if cancel_wanted.is_valid() and bool(cancel_wanted.call()):
+				_press(KEYMAP.CLOSE_PANEL)
+				return
+		JOY_BUTTON_LEFT_SHOULDER:
+			if _choose_armed(-1):
+				return
+		JOY_BUTTON_RIGHT_SHOULDER:
+			if _choose_armed(1):
+				return
+	var action := _action_on(button)
+	if button == JOY_BUTTON_LEFT_STICK:
+		_l3_down = action == &"" or action == KEYMAP.SHOW_HIT_TERMS
+	match action:
+		&"":
+			_on_free_button(button)
+		KEYMAP.CLEAR_LAST_ORDER:
+			_clear_button = button
+			_clear_time = 0.0
+			_clear_fired = false
+		KEYMAP.SHOW_HIT_TERMS:
+			_end_terms()
+			_terms_button = button
+			_terms_time = 0.0
+			# L3 waits, to tell a hold from the click that toggles walking.
+			if button != JOY_BUTTON_LEFT_STICK:
+				_show_terms()
+		_:
+			_press(action)
+
+
+# What a button does when the player has no action on it.
+func _on_free_button(button: int) -> void:
+	match button:
+		JOY_BUTTON_A:
+			if act.is_valid():
+				act.call()
+		JOY_BUTTON_B:
+			_press(KEYMAP.CLEAR_LAST_ORDER)
+		JOY_BUTTON_RIGHT_STICK:
+			if recentre.is_valid():
+				recentre.call()
+
+
+# The rebindable action on a pad button now, or "".
+static func _action_on(button: int) -> StringName:
+	for action in KEYMAP.PAD_REBINDABLE:
+		if KEYMAP.pad_button(action) == button:
+			return action
+	return &""
 
 
 # A=0 B=1 X=2 Y=3 for the chords, else -1.
@@ -216,33 +243,44 @@ func _aim_armed() -> bool:
 	return _armed_kind() != ""
 
 
-func _bumper(direction: int) -> void:
+# While a use that a bumper chooses for is armed, chooses and returns true.
+func _choose_armed(direction: int) -> bool:
 	var kind := _armed_kind()
 	if kind == "friend_item" and hud != null:
 		hud.step_party_target(direction)
 	elif kind == "item" and hud != null:
 		hud.snap_aim(direction)
 	else:
-		_press(KEYMAP.NEXT_TARGET if direction > 0 else KEYMAP.PREV_TARGET)
+		return false
+	return true
 
 
-func _l3_released() -> void:
-	if not _l3_down:
-		return
-	_l3_down = false
-	if _l3_hold:
-		_l3_hold = false
+# Ends what the button held, by what it started when pressed.
+func _released(button: int) -> void:
+	var held_terms := false
+	if button == _terms_button:
+		held_terms = _terms_held
+		_end_terms()
+	if button == JOY_BUTTON_LEFT_STICK and _l3_down:
+		_l3_down = false
+		if not held_terms:
+			_walk_latched = not _walk_latched
+	if button == _clear_button:
+		_clear_button = -1
+		if not _clear_fired:
+			_press(KEYMAP.CLEAR_LAST_ORDER)
+
+
+func _show_terms() -> void:
+	_terms_held = true
+	Input.action_press(KEYMAP.SHOW_HIT_TERMS)
+
+
+func _end_terms() -> void:
+	if _terms_held:
 		Input.action_release(KEYMAP.SHOW_HIT_TERMS)
-	else:
-		_walk_latched = not _walk_latched
-
-
-func _down_released() -> void:
-	if not _down_down:
-		return
-	_down_down = false
-	if not _down_fired:
-		_press(KEYMAP.CLEAR_LAST_ORDER)
+	_terms_held = false
+	_terms_button = -1
 
 
 func _on_axis(axis: int, value: float) -> void:
@@ -340,23 +378,20 @@ func _route_changed(_from: StringName, to: StringName) -> void:
 	if to != &"world" and to != &"wheel":
 		_chord = &""
 		_l3_down = false
-		_down_down = false
-		if _l3_hold:
-			_l3_hold = false
-			Input.action_release(KEYMAP.SHOW_HIT_TERMS)
+		_clear_button = -1
+		_end_terms()
 	_show_chord()
 
 
 func _tick_holds(delta: float) -> void:
-	if _l3_down and not _l3_hold:
-		_l3_time += delta
-		if _l3_time >= L3_HOLD_SECONDS:
-			_l3_hold = true
-			Input.action_press(KEYMAP.SHOW_HIT_TERMS)
-	if _down_down and not _down_fired:
-		_down_time += delta
-		if _down_time >= DOWN_HOLD_SECONDS:
-			_down_fired = true
+	if _terms_button >= 0 and not _terms_held:
+		_terms_time += delta
+		if _terms_time >= L3_HOLD_SECONDS:
+			_show_terms()
+	if _clear_button >= 0 and not _clear_fired:
+		_clear_time += delta
+		if _clear_time >= CLEAR_HOLD_SECONDS:
+			_clear_fired = true
 			_press(KEYMAP.CLEAR_ALL_ORDERS)
 
 

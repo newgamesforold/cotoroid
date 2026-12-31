@@ -257,6 +257,14 @@ class StubWorld extends Node:
 		area_asked += 1
 		return {"radius": 4.0, "on_caster": false}
 
+	## Whom a throw would hit (world.struck_at), and what it was last asked.
+	var struck: Array = []
+	var struck_asked: Array = []
+
+	func struck_at(power: int, point: Vector3, radius: float) -> PackedInt32Array:
+		struck_asked = [power, point, radius]
+		return PackedInt32Array(struck)
+
 	func clear_orders(actor: int, action: int) -> int:
 		return _record(["clear_orders", actor, action])
 
@@ -647,6 +655,15 @@ func _ready() -> void:
 	_check(world.calls.filter(func(c: Array) -> bool: return c[0] == "use_item_queued").size() == world.calls.slice(0, calls_before).filter(func(c: Array) -> bool: return c[0] == "use_item_queued").size(), "and throws nothing yet")
 	hud.update(0.016)
 	_check(hud._area.shown_radius() == 4.0, "its reach shows: %s" % hud._area.shown_radius())
+	# Those it would hit there are marked.
+	_check(world.struck_asked.size() == 3 and world.struck_asked[1] == Vector3(1, 0, 2) and world.struck_asked[2] == 4.0, "asked for the place the throw goes to: %s" % [world.struck_asked])
+	_check(hud._area.struck_places() == [], "nobody would be hit, nobody is marked")
+	world.struck = [3, 4]
+	hud.update(0.016)
+	_check(hud._area.struck_places().size() == 2 and hud._area.struck_places()[0].is_equal_approx(hud.node_of.call(3).global_position), "a mark at the feet of each who would be hit: %s" % [hud._area.struck_places()])
+	world.struck = [3]
+	hud.update(0.016)
+	_check(hud._area.struck_places().size() == 1, "and none under someone who no longer would")
 	var asked: int = world.area_asked
 	hud.update(0.016)
 	_check(world.area_asked == asked, "asked once for each power")
@@ -656,6 +673,7 @@ func _ready() -> void:
 	_check(not actions.armed(), "and no longer aimed")
 	hud.update(0.016)
 	_check(hud._area.shown_radius() == 0.0, "and its reach has gone")
+	_check(hud._area.struck_places() == [], "with the marks of those it would hit")
 	# A place on the floor.
 	hud.handle_key(_key(KEY_G))
 	_check(actions.on_floor_click(Vector3(1, 0, 2)), "a click on the floor takes the throw")

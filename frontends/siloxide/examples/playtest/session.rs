@@ -462,7 +462,7 @@ fn start(player: &mut Player, plan: &Plan, middle: Middle) -> Result {
             if !has_any {
                 return Err(NotRun::because("there is no grenade left"));
             }
-            player.robot.expect("Click an enemy or the floor")?;
+            player.robot.expect("Click the floor")?;
         }
         Middle::Menu => {
             let list = there(player.play()?);

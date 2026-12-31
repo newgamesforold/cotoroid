@@ -191,6 +191,29 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
     .name("store")
 }
 
+/// Go to the list of what the store sells, or to that of the pack, whichever one is not in (`swap_list`).
+pub fn other_list(tree: &mut Tree) {
+    let root = tree.root();
+    let Some(store) = tree.find_anywhere(root, "store") else {
+        return;
+    };
+    let [buys, sells] = ["For sale", "Your pack"].map(|name| tree.find_anywhere(store, name));
+    let focused = tree.focused();
+    let is_in_stock = focused.is_some_and(|node| tree.ancestors(node).any(|one| Some(one) == buys));
+    let other = if is_in_stock { sells } else { buys };
+    if let Some(first) = other.and_then(|list| first_line(tree, list)) {
+        tree.grab_focus(first);
+    }
+}
+
+fn first_line(tree: &Tree, node: NodeId) -> Option<NodeId> {
+    if tree.get::<ButtonBox>(node).is_some() {
+        return Some(node);
+    }
+    let mut parts = tree.children(node).iter();
+    parts.find_map(|part| first_line(tree, *part))
+}
+
 fn choose(tree: &mut Tree, chosen: (Side, ItemId)) {
     if let Some(own) = tree.resource_mut::<Chosen>() {
         own.wanted = Some(chosen);

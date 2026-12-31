@@ -32,6 +32,23 @@ impl Part {
     }
 }
 
+/// Every mesh at and below a node, but for what is at and below the nodes that are left out.
+#[must_use]
+pub fn meshes(tree: &Tree, node: NodeId, left_out: &[NodeId]) -> Vec<NodeId> {
+    let mut found = Vec::new();
+    let mut left = vec![node];
+    while let Some(node) = left.pop() {
+        if left_out.contains(&node) {
+            continue;
+        }
+        if tree.get::<Mesh3d>(node).is_some() {
+            found.push(node);
+        }
+        left.extend_from_slice(tree.children(node));
+    }
+    found
+}
+
 /// An entity in the scene.
 #[derive(Debug, Clone)]
 pub struct Member {

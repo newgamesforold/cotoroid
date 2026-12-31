@@ -9,7 +9,7 @@ use glam::Vec4;
 use serde::Deserialize;
 use siloxide::asset::{ImageData, ImageSource, MeshData, Transform};
 use siloxide::prelude::*;
-use siloxide::render::{Material, MaterialId, SurfaceShader};
+use siloxide::render::{Light, Material, MaterialId, SurfaceShader};
 use siloxide::world::{LoadedModel, Rig, Trail3d};
 
 use super::content::pixels;
@@ -18,6 +18,7 @@ use super::palette::shown;
 use super::scene::Scene;
 use crate::area::cast::Part;
 use crate::area::materials::{is_glow, notes};
+use crate::area::models::AreaModel;
 use crate::area::tiers::Level;
 use crate::files;
 
@@ -83,7 +84,7 @@ impl Blades {
     pub fn forget(&mut self, tree: &mut Tree) {
         let held = std::mem::take(&mut self.held).into_values().flatten();
         for blade in held.chain(std::mem::take(&mut self.left)) {
-            drop_materials(tree, &blade);
+            drop_materials(tree, &blade.materials);
         }
         self.weapons.clear();
         self.at_once.clear();
@@ -146,7 +147,7 @@ impl Blades {
         self.left.retain(|blade| {
             let is_there = tree.contains(blade.weapon);
             if !is_there {
-                drop_materials(tree, blade);
+                drop_materials(tree, &blade.materials);
             }
             is_there
         });
@@ -182,9 +183,10 @@ impl Blades {
     }
 }
 
-fn drop_materials(tree: &mut Tree, blade: &Blade) {
+/// Remove what a blade was drawn with.
+pub(crate) fn drop_materials(tree: &mut Tree, materials: &[MaterialId]) {
     if let Ok(renderer) = tree.renderer() {
-        for material in &blade.materials {
+        for material in materials {
             renderer.remove_material(*material);
         }
     }
@@ -249,59 +251,135 @@ fn shine(tree: &mut Tree, blade: &Blade) {
     }
 }
 
-/// Give a lightsaber its looks. `None` if the weapon is none.
-fn dress(scene: &mut Scene<'_>, part: &Part, file: Option<&Path>, has_lamp: bool) -> Option<Blade> {
-    let model = &part.model.model;
+/// What the looks of a lightsaber are made from.
+struct Saber {
+    /// The node of its blade, the shape of that and its material.
+    blade: usize,
+    mesh: usize,
+    material: Option<usize>,
+    color: Vec3,
+}
+
+fn is_blade(model: &LoadedModel, node: usize) -> bool {
+    let node = &model.model.nodes[node];
+    let own: NodeNotes = notes(node.extras.as_deref());
+    own.kind == "saber" && node.mesh.is_some()
+}
+
+/// `None` if the weapon is no lightsaber.
+fn saber(model: &LoadedModel, file: Option<&Path>) -> Option<Saber> {
     model.player.clip(COMES)?;
     model.player.clip(GOES)?;
     let nodes = &model.model.nodes;
-    let is_blade = |node: usize| {
-        let own: NodeNotes = notes(nodes[node].extras.as_deref());
-        own.kind == "saber" && nodes[node].mesh.is_some()
-    };
-    let first = (0..nodes.len()).find(|node| is_blade(*node))?;
-    let mesh = nodes[first].mesh?;
-    let shape = model.model.meshes[mesh].primitives.first()?;
-    let color = color(model, shape.material, file);
+    let blade = (0..nodes.len()).find(|node| is_blade(model, *node))?;
+    let mesh = nodes[blade].mesh?;
+    let material = model.model.meshes[mesh].primitives.first()?.material;
+    Some(Saber {
+        blade,
+        mesh,
+        material,
+        color: color(model, material, file),
+    })
+}
+
+/// Put the materials of a blade and its glow on the weapon at `node`. Returns what was made; `keep` says what of it can
+/// be used.
+fn paint(
+    tree: &mut Tree,
+    node: NodeId,
+    model: &LoadedModel,
+    saber: &Saber,
+    mut keep: impl FnMut(Result<MaterialId, BoxError>) -> Option<MaterialId>,
+) -> Vec<MaterialId> {
     let mut materials = Vec::new();
     // The weapon's meshes are below it, in the order of its nodes.
-    let below: Vec<NodeId> = scene.tree.children(part.node).to_vec();
+    let below: Vec<NodeId> = tree.children(node).to_vec();
     let mut below = below
         .into_iter()
-        .filter(|node| scene.tree.get::<Mesh3d>(*node).is_some())
+        .filter(|node| tree.get::<Mesh3d>(*node).is_some())
         .collect::<Vec<_>>()
         .into_iter();
-    for (node, own) in nodes.iter().enumerate() {
+    for (place, own) in model.model.nodes.iter().enumerate() {
         let Some(mesh) = own.mesh else { continue };
         for piece in &model.model.meshes[mesh].primitives {
             let Some(child) = below.next() else { break };
             let material = piece
                 .material
                 .and_then(|own| model.model.materials.get(own));
-            if !is_blade(node) && !material.is_some_and(is_glow) {
+            if !is_blade(model, place) && !material.is_some_and(is_glow) {
                 continue;
             }
-            let texture = piece.material.or(shape.material);
-            let made = blade_material(scene.tree, model, &piece.mesh, texture, color);
-            if let Some(id) = scene.kit.checked(made) {
+            let texture = piece.material.or(saber.material);
+            let made = blade_material(tree, model, &piece.mesh, texture, saber.color);
+            if let Some(id) = keep(made) {
                 materials.push(id);
-                if let Some(mesh) = scene.tree.get_mut::<Mesh3d>(child) {
+                if let Some(mesh) = tree.get_mut::<Mesh3d>(child) {
                     mesh.instance.material_override = Some(id);
                 }
             }
         }
     }
+    materials
+}
+
+/// The light of a blade makes no highlights: it is long, and the light is one point.
+fn no_glint(tree: &mut Tree, lamp: NodeId) {
+    if let Some(light) = tree.get_mut::<siloxide::world::Light3d>(lamp) {
+        light.0.specular = 0.0;
+    }
+}
+
+/// Give a lightsaber that is only shown, such as on a page, the looks that it has in an area, lit from the start. Returns
+/// the materials that were made, which are to be removed once the weapon is gone. Nothing for other weapons.
+pub(crate) fn show_lit(tree: &mut Tree, node: NodeId, model: &AreaModel) -> Vec<MaterialId> {
+    let own = &model.model;
+    let Some(saber) = saber(own, Some(&model.file)) else {
+        return Vec::new();
+    };
+    let materials = paint(tree, node, own, &saber, |made| {
+        made.inspect_err(|error| log::warn!("a blade keeps its own looks: {error}"))
+            .ok()
+    });
+    let shape = own.model.meshes[saber.mesh].primitives.first();
+    let bone = tree.bone_node(node, &own.model.nodes[saber.blade].name);
+    if let (Some(bone), Some(ends)) = (bone, shape.and_then(|shape| ends(&shape.mesh))) {
+        let place = Transform::at((ends[0] + ends[1]) / 2.0);
+        let lamp = tree.spawn_3d(bone, "light", place);
+        let color = super::scene::lighter(saber.color, 0.1);
+        let light = Light::omni(Vec3::ZERO, LAMP_REACH, color, LAMP);
+        tree.insert(lamp, siloxide::world::Light3d(light));
+        no_glint(tree, lamp);
+    }
+    if let Some(rig) = tree.get_mut::<Rig>(node) {
+        let length = rig.player.clip(COMES).map_or(0.0, |clip| clip.duration);
+        // It has the clip, or it would not be a blade.
+        _ = rig.player.play(COMES);
+        rig.player.seek(length);
+    }
+    materials
+}
+
+/// Give a lightsaber its looks. `None` if the weapon is none.
+fn dress(scene: &mut Scene<'_>, part: &Part, file: Option<&Path>, has_lamp: bool) -> Option<Blade> {
+    let model = &part.model.model;
+    let saber = saber(model, file)?;
+    let shape = model.model.meshes[saber.mesh].primitives.first()?;
+    let color = saber.color;
+    let kit = &mut *scene.kit;
+    let materials = paint(scene.tree, part.node, model, &saber, |made| {
+        kit.checked(made)
+    });
     let ends = ends(&shape.mesh)?;
-    let bone = scene.tree.bone_node(part.node, &nodes[first].name)?;
+    let bone = scene
+        .tree
+        .bone_node(part.node, &model.model.nodes[saber.blade].name)?;
     let edge = core(&shape.mesh, ends);
     let streak = streak(scene.tree, scene.kit, bone, edge, color)?;
     let lamp = has_lamp.then(|| {
         let middle = (ends[0] + ends[1]) / 2.0;
         let color = super::scene::lighter(color, 0.1);
         let lamp = scene.lamp(bone, middle, color, LAMP, LAMP_REACH);
-        if let Some(light) = scene.tree.get_mut::<siloxide::world::Light3d>(lamp) {
-            light.0.specular = 0.0;
-        }
+        no_glint(scene.tree, lamp);
         lamp
     });
     Some(Blade {

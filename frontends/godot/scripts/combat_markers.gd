@@ -172,6 +172,15 @@ func _place_floor(spot: Dictionary, camera: Camera3D) -> void:
 	_place_badges(mark, spot["point"] + Vector3(0, FLOOR_ICON_M, 0), camera, true)
 
 
+## The radius of a ring round the feet of what `holder` shows, metres.
+static func ring_radius(holder: Node3D) -> float:
+	return _radius_of(PICK_HALO.posed_box(holder), holder)
+
+
+static func _radius_of(box: AABB, holder: Node3D) -> float:
+	return clampf(maxf(box.size.x, box.size.z) * 0.6 * holder.global_transform.basis.get_scale().x, RING_MIN_M, RING_MAX_M)
+
+
 func _place(i: Variant, target: Dictionary, holder: Node3D, camera: Camera3D) -> void:
 	var mark := _mark(i)
 	var sig := "%d|%s|" % [int(_unit), target["ring"]]
@@ -182,7 +191,7 @@ func _place(i: Variant, target: Dictionary, holder: Node3D, camera: Camera3D) ->
 		_fill(mark, target)
 	var box := PICK_HALO.posed_box(holder)
 	var ring: MeshInstance3D = mark["ring"]
-	var reach := clampf(maxf(box.size.x, box.size.z) * 0.6 * holder.global_transform.basis.get_scale().x, RING_MIN_M, RING_MAX_M)
+	var reach := _radius_of(box, holder)
 	ring.global_transform = Transform3D(Basis.IDENTITY.scaled(Vector3(reach, 0.2, reach)), holder.global_position + Vector3(0, RING_LIFT_M, 0))
 	ring.visible = true
 	var top := holder.global_transform * (box.get_center() + Vector3(0, box.size.y * 0.5, 0))

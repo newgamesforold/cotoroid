@@ -24,6 +24,8 @@ pub enum Use {
     Attack,
     Mode(AttackMode),
     Power(i32),
+    /// A skill that is used on something.
+    Skill(i32),
     /// Something thrown or hostile, and the power that is in it.
     Throw(ItemId, i32),
     /// Something that is given to a member of the party.
@@ -31,7 +33,7 @@ pub enum Use {
 }
 
 impl Use {
-    /// It can be aimed at the floor as well.
+    /// It goes to a place on the floor, and never to someone.
     #[must_use]
     pub fn takes_floor(self) -> bool {
         matches!(self, Self::Throw(..))
@@ -58,6 +60,7 @@ impl Use {
             Self::Attack => stepper.attack_queued(someone?, queue),
             Self::Mode(mode) => stepper.mode_attack_queued(mode, someone?, queue),
             Self::Power(power) => stepper.cast_power_queued(power, target, queue),
+            Self::Skill(skill) => stepper.use_skill(skill, Some(someone?)),
             Self::Throw(item, _) => stepper.use_item_queued(item, Some(someone?), queue),
             Self::Give(item) => stepper.use_item_queued(item, target, queue),
         }

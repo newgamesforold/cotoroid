@@ -22,6 +22,7 @@ pub mod numbers;
 pub mod palette;
 pub mod powers;
 pub mod scene;
+pub mod shells;
 pub mod shields;
 pub mod skins;
 pub mod strands;
@@ -39,6 +40,7 @@ use crate::area::View;
 use crate::area::cast::Cast;
 use crate::area::tiers::{Level, Tiers};
 use crate::play::Play;
+use crate::settings;
 use blades::Blades;
 use conditions::Conditions;
 use detonations::Detonations;
@@ -89,6 +91,18 @@ impl Effects {
     /// Ripple the force fields at a place, as a shot that is stopped there does.
     pub fn strike_field(&mut self, at: Vec3) {
         self.struck.push(at);
+    }
+
+    /// How many coats lie over bodies, such as those of powers and conditions.
+    #[must_use]
+    pub fn skins(&self) -> usize {
+        self.shared.skins.count()
+    }
+
+    /// How many bodies are drawn again as a shell.
+    #[must_use]
+    pub fn shells(&self) -> usize {
+        self.shared.shells.count()
     }
 
     /// How many ripples are running on force fields.
@@ -147,6 +161,7 @@ impl Effects {
             (&mut self.blades, &mut self.fights, &mut self.conditions);
         let (shields, visuals, powers) = (&mut self.shields, &mut self.visuals, &mut self.powers);
         let detonations = &mut self.detonations;
+        let shows_conditions = settings::is_on(tree, "display.status_looks");
         self.shared
             .frame(tree, (play, cast), root, (self.now, seconds), |scene| {
                 for at in struck {
@@ -170,7 +185,9 @@ impl Effects {
                 detonations.advance(scene);
                 conditions.see(scene, &events);
                 let is_on = scene.is_on();
-                conditions.advance(scene, |index, look| !is_on || powers.replaces(index, look));
+                conditions.advance(scene, shows_conditions, |index, look| {
+                    !is_on || powers.replaces(index, look)
+                });
             });
     }
 }

@@ -59,7 +59,9 @@ fn picture(inside: [u8; 3]) -> Vec<u8> {
 }
 
 /// An enemy beside the player, who has a power, a grenade and something that heals.
-fn fighting(change: impl Fn(&mut TestModule)) -> Result<(common::Content, Robot), BoxError> {
+pub(crate) fn fighting(
+    change: impl Fn(&mut TestModule),
+) -> Result<(common::Content, Robot), BoxError> {
     let mut module = use_common::module();
     module.file(
         "syn_nade.uti",
@@ -105,7 +107,7 @@ fn look(robot: &mut Robot, name: &str) -> Checked {
     Ok(())
 }
 
-fn play(robot: &mut Robot) -> Result<&mut Play, BoxError> {
+pub(crate) fn play(robot: &mut Robot) -> Result<&mut Play, BoxError> {
     robot
         .tree()
         .resource_mut::<Play>()
@@ -113,7 +115,7 @@ fn play(robot: &mut Robot) -> Result<&mut Play, BoxError> {
 }
 
 /// The kinds of what the leader does and will do.
-fn doing(robot: &mut Robot) -> Result<Vec<String>, BoxError> {
+pub(crate) fn doing(robot: &mut Robot) -> Result<Vec<String>, BoxError> {
     let rows = play(robot)?.stepper.combat_status();
     let leader = rows.into_iter().find(|row| row.leader);
     let leader = leader.ok_or("nobody leads")?;
@@ -138,7 +140,7 @@ fn ring(robot: &mut Robot) -> Result<(f32, f32), BoxError> {
 
 #[test]
 fn a_fight_is_fought_from_the_bar() -> Checked {
-    let (_content, mut robot) = fighting(|_| ())?;
+    let (content, mut robot) = fighting(|_| ())?;
     robot.wait(0.5)?;
     look(&mut robot, "hud calm")?;
     // The enemy stands beside the picture at first.
@@ -166,14 +168,119 @@ fn a_fight_is_fought_from_the_bar() -> Checked {
     // What needs a place to go is aimed first.
     robot
         .press("KeyG")?
-        .expect("Click an enemy or the floor for Small Grenade (Esc cancels)")?;
+        .expect("Click the floor for Small Grenade (Esc cancels)")?;
     look(&mut robot, "hud aim")?;
     robot.press("Escape")?.expect_gone("#saying")?;
     assert!(!robot.sees("#pause"));
-    robot.press("KeyG")?.expect("#saying")?.press("KeyG")?;
+    let below = Vec2::new(0.5, 0.8) * content.size;
+    robot
+        .hover_at(below)?
+        .press("KeyG")?
+        .expect("#saying")?
+        .press("KeyG")?;
     robot.wait_until("the grenade is thrown", |robot| {
         doing(robot).is_ok_and(|doing| doing.contains(&"item".to_owned()))
     })?;
+    Ok(())
+}
+
+/// A grenade that hurts whoever is nearest to where it comes down, up to 4 m away.
+pub(crate) fn blast(module: &mut TestModule) {
+    let place = call("GetSpellTargetLocation", vec![]);
+    let (sphere, creatures) = (E::I(4), E::I(1));
+    let near = vec![
+        sphere,
+        E::F(4.0),
+        place,
+        E::I(0),
+        creatures,
+        E::V(0.0, 0.0, 0.0),
+    ];
+    let hurt = vec![
+        E::I(0),
+        call("EffectDamage", vec![E::I(8)]),
+        call("GetFirstObjectInShape", near),
+        E::F(0.0),
+    ];
+    module.script("syn_nade", vec![d("ApplyEffectToObject", hurt)]);
+}
+
+/// Where the marks are of those whom the throw would hit.
+fn struck(robot: &mut Robot) -> Vec<Vec3> {
+    let tree = &*robot.tree();
+    let marks = tree.iter::<Mesh3d>().map(|(node, _)| node);
+    let marks = marks.filter(|node| tree.name(*node) == "struck");
+    marks
+        .map(|node| tree.global_transform(node).translation.into())
+        .collect()
+}
+
+/// The place that the leader throws at now or next, and whether it is meant for someone.
+pub(crate) fn thrown(robot: &mut Robot) -> Result<(Option<Vec3>, bool), BoxError> {
+    robot.wait_until("it is thrown", |robot| {
+        doing(robot).is_ok_and(|doing| doing.contains(&"item".to_owned()))
+    })?;
+    let rows = play(robot)?.stepper.combat_status();
+    let leader = rows.into_iter().find(|row| row.leader);
+    let leader = leader.ok_or("nobody leads")?;
+    let mut all = leader.current.iter().chain(&leader.orders);
+    let throw = all.find(|action| action.kind == "item").ok_or("no throw")?;
+    let place = throw
+        .point
+        .map(|at| Vec3::from_array(at.map(|part| part as f32)));
+    Ok((place, throw.target.is_some()))
+}
+
+#[test]
+fn a_throw_goes_to_the_floor_and_shows_whom_it_would_hit() -> Checked {
+    let (content, mut robot) = fighting(|module| {
+        blast(module);
+        // The enemy stands apart from the player, with nothing before them.
+        interact_common::move_object(module, "Creature List", 0, 7.0, 1.0);
+        interact_common::move_object(module, "Door List", 0, 9.0, 5.0);
+        interact_common::move_object(module, "Placeable List", 0, 9.0, 5.0);
+    })?;
+    robot.wait(0.5)?;
+    robot
+        .hold(Key::KeyE, true)?
+        .wait_until("one is seen", |robot| {
+            let tree = &*robot.tree();
+            let play = tree.resource::<Play>();
+            play.is_some_and(|play| !visible_enemies(tree, play).is_empty())
+        })?;
+    robot.hold(Key::KeyE, false)?.wait(0.2)?;
+    assert!(struck(&mut robot).is_empty(), "nothing is aimed yet");
+    let tree = &*robot.tree();
+    let play = tree.resource::<Play>().ok_or("there is no game")?;
+    let enemy = *visible_enemies(tree, play).first().ok_or("no enemy")?;
+    let (feet, id) = (play.position(enemy), play.stepper.entity_id(enemy));
+    let view = tree.resource::<View>().ok_or("no view")?;
+    // Something may stand before a part of them.
+    let parts = (2..18).map(|tenths| feet + Vec3::Y * tenths as f32 * 0.1);
+    let parts = parts.filter_map(|part| view.camera.project(part, content.size));
+    let mut on_body = None;
+    for part in parts.collect::<Vec<_>>() {
+        robot.hover_at(part)?.wait(0.2)?;
+        let view = robot.tree().resource::<View>();
+        if view.and_then(|view| view.hovered) == id {
+            on_body = Some(part);
+            break;
+        }
+    }
+    let on_body = on_body.ok_or("the enemy cannot be pointed at")?;
+
+    // The mouse is on the enemy, and still it is the floor that is aimed at.
+    robot.press("KeyG")?.wait(0.3)?;
+    look(&mut robot, "hud throw")?;
+    let marks = struck(&mut robot);
+    assert_eq!(marks.len(), 1, "{marks:?}");
+    let off = (marks[0] - feet).with_y(0.0).length();
+    assert!(off < 0.1, "the mark is {off} m from the enemy");
+    robot.click_at(MouseButton::Left, on_body)?;
+    let (place, is_for_someone) = thrown(&mut robot)?;
+    assert!(place.is_some() && !is_for_someone, "{place:?}");
+    robot.wait(0.1)?;
+    assert!(struck(&mut robot).is_empty(), "nothing is aimed any more");
     Ok(())
 }
 
@@ -319,7 +426,7 @@ fn look_with_mouse(robot: &mut Robot) -> Checked {
     Ok(())
 }
 
-fn tap(robot: &mut Robot, button: PadButton) -> Checked {
+pub(crate) fn tap(robot: &mut Robot, button: PadButton) -> Checked {
     for pressed in [true, false] {
         let pad = PadId(0);
         robot.game().event(InputEvent::PadButton {

@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Shows that one can do something with what is under the mouse: a golden line around it, a glow all over a door, and a ring where
-//! the thing itself has nothing to see.
+//! neither the thing itself nor what is beside it has anything to see.
 
 use siloxide::asset::{MeshData, Transform};
 use siloxide::prelude::*;
-use siloxide::render::{Material, MaterialId, MeshId, PackedMesh, ShadowCasting, SurfaceShader};
+use siloxide::render::{
+    Material, MaterialId, MeshId, Overlay, PackedMesh, ShadowCasting, SurfaceShader,
+};
 use siloxide::world::{LookId, Outline3d, PickArea3d, Rig};
+
+use super::cast::meshes;
 
 const SHADER: &str = include_str!("halo.wgsl");
 /// The colour of the line, linear. That of the glow and the ring is in the shader.
@@ -28,6 +32,8 @@ pub struct Target {
     pub holder: NodeId,
     /// Its body, if that can be seen.
     pub body: Option<NodeId>,
+    /// What it borrows from beside it, if it has no body to see.
+    pub borrowed: Vec<NodeId>,
     /// Where the ring belongs from there, if its model says so.
     pub ring: Option<Vec3>,
     pub kind: Kind,
@@ -74,6 +80,7 @@ pub struct Halo {
 struct On {
     holder: NodeId,
     body: Option<NodeId>,
+    borrowed: Vec<NodeId>,
     glow: Option<LookId>,
     ring: Option<NodeId>,
 }
@@ -84,7 +91,9 @@ impl Halo {
         let body = target.and_then(|target| target.body);
         let is_same = match (&self.on, target) {
             (None, None) => true,
-            (Some(on), Some(target)) => on.holder == target.holder && on.body == body,
+            (Some(on), Some(target)) => {
+                on.holder == target.holder && on.body == body && on.borrowed == target.borrowed
+            }
             _ => false,
         };
         if is_same {
@@ -95,6 +104,7 @@ impl Halo {
         let mut on = On {
             holder: target.holder,
             body,
+            borrowed: target.borrowed.clone(),
             glow: None,
             ring: None,
         };
@@ -105,7 +115,24 @@ impl Halo {
                 on.glow = rig.map(|rig| rig.looks.add(glow, 0.0));
             }
             Some(body) => tree.outline(body, Some(Outline3d::new(GOLD)), 0.0),
-            None => on.ring = Some(self.drawn(tree)?.put_ring(tree, target)),
+            None if target.borrowed.is_empty() => {
+                on.ring = Some(self.drawn(tree)?.put_ring(tree, target));
+            }
+            None if target.kind == Kind::Door => {
+                let glow = Overlay::from(self.drawn(tree)?.glow);
+                for part in &target.borrowed {
+                    for node in meshes(tree, *part, &[]) {
+                        if let Some(mesh) = tree.get_mut::<Mesh3d>(node) {
+                            mesh.instance.overlays.push(glow);
+                        }
+                    }
+                }
+            }
+            None => {
+                for part in &target.borrowed {
+                    tree.outline(*part, Some(Outline3d::new(GOLD)), 0.0);
+                }
+            }
         }
         self.on = Some(on);
         Ok(())
@@ -126,8 +153,27 @@ impl Halo {
                 rig.looks.end(glow, 0.0);
             }
         }
+        for part in on.borrowed {
+            if tree.contains(part) {
+                tree.outline(part, None, 0.0);
+                self.wipe_glow(tree, part);
+            }
+        }
         if let Some(ring) = on.ring {
             tree.free(ring);
+        }
+    }
+
+    /// Take the glow off what was borrowed, which has no look of its own to end.
+    fn wipe_glow(&self, tree: &mut Tree, part: NodeId) {
+        let Some(glow) = self.drawn.as_ref().map(|drawn| drawn.glow) else {
+            return;
+        };
+        for node in meshes(tree, part, &[]) {
+            if let Some(mesh) = tree.get_mut::<Mesh3d>(node) {
+                let overlays = &mut mesh.instance.overlays;
+                overlays.retain(|overlay| overlay.material != glow);
+            }
         }
     }
 

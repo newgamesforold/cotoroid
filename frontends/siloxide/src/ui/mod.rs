@@ -15,6 +15,7 @@ pub mod figures;
 pub mod galaxy;
 pub mod glyphs;
 pub mod goods;
+pub(crate) mod hints;
 pub mod hud;
 pub mod icons;
 pub mod inventory;
@@ -320,12 +321,12 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
         Shown::PartySelection => party::screen(tree).into(),
         Shown::GalaxyMap => galaxy::screen(tree).into(),
         Shown::Pazaak => pazaak::screen().into(),
-        Shown::Workbench => workbench::screen().into(),
+        Shown::Workbench => workbench::screen(tree).into(),
         Shown::Swoop => swoop::screen().into(),
         Shown::Minigame => crate::minigame::hud::screen().into(),
         Shown::Over => saves::over(tree).into(),
         Shown::Page(page) => match page {
-            Page::Pause => saves::pause().into(),
+            Page::Pause => saves::pause(tree).into(),
             Page::Save => saves::save(tree).into(),
             Page::Load => saves::load(tree).into(),
             Page::Inventory => inventory::screen(tree).into(),
@@ -351,6 +352,8 @@ struct Interface {
     chosen: Option<choices::Choices>,
     /// The menu opens in this frame, after the picture for a report was taken in the one before.
     pauses: bool,
+    /// Escape was pressed and nothing over the page has used it.
+    closes: bool,
 }
 
 impl Interface {
@@ -388,7 +391,17 @@ impl Behavior for Interface {
         true
     }
 
+    /// The one place where Escape closes a page. It does not arrive here if a dialog or an open
+    /// list has closed with it, or a wait for a key or a button has taken it.
+    fn unhandled_input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
+        let input = tree.resource::<Input>();
+        let close = input.and_then(|input| input.actions.matches("close_panel", event));
+        self.closes |= close.is_some_and(|close| close.pressed && !close.repeat);
+        false
+    }
+
     fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
+        let closes = std::mem::take(&mut self.closes);
         galaxy::watch(tree, node, delta);
         self.follow_settings(tree);
         level_up::finish(tree);
@@ -419,7 +432,6 @@ impl Behavior for Interface {
         let Some(input) = tree.resource::<Input>() else {
             return;
         };
-        let closes = input.actions.pressed("close_panel");
         let opened = KEYS
             .iter()
             .find(|(key, _)| input.actions.pressed(key))
@@ -456,7 +468,7 @@ impl Behavior for Interface {
             Shown::World if edits => hud::picker::open(tree),
             Shown::World if forms => hud::forms::open(tree),
             Shown::World if saves => saves::quick_save(tree),
-            Shown::World | Shown::Over if loads => saves::quick_load(tree),
+            Shown::World | Shown::Talk | Shown::Over if loads => saves::quick_load(tree),
             Shown::Page(Page::Load) if closes => saves::browse::step_back(tree),
             Shown::Page(Page::Report) if closes => report::step_back(tree),
             Shown::Page(Page::Bar) if closes && hud::picker::put_down(tree) => {}
@@ -533,7 +545,8 @@ pub(crate) fn sheet(
                 .child(head)
                 .child(separator(Axis::X))
                 .child(content)
-                .child(message_line()),
+                .child(message_line())
+                .child(hints::foot()),
         )
 }
 
@@ -586,7 +599,14 @@ pub(crate) fn message_line() -> Element<Follow> {
         },
         |_, message| {
             let (message, is_praise) = message.clone().unwrap_or_default();
-            label(&message).style(if is_praise { "Good" } else { "Error" })
+            if message.is_empty() {
+                return Child::from(plain().untouchable());
+            }
+            label(&message)
+                .style(if is_praise { "Good" } else { "Error" })
+                .wrap(Wrap::WordSmart)
+                .expand_x()
+                .into()
         },
     )
 }
@@ -602,7 +622,12 @@ pub(crate) fn modal(style: &str, width: f32, content: Element<Column>) -> Elemen
                 .canvas
                 .fill_rect(everything, Color::rgba(0, 0, 0, 150));
         })
-        .child(panel().style(style).min_width(width).child(content))
+        .child(
+            panel()
+                .style(style)
+                .min_width(width)
+                .child(content.child(hints::in_box())),
+        )
 }
 
 /// A button that closes the page.

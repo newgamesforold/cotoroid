@@ -24,7 +24,7 @@ use crate::common::Content;
 const PICTURES: &str = "COTOROID_FX_PICTURES";
 
 /// The visual effects of the content. Their places are their numbers.
-pub const EFFECTS: [&str; 17] = [
+pub const EFFECTS: [&str; 18] = [
     "VFX_FNF_GRENADE_FRAGMENTATION",
     "VFX_FNF_GRENADE_THERMAL",
     "VFX_FNF_GRENADE_PLASMA",
@@ -42,6 +42,7 @@ pub const EFFECTS: [&str; 17] = [
     "VFX_BEAM_LIGHTNING_DARK_L",
     "VFX_DUR_KNIGHTS_SPEED",
     "VFX_IMP_THING",
+    "VFX_DUR_SHELL",
 ];
 
 /// The powers of the content and their sides. Their places are their numbers.

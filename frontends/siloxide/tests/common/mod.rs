@@ -308,7 +308,8 @@ impl Content {
     pub fn hall() -> Result<Self, BoxError> {
         let mut files: BTreeMap<String, Vec<u8>> = module_files().into_iter().collect();
         for model in hall::models() {
-            let (mdl, mdx) = model.build();
+            let (mut mdl, mdx) = model.build();
+            hall::without_pieces(&mut mdl);
             files.insert(format!("{}.mdl", model.name), mdl);
             files.insert(format!("{}.mdx", model.name), mdx);
         }

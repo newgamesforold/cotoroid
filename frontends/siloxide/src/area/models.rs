@@ -205,7 +205,8 @@ impl AreaModel {
 
     /// Tell a copy that has just been put into the scene how its meshes glow, swing and move their pictures.
     pub fn dress(&self, tree: &mut Tree, node: NodeId) {
-        if self.own.is_empty() && self.swings.is_empty() && self.fields.is_empty() {
+        self.tell_looks(tree, node);
+        if self.swings.is_empty() && self.fields.is_empty() {
             return;
         }
         for (part, index, primitive) in self.parts(tree, node) {
@@ -222,13 +223,22 @@ impl AreaModel {
                     tree.insert(part, Field(around));
                 }
             }
+            if let Some(swing) = self.swings.get(&index) {
+                dangly::hang(tree, part, swing);
+            }
+        }
+    }
+
+    /// Tell a copy only how its meshes glow and move their pictures, such as someone in a view of their own, where nothing swings.
+    pub fn tell_looks(&self, tree: &mut Tree, node: NodeId) {
+        if self.own.is_empty() {
+            return;
+        }
+        for (part, index, _) in self.parts(tree, node) {
             let own = self.own.get(&index);
             if let (Some(own), Some(mesh)) = (own, tree.get_mut::<Mesh3d>(part)) {
                 mesh.set_value("illum", own.illum);
                 mesh.set_value("scroll", own.scroll);
-            }
-            if let Some(swing) = self.swings.get(&index) {
-                dangly::hang(tree, part, swing);
             }
         }
     }

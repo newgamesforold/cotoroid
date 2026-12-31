@@ -209,6 +209,17 @@ pub struct Fill {
     half: NodeId,
 }
 
+/// The place of a light that shines from everywhere at once, by how far it is turned down and around, in degrees. The engine goes by
+/// how its node is turned, and not by the direction that the light itself names.
+#[must_use]
+pub fn turned(down: f32, around: f32) -> Transform {
+    Transform {
+        rotation: Quat::from_rotation_y(around.to_radians())
+            * Quat::from_rotation_x(down.to_radians()),
+        ..Transform::IDENTITY
+    }
+}
+
 fn fill_turn() -> Quat {
     Quat::from_euler(
         EulerRot::YXZ,

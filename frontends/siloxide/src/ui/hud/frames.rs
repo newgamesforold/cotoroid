@@ -10,7 +10,7 @@ use crate::play::Play;
 use crate::ui::choices::Choices;
 use crate::ui::kit::Ink;
 use crate::ui::theme::{self, DEEP, FP, GOLD, HP, LINE, SIZE, draw_box};
-use crate::ui::{Page, icons, kit, open, with_play};
+use crate::ui::{Page, Screens, icons, kit, open, with_play};
 
 /// How wide a frame is without and with a picture.
 const WIDE: f32 = 12.5 * SIZE;
@@ -206,7 +206,16 @@ fn build(tree: &Tree, frame: &Frame) -> Element<Column> {
             button("Level up")
                 .style("SmallButton")
                 .focus(FocusMode::None)
-                .on_press(|tree, _| open(tree, Some(Page::Character))),
+                .on_press(move |tree, _| {
+                    // The page of this one, not of whoever was looked at last.
+                    let id = tree
+                        .resource::<Play>()
+                        .and_then(|play| play.stepper.entity_id(index?));
+                    if let Some(screens) = tree.resource_mut::<Screens>() {
+                        screens.member = id;
+                    }
+                    open(tree, Some(Page::Character));
+                }),
         );
     }
     whole = whole.child(below);
