@@ -147,12 +147,10 @@ func _ref(value: Variant) -> int:
 	return -1 if value == null else int(value)
 
 
-# Shakes `cam` for this frame: its render offset (h_offset/v_offset), never its transform (see
-# screen_shake.gd). Call it once a frame after the camera has been placed.
+# Shakes `cam` for this frame: its lens, never its transform (see screen_shake.gd). Call it once a
+# frame after the camera has been placed.
 func apply_shake(cam: Camera3D, delta: float) -> void:
-	var offset := shake.step(delta)
-	cam.h_offset = offset.x
-	cam.v_offset = offset.y
+	SCREEN_SHAKE.shift_lens(cam, shake.step(delta))
 
 
 # The video effect now wanted: the conversation entry's, else the script's, else none (-1).

@@ -11,10 +11,11 @@
 # the two keyframes around the time, and the pattern ends after its last keyframe. A pattern with
 # `looping` set runs until StopRumblePattern (capped at LOOP_CAP seconds, counted).
 #
-# The shake is a Camera3D `h_offset`/`v_offset` (Godot 4 moves the camera by it in its own plane
-# when it renders; the node's transform is untouched), not a move of the camera: it cannot fight the
-# conversation camera, the orbit camera or a camera animation, which set the camera's transform.
-# A shot placed once and left alone is still shaken and comes back exactly.
+# The shake shifts the camera's lens (an off-centre frustum), so the whole picture moves alike, near
+# and far. Moving the camera instead shakes who stands before it, such as in a conversation, while
+# the walls behind them stand still. The node's transform is untouched: the shake cannot fight the
+# conversation camera, the orbit camera or a camera animation, which set it. A shot placed once and
+# left alone is still shaken and comes back exactly.
 #
 # Owner-decided: a toned-down shake is kept though the PC has none. The
 # interpolation and the use of the louder motor are ours.
@@ -24,10 +25,10 @@ extends RefCounted
 const MAX_ACTIVE := 8
 ## A looping pattern that nobody stops ends after this many seconds (counted).
 const LOOP_CAP := 60.0
-## Camera3D offset in metres at magnitude 1. The original PC
-## has no camera rumble, Cotoroid keeps a shake but toned down (was 0.1 and white noise every frame,
-## "a bit much"): a third of the size, and the direction is smoothed so it trembles, not jitters.
-const AMPLITUDE := 0.03
+## How far the picture moves at most at magnitude 1, as the tangent of the angle: about 8 pixels at
+## 1080p, the same as in the Siloxide frontend. The original PC has no camera rumble; Cotoroid keeps
+## a toned-down shake, and the direction is smoothed so it trembles, not jitters.
+const AMPLITUDE := 0.008
 ## Seconds the noise direction takes to close most of the way to a new random one.
 const SMOOTH := 0.05
 var _noise := Vector2.ZERO
@@ -126,7 +127,21 @@ func strength() -> float:
 	return clampf(total, 0.0, 1.0)
 
 
-## Advances every pattern by `delta` seconds and returns the camera offset for this frame.
+## Shifts the lens of `cam` by `offset` (see `step`); zero gives the camera its own lens back.
+## `near` and `fov` must be this frame's, so call it after the camera has been placed.
+static func shift_lens(cam: Camera3D, offset: Vector2) -> void:
+	if cam.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		return
+	if offset == Vector2.ZERO:
+		if cam.projection != Camera3D.PROJECTION_PERSPECTIVE:
+			cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+		return
+	var height := 2.0 * cam.near * tan(deg_to_rad(cam.fov) * 0.5)
+	cam.set_frustum(height, offset * cam.near, cam.near, cam.far)
+
+
+## Advances every pattern by `delta` seconds and returns how far the picture moves in this frame, as
+## tangents of the angles across and up.
 func step(delta: float) -> Vector2:
 	var total := 0.0
 	for i in range(_active.size() - 1, -1, -1):

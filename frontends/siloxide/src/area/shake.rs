@@ -13,8 +13,9 @@ use siloxide::world::{Director3d, Shake, ShakeId};
 
 use crate::play::Play;
 
-/// How far the camera goes at most, in metres, and how often to and fro in a second.
-const FURTHEST: f32 = 0.03;
+/// How far the camera turns at most, in radians, and how often to and fro in a second. It only turns: that moves the whole picture
+/// alike. A camera that is moved instead shakes who stands before it, such as in a conversation, while the walls behind stand still.
+const FURTHEST: f32 = 0.008;
 const FREQUENCY: f32 = 7.0;
 /// Not more than this at once.
 const MOST: usize = 8;
@@ -123,8 +124,8 @@ impl Shakes {
                 continue;
             };
             let id = director.shake(Shake {
-                distance: FURTHEST,
-                angle: 0.0,
+                distance: 0.0,
+                angle: FURTHEST,
                 seconds: own.seconds,
                 frequency: FREQUENCY,
                 strength: Some(Curve::linear(own.strength)),

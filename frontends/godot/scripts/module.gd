@@ -2273,7 +2273,7 @@ func _process(delta: float) -> void:
 			_follow_behind(focus)
 		_update_camera()
 	_content_camera_was_active = content
-	# A rumble pattern shakes whichever camera is in force (an offset, not a move).
+	# A rumble pattern shakes whichever camera is in force (its lens, not its place).
 	_presentation.apply_shake(camera, delta)
 	fs = FRAME_SECTIONS.lap(&"m.path_camera", fs)
 	_skip.update(delta)

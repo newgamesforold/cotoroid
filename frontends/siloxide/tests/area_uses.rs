@@ -13,7 +13,7 @@ use cotoroid_siloxide::ui::hud::floating_name;
 use serde_json::json;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
-use siloxide::world::Outline3d;
+use siloxide::world::{Director3d, Outline3d};
 
 type Checked = Result<(), BoxError>;
 
@@ -283,6 +283,71 @@ fn the_camera_follows_the_leader_who_turns_after_a_scene() -> Checked {
     let back = Vec2::new(back.x - leader.x, back.z - leader.z).normalize();
     let behind = Vec2::new(facing.sin(), facing.cos());
     assert!(back.dot(behind) > 0.99, "{back} is not behind {behind}");
+    Ok(())
+}
+
+#[test]
+fn a_shake_in_a_conversation_moves_the_walls_as_far_as_the_faces() -> Checked {
+    let content = common::Content::talk()?;
+    // One pattern that is as strong as can be, until it is stopped.
+    let columns = [
+        "looping",
+        "lsamples",
+        "lmagnitude1",
+        "ltime1",
+        "lmagnitude2",
+        "ltime2",
+    ];
+    let mut patterns = TwoDa::new(columns.map(str::to_owned).to_vec());
+    let row = ["1", "2", "1.0", "0.0", "1.0", "1.0"];
+    patterns.push_row(row.map(|cell| Some(cell.to_owned())).to_vec());
+    add_file(&content, "rumble.2da", &patterns.to_binary()?)?;
+    add_file(
+        &content,
+        "syn_shake.ncs",
+        &compile(&[d("PlayRumblePattern", vec![E::I(0)])]),
+    )?;
+    // Only what a hook names is loaded. This never runs by itself.
+    content.change("syn_c.utc", |person| {
+        person.push("ScriptUserDefine", Value::ResRef(ResRef::new("syn_shake")));
+    })?;
+    let mut robot = content.robot()?;
+    robot.wait(0.3)?;
+    let play = robot.tree().resource_mut::<Play>().ok_or("no game")?;
+    let creature = (0..play.stepper.entity_count())
+        .find(|index| play.stepper.entity_kind(*index) == Some(EntityKind::Creature))
+        .ok_or("nobody is there")?;
+    play.stepper.interact(creature)?;
+    robot.wait_until("the scene", |robot| {
+        let play = robot.tree().resource::<Play>().expect("a game");
+        play.stepper.control().camera == CameraOwner::Content
+    })?;
+    let play = robot.tree().resource_mut::<Play>().ok_or("no game")?;
+    let tick = play.stepper.tick().0 + 1;
+    assert!(play.stepper.force_script(tick, "syn_shake", None));
+
+    // How far a face and a wall go in the picture, at most, in parts of its height.
+    let size = Vec2::new(480.0, 270.0);
+    let (mut face, mut wall) = (0.0_f32, 0.0_f32);
+    for _ in 0..20 {
+        robot.wait(0.05)?;
+        let tree = robot.tree();
+        let (node, camera) = tree.iter::<Camera3d>().next().ok_or("no camera")?;
+        let mut camera = camera.0;
+        camera.transform = tree.global_transform(node);
+        let director = tree.get::<Director3d>(node).ok_or("no director")?;
+        let still = director.framing().ok_or("no picture")?;
+        let moved = |away: f32| {
+            let place = still.place + still.rotation * Vec3::NEG_Z * away;
+            let pixel = camera.project(place, size).expect("it is ahead");
+            pixel.distance(size / 2.0) / size.y
+        };
+        face = face.max(moved(1.5));
+        wall = wall.max(moved(20.0));
+    }
+    assert!(wall > 0.002, "the walls move by {wall} only");
+    assert!(face < 0.03, "the faces move by {face}");
+    assert!((face - wall).abs() < wall * 0.05, "{face} and {wall}");
     Ok(())
 }
 
