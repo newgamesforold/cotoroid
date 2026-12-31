@@ -18,7 +18,7 @@ use cotoroid_siloxide::ui::bay::{Frame, PANELS};
 use cotoroid_siloxide::ui::chart::Chart;
 use cotoroid_siloxide::ui::{Page, Shown, member, shown};
 use siloxide::canvas::TextureId;
-use siloxide::input::{PadButton, PadId};
+use siloxide::input::{Binding, PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
 use siloxide::testing::Robot;
@@ -92,6 +92,57 @@ fn the_key_that_takes_everything_closes_the_box() -> Checked {
         .press("KeyI")?
         .click("#to the pack")?
         .expect("#pack > SYN_BLASTER")?;
+    Ok(())
+}
+
+/// The key on the button that takes everything.
+fn take_all_key(robot: &mut Robot) -> Result<String, BoxError> {
+    let node = robot.node("Take all")?;
+    let button = robot.tree().get::<Button>(node).ok_or("no button")?;
+    Ok(button.hint.clone())
+}
+
+#[test]
+fn the_button_that_takes_everything_names_its_key() -> Checked {
+    let (_content, mut robot) = robot(&items_common::items_module(), None)?;
+    let stepper = &mut play(&mut robot)?.stepper;
+    let things = stepper.module_view().ok_or("no module")?.entities.iter();
+    let first = things
+        .filter(|one| one.kind == EntityKind::Placeable)
+        .find_map(|one| stepper.index_of(one.id));
+    let sent = stepper.interact(first.ok_or("no box")?);
+    sent.map_err(|error| format!("{error:?}"))?;
+    robot.expect("#container")?.expect("SYN_BLASTER")?;
+    assert_eq!(take_all_key(&mut robot)?, "R");
+    look(&mut robot, "container key")?;
+
+    let other = "KeyT".parse::<Binding>()?;
+    let actions = &mut robot.game().input().actions;
+    actions.set_bindings("loot_take_all", [other]);
+    robot.wait(0.1)?;
+    assert_eq!(take_all_key(&mut robot)?, "T");
+
+    let pad = PadId(0);
+    let name = "a gamepad".to_owned();
+    robot.game().event(InputEvent::PadConnected { pad, name });
+    let tap = |robot: &mut Robot, button: PadButton| -> Checked {
+        for pressed in [true, false] {
+            let event = InputEvent::PadButton {
+                pad,
+                button,
+                pressed,
+            };
+            robot.game().event(event);
+            robot.frame()?.frame()?;
+        }
+        robot.wait(0.1)?;
+        Ok(())
+    };
+    tap(&mut robot, PadButton::DpadDown)?;
+    assert_eq!(take_all_key(&mut robot)?, "X");
+    look(&mut robot, "container button")?;
+    tap(&mut robot, PadButton::West)?;
+    robot.expect_gone("#container")?;
     Ok(())
 }
 

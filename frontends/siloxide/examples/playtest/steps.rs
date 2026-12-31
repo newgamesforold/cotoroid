@@ -395,7 +395,13 @@ fn fight(player: &mut Player, plan: &Plan) -> Result {
     if target.index != enemy || !target.is_enemy {
         return Err("another than the enemy that is pointed at is told about".into());
     }
-    player.robot.expect(&target.name)?;
+    // The panel about them comes with the fight. Before that, the name is only written over them.
+    let fight = player.robot.tree().resource::<Fight>();
+    if fight.is_some_and(|fight| fight.presence > 0.0) {
+        player.until("the name of the enemy is shown", 0.5, |player| {
+            Ok(player.robot.sees(&target.name))
+        })?;
+    }
     player.look("target")?;
     player.swap()?;
     let enemy = player.point_at_enemy(enemy, &enemies)?;

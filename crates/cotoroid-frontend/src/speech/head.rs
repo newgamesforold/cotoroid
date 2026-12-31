@@ -21,6 +21,9 @@ const TONGUE: &str = "f_tonguetip_g";
 
 /// How far apart the corners are on a face of usual size, in mm.
 const USUAL_WIDTH: f32 = 54.0;
+/// How much of the way inward that a sound asks for the corners go. All of it, 12 mm for "oo", pinches the mouth of
+/// these faces to little more than half its width; this much takes a fifth off, as people do.
+const INWARD: f32 = 0.45;
 
 type Vector = [f32; 3];
 /// The columns of a turn and a scale, and a place.
@@ -401,13 +404,14 @@ impl Head {
             .clamp(-25.0 * size, 25.0 * size);
         // An open jaw takes the lower lip back; rounded lips stay forward together.
         let ahead = 0.55 * jaw.max(0.0) * (mouth.out / 5.0).clamp(0.0, 1.0) - 2.0 * mouth.tuck;
+        let inward = if mouth.wide < 0.0 { INWARD } else { 1.0 };
         self.bones(&Moves {
             jaw,
             upper,
             lower,
             lower_out: ahead * size,
             lips: opening.max(0.0),
-            wide: mouth.wide * size,
+            wide: mouth.wide * inward * size,
             out: mouth.out * size,
             tongue: mouth.tongue.map(|own| own * size),
         })
@@ -933,6 +937,25 @@ mod tests {
             head.pose(open(9.0, 12.0))[1].place.expect("a place")[1] - 0.005
         };
         assert!((lift(27.0) / lift(54.0) - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn rounded_lips_narrow_the_mouth_by_a_fifth_and_a_smile_widens_it_in_full() {
+        let head = Head::read(&made(&ALL, 54.0)).expect("a head");
+        let width = |wide| {
+            let mouth = Mouth {
+                wide,
+                ..open(3.0, 1.0)
+            };
+            let corner = |name| {
+                let pose = head.pose(mouth);
+                let own = pose.iter().find(|own| &*own.bone == name);
+                own.and_then(|own| own.place).expect("a place")[0] * 1000.0
+            };
+            corner(CORNERS[1]) - corner(CORNERS[0])
+        };
+        assert!((0.78..0.84).contains(&(width(-12.0) / 54.0)));
+        assert!((width(3.0) - 60.0).abs() < 0.01);
     }
 
     #[test]

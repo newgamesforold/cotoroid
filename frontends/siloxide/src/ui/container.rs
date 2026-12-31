@@ -8,7 +8,7 @@ use super::bay::Frame;
 use super::inventory::{Thing, thing};
 use super::item_tip::About;
 use super::kit::{Line, u};
-use super::{complain, hud, icons, member, with_play};
+use super::{complain, hints, hud, icons, member, with_play};
 use crate::play::Play;
 
 /// How high a line is.
@@ -63,6 +63,8 @@ struct Shown {
     title: String,
     things: Vec<Thing>,
     puts: bool,
+    /// The key that takes everything.
+    key: String,
 }
 
 /// Whether the pack is shown, to put something into the box. A resource of the tree while a box is open.
@@ -88,6 +90,7 @@ fn watch(tree: &Tree) -> Option<Shown> {
         title: name.unwrap_or_else(|| "Container".to_owned()),
         things,
         puts,
+        key: hints::take_all(tree),
     })
 }
 
@@ -175,6 +178,7 @@ fn content(tree: &mut Tree, shown: &Option<Shown>) -> Child {
         .child(label(&shown.title).style("Heading").ellipsis().expand_x())
         .child(label(&count).style("Faint").align_y(Align::End));
     let take = button("Take all")
+        .hint(&shown.key)
         .style("Primary")
         .min_size(0.0, u(2.8))
         .expand_x()

@@ -33,6 +33,8 @@ enum Keys {
     Zoom,
     /// The button that a gamepad alone has for something.
     Swap,
+    /// Empty the box that is open.
+    TakeAll,
 }
 
 type Hints = Vec<(Keys, &'static str)>;
@@ -70,7 +72,14 @@ fn text(tree: &Tree, keys: Keys) -> String {
         Keys::Zoom => either("LT / RT", "PgUp / PgDn"),
         // With keys one gets there with the arrows.
         Keys::Swap => either("X", ""),
+        Keys::TakeAll if is_pad => "X".to_owned(),
+        Keys::TakeAll => key(tree, "loot_take_all"),
     }
+}
+
+/// What takes everything out of a box, for the button that does the same.
+pub(super) fn take_all(tree: &Tree) -> String {
+    text(tree, Keys::TakeAll)
 }
 
 /// What can be done where the player is.

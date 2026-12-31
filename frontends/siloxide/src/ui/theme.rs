@@ -236,6 +236,9 @@ fn primary(style: Style, palette: &Palette, radius: f32, pad: Sides<f32>) -> Sty
         .color(Piece::Text, State::Pressed, on)
         .color(Piece::Text, State::HoverPressed, on)
         .color(Piece::Text, State::Disabled, palette.dimmed())
+        // The key beside the words, which its usual colour would lose on the highlight.
+        .color(Piece::Hint, State::Normal, on)
+        .color(Piece::Hint, State::Disabled, palette.dimmed())
         .body(State::Normal, full(palette.highlight))
         .body(State::Hover, full(palette.highlight.shaded(1.12)))
         .body(State::Pressed, full(palette.highlight.shaded(0.85)))
