@@ -7,6 +7,7 @@ use siloxide::prelude::*;
 use super::{Part, Telling};
 use crate::menu::pad::uses_pad;
 use crate::play::Play;
+use crate::ui::kit::u;
 use crate::ui::theme::SIZE;
 use crate::ui::{Shown, shown};
 
@@ -113,14 +114,24 @@ pub fn spawn(tree: &mut Tree, root: NodeId) {
     };
     let question = follow(asks, |_, key| match key {
         Some(key) => panel()
-            .style("Small")
+            .style("Chip")
             .name("skip")
             .untouchable()
-            .child(label(&format!("Press {key} again to skip")))
+            .child(padded(label(&format!("Press {key} again to skip"))))
             .into(),
         None => Child::from(plain().untouchable()),
     });
     tree.add(node, question.untouchable().place(Place::Top, 3.0 * SIZE));
+}
+
+/// The question with room round it.
+fn padded(text: Element<Label>) -> Element<Margin> {
+    let mut sides = margin(0.0);
+    sides = sides.with(|margin| {
+        (margin.0.left, margin.0.right) = (u(0.8), u(0.8));
+        (margin.0.top, margin.0.bottom) = (u(0.3), u(0.3));
+    });
+    sides.child(text)
 }
 
 impl Behavior for Skipping {

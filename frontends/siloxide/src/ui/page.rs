@@ -111,7 +111,6 @@ pub(crate) fn page(
     behind: Element<Plain>,
     body: Element<Around>,
 ) -> Element<Plain> {
-    let (top, foot) = (top(), foot());
     let head = row()
         .gap(u(1.0))
         .align_y(Align::Center)
@@ -122,6 +121,17 @@ pub(crate) fn page(
         .align_y(Align::Center)
         .child(hints::foot().expand_x())
         .child(message_line());
+    between_strips(head, below, behind, body)
+}
+
+/// The frame of a page with strips of its own, such as that of the making of a character.
+pub(crate) fn between_strips(
+    head: Element<Row>,
+    below: Element<Row>,
+    behind: Element<Plain>,
+    body: Element<Around>,
+) -> Element<Plain> {
+    let (top, foot) = (top(), foot());
     let strips = around()
         .put(&top, top.panel("Strip", 0.0, inset(head)).name("top strip"))
         .put(

@@ -9,14 +9,12 @@ use siloxide::prelude::*;
 use siloxide::ui::Style;
 
 use super::pages::{buttons, first, frame, go_button, item, lines};
+use super::sheet::Sheet;
 use super::{FirstRun, Step, change, finish, go, installed, say, second, small};
 use crate::menu::folder;
 use crate::menu::setup::model::{self, Candidate, Scan};
 use crate::menu::setup::{self, words};
 use crate::ui::theme::{COLORS, SIZE};
-
-/// How high the list of games is.
-const LIST: f32 = 11.0 * SIZE;
 
 /// A folder that the player is asked for. A resource of the tree.
 #[derive(Debug)]
@@ -162,7 +160,7 @@ fn game(candidate: &Candidate, is_suggested: bool, is_second: bool) -> Element<P
     }
     let path = candidate.path.clone();
     let mut take = button(if is_usable { "Use this" } else { "Unusable" })
-        .style("Primary")
+        .style(if is_suggested { "Primary" } else { "Choice" })
         .name("use")
         .label(&format!("Use {path}"))
         .align_y(Align::Center)
@@ -174,18 +172,18 @@ fn game(candidate: &Candidate, is_suggested: bool, is_second: bool) -> Element<P
     item(row().gap(0.8 * SIZE).child(texts).child(take), is_suggested)
 }
 
-fn list(scan: &Scan, is_second: bool) -> Element<Scroll> {
+fn list(scan: &Scan, is_second: bool) -> Element<Column> {
     let suggested = scan.suggested();
     let games = scan.candidates.iter().enumerate();
     let games = games.map(|(at, candidate)| game(candidate, suggested == Some(at), is_second));
-    scroll_down()
+    column()
         .name("games")
-        .min_height(LIST.min(4.5 * SIZE * scan.candidates.len() as f32))
+        .gap(0.4 * SIZE)
         .expand_x()
-        .child(column().gap(0.4 * SIZE).expand_x().children(games))
+        .children(games)
 }
 
-pub fn find(tree: &mut Tree) -> Element<Column> {
+pub fn find(tree: &mut Tree) -> Sheet {
     let run = tree.resource::<FirstRun>();
     let Some(scan) = run.and_then(|run| run.found[0].clone()) else {
         return looking(
@@ -203,14 +201,14 @@ pub fn find(tree: &mut Tree) -> Element<Column> {
     } else {
         page.child(list(&scan, false))
     };
-    page.children(lines(tree)).child(buttons([
+    page.children(lines(tree)).foot(buttons([
         go_button("Back", Step::Welcome),
         go_button("Search again", Step::Find),
         folder_button(false, scan.suggested().is_none()),
     ]))
 }
 
-fn looking(heading: &str, about: &str) -> Element<Column> {
+fn looking(heading: &str, about: &str) -> Sheet {
     let text = label("Looking...").look(Style::new().text(COLORS.label));
     frame(heading, about).child(text.name("looking"))
 }
@@ -255,7 +253,7 @@ fn leave(tree: &mut Tree) {
     go(tree, step);
 }
 
-pub fn second_game(tree: &mut Tree) -> Element<Column> {
+pub fn second_game(tree: &mut Tree) -> Sheet {
     let state = second(tree);
     let run = tree.resource::<FirstRun>();
     let only_second = run.is_some_and(|run| run.only_second);
@@ -283,7 +281,7 @@ pub fn second_game(tree: &mut Tree) -> Element<Column> {
             crate::ui::theme::COLORS.text_2,
         ))
         .children(lines(tree))
-        .child(buttons([
+        .foot(buttons([
             go_button("Back", Step::Find),
             first(go_on("Continue", true)),
         ]));
@@ -332,10 +330,13 @@ pub fn second_game(tree: &mut Tree) -> Element<Column> {
     };
     let go_on = if chosen.chosen || only_second {
         go_on("Continue", chosen.chosen)
+    } else if scan.suggested().is_some() {
+        // The game that was found is what the page is for.
+        go_on("Skip KotOR II", true).style("Choice")
     } else {
         go_on("Skip KotOR II", true)
     };
-    page.children(lines(tree)).child(buttons([
+    page.children(lines(tree)).foot(buttons([
         back,
         go_button("Search again", Step::Second),
         folder_button(true, scan.suggested().is_none()),

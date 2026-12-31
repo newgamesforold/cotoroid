@@ -105,11 +105,11 @@ fn card<const N: usize>(
     buttons: [Option<Element<Button>>; N],
 ) -> Element<Panel> {
     let buttons = buttons.into_iter().flatten();
-    panel().style("Card").child(
+    panel().style("Frame").child(
         column()
             .gap(0.5 * SIZE)
-            .child(label(heading).style("Name").wrap(Wrap::WordSmart))
-            .child(label(text).wrap(Wrap::WordSmart))
+            .child(label(heading).style("Item").wrap(Wrap::WordSmart))
+            .child(label(text).style("Second").wrap(Wrap::WordSmart))
             .child(flow().gap(0.5 * SIZE, 0.4 * SIZE).children(buttons)),
     )
 }

@@ -251,6 +251,13 @@ fn zoom(tree: &mut Tree, node: NodeId, by: f32) {
 
 impl Behavior for Marks {
     fn input(&mut self, tree: &mut Tree, node: NodeId, event: &InputEvent) -> bool {
+        // The triggers are followed here alone. A view that has the focus would follow only what it was told while it had it,
+        // and the focus can come while a trigger is held.
+        if let InputEvent::PadAxis { axis, .. } = event
+            && matches!(axis, PadAxis::LeftTrigger | PadAxis::RightTrigger)
+        {
+            return !tree.is_modal();
+        }
         let by = match event {
             InputEvent::Key {
                 key, pressed: true, ..
@@ -274,9 +281,7 @@ impl Behavior for Marks {
             let [out, closer] = [PadAxis::LeftTrigger, PadAxis::RightTrigger];
             Some(input.pad_axis(pad, closer) - input.pad_axis(pad, out))
         });
-        // A view that has the focus follows the triggers by itself.
-        let is_own = tree.is_modal() || tree.focused() == Some(node);
-        if let Some(way) = pulled.filter(|way| way.abs() > 0.15 && !is_own) {
+        if let Some(way) = pulled.filter(|way| way.abs() > 0.15 && !tree.is_modal()) {
             zoom(tree, node, TRIGGERS.powf(way * delta));
         }
         let chosen = tree.resource::<Journey>().and_then(|journey| journey.note);

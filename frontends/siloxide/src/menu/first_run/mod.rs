@@ -10,6 +10,7 @@ mod games;
 mod pages;
 mod patches;
 mod saves;
+mod sheet;
 
 pub use patches::{ask_for_files, ask_for_hotfix};
 
@@ -22,8 +23,11 @@ use super::setup::model::{self, Installed, OriginalSaves, Override, Patches, Pro
 use super::setup::words::Line;
 use super::setup::{self, work};
 use super::title;
-use crate::ui::theme::{COLORS, SIZE};
-use crate::ui::{backdrop, framed};
+use crate::ui::backdrop;
+use crate::ui::bay::{Put, Spot, around};
+use crate::ui::kit::u;
+use crate::ui::page::{between_strips, message_line};
+use crate::ui::theme::COLORS;
 
 /// A page of the setup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -394,6 +398,60 @@ fn built(tree: &mut Tree, progress: &Progress) {
     }
 }
 
+/// How wide the list of steps and the page beside it are at the most.
+const LIST: f32 = 15.0;
+const PAGE: f32 = 58.0;
+
+/// The list of steps, or the page beside it, from the strip at the top to the one at the foot.
+fn place(is_page: bool) -> Spot {
+    Spot::straight(move |frame| {
+        let room = frame.right - frame.left - 2.0 * frame.margin();
+        let list = u(if frame.is_tight() { LIST - 3.0 } else { LIST });
+        let page = (room - list - u(0.6)).min(u(PAGE));
+        let from = frame.left + frame.margin() + (room - list - u(0.6) - page) / 2.0;
+        let (left, width) = if is_page {
+            (from + list + u(0.6), page)
+        } else {
+            (from, list)
+        };
+        Rect {
+            min: Vec2::new(left, frame.top()),
+            max: Vec2::new(left + width, frame.foot()),
+        }
+    })
+    .broad(if is_page {
+        [false, true, true, false]
+    } else {
+        [true, false, false, true]
+    })
+}
+
+/// The steps that there are for this setup.
+fn route(tree: &mut Tree) -> Vec<Step> {
+    let only_second = tree
+        .resource::<FirstRun>()
+        .is_some_and(|run| run.only_second);
+    if only_second {
+        return vec![Step::Second, Step::Patches, Step::Space, Step::Added];
+    }
+    let second = second(tree);
+    let mut all = vec![
+        Step::Welcome,
+        Step::Find,
+        Step::Second,
+        Step::Patches,
+        Step::Files,
+        Step::Saves,
+        Step::Space,
+        Step::Graphics,
+        Step::Done,
+    ];
+    if !second.on && !second.can_change {
+        all.retain(|step| *step != Step::Second);
+    }
+    all
+}
+
 /// The page that is open, or the work that goes on.
 pub fn screen(tree: &mut Tree) -> Element<Plain> {
     let only_second = tree
@@ -404,48 +462,69 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
     } else {
         "Set up Cotoroid"
     };
-    let mut top = row().child(label(heading).style("Heading").expand_x());
+    let mut head = row().gap(u(1.0)).align_y(Align::Center).child(
+        label(heading)
+            .style("Value")
+            .align_y(Align::Center)
+            .expand_x(),
+    );
     if !only_second {
-        top = top.child(
+        head = head.child(
             button("Quit")
                 .style("Choice")
                 .name("quit setup")
+                .align_y(Align::Center)
                 .on_press(|tree, _| ask_to_quit(tree)),
         );
     }
+    let list = follow(
+        |tree| {
+            tree.resource::<FirstRun>()
+                .map(|run| (run.step, run.changes))
+        },
+        |tree, seen| -> Child {
+            let Some((step, _)) = *seen else {
+                return plain().into();
+            };
+            sheet::steps(&route(tree), step).into()
+        },
+    );
     let content = follow(
         |tree| {
             let changes = tree.resource::<FirstRun>().map(|run| run.changes);
             (changes, work::goes_on(tree))
         },
-        |tree, (_, works)| {
+        |tree, (_, works)| -> Child {
             if *works {
-                work::page()
+                work::page().into()
             } else {
-                pages::page(tree)
+                pages::page(tree).element().into()
             }
         },
     );
+    let (at_list, at_page) = (place(false), place(true));
+    let body = around()
+        .put(&at_list, at_list.panel("Sheet", u(0.7), list))
+        .put(&at_page, at_page.panel("Sheet", u(0.7), content));
+    // As on every page.
+    let foot = row()
+        .gap(u(2.0))
+        .align_y(Align::Center)
+        .child(crate::ui::hints::foot().expand_x())
+        .child(message_line());
+    // The title is not to shine through.
+    let behind = plain()
+        .fill()
+        .draw(|_, _, painter| {
+            let everything = painter.rect();
+            painter.canvas.fill_rect(everything, Color::BLACK);
+        })
+        .child(backdrop::plainly());
     plain()
         .name("setup")
         .hold_focus()
         .mouse(MouseFilter::Stop)
-        .draw(|tree, _, painter| {
-            // The title is not to shine through.
-            let everything = painter.rect();
-            painter.canvas.fill_rect(everything, Color::BLACK);
-            backdrop::paint(tree, painter, None);
-        })
-        .child(
-            framed(column(), 1.5 * SIZE)
-                .child(top)
-                .child(
-                    center()
-                        .expand()
-                        .child(panel().style("Frame").min_width(40.0 * SIZE).child(content)),
-                )
-                .child(crate::ui::hints::foot()),
-        )
+        .child(between_strips(head, foot, behind, body))
 }
 
 /// A line in small letters, over as many lines as it needs.
@@ -477,5 +556,26 @@ pub fn browse_to(tree: &mut Tree, address: &str) {
             format!("Open {address} in your browser."),
             COLORS.text_2,
         );
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+
+    #[test]
+    fn the_steps_and_the_page_stand_side_by_side_within_the_window() {
+        for size in [
+            Vec2::new(1440.0, 810.0),
+            Vec2::new(1080.0, 810.0),
+            Vec2::new(1890.0, 810.0),
+            Vec2::new(960.0, 540.0),
+            Vec2::new(720.0, 540.0),
+        ] {
+            let (list, page) = (place(false).place(size), place(true).place(size));
+            assert!(list.min.x > 0.0 && page.max.x < size.x, "{size}");
+            assert!(list.max.x < page.min.x, "{size}: {list:?} {page:?}");
+            assert!(page.max.x - page.min.x > 2.0 * (list.max.x - list.min.x));
+        }
     }
 }

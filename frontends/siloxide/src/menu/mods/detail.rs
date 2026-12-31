@@ -11,12 +11,11 @@ use super::page::small;
 use super::{Check, Mods, Tab, act};
 use crate::ui::theme::{COLORS, SIZE};
 
-const WIDTH: f32 = 24.0 * SIZE;
 /// How many conflicts are listed, and how much of a text is shown.
 const CONFLICTS: usize = 250;
 const LETTERS: usize = 60_000;
 
-pub fn pane(mods: &Mods) -> Element<Panel> {
+pub fn pane(mods: &Mods) -> Element<Column> {
     let group = ButtonGroup::new();
     let conflicts = mods.plan.as_ref().map_or_else(
         || "Conflicts".to_owned(),
@@ -24,7 +23,7 @@ pub fn pane(mods: &Mods) -> Element<Panel> {
     );
     let tab = |text: &str, name: &str, tab: Tab| {
         button(text)
-            .style("Choice")
+            .style("Tab")
             .name(name)
             .toggle()
             .group(&group)
@@ -42,20 +41,27 @@ pub fn pane(mods: &Mods) -> Element<Panel> {
         Tab::Mod => about(mods, content),
         Tab::Conflicts => conflicts_of(mods, content),
     };
-    panel().style("Card").min_width(WIDTH).child(
-        column()
-            .gap(0.6 * SIZE)
-            .child(row().child(tab("Mod", "tab mod", Tab::Mod)).child(tab(
-                &conflicts,
-                "tab conflicts",
-                Tab::Conflicts,
-            )))
-            .child(scroll_down().name("mod").expand_y().child(content)),
-    )
+    let mut beside_bar = margin(0.0).expand_x();
+    beside_bar = beside_bar.with(|margin| margin.0.right = 0.6 * SIZE);
+    column()
+        .gap(0.6 * SIZE)
+        .child(
+            row()
+                .gap(0.4 * SIZE)
+                .child(tab("Mod", "tab mod", Tab::Mod))
+                .child(tab(&conflicts, "tab conflicts", Tab::Conflicts)),
+        )
+        .child(separator(Axis::X))
+        .child(
+            scroll_down()
+                .name("mod")
+                .expand_y()
+                .child(beside_bar.child(content)),
+        )
 }
 
 fn heading(text: &str) -> Element<Label> {
-    label(text).style("SettingHelp")
+    label(text).style("Subheading")
 }
 
 fn about(mods: &Mods, content: Element<Column>) -> Element<Column> {
@@ -96,7 +102,8 @@ fn about(mods: &Mods, content: Element<Column>) -> Element<Column> {
         let readmes = own.readmes.iter().map(|path| {
             let (name, file) = (own.name.clone(), path.clone());
             button(path)
-                .style("Choice")
+                .style("Line")
+                .text_align(Align::Start)
                 .tooltip(path)
                 .on_press(move |tree, _| act(tree, |mods| mods.read(&name, &file)))
         });

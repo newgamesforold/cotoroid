@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The room that the character stands in, and the character itself: with the body that its face and class have, in the
-//! clothes that the game begins with.
+//! The character who stands in the bay: with the body that its face and class have, in the clothes that the game begins
+//! with.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use cotoroid_frontend::session::texture_file;
 use siloxide::asset::{LoopMode, Transform};
-use siloxide::gpu::{CanvasMaterial, CanvasShader, Gpu};
 use siloxide::prelude::*;
 use siloxide::render::Light;
 use siloxide::world::{Rig, Screen3d};
@@ -18,68 +16,25 @@ use super::{Creation, Step, Title, get, icon};
 use crate::area::actors::bone;
 use crate::area::light::turned;
 use crate::area::models::{AreaModel, Asked, AskedPicture, Models};
-use crate::ui::theme::{COLORS, SIZE};
+use crate::ui::theme::SIZE;
 
 /// The clips in which someone only stands. The first that a model has is used.
 const IDLE: [&str; 4] = ["pause1", "cpause1", "stand", "pause"];
-/// How often the haze in the room is drawn again, in seconds.
-const DRIFT: f64 = 1.0 / 30.0;
-
 /// What the stage needs while it is there.
 #[derive(Debug)]
 pub struct Stage {
     models: Option<Models>,
-    shader: Option<CanvasShader>,
-    /// The portrait of each one that cannot be shown, and why. The present character has no class here.
-    absent: BTreeMap<Option<i32>, (String, String)>,
-    /// Where the lights in the floor are in the window: the middle, how wide and how strong.
-    pub lamps: [[f32; 4]; 4],
+    /// The portrait of whoever cannot be shown, and why.
+    absent: Option<(String, String)>,
 }
 
 impl Stage {
-    pub fn new(tree: &Tree, models: Option<Models>) -> Self {
-        let shader = tree.resource::<Gpu>().and_then(|gpu| {
-            CanvasShader::new(gpu, "stage", include_str!("backdrop.wgsl"))
-                .inspect_err(|error| log::warn!("the stage stays dark: {error}"))
-                .ok()
-        });
+    pub fn new(models: Option<Models>) -> Self {
         Self {
             models,
-            shader,
-            absent: BTreeMap::new(),
-            lamps: [[0.0; 4]; 4],
+            absent: None,
         }
     }
-}
-
-/// The room, which covers the title.
-pub fn backdrop() -> Element<Plain> {
-    plain()
-        .fill()
-        .mouse(MouseFilter::Ignore)
-        .draw(|tree, _, painter| {
-            let everything = painter.rect();
-            let stage = tree
-                .resource::<Creation>()
-                .and_then(|creation| Some((&creation.stage, creation.stage.shader.as_ref()?)));
-            let Some((stage, shader)) = stage else {
-                painter.canvas.fill_rect(everything, Color::BLACK);
-                return;
-            };
-            let [red, green, blue] = [COLORS.label.r, COLORS.label.g, COLORS.label.b]
-                .map(|part| f32::from(part) / 255.0);
-            let size = everything.size();
-            let mut params = [[0.0; 4]; 6];
-            // The time only moves the haze, and stays small enough to be exact.
-            params[0] = [red, green, blue, (painter.time() % 3600.0) as f32];
-            params[1] = [size.x, size.y, 0.0, 0.0];
-            params[2..].copy_from_slice(&stage.lamps);
-            let material = CanvasMaterial::new(shader).with_params(&params);
-            painter.canvas.set_material(Some(&material));
-            painter.canvas.fill_rect(everything, Color::WHITE);
-            painter.canvas.set_material(None);
-            painter.redraw_in(DRIFT);
-        })
 }
 
 /// Who stands there: the body of a class with the face that was chosen.
@@ -125,13 +80,12 @@ fn why_absent(worn: &Worn) -> String {
     "The game has no model for this portrait.".to_owned()
 }
 
-/// Someone of a class, or the present one, to be turned and looked at. In place of someone who cannot be shown is the
-/// portrait, with the reason.
-pub fn figure(class: Option<i32>) -> Element<Plain> {
+/// Whoever is being made, or on the way to a class the one who shows it, to be turned and looked at. In place of someone
+/// who cannot be shown is the portrait, with the reason.
+pub fn figure() -> Element<Plain> {
     let body = model_view(move |tree, world| {
         let holder = tree.spawn_3d(world, "figure", Transform::default());
         let person = Person {
-            class,
             changes: None,
             wanted: None,
             shown: None,
@@ -148,20 +102,10 @@ pub fn figure(class: Option<i32>) -> Element<Plain> {
         view.pitch = 0.05;
         view.pitches = [-0.2, 0.5];
         view.has_lights = false;
-        view.can_turn = class.is_none();
-        view.can_zoom = class.is_none();
     })
     .fill();
-    let body = if class.is_some() {
-        body.untouchable()
-    } else {
-        body
-    };
     let instead = follow(
-        move |tree| {
-            let creation = tree.resource::<Creation>()?;
-            creation.stage.absent.get(&class).cloned()
-        },
+        |tree| tree.resource::<Creation>()?.stage.absent.clone(),
         |tree, missing| -> Child {
             let Some((portrait, why)) = missing else {
                 return plain().into();
@@ -192,7 +136,6 @@ pub fn figure(class: Option<i32>) -> Element<Plain> {
 /// Puts someone together, and again when something else was chosen.
 #[derive(Debug)]
 struct Person {
-    class: Option<i32>,
     changes: Option<u64>,
     wanted: Option<Worn>,
     /// What is there now, with its body.
@@ -203,13 +146,13 @@ impl Behavior for Person {
     fn process(&mut self, tree: &mut Tree, holder: NodeId, _: f32) {
         let now = tree
             .resource::<Creation>()
-            .map(|creation| (creation.changes, creation.build.class()));
-        let Some((changes, own_class)) = now else {
+            .map(|creation| (creation.changes, creation.shown_class()));
+        let Some((changes, class)) = now else {
             return;
         };
         if self.changes != Some(changes) {
             self.changes = Some(changes);
-            self.wanted = worn(tree, self.class.unwrap_or(own_class));
+            self.wanted = worn(tree, class);
         }
         let Some(wanted) = &self.wanted else { return };
         if self.shown.as_ref().is_some_and(|(worn, _)| worn == wanted) {
@@ -229,11 +172,7 @@ impl Behavior for Person {
         if let Some(body) = dressed {
             let absent = (body.is_none()).then(|| (wanted.portrait.clone(), why_absent(wanted)));
             if let Some(creation) = tree.resource_mut::<Creation>() {
-                let all = &mut creation.stage.absent;
-                match absent {
-                    Some(absent) => all.insert(self.class, absent),
-                    None => all.remove(&self.class),
-                };
+                creation.stage.absent = absent;
             }
             self.shown = Some((wanted.clone(), body));
             let view = tree.parent(holder).and_then(|world| tree.parent(world));

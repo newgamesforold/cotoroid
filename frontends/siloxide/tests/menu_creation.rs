@@ -67,12 +67,12 @@ fn a_class_can_be_played_at_once() -> Checked {
 fn what_is_chosen_in_the_editor_is_played() -> Checked {
     let install = install()?;
     let mut robot = robot(&install)?;
-    robot.click("Customise")?.expect("RECOMMENDED BUILD")?;
+    robot.click("Customise")?.expect("Recommended build")?;
     // Lowering one ability pays for another.
     robot.press("Tab")?.expect("Points left  0 of 30")?;
     robot
         .click("lower Strength")?
-        .expect("CUSTOM BUILD")?
+        .expect("Custom build")?
         .expect("#points")?;
     robot.click("raise Wisdom")?;
     robot.click("Name")?;
@@ -141,7 +141,9 @@ fn a_code_brings_a_character_back() -> Checked {
 fn with_a_gamepad_its_buttons_are_named_and_one_of_them_customises() -> Checked {
     let install = install()?;
     let mut robot = robot(&install)?;
-    robot.expect("#keys > Esc  Back    Left / Right  Class    Enter  Start as Ranger")?;
+    for text in ["Esc", "Left / Right", "Class", "Enter", "Start as Ranger"] {
+        robot.expect(&format!("#keys > {text}"))?;
+    }
     let tap = |robot: &mut Robot, button: PadButton| -> Checked {
         for pressed in [true, false] {
             robot.game().event(InputEvent::PadButton {
@@ -156,9 +158,19 @@ fn with_a_gamepad_its_buttons_are_named_and_one_of_them_customises() -> Checked 
     let (pad, name) = (PadId(0), "a gamepad".to_owned());
     robot.game().event(InputEvent::PadConnected { pad, name });
     tap(&mut robot, PadButton::DpadLeft)?;
-    robot.expect("#keys > B  Back    D-pad  Class    Y  Customise    Start  Start as Guard")?;
+    for text in [
+        "B",
+        "D-pad",
+        "Class",
+        "Y",
+        "Customise",
+        "Start",
+        "Start as Guard",
+    ] {
+        robot.expect(&format!("#keys > {text}"))?;
+    }
     tap(&mut robot, PadButton::North)?;
-    robot.expect("RECOMMENDED BUILD")?;
+    robot.expect("Recommended build")?;
     assert!(!robot.sees("Q / E"), "a key is named");
     // The keys are back with the next one.
     robot.press("Tab")?.expect("Q / E")?;

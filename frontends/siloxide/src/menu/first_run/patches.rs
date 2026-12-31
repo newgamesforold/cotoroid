@@ -11,6 +11,7 @@ use siloxide::prelude::*;
 use siloxide::ui::file_chooser;
 
 use super::pages::{first, frame, go_button, item, lines};
+use super::sheet::Sheet;
 use super::{FirstRun, Step, browse_to, change, copy, go, next, say, second, small};
 use crate::menu::folder;
 use crate::menu::setup::model::{self, Patch, PatchedGame, Patches, Progress};
@@ -248,14 +249,14 @@ fn folder(game: &PatchedGame) -> Element<Panel> {
     item(row().gap(0.8 * SIZE).child(text).children(copies), false)
 }
 
-pub fn page(tree: &mut Tree) -> Element<Column> {
+pub fn page(tree: &mut Tree) -> Sheet {
     let back = {
         let second = second(tree);
         let has_second = second.on || second.can_change;
         go_button("Back", if has_second { Step::Second } else { Step::Find })
     };
     let Some(run) = tree.resource::<FirstRun>() else {
-        return column();
+        return Sheet::new("", "");
     };
     let heading = "Community patches";
     let foot = row().gap(0.6 * SIZE).align_x(Align::End);
@@ -267,7 +268,7 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
                 .on_press(|tree, _| leave(tree));
             return frame(heading, "")
                 .child(small(error, COLORS.worse))
-                .child(foot.child(back).child(first(go_on)));
+                .foot(foot.child(back).child(first(go_on)));
         }
     };
     let mut page = frame(heading, &words::about_patches(&patches));
@@ -281,7 +282,7 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
             .as_ref()
             .map(|problem| small(problem, COLORS.worse));
         page = page
-            .child(label(&game.title).style("SettingHelp"))
+            .child(label(&game.title).style("Subheading"))
             .child(folder(game))
             .children(problem)
             .children(game.patches.iter().map(line));
@@ -310,7 +311,7 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
         .disabled(patches.blocked)
         .on_press(|tree, _| leave(tree));
     let go_on = if patches.blocked { go_on } else { first(go_on) };
-    page.child(foot.child(back).children(again).child(go_on))
+    page.foot(foot.child(back).children(again).child(go_on))
 }
 
 fn leave(tree: &mut Tree) {

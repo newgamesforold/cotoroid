@@ -41,6 +41,17 @@ fn sized(mut content: common::Content) -> common::Content {
     content
 }
 
+/// Where the plate with the hull lies, in pixels of the picture. Its bar is coloured, and is no part of the game's picture.
+fn plate(robot: &mut Robot) -> Option<Rect> {
+    let tree = robot.tree();
+    let rect = tree.rect(tree.find_anywhere(tree.root(), "hull")?)?;
+    let scale = tree.ui_scale();
+    Some(Rect {
+        min: rect.min * scale,
+        max: rect.max * scale,
+    })
+}
+
 /// The middle of all that has one colour clearly more than the others, in shares of the picture.
 fn find(
     robot: &mut Robot,
@@ -48,11 +59,16 @@ fn find(
     from: [f32; 2],
     to: [f32; 2],
 ) -> Result<Option<Vec2>, BoxError> {
+    let plate = plate(robot);
     let picture = robot.picture()?;
     let size = Vec2::new(picture.width as f32, picture.height as f32);
     let (mut sum, mut count) = (Vec2::ZERO, 0);
     for y in (from[1] * size.y) as u32..(to[1] * size.y) as u32 {
         for x in (from[0] * size.x) as u32..(to[0] * size.x) as u32 {
+            let at = Vec2::new(x as f32, y as f32);
+            if plate.is_some_and(|plate| at.cmpge(plate.min).all() && at.cmple(plate.max).all()) {
+                continue;
+            }
             let color = picture.pixel(x, y);
             let own = i32::from(color[channel]);
             let mut others = (0..3).filter(|other| *other != channel);

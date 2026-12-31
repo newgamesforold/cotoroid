@@ -94,7 +94,7 @@ pub fn page() -> Element<Column> {
             let (step, detail) = texts.clone().unwrap_or_default();
             column()
                 .gap(0.2 * SIZE)
-                .child(label(&step).style("Value").wrap(Wrap::WordSmart))
+                .child(label(&step).style("Subheading").wrap(Wrap::WordSmart))
                 .child(label(&detail).style("Faint").ellipsis())
         },
     );

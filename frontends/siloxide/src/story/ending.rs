@@ -8,6 +8,7 @@ use siloxide::ui::AnyPress;
 use super::{Part, Telling, black};
 use crate::menu;
 use crate::play::Play;
+use crate::ui::backdrop;
 use crate::ui::theme::{HEIGHT, SIZE};
 
 /// How fast the names go up, in units a second.
@@ -136,7 +137,7 @@ impl Ending {
         let choices = column()
             .gap(8.0)
             .min_width(28.0 * SIZE)
-            .child(label("The end.").style("Heading"))
+            .child(label("The end.").style("Heading").align_x(Align::Center))
             .child(separator(Axis::X))
             .child(
                 button("Main menu")
@@ -148,7 +149,8 @@ impl Ending {
                     .style("Choice")
                     .on_press(|tree, _| tree.exit()),
             );
-        let page = black().child(
+        // The lit display, as behind every page.
+        let page = black().child(backdrop::plainly()).child(
             panel()
                 .style("Frame")
                 .name("the end")

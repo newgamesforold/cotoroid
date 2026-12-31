@@ -5,6 +5,7 @@ use siloxide::gpu::{AdapterKind, Gpu};
 use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
 
+use super::sheet::Sheet;
 use super::{
     FirstRun, Step, change, finish, games, go, has_second, installed, next, patches, prepare,
     saves, second, small,
@@ -16,9 +17,9 @@ use crate::settings::card::{self, PRESETS};
 use crate::ui::theme::{COLORS, SIZE};
 
 /// The page of the present step.
-pub fn page(tree: &mut Tree) -> Element<Column> {
+pub fn page(tree: &mut Tree) -> Sheet {
     let Some(step) = tree.resource::<FirstRun>().map(|run| run.step) else {
-        return column();
+        return Sheet::new("", "");
     };
     match step {
         Step::Welcome => welcome(tree),
@@ -32,14 +33,10 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
         Step::Done => done(tree),
         Step::Added => added(tree),
     }
-    .gap(0.6 * SIZE)
 }
 
-pub fn frame(heading: &str, about: &str) -> Element<Column> {
-    column()
-        .child(label(heading).style("SettingHelp").name("step"))
-        .child(label(about).wrap(Wrap::WordSmart))
-        .child(separator(Axis::X))
+pub fn frame(heading: &str, about: &str) -> Sheet {
+    Sheet::new(heading, about)
 }
 
 /// What the page has to say about what happened last.
@@ -75,7 +72,7 @@ fn go_on(text: &str, act: impl Fn(&mut Tree) + 'static) -> Element<Button> {
 /// Something in a list, with a frame around it.
 pub fn item(content: impl Into<Child>, is_chosen: bool) -> Element<Panel> {
     panel()
-        .style(if is_chosen { "ChosenCard" } else { "Card" })
+        .style(if is_chosen { "TableOn" } else { "Table2" })
         .expand_x()
         .child(content)
 }
@@ -93,7 +90,7 @@ pub fn fact(title: &str, small: &str, value: &str) -> Element<Row> {
                 .stretch(2.0)
                 .expand_x(),
         )
-        .child(label(value).style("Gold").align_y(Align::Center))
+        .child(label(value).style("Strong").align_y(Align::Center))
 }
 
 fn check(text: &str, is_good: bool) -> Element<Label> {
@@ -107,7 +104,7 @@ fn check(text: &str, is_good: bool) -> Element<Label> {
         .wrap(Wrap::WordSmart)
 }
 
-fn welcome(tree: &mut Tree) -> Element<Column> {
+fn welcome(tree: &mut Tree) -> Sheet {
     let needs: Requirements = model::read(setup::with(tree, |setup| setup.requirements()));
     let system = match needs.os.as_str() {
         "windows" => "Windows",
@@ -140,19 +137,19 @@ fn welcome(tree: &mut Tree) -> Element<Column> {
         "Cotoroid plays Star Wars: Knights of the Old Republic from your own copy. It reads your game and never changes \
          it. First it needs to find that copy.",
     )
-    .child(label("This computer").style("SettingHelp"))
+    .child(label("This computer").style("Subheading"))
     .child(check(&format!("{system}, 64-bit"), is_supported))
     .child(check(&format!("Graphics: {card}"), true))
-    .child(label("Where things go").style("SettingHelp"))
+    .child(label("Where things go").style("Subheading"))
     .child(folder("Settings, caches, mods and logs", needs.data_root))
     .child(folder("Your saves", needs.saves_dir))
     .children(note)
-    .child(buttons([go_on("Find my game", |tree| go(tree, Step::Find)).disabled(!is_supported)]))
+    .foot(buttons([go_on("Find my game", |tree| go(tree, Step::Find)).disabled(!is_supported)]))
 }
 
-fn files(tree: &mut Tree) -> Element<Column> {
+fn files(tree: &mut Tree) -> Sheet {
     let Some(run) = tree.resource::<FirstRun>() else {
-        return column();
+        return Sheet::new("", "");
     };
     let (files, shows_skipped) = (run.files.clone(), run.shows_skipped);
     let from = words::files_from(run.patches.as_ref().unwrap_or(&model::Patches::default()));
@@ -189,15 +186,15 @@ fn files(tree: &mut Tree) -> Element<Column> {
             );
         }
     }
-    page.child(all.child(go_on("Continue", |tree| {
+    page.foot(all.child(go_on("Continue", |tree| {
         let step = next(tree, Step::Saves);
         go(tree, step);
     })))
 }
 
-fn space(tree: &mut Tree) -> Element<Column> {
+fn space(tree: &mut Tree) -> Sheet {
     let Some(run) = tree.resource::<FirstRun>() else {
-        return column();
+        return Sheet::new("", "");
     };
     let (only_second, is_first_built) = (run.only_second, run.is_first_built);
     let failure = run.failure.clone();
@@ -247,21 +244,21 @@ fn space(tree: &mut Tree) -> Element<Column> {
     let now = go_on("Prepare it now", prepare);
     // As long as one of the games can be played the other may wait.
     if only_second {
-        page.child(buttons([go_button("Later", Step::Added), now]))
+        page.foot(buttons([go_button("Later", Step::Added), now]))
     } else if is_first_built {
         let later = go_button("KotOR II later", Step::Graphics);
-        page.child(buttons([later, now]))
+        page.foot(buttons([later, now]))
     } else {
-        page.child(buttons([go_button("Back", Step::Patches), now]))
+        page.foot(buttons([go_button("Back", Step::Patches), now]))
     }
 }
 
-fn graphics(tree: &mut Tree) -> Element<Column> {
+fn graphics(tree: &mut Tree) -> Sheet {
     let card = tree.resource::<Gpu>().map(|gpu| gpu.adapter().clone());
     let card = card.unwrap_or_default();
     let (suggested, why) = card::suggest(&card.name, card.kind);
     let Some(run) = tree.resource_mut::<FirstRun>() else {
-        return column();
+        return Sheet::new("", "");
     };
     let chosen = *run.preset.get_or_insert(suggested);
     let kind = match card.kind {
@@ -305,7 +302,7 @@ fn graphics(tree: &mut Tree) -> Element<Column> {
     .child(small(why, COLORS.text_2))
     .child(row().gap(0.4 * SIZE).children(presets))
     .child(advice)
-    .child(buttons([go_on(&format!("Use {chosen}"), move |tree| {
+    .foot(buttons([go_on(&format!("Use {chosen}"), move |tree| {
         tree.use_preset("graphics", chosen);
         go(tree, Step::Done);
     })]))
@@ -326,7 +323,7 @@ fn summary(title: &str, below: &str, value: &str, step: Option<Step>) -> Element
     }
 }
 
-fn done(tree: &mut Tree) -> Element<Column> {
+fn done(tree: &mut Tree) -> Sheet {
     saves::look(tree);
     let game = installed(tree, false);
     let (state, other) = (second(tree), installed(tree, true));
@@ -334,7 +331,7 @@ fn done(tree: &mut Tree) -> Element<Column> {
     let files = setup::with(tree, |setup| setup.override_summary());
     let files: model::Override = files.map(model::read).unwrap_or_default();
     let Some(run) = tree.resource::<FirstRun>() else {
-        return column();
+        return Sheet::new("", "");
     };
     let edition = game.edition.as_deref().unwrap_or("Unknown edition");
     let mut page = frame(
@@ -386,11 +383,10 @@ fn done(tree: &mut Tree) -> Element<Column> {
             "Settings, then Game files, shows all of this again and can search again if the game moves.",
             COLORS.text_2,
         ))
-        .child(buttons([go_on("Go to the main menu", finish)]))
-        .gap(0.3 * SIZE)
+        .foot(buttons([go_on("Go to the main menu", finish)]))
 }
 
-fn added(tree: &mut Tree) -> Element<Column> {
+fn added(tree: &mut Tree) -> Sheet {
     let game = installed(tree, true);
     let is_built = tree
         .resource::<FirstRun>()
@@ -409,5 +405,5 @@ fn added(tree: &mut Tree) -> Element<Column> {
     .child(fact("Folder", "", &game.root))
     .child(fact("Content", "", &game.profile))
     .children(later)
-    .child(buttons([go_on("Back to the main menu", finish)]))
+    .foot(buttons([go_on("Back to the main menu", finish)]))
 }
