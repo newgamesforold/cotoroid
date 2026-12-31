@@ -10,14 +10,15 @@ use crate::play::Play;
 use crate::saved::{self, Run, Saved, runs};
 use crate::saving::{self, Change};
 use crate::ui::bay::Frame;
+use crate::ui::goods::found;
 use crate::ui::kit::{fitted, ring};
 use crate::ui::theme::{COLORS, SIZE, THIN};
 
 /// How wide the page is at most, and how high its list.
 const WIDTH: f32 = 82.0 * SIZE;
 const LIST_HEIGHT: f32 = 30.0 * SIZE;
-/// How much is above and below the list, and beside the page.
-const AROUND: f32 = 16.0 * SIZE;
+/// How much is above and below the list, with the hints at the foot, and beside the page.
+const AROUND: f32 = 17.0 * SIZE;
 const BESIDE: f32 = 4.0 * SIZE;
 /// How high a row of it is.
 const ROW: f32 = 3.4 * SIZE;
@@ -64,6 +65,8 @@ struct Browser {
     /// Whether the runs come before it.
     has_runs: bool,
     search: String,
+    /// The places of the saves of that run that fit to the search.
+    listed: Vec<usize>,
     /// The save that the player has pointed at last.
     looked_at: Option<String>,
     /// What was done last.
@@ -73,10 +76,17 @@ struct Browser {
 impl Browser {
     /// The saves that are shown now.
     fn shown(&self) -> Vec<&Saved> {
-        let is_shown = |save: &&Saved| {
-            self.run.as_ref().is_none_or(|run| *run == save.run) && save.matches(&self.search)
-        };
-        self.saves.iter().filter(is_shown).collect()
+        let listed = self.listed.iter();
+        listed.filter_map(|place| self.saves.get(*place)).collect()
+    }
+
+    /// Work out which those are.
+    fn sift(&mut self) {
+        let is_of_run = |save: &Saved| self.run.as_ref().is_none_or(|run| *run == save.run);
+        let saves = self.saves.iter().enumerate();
+        let saves = saves.filter(|(_, save)| is_of_run(save));
+        let found = found(&self.search, saves, |search, (_, save)| save.rate(search));
+        self.listed = found.into_iter().map(|(place, _)| place).collect();
     }
 
     /// Look at the saves again. A run without any is left.
@@ -96,12 +106,17 @@ impl Browser {
             self.run = None;
         }
         self.saves = saves;
+        self.sift();
     }
 }
 
 fn change(tree: &mut Tree, act: impl FnOnce(&mut Browser)) {
     if let Some(browser) = tree.resource_mut::<Browser>() {
+        let before = (browser.run.clone(), browser.search.clone());
         act(browser);
+        if (&browser.run, &browser.search) != (&before.0, &before.1) {
+            browser.sift();
+        }
     }
 }
 
@@ -514,20 +529,23 @@ fn details() -> Element<Follow> {
             let as_wide = fitted(plain().untouchable(), |tree| {
                 Vec2::new(picture_size(tree).x, 0.0)
             });
-            let column = column().gap(SIZE * 0.6).child(as_wide);
+            let all = column().gap(SIZE * 0.6).child(as_wide);
             let Some((Some(save), is_short)) = seen else {
-                return column;
+                return all;
             };
-            let mut column = column
+            let mut about = column()
+                .gap(SIZE * 0.6)
+                .expand_x()
                 .child(shot(tree, Some(&save.file), picture_size))
                 .child(label(&save.name).style("Item").ellipsis().expand_x())
                 .child(facts(save, *is_short));
             if !save.can_load() {
                 let why = format!("✗ {}", save.refusal);
-                column = column.child(note(&why).style("SmallError"));
+                about = about.child(note(&why).style("SmallError"));
             }
             let file = save.file.clone();
-            column.child(spacer().expand_y()).child(
+            // In a small window not all of it has room, and the button below has to be seen.
+            all.child(scroll_down().expand().child(about)).child(
                 button("Load")
                     .style("Primary")
                     .name("load")

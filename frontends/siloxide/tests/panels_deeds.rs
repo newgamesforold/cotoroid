@@ -2,6 +2,7 @@
 //! What the leader does with the things in the pack and with a skill, without an enemy: laying a mine and sneaking.
 
 use crate::common;
+use crate::common::connect;
 use crate::interact_common::move_object;
 use crate::items_common;
 use crate::scripts_common::NSS;
@@ -11,7 +12,7 @@ use cotoroid_core::items::slots;
 use cotoroid_core::items::store::{Item, ItemLocation};
 use cotoroid_protocol::ItemId;
 use cotoroid_siloxide::play::Play;
-use siloxide::input::{PadAxis, PadId};
+use siloxide::input::PadAxis;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -20,7 +21,6 @@ type Checked = Result<(), BoxError>;
 /// The processor draws, so the picture is large only where a page has to fit.
 const SMALL: Vec2 = Vec2::new(480.0, 270.0);
 const LARGE: Vec2 = Vec2::new(1280.0, 720.0);
-const PAD: PadId = PadId(0);
 /// The rows of the skills that the module's tables have here.
 const STEALTH: i32 = 2;
 const DEMOLITIONS: i32 = 3;
@@ -143,23 +143,6 @@ fn is_laid(robot: &mut Robot) -> Checked {
     Ok(())
 }
 
-fn axis(robot: &mut Robot, axis: PadAxis, value: f32) -> Checked {
-    robot.game().event(InputEvent::PadAxis {
-        pad: PAD,
-        axis,
-        value,
-    });
-    robot.wait(0.2)?;
-    Ok(())
-}
-
-fn connect(robot: &mut Robot) {
-    let name = "a gamepad".to_owned();
-    robot
-        .game()
-        .event(InputEvent::PadConnected { pad: PAD, name });
-}
-
 #[test]
 fn a_mine_is_laid_from_the_bar() -> Checked {
     let (_content, mut robot) = alone(SMALL)?;
@@ -188,13 +171,13 @@ fn a_mine_is_laid_from_the_inventory() -> Checked {
 #[test]
 fn a_gamepad_reaches_stealth_on_the_wheel_of_powers() -> Checked {
     let (_content, mut robot) = alone(SMALL)?;
-    connect(&mut robot);
+    connect(&mut robot)?;
     // Whoever has nothing for it gets no wheel.
-    axis(&mut robot, PadAxis::LeftTrigger, 1.0)?;
-    axis(&mut robot, PadAxis::RightY, -1.0)?;
+    robot.hold_axis(PadAxis::LeftTrigger, 1.0)?.wait(0.2)?;
+    robot.hold_axis(PadAxis::RightY, -1.0)?.wait(0.2)?;
     assert!(!robot.sees("#powers"));
-    axis(&mut robot, PadAxis::RightY, 0.0)?;
-    axis(&mut robot, PadAxis::LeftTrigger, 0.0)?;
+    robot.hold_axis(PadAxis::RightY, 0.0)?.wait(0.2)?;
+    robot.hold_axis(PadAxis::LeftTrigger, 0.0)?.wait(0.2)?;
 
     let unit = items_common::baseitems_table().row_count() as i32;
     give(&mut robot, unit, Vec::new(), Some(slots::BELT))?;
@@ -206,13 +189,13 @@ fn a_gamepad_reaches_stealth_on_the_wheel_of_powers() -> Checked {
         stealth.is_some_and(|(is_on, ..)| is_on)
     };
     for (name, is_on) in [("Stealth", true), ("Leave stealth", false)] {
-        axis(&mut robot, PadAxis::LeftTrigger, 1.0)?;
+        robot.hold_axis(PadAxis::LeftTrigger, 1.0)?.wait(0.2)?;
         // Once it is open it hears where the stick is on the way.
-        axis(&mut robot, PadAxis::RightY, -0.8)?;
-        axis(&mut robot, PadAxis::RightY, -1.0)?;
+        robot.hold_axis(PadAxis::RightY, -0.8)?.wait(0.2)?;
+        robot.hold_axis(PadAxis::RightY, -1.0)?.wait(0.2)?;
         robot.expect("#powers")?.expect(name)?;
-        axis(&mut robot, PadAxis::LeftTrigger, 0.0)?;
-        axis(&mut robot, PadAxis::RightY, 0.0)?;
+        robot.hold_axis(PadAxis::LeftTrigger, 0.0)?.wait(0.2)?;
+        robot.hold_axis(PadAxis::RightY, 0.0)?.wait(0.2)?;
         robot.wait_until(name, |robot| sneaks(robot) == is_on)?;
     }
     Ok(())

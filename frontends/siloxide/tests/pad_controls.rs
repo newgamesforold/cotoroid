@@ -4,9 +4,10 @@
 
 use crate::common::install::Install;
 use crate::common::{self, Content, Loads};
+use crate::common::{connect, tap};
 use crate::interact_common;
 use crate::items_common;
-use crate::panels_hud::{doing, fighting, play, tap, thrown};
+use crate::panels_hud::{doing, fighting, play, thrown};
 use crate::party_common;
 use crate::pazaak_fixture;
 use crate::scripts_common::{E, St, TestModule, call, d, s};
@@ -17,20 +18,13 @@ use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::ui::hud::fight::{Fight, visible_enemies};
 use cotoroid_siloxide::ui::{self, Page, Shown};
 use siloxide::app::{Folders, WindowMode};
-use siloxide::input::{Key, PadAxis, PadButton, PadId};
+use siloxide::input::{Key, PadAxis, PadButton};
 use siloxide::prelude::*;
 use siloxide::settings::{SettingValue, SettingsTree};
 use siloxide::testing::Robot;
 use siloxide::ui::{MapView, Scroll};
 
 type Checked = Result<(), BoxError>;
-
-fn connect(robot: &mut Robot) -> Checked {
-    let (pad, name) = (PadId(0), "a gamepad".to_owned());
-    robot.game().event(InputEvent::PadConnected { pad, name });
-    robot.frame()?;
-    Ok(())
-}
 
 fn armed(robot: &mut Robot) -> bool {
     let fight = robot.tree().resource::<Fight>();
@@ -486,17 +480,19 @@ fn the_messages_are_scrolled_with_keys_and_a_gamepad() -> Checked {
     assert!(one > 0.0);
     robot.press("PageDown")?;
     assert!(offset(&mut robot)? > one);
-    robot.press("PageUp")?.press("ArrowUp")?.press("ArrowUp")?;
+    robot.press("End")?;
+    let end = offset(&mut robot)?;
+    robot.press("PageDown")?;
+    assert_eq!(offset(&mut robot)?, end);
+    robot.press("Home")?;
+    assert_eq!(offset(&mut robot)?, 0.0);
+    // At the top the next one leads to what is above, and the way down back again.
+    robot.press("ArrowUp")?.press("ArrowDown")?;
     assert_eq!(offset(&mut robot)?, 0.0);
     connect(&mut robot)?;
     tap(&mut robot, PadButton::DpadDown)?;
     assert_eq!(offset(&mut robot)?, one);
-    let (pad, axis) = (PadId(0), PadAxis::RightY);
-    robot.game().event(InputEvent::PadAxis {
-        pad,
-        axis,
-        value: 1.0,
-    });
+    robot.hold_axis(PadAxis::RightY, 1.0)?;
     robot.wait(0.3)?;
     assert!(offset(&mut robot)? > one + 100.0);
     Ok(())
@@ -549,19 +545,11 @@ fn the_map_is_zoomed_with_keys_and_the_triggers() -> Checked {
     robot.press("PageDown")?;
     assert!(closeness(&mut robot)? < near);
     connect(&mut robot)?;
-    let trigger = |robot: &mut Robot, axis, value| {
-        let pad = PadId(0);
-        robot.game().event(InputEvent::PadAxis { pad, axis, value });
-    };
     let before = closeness(&mut robot)?;
-    trigger(&mut robot, PadAxis::RightTrigger, 1.0);
-    robot.wait(0.3)?;
-    trigger(&mut robot, PadAxis::RightTrigger, 0.0);
+    robot.push_pad(PadAxis::RightTrigger, 1.0, 0.3)?;
     let after = closeness(&mut robot)?;
     assert!(after > before, "{after} {before}");
-    trigger(&mut robot, PadAxis::LeftTrigger, 1.0);
-    robot.wait(1.0)?;
-    trigger(&mut robot, PadAxis::LeftTrigger, 0.0);
+    robot.push_pad(PadAxis::LeftTrigger, 1.0, 1.0)?;
     assert!((closeness(&mut robot)? - whole).abs() < 1e-3);
     Ok(())
 }
@@ -572,13 +560,7 @@ fn a_trigger_that_is_held_goes_on_zooming_when_the_map_gets_the_focus() -> Check
     robot.wait(0.5)?.press("KeyM")?.wait(0.3)?;
     connect(&mut robot)?;
     robot.tree().release_focus();
-    let (pad, axis) = (PadId(0), PadAxis::RightTrigger);
-    robot.game().event(InputEvent::PadAxis {
-        pad,
-        axis,
-        value: 1.0,
-    });
-    robot.frame()?;
+    robot.hold_axis(PadAxis::RightTrigger, 1.0)?;
     // Whoever holds a gamepad is given the focus on a page within a moment, at no set frame.
     let tree = robot.tree();
     let map = tree

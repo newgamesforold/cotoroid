@@ -233,8 +233,6 @@ fn lines(fit: Fit) -> Element<LongList> {
         None => plain().into(),
     })
     .gap(0.0, u(wares::BETWEEN))
-    // One with other rows is another list, which does not begin with their height.
-    .name(fit.name())
     .expand_x()
     .then(|tree, list| _ = tree.insert_resource(Rows(list)))
 }

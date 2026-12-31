@@ -2,6 +2,7 @@
 //! What is over the world while one plays: the bar, the orders, the things at hand, targets, the small map and notices.
 
 use crate::common::{self, Loads};
+use crate::common::{connect, tap};
 use crate::interact_common;
 use crate::look_support::{add_node, edit};
 use crate::party_common;
@@ -17,7 +18,7 @@ use cotoroid_siloxide::ui::hud::bar::{Deed, Slot};
 use cotoroid_siloxide::ui::hud::fight::{Fight, visible_enemies};
 use cotoroid_siloxide::ui::hud::{menu, slots};
 use siloxide::app::MouseMode;
-use siloxide::input::{Key, MouseButton, PadButton, PadId};
+use siloxide::input::{Key, MouseButton, PadAxis, PadButton};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -303,9 +304,7 @@ fn what_is_shown_names_the_buttons_of_a_gamepad_while_one_is_used() -> Checked {
     let root = robot.tree().root();
     robot.tree().add(root, texts);
     robot.expect("caps V ; Z ; Y")?;
-    let name = "a gamepad".to_owned();
-    let pad = PadId(0);
-    robot.game().event(InputEvent::PadConnected { pad, name });
+    connect(&mut robot)?;
     tap(&mut robot, PadButton::RightStick)?;
     robot
         .expect("#paused > Paused")?
@@ -427,20 +426,6 @@ fn look_with_mouse(robot: &mut Robot) -> Checked {
     robot.wait_until("the mouse looks", |robot| {
         robot.game().window().mouse_mode() == MouseMode::Captured
     })?;
-    Ok(())
-}
-
-pub(crate) fn tap(robot: &mut Robot, button: PadButton) -> Checked {
-    for pressed in [true, false] {
-        let pad = PadId(0);
-        robot.game().event(InputEvent::PadButton {
-            pad,
-            button,
-            pressed,
-        });
-        robot.frame()?.frame()?;
-    }
-    robot.wait(0.1)?;
     Ok(())
 }
 
@@ -575,22 +560,14 @@ fn letting_go_of_the_button_chooses_nothing_while_the_mouse_looks() -> Checked {
 #[test]
 fn a_locked_door_offers_them_too_to_a_gamepad() -> Checked {
     let (_content, mut robot, door) = locked_door()?;
-    let name = "a gamepad".to_owned();
-    let pad = PadId(0);
-    robot.game().event(InputEvent::PadConnected { pad, name });
+    connect(&mut robot)?;
     // Any button, so that it is what was used last.
     tap(&mut robot, PadButton::RightStick)?;
-    let held = |pressed| InputEvent::PadAxis {
-        pad,
-        axis: siloxide::input::PadAxis::RightX,
-        value: if pressed { 1.0 } else { 0.0 },
-    };
-    robot.game().event(held(true));
+    robot.hold_axis(PadAxis::RightX, 1.0)?;
     robot.wait_until("it is in the middle", |robot| {
         aim::target(robot.tree()) == Some(door)
     })?;
-    robot.game().event(held(false));
-    robot.frame()?;
+    robot.hold_axis(PadAxis::RightX, 0.0)?;
     tap(&mut robot, PadButton::South)?;
     sees_ways(&mut robot)?;
     look(&mut robot, "door gamepad")?;

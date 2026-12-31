@@ -134,11 +134,8 @@ fn load(player: &mut Player) -> Result {
             save.refusal
         )));
     }
+    // No game would be lost, so that alone loads it.
     player.press(&format!("#load page > {}", save.name))?;
-    player.robot.wait(0.3)?;
-    if player.robot.sees("#load page") && player.robot.sees("#load") {
-        player.press("#load")?;
-    }
     let clock = Instant::now();
     let mut asked = None;
     while player.robot.tree().resource::<Play>().is_none() {
@@ -310,7 +307,7 @@ fn powers(player: &mut Player) -> Result {
     player.robot.expect("#abilities")?.wait(0.3)?;
     player.whole("powers")?;
     if wanted.is_empty() {
-        player.robot.expect("Whoever leads knows no powers.")?;
+        player.robot.expect("No powers known")?;
     } else {
         let seen = player.read_list("#abilities")?;
         all_seen("powers", &wanted, &seen)?;

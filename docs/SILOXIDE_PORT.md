@@ -7,7 +7,7 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 31 December 2026, against Siloxide 0.5.2 (`0cc060b`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
+As of 31 December 2026, against Siloxide 0.5.6 (`820dfd0`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
@@ -355,6 +355,25 @@ The look needed more than boxes with round corners, so the engine got it rather 
 | Fonts with other line heights and features | figures of one width in Saira |
 | Settings: the help of a setting in a place of its own, and lines of keys that go on below their title | `menu/settings_page.rs` |
 | Room between a bar and what it scrolls; whether the focus came without the mouse | all lists; `ui/wares.rs`, which leads from a thing to its buttons |
+
+### What the port uses of Siloxide 0.5.6
+
+These took the place of code of the port's own:
+
+| What | In the port |
+|---|---|
+| A scroll area that can have the focus, and then takes the arrows, Page Up and Down, Home, End, Space and the cross of a gamepad | the messages: `ui/journal.rs` only adds the right stick. `takes_keys` alone was not enough there: it leaves keys to the actions of the game, and the arrows move the leader |
+| A list built again with lower rows has lower rows | the pack and the stores no longer give their list another name for each height |
+| A search that forgives typing errors (since 0.5.0) | the pack, the stores and the saves: `found` in `ui/goods.rs`. The order stays that of the list |
+| `Robot::expect_fits` and the gamepad of a `Robot` (since 0.5.0) | the tests and the playtest. It found at once that the page for loading went beyond a small window |
+
+Not used, with the reason:
+
+| What | Why not |
+|---|---|
+| `long_list` with rows that can be chosen | the rows of the pack and of a store are buttons with the focus on them, from which one gets to what can be done with a thing: `ui/wares.rs` |
+| `audio::run_first` | the port fills no `Generator`. Its own threads for lips listen ahead of time, and should not come first |
+| `EffectCast`, `MapEffects`, what is new for paintings and maps of tiles | they are for games in 2D |
 
 **Stays in Cotoroid:** everything that reads KotOR's files or follows its rules, the looks of its effects, the cameras its conversations ask for, setup, mods and saves.
 

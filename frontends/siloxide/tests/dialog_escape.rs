@@ -3,21 +3,14 @@
 
 use crate::common::install::Install;
 use crate::common::{Content, Loads};
-use crate::panels_hud::tap;
+use crate::common::{connect, tap};
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::{self, Page, Shown};
-use siloxide::input::{Key, PadButton, PadId};
+use siloxide::input::{Key, PadButton};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
 type Checked = Result<(), BoxError>;
-
-fn connect(robot: &mut Robot) -> Checked {
-    let (pad, name) = (PadId(0), "a gamepad".to_owned());
-    robot.game().event(InputEvent::PadConnected { pad, name });
-    robot.frame()?;
-    Ok(())
-}
 
 fn start(robot: &mut Robot) -> Checked {
     robot.click("New Game")?;

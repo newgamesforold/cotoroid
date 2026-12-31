@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Making a character before a game begins, and what the game makes of it.
 
+use crate::common::{connect, tap};
 use std::time::Duration;
 
 use crate::common::Content;
@@ -9,7 +10,7 @@ use crate::common::install::Install;
 use cotoroid_protocol::CharacterSheetView;
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::Play;
-use siloxide::input::{PadButton, PadId};
+use siloxide::input::PadButton;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -144,19 +145,7 @@ fn with_a_gamepad_its_buttons_are_named_and_one_of_them_customises() -> Checked 
     for text in ["Esc", "Left / Right", "Class", "Enter", "Start as Ranger"] {
         robot.expect(&format!("#keys > {text}"))?;
     }
-    let tap = |robot: &mut Robot, button: PadButton| -> Checked {
-        for pressed in [true, false] {
-            robot.game().event(InputEvent::PadButton {
-                pad: PadId(0),
-                button,
-                pressed,
-            });
-            robot.wait(0.1)?;
-        }
-        Ok(())
-    };
-    let (pad, name) = (PadId(0), "a gamepad".to_owned());
-    robot.game().event(InputEvent::PadConnected { pad, name });
+    connect(&mut robot)?;
     tap(&mut robot, PadButton::DpadLeft)?;
     for text in [
         "B",

@@ -4,6 +4,7 @@
 
 use cotoroid_core::items::slots;
 use cotoroid_protocol::ItemId;
+use siloxide::ui::{Rating, Search};
 
 const HANDS: u32 = 1 << slots::RIGHT_WEAPON
     | 1 << slots::LEFT_WEAPON
@@ -16,6 +17,18 @@ const GEAR: u32 = 1 << slots::HEAD
     | 1 << slots::RIGHT_ARM
     | 1 << slots::IMPLANT
     | 1 << slots::BELT;
+
+/// The things that fit to what was typed, in the order they have. Those with typing errors only count if nothing fits without.
+pub fn found<T>(
+    typed: &str,
+    things: impl IntoIterator<Item = T>,
+    rate: impl Fn(&Search, &T) -> Option<Rating>,
+) -> Vec<T> {
+    let things = things.into_iter().enumerate();
+    let mut found = Search::new(typed).best_first(things, |search, (_, thing)| rate(search, thing));
+    found.sort_by_key(|(place, _)| *place);
+    found.into_iter().map(|(_, thing)| thing).collect()
+}
 
 /// What sort of thing something is. It is of one only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -217,22 +230,17 @@ pub struct Sieve {
 }
 
 impl Sieve {
+    /// Whether something is of the kind that is looked at, whatever is searched for.
     #[must_use]
     pub fn keeps(&self, good: &Good) -> bool {
-        let words = self.words.trim().to_lowercase();
-        self.tab.holds(good)
-            && self.slot.is_none_or(|slot| good.fits(slot))
-            && good.name.to_lowercase().contains(&words)
+        self.tab.holds(good) && self.slot.is_none_or(|slot| good.fits(slot))
     }
 
     /// The things that are listed, in order.
     #[must_use]
     pub fn sift(&self, goods: &[Good]) -> Vec<Good> {
-        let mut kept: Vec<Good> = goods
-            .iter()
-            .filter(|good| self.keeps(good))
-            .cloned()
-            .collect();
+        let kept = goods.iter().filter(|good| self.keeps(good)).cloned();
+        let mut kept = found(&self.words, kept, |search, good| search.rate(&[&good.name]));
         let name = |good: &Good| good.name.to_lowercase();
         // What came at the same time stays as the pack lists it.
         kept.sort_by_key(|good| good.arrived);
@@ -385,6 +393,16 @@ mod tests {
             ..Sieve::default()
         };
         assert_eq!(names(&sieve.sift(&pack())), ["Mask", "Medpac"]);
+        let typed = |words: &str| {
+            let words = words.to_owned();
+            let sieve = Sieve {
+                words,
+                ..Sieve::default()
+            };
+            sieve.sift(&pack())
+        };
+        assert_eq!(names(&typed("medpca")), ["Medpac"], "a typing error");
+        assert!(typed("blaster").is_empty());
     }
 
     #[test]

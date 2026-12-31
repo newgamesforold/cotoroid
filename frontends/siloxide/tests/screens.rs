@@ -13,7 +13,6 @@ use siloxide::prelude::*;
 use siloxide::render::Projection;
 use siloxide::settings::{SettingValue, SettingsTree};
 use siloxide::testing::Robot;
-use siloxide::ui::{Control, FocusMode, Scroll};
 
 type Checked = Result<(), BoxError>;
 
@@ -52,31 +51,6 @@ fn each_page_opens_and_closes_with_its_key_and_the_world_waits() -> Checked {
     Ok(())
 }
 
-/// What the player can use and only sees in part or not at all, though nothing scrolls there.
-fn cut_off(tree: &Tree) -> Vec<String> {
-    let all = tree.iter::<Control>().filter(|(node, control)| {
-        let takes = control.focus == FocusMode::All && !control.disabled;
-        let scrolls = || {
-            let mut above = tree.ancestors(*node);
-            above.any(|above| tree.get::<Scroll>(above).is_some())
-        };
-        takes && tree.can_reach(*node) && !scrolls()
-    });
-    let mut found = Vec::new();
-    for (node, _) in all {
-        let Some(whole) = tree.window_rect(node).map(|rect| rect.size()) else {
-            continue;
-        };
-        let seen = tree.visible_rect(node);
-        let seen = seen.map_or(Vec2::ZERO, |rect| rect.size());
-        if (whole - seen).max_element() > 2.0 {
-            let name = tree.label_of(node).unwrap_or_default();
-            found.push(format!("{name:?}: {seen} of {whole}"));
-        }
-    }
-    found
-}
-
 #[test]
 fn everything_can_be_reached_with_the_largest_interface() -> Checked {
     let mut content = common::Content::new()?;
@@ -112,10 +86,12 @@ fn everything_can_be_reached_with_the_largest_interface() -> Checked {
             let file = std::path::Path::new(&folder).join(format!("largest {page:?}.png"));
             robot.save_picture(file)?;
         }
-        let own = cut_off(robot.tree());
-        wrong.extend(own.into_iter().map(|one| format!("{page:?}: {one}")));
+        // The picture of a figure is larger than the figure, and clear where the words are.
+        if let Err(error) = robot.allow_misfits("#party > #figure").expect_fits() {
+            wrong.push(format!("{page:?}: {error}"));
+        }
     }
-    assert!(wrong.is_empty(), "cut off:\n{}", wrong.join("\n"));
+    assert!(wrong.is_empty(), "does not fit:\n{}", wrong.join("\n"));
     Ok(())
 }
 

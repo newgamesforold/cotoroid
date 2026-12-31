@@ -517,7 +517,6 @@ fn lines(fit: Fit) -> Element<LongList> {
         None => plain().into(),
     })
     .gap(0.0, u(wares::BETWEEN))
-    .name(fit.name())
     .expand_x()
 }
 

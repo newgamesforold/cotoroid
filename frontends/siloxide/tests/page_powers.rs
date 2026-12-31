@@ -2,6 +2,7 @@
 //! The page of the powers: what is left of the Force, why a power cannot be used, the ways to attack and the skills, and
 //! that what is meant for someone waits until one has said for whom.
 
+use crate::common::connect;
 use cotoroid_formats::gff::Value;
 use cotoroid_formats::twoda::TwoDa;
 use cotoroid_protocol::{AttackMode, EntityKind};
@@ -11,7 +12,7 @@ use cotoroid_siloxide::ui::hud::commands::Use;
 use cotoroid_siloxide::ui::hud::fight::Fight;
 use cotoroid_siloxide::ui::{Shown, shown};
 use siloxide::app::MouseMode;
-use siloxide::input::{PadAxis, PadButton, PadId};
+use siloxide::input::{PadAxis, PadButton};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -152,30 +153,14 @@ fn a_skill_is_used_with_the_keyboard_on_what_one_looks_at() -> Checked {
 #[test]
 fn a_skill_is_used_with_the_gamepad_on_what_one_stands_before() -> Checked {
     let (_content, mut robot, door) = before_a_door()?;
-    let pad = PadId(0);
-    let name = "a gamepad".to_owned();
-    robot.game().event(InputEvent::PadConnected { pad, name });
-    let tilt = |value| InputEvent::PadAxis {
-        pad,
-        axis: PadAxis::RightX,
-        value,
-    };
-    robot.game().event(tilt(1.0));
+    connect(&mut robot)?;
+    robot.hold_axis(PadAxis::RightX, 1.0)?;
     robot.wait_until("it is in the middle", |robot| {
         aim::target(robot.tree()) == Some(door)
     })?;
-    robot.game().event(tilt(0.0));
-    robot.wait(0.1)?;
+    robot.hold_axis(PadAxis::RightX, 0.0)?.wait(0.1)?;
     assert_eq!(armed(&mut robot), Some(Use::Skill(0)));
-    let button = PadButton::West;
-    for pressed in [true, false] {
-        robot.game().event(InputEvent::PadButton {
-            pad,
-            button,
-            pressed,
-        });
-        robot.frame()?.frame()?;
-    }
+    robot.pad_press(PadButton::West)?;
     robot.wait(0.2)?;
     assert_eq!(armed(&mut robot), None);
     Ok(())

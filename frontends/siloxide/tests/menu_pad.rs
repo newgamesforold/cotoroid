@@ -4,60 +4,18 @@
 use crate::common::Content;
 use crate::common::Loads;
 use crate::common::install::Install;
+use crate::common::{connect, tap};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::loading;
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::{self, Page, Shown};
 use siloxide::app::MouseMode;
-use siloxide::input::{PadAxis, PadButton, PadId};
+use siloxide::input::{PadAxis, PadButton};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
 type Checked = Result<(), BoxError>;
-
-const PAD: PadId = PadId(0);
-
-fn event(robot: &mut Robot, event: InputEvent) -> Checked {
-    robot.game().event(event);
-    robot.frame()?.frame()?;
-    Ok(())
-}
-
-fn button(robot: &mut Robot, button: PadButton, pressed: bool) -> Checked {
-    event(
-        robot,
-        InputEvent::PadButton {
-            pad: PAD,
-            button,
-            pressed,
-        },
-    )
-}
-
-fn tap(robot: &mut Robot, which: PadButton) -> Checked {
-    button(robot, which, true)?;
-    button(robot, which, false)?;
-    // What is pressed for it arrives a frame later.
-    robot.wait(0.1)?;
-    Ok(())
-}
-
-fn axis(robot: &mut Robot, axis: PadAxis, value: f32) -> Checked {
-    event(
-        robot,
-        InputEvent::PadAxis {
-            pad: PAD,
-            axis,
-            value,
-        },
-    )
-}
-
-fn connect(robot: &mut Robot) -> Checked {
-    let name = "a gamepad".to_owned();
-    event(robot, InputEvent::PadConnected { pad: PAD, name })
-}
 
 fn place(robot: &mut Robot) -> Result<Vec3, BoxError> {
     let play = robot.tree().resource::<Play>().ok_or("no game")?;
@@ -99,9 +57,9 @@ fn the_sticks_move_the_leader_and_the_camera() -> Checked {
     let install = Install::of(Content::hall()?)?;
     let mut robot = robot(&install)?;
     let (from, ahead) = (place(&mut robot)?, sight(&mut robot)?);
-    axis(&mut robot, PadAxis::LeftY, -1.0)?;
+    robot.hold_axis(PadAxis::LeftY, -1.0)?;
     robot.wait(0.7)?;
-    axis(&mut robot, PadAxis::LeftY, 0.0)?;
+    robot.hold_axis(PadAxis::LeftY, 0.0)?;
     let ran = place(&mut robot)? - from;
     assert!(ran.dot(ahead) > 0.5, "{ran} is not along {ahead}");
     robot.wait(0.5)?;
@@ -109,9 +67,9 @@ fn the_sticks_move_the_leader_and_the_camera() -> Checked {
     robot.wait(0.5)?;
     assert!(place(&mut robot)?.distance(still) < 0.05, "it goes on");
     // To the right, which turns what is ahead clockwise as seen from above.
-    axis(&mut robot, PadAxis::RightX, 1.0)?;
+    robot.hold_axis(PadAxis::RightX, 1.0)?;
     robot.wait(0.5)?;
-    axis(&mut robot, PadAxis::RightX, 0.0)?;
+    robot.hold_axis(PadAxis::RightX, 0.0)?;
     let turned = ahead.cross(sight(&mut robot)?).y;
     assert!(turned < -0.05, "{turned}");
     Ok(())

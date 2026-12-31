@@ -54,15 +54,6 @@ impl Fit {
         if self == Self::Tight { HIGH } else { LOW }
     }
 
-    /// What a list with such rows is called.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Tight => "rows of two lines",
-            _ => "rows",
-        }
-    }
-
     fn picture(self) -> f32 {
         if self == Self::Tight {
             PICTURE
