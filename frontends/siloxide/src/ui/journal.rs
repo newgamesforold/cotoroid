@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use siloxide::input::{Key, PadAxis, PadButton};
+use siloxide::input::PadAxis;
 use siloxide::prelude::*;
 use siloxide::ui::Scroll;
 
@@ -290,58 +290,23 @@ fn quest_text(tree: &mut Tree, shown: &Shown) -> Element<Column> {
         .child(scroll_down().expand().child(body))
 }
 
-/// How far a press of an arrow scrolls the messages, and how far the right stick does in a second.
-const STEP: f32 = 48.0;
-const PAGE: f32 = 8.0 * STEP;
+/// How far the right stick scrolls the messages in a second.
 const STICK: f32 = 900.0;
 
-/// Scrolls the messages with the keys and a gamepad. The engine does it for the wheel only.
+/// Scrolls the messages with the right stick of a gamepad. The engine does it for the keys and the cross.
 #[derive(Debug)]
 struct Scrolls;
 
-fn scroll_by(tree: &mut Tree, node: NodeId, by: f32) {
-    if let Some(scroll) = tree.get_mut::<Scroll>(node) {
-        scroll.offset.y = (scroll.offset.y + by).max(0.0);
-    }
-}
-
 impl Behavior for Scrolls {
-    fn input(&mut self, tree: &mut Tree, node: NodeId, event: &InputEvent) -> bool {
-        let by = match event {
-            InputEvent::Key {
-                key, pressed: true, ..
-            } => match key {
-                Key::ArrowUp => -STEP,
-                Key::ArrowDown => STEP,
-                Key::PageUp => -PAGE,
-                Key::PageDown => PAGE,
-                _ => return false,
-            },
-            InputEvent::PadButton {
-                button,
-                pressed: true,
-                ..
-            } => match button {
-                PadButton::DpadUp => -STEP,
-                PadButton::DpadDown => STEP,
-                _ => return false,
-            },
-            _ => return false,
-        };
-        if tree.is_modal() {
-            return false;
-        }
-        scroll_by(tree, node, by);
-        true
-    }
-
     fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
         let stick = tree.resource::<Input>().and_then(|input| {
             let (pad, _) = input.pads().next()?;
             Some(input.pad_axis(pad, PadAxis::RightY))
         });
-        if let Some(push) = stick.filter(|push| push.abs() > 0.25) {
-            scroll_by(tree, node, push * STICK * delta);
+        if let Some(push) = stick.filter(|push| push.abs() > 0.25)
+            && let Some(scroll) = tree.get_mut::<Scroll>(node)
+        {
+            scroll.offset.y = (scroll.offset.y + push * STICK * delta).max(0.0);
         }
     }
 }
@@ -361,6 +326,9 @@ fn messages(lines: &[String]) -> Element<Column> {
     });
     let list = scroll_down()
         .name("messages")
+        // Without the focus it would not get the arrows, which belong to actions of the world.
+        .focus(FocusMode::All)
+        .then(|tree, node| tree.defer(move |tree| tree.grab_focus(node)))
         .behavior(Scrolls)
         .expand()
         .child(column().gap(u(0.45)).expand_x().children(lines));

@@ -7,7 +7,7 @@ use crate::common::install::Install;
 use cotoroid_siloxide::menu::title::{self, Page, Title};
 use cotoroid_siloxide::settings;
 use siloxide::app::Request;
-use siloxide::input::{PadButton, PadId};
+use siloxide::input::PadButton;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -45,14 +45,7 @@ fn a_gamepad_chooses_the_folder_of_the_mods_in_a_window_of_the_game() -> Checked
     robot.wait(0.3)?;
     let choose = robot.node("Choose another folder...")?;
     robot.tree().grab_focus(choose);
-    for pressed in [true, false] {
-        robot.game().event(InputEvent::PadButton {
-            pad: PadId(0),
-            button: PadButton::South,
-            pressed,
-        });
-        robot.frame()?.frame()?;
-    }
+    robot.pad_press(PadButton::South)?;
     robot.expect("Choose the mods folder")?;
     let system = robot.game().system();
     let is_window = |request: &Request| matches!(request, Request::PickFolder(_));

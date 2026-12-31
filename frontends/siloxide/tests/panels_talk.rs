@@ -3,11 +3,12 @@
 //! letter.
 
 use crate::common;
+use crate::common::{connect, tap};
 use cotoroid_formats::dlg::Dlg;
 use cotoroid_protocol::{DialogueKind, EntityKind};
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::{Page, Shown, shown};
-use siloxide::input::{PadButton, PadId};
+use siloxide::input::PadButton;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -107,19 +108,7 @@ fn with_a_gamepad_the_first_answer_is_marked_and_buttons_are_named() -> Checked 
     wait_for_answers(&mut robot)?;
     robot.expect("What was said")?;
     assert_eq!(marked(&mut robot), None, "with the mouse nothing is");
-    let tap = |robot: &mut Robot, button: PadButton| -> Checked {
-        for pressed in [true, false] {
-            robot.game().event(InputEvent::PadButton {
-                pad: PadId(0),
-                button,
-                pressed,
-            });
-            robot.wait(0.1)?;
-        }
-        Ok(())
-    };
-    let (pad, name) = (PadId(0), "a gamepad".to_owned());
-    robot.game().event(InputEvent::PadConnected { pad, name });
+    connect(&mut robot)?;
     // Any button, so that it is what was used last.
     tap(&mut robot, PadButton::RightStick)?;
     robot

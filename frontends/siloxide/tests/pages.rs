@@ -3,6 +3,7 @@
 //! tests.
 
 use crate::common;
+use crate::common::{connect, tap};
 use crate::galaxy_fixture;
 use crate::items_common;
 use crate::k2_common::K2Module;
@@ -18,7 +19,7 @@ use cotoroid_siloxide::ui::bay::{Frame, PANELS};
 use cotoroid_siloxide::ui::chart::Chart;
 use cotoroid_siloxide::ui::{Page, Shown, member, shown};
 use siloxide::canvas::TextureId;
-use siloxide::input::{Binding, PadButton, PadId};
+use siloxide::input::{Binding, PadButton};
 use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
 use siloxide::testing::Robot;
@@ -122,22 +123,7 @@ fn the_button_that_takes_everything_names_its_key() -> Checked {
     robot.wait(0.1)?;
     assert_eq!(take_all_key(&mut robot)?, "T");
 
-    let pad = PadId(0);
-    let name = "a gamepad".to_owned();
-    robot.game().event(InputEvent::PadConnected { pad, name });
-    let tap = |robot: &mut Robot, button: PadButton| -> Checked {
-        for pressed in [true, false] {
-            let event = InputEvent::PadButton {
-                pad,
-                button,
-                pressed,
-            };
-            robot.game().event(event);
-            robot.frame()?.frame()?;
-        }
-        robot.wait(0.1)?;
-        Ok(())
-    };
+    connect(&mut robot)?;
     tap(&mut robot, PadButton::DpadDown)?;
     assert_eq!(take_all_key(&mut robot)?, "X");
     look(&mut robot, "container button")?;
@@ -753,23 +739,7 @@ fn a_part_that_has_no_words_for_players_is_named_by_its_number() -> Checked {
 fn a_gamepad_reaches_the_parts_of_a_swoop_and_closes_the_page() -> Checked {
     let (_content, mut robot) = robot(&swoop()?, None)?;
     robot.expect("#swoop upgrades")?;
-    let pad = PadId(0);
-    let name = "a gamepad".to_owned();
-    let event = InputEvent::PadConnected { pad, name };
-    robot.game().event(event);
-    let tap = |robot: &mut Robot, button: PadButton| -> Checked {
-        for pressed in [true, false] {
-            let event = InputEvent::PadButton {
-                pad,
-                button,
-                pressed,
-            };
-            robot.game().event(event);
-            robot.frame()?.frame()?;
-        }
-        robot.wait(0.1)?;
-        Ok(())
-    };
+    connect(&mut robot)?;
     tap(&mut robot, PadButton::DpadDown)?;
     let tree = robot.tree();
     let page = tree

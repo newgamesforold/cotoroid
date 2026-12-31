@@ -5,6 +5,7 @@
 use cotoroid_frontend::session_save::{AreaNames, SaveListing, is_autosave_name};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use siloxide::ui::{Rating, Search};
 
 /// What saves outside of any run are under.
 const UNSORTED: &str = "Unsorted";
@@ -123,15 +124,10 @@ impl Saved {
         parts.join("  |  ")
     }
 
-    /// Whether every word is somewhere in its name, its place or its time.
+    /// How well it fits to a search, if every word is somewhere in its name, its place or its time.
     #[must_use]
-    pub fn matches(&self, words: &str) -> bool {
-        let text = format!("{} {} {}", self.name, self.place(), when(self.modified));
-        let text = text.to_lowercase();
-        words
-            .to_lowercase()
-            .split_whitespace()
-            .all(|word| text.contains(word))
+    pub fn rate(&self, search: &Search) -> Option<Rating> {
+        search.rate(&[&self.name, self.place(), &when(self.modified)])
     }
 }
 
@@ -280,9 +276,13 @@ mod tests {
     #[test]
     fn a_save_is_found_by_any_of_its_words() {
         let save = save("before the duel", "Ada", 100);
-        assert!(save.matches("DUEL under"));
-        assert!(save.matches(""));
-        assert!(!save.matches("duel upper"));
+        let fits = |typed: &str| save.rate(&Search::new(typed)).is_some();
+        assert!(fits("DUEL under"));
+        assert!(fits("1970-01-01"));
+        assert!(fits(""));
+        assert!(fits("dule"), "a typing error");
+        assert!(!fits("duel upper"));
+        assert!(!fits("1971"), "another number is no typing error");
     }
 
     #[test]

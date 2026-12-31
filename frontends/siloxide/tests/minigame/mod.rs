@@ -4,11 +4,12 @@
 mod made;
 
 use crate::common;
+use crate::common::{connect, tap};
 use cotoroid_protocol::MinigameView;
 use cotoroid_siloxide::area::cast::Cast;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::ui::{Page, Shown, shown};
-use siloxide::input::{PadAxis, PadButton, PadId};
+use siloxide::input::{PadAxis, PadButton};
 use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
 use siloxide::testing::Robot;
@@ -115,35 +116,15 @@ fn a_race_is_steered_and_its_instruments_are_in_front_of_the_camera() -> Checked
     assert!(after.position.y_mm > before.position.y_mm);
 
     // The gamepad steers as well, back to the other side, and shifts the gear.
-    let pad = PadId(0);
-    let event = |robot: &mut Robot, event: InputEvent| -> Checked {
-        robot.game().event(event);
-        robot.wait(0.3)?;
-        Ok(())
-    };
-    let name = "Pad".to_owned();
-    event(&mut robot, InputEvent::PadConnected { pad, name })?;
-    let axis = PadAxis::LeftX;
-    let tilt = |value: f32| InputEvent::PadAxis { pad, axis, value };
-    event(&mut robot, tilt(-0.8))?;
+    robot.hold_axis(PadAxis::LeftX, -0.8)?;
     // It still slides to the side for a while.
     robot.wait_until("the way back", |robot| {
         view(robot).is_ok_and(|view| view.craft.offset_micro[0] < after.offset_micro[0])
     })?;
-    event(&mut robot, tilt(0.0))?;
+    robot.hold_axis(PadAxis::LeftX, 0.0)?.wait(0.3)?;
 
     // The next gear.
-    let button = PadButton::South;
-    for pressed in [true, false] {
-        event(
-            &mut robot,
-            InputEvent::PadButton {
-                pad,
-                button,
-                pressed,
-            },
-        )?;
-    }
+    robot.pad_press(PadButton::South)?;
     robot.expect("Speed-ups  2")?;
     // What moves the camera leaves the instruments where they are.
     robot.press("KeyW")?.wait(0.5)?;
@@ -246,22 +227,10 @@ fn a_stick_turns_the_guns_of_a_turret() -> Checked {
     let content = sized(made::turret()?);
     let mut robot = content.robot()?;
     robot.expect("#hull > Hull  100 / 100")?.wait(0.5)?;
-    let pad = PadId(0);
-    let name = "Pad".to_owned();
-    robot.game().event(InputEvent::PadConnected { pad, name });
+    connect(&mut robot)?;
     for (axis, place) in [(PadAxis::RightX, 2), (PadAxis::LeftY, 0)] {
         let before = view(&mut robot)?.craft.offset_micro;
-        robot.game().event(InputEvent::PadAxis {
-            pad,
-            axis,
-            value: 0.8,
-        });
-        robot.wait(0.3)?;
-        robot.game().event(InputEvent::PadAxis {
-            pad,
-            axis,
-            value: 0.0,
-        });
+        robot.push_pad(axis, 0.8, 0.3)?;
         robot.wait(0.1)?;
         let after = view(&mut robot)?.craft.offset_micro;
         // To the right and down, as with the mouse.
@@ -280,20 +249,7 @@ fn a_gamepad_pauses_a_race_with_start_and_not_with_the_button_beside_the_gears()
     let content = made::race()?;
     let mut robot = content.robot()?;
     robot.expect("#hull > Hull  100 / 100")?.wait(0.5)?;
-    let pad = PadId(0);
-    let name = "Pad".to_owned();
-    robot.game().event(InputEvent::PadConnected { pad, name });
-    let tap = |robot: &mut Robot, button: PadButton| -> Checked {
-        for pressed in [true, false] {
-            robot.game().event(InputEvent::PadButton {
-                pad,
-                button,
-                pressed,
-            });
-            robot.wait(0.1)?;
-        }
-        Ok(())
-    };
+    connect(&mut robot)?;
     let tick = view(&mut robot)?.clock_ticks;
     tap(&mut robot, PadButton::East)?;
     assert!(!robot.sees("Paused"));

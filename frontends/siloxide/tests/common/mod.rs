@@ -32,6 +32,7 @@ use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::{Play, PlayConfig};
 use cotoroid_siloxide::start;
 use siloxide::app::{Context, LogLevel};
+use siloxide::input::{PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::testing::{Robot, RobotError};
 use tempfile::TempDir;
@@ -47,6 +48,20 @@ pub const NO_CLASSES: &str = "no character can be made: the profile has no class
 /// The longest that loading may take. The graphics driver prepares every shader anew after a change to one of them or to the
 /// driver itself, while the other tests ask the same of it. That takes half a minute and more, and a busy computer longer.
 const LOADING: Duration = Duration::from_secs(240);
+
+/// Connect a gamepad that nobody has touched yet. The robot connects one by itself only when it uses it.
+pub fn connect(robot: &mut Robot) -> Result<(), BoxError> {
+    let (pad, name) = (PadId(0), "a gamepad".to_owned());
+    robot.game().event(InputEvent::PadConnected { pad, name });
+    robot.frame()?;
+    Ok(())
+}
+
+/// Press a button of the gamepad, and wait for what is pressed for it, which arrives a little later.
+pub fn tap(robot: &mut Robot, button: PadButton) -> Result<(), BoxError> {
+    robot.pad_press(button)?.wait(0.1)?;
+    Ok(())
+}
 
 /// Waiting for what has to be loaded first.
 pub trait Loads {

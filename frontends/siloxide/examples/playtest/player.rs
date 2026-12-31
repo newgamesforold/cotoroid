@@ -444,26 +444,13 @@ impl Player {
 
     /// Press a button of the gamepad and let it go.
     pub fn tap(&mut self, button: PadButton) -> Result {
-        for pressed in [true, false] {
-            let pad = PAD;
-            self.robot.game().event(InputEvent::PadButton {
-                pad,
-                button,
-                pressed,
-            });
-            self.robot.frame()?.frame()?;
-        }
-        self.robot.wait(0.1)?;
+        self.robot.pad_press(button)?.wait(0.1)?;
         Ok(())
     }
 
     /// Move a stick or a trigger.
     pub fn push(&mut self, axis: PadAxis, value: f32) -> Result {
-        let pad = PAD;
-        self.robot
-            .game()
-            .event(InputEvent::PadAxis { pad, axis, value });
-        self.robot.frame()?;
+        self.robot.hold_axis(axis, value)?;
         Ok(())
     }
 
@@ -1058,33 +1045,15 @@ impl Player {
         Ok(tree.name(first).to_owned())
     }
 
-    /// Look at a page, and check that everything on it that can be pressed is in the window or in a part that scrolls.
+    /// Look at a page, and check that everything on it can be read and used, or be scrolled to.
     pub fn whole(&mut self, what: &str) -> Result {
         let file = self.look(what)?;
-        let tree = self.robot.tree();
-        let mut cut = Vec::new();
-        for (node, control) in tree.iter::<Control>() {
-            let takes = control.focus == FocusMode::All && !control.disabled;
-            let mut above = tree.ancestors(node);
-            if !takes
-                || !tree.can_reach(node)
-                || above.any(|above| tree.get::<Scroll>(above).is_some())
-            {
-                continue;
-            }
-            let Some(whole) = tree.window_rect(node).map(|rect| rect.size()) else {
-                continue;
-            };
-            let seen = tree.visible_rect(node);
-            let seen = seen.map_or(Vec2::ZERO, |rect| rect.size());
-            if (whole - seen).max_element() > 2.0 {
-                cut.push(tree.label_of(node).unwrap_or_default());
-            }
-        }
-        if cut.is_empty() {
-            return Ok(());
-        }
-        Err(format!("cut off on {file}: {}", cut.join(", ")).into())
+        // The picture of a figure is larger than the figure, and clear where the words are.
+        let robot = self.robot.allow_misfits("#figure");
+        robot
+            .expect_fits()
+            .map_err(|error| format!("{file}: {error}"))?;
+        Ok(())
     }
 
     /// Open a page: with its key, or by going through all of them with the shoulder buttons.

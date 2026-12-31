@@ -4,11 +4,12 @@
 
 use crate::common::Loads;
 use crate::common::install::Install;
+use crate::common::tap;
 use cotoroid_siloxide::menu::setup;
 use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::options::Options;
 use siloxide::app::Request;
-use siloxide::input::{PadButton, PadId};
+use siloxide::input::PadButton;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -150,19 +151,6 @@ fn a_gamepad_chooses_the_folder_of_the_game_in_a_window_of_the_game() -> Checked
     tap(&mut robot, PadButton::Start)?;
     robot.expect_gone("Choose the Knights of the Old Republic folder")?;
     robot.expect("#note")?;
-    Ok(())
-}
-
-/// Press a button of a gamepad, and let go of it.
-fn tap(robot: &mut Robot, button: PadButton) -> Checked {
-    for pressed in [true, false] {
-        robot.game().event(InputEvent::PadButton {
-            pad: PadId(0),
-            button,
-            pressed,
-        });
-        robot.frame()?.frame()?;
-    }
     Ok(())
 }
 
