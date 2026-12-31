@@ -49,7 +49,7 @@ use crate::area::View;
 use crate::menu::{report, settings_page};
 use crate::play::Play;
 use crate::saving::Reading;
-pub(crate) use page::{framed, message_line, workspace};
+pub(crate) use page::{message_line, workspace};
 use theme::HEIGHT;
 
 /// A page that the player opens and closes.

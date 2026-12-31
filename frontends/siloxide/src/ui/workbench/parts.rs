@@ -109,7 +109,12 @@ fn subject(is_tight: bool) -> Element<Column> {
         };
         column()
             .gap(u(0.2))
-            .child(centred(&thing.good.text(), size).name("title").max_lines(3))
+            .child(
+                centred(&thing.good.text(), size)
+                    .name("title")
+                    .max_lines(3)
+                    .shrink_to(0.7),
+            )
             .child(centred(&kind, "Faint").max_lines(3))
     });
     let model = follow(
@@ -368,6 +373,7 @@ fn slot_tile(
             .style(size)
             .wrap(Wrap::WordSmart)
             .max_lines(3)
+            .shrink_to(0.7)
             .text_align(Align::Center)
             .expand_x(),
     );

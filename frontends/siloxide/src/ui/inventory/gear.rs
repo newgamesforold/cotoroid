@@ -131,7 +131,7 @@ fn short(words: Element<Label>, lines: usize) -> Element<Label> {
     if lines == 1 {
         words
     } else {
-        words.balanced().max_lines(lines)
+        words.balanced().shrink_to(0.7).max_lines(lines)
     }
 }
 

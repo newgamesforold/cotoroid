@@ -3,7 +3,6 @@
 //! and one at the foot with the keys and what went wrong (section 6 of `specs/ui-design-language.md`).
 
 use siloxide::prelude::*;
-use siloxide::ui::{Control, Grow, Widget};
 
 use super::bay::{Around, Frame, Put, Spot, around};
 use super::kit::u;
@@ -179,46 +178,6 @@ pub(crate) fn workspace(
     let spot = between().broad([true; 4]);
     let body = around().put(&spot, spot.panel("Sheet", u(1.2), content));
     page(title, beside, backdrop::plainly(), body)
-}
-
-/// Fill the window less a margin, but no wider than 16:9, in the middle: a wider window has room at the sides then, and no
-/// stretched page.
-pub(crate) fn framed<W: Widget>(page: Element<W>, margin: f32) -> Element<W> {
-    page.place(Place::Full, margin)
-        .grow(Grow::Both, Grow::End)
-        // At once as well: the behaviour first runs in the next frame, and the page would be seen wide until then.
-        .then(move |tree, node| Framed { margin }.keep(tree, node))
-        .behavior(Framed { margin })
-}
-
-/// The widest that a page gets in a window of this height.
-fn widest(height: f32, margin: f32) -> f32 {
-    (height - 2.0 * margin).max(0.0) * 16.0 / 9.0
-}
-
-/// Keeps a page to its shape, also when the window or the size of the interface changes.
-#[derive(Debug)]
-struct Framed {
-    margin: f32,
-}
-
-impl Framed {
-    fn keep(&self, tree: &mut Tree, node: NodeId) {
-        let most = widest(tree.ui_size().y, self.margin);
-        let has = tree.get::<Control>(node).map(|control| control.max_size.x);
-        // To change a control costs a new layout, even if it is as it was.
-        if has != Some(most)
-            && let Some(control) = tree.control(node)
-        {
-            control.max_size.x = most;
-        }
-    }
-}
-
-impl Behavior for Framed {
-    fn process(&mut self, tree: &mut Tree, node: NodeId, _: f32) {
-        self.keep(tree, node);
-    }
 }
 
 /// The last thing that did not work, or that did, for the foot of a page.
