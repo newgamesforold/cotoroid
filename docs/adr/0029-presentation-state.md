@@ -391,3 +391,12 @@ While `camera` is `Content` the core emits one `DialogueCamera { shot }` per ent
 - **What was wrong.** The camera was moved sideways by up to 3 cm. Someone 1.5 m away then moves in the picture some seven times as far as a wall 10 m away, so in conversations the characters shook before a room that stood still.
 - **Decision.** A shake moves everything in the picture alike, by up to 0.008 (the tangent of the angle, about 8 pixels at 1080p). The Godot frontend shifts the camera's lens (an off-centre frustum) and still never touches its transform. The Siloxide frontend turns the camera.
 - **Tests.** `godot_headless_script_cues_shake_look_bark_and_tutorial`; in the Siloxide frontend `area_uses::a_shake_in_a_conversation_moves_the_walls_as_far_as_the_faces`.
+
+## Amendment 34 (2026-12-31): a scene's fade covers the HUD
+
+- **Status:** Accepted, both games, both frontends. Frontend only; no protocol, save-schema or tick-model change. Replaces "under the HUD" in decision 12.
+- **What was wrong.** A script that fades out may leave a moment with neither a conversation nor a page on the screen, as before and after the party selection on the Endar Spire. The frontends took that for ordinary play and drew the party's portraits, the map and the quick items over the black.
+- **Decision.** In play, the fade lies over everything the HUD shows of the game. What is told in words stays above it: barks, messages and the "Paused" sign. Conversations and pages stay above it too. In the Godot frontend some pages lie below the HUD, so the fade goes behind them while a page is open.
+- **Unchanged.** A fade locks no input.
+- **Not known.** What the original draws of its interface during a script's fade.
+- **Tests.** Godot: `godot_headless_synthetic_party_screen_opens_without_an_empty_frame` (`fade_over_hud`, `fade_under_pages`). Siloxide: `hud_overlay::a_faded_scene_covers_the_interface_but_not_what_is_told`.

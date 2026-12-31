@@ -17,9 +17,15 @@ const VIDEO_LOOK := preload("res://scripts/video_look.gd")
 const BARK_BUBBLE := preload("res://scripts/bark_bubble.gd")
 const TUTORIAL_WINDOW := preload("res://scripts/tutorial_window.gd")
 
+## The fade lies over the HUD (layers 3 to 5) and under the panels (8 and up); what is told in words
+## (bark_bubble.gd, the "Paused" chip) is on the layer above it.
+const FADE_LAYER := 6
+const WORDS_LAYER := 7
+
 # A CotoroidWorld (untyped so that smoke tests can pass a stand-in).
 var world
 var draw_fade := true
+var _fade_layer: CanvasLayer
 var _rect: ColorRect
 var _camera_serial := 0
 # The yaw of the last camera order, or null before one has been given.
@@ -35,7 +41,7 @@ var tutorial_window: CanvasLayer
 
 func setup(w) -> void:
 	world = w
-	# Below the HUD and the panels (layer 1): the fade covers the scene only.
+	# Below the HUD and the panels: the video look is the scene's. The fade has a layer of its own.
 	layer = 0
 	# The video look reads the scene and goes first, so the fade covers it.
 	look = VIDEO_LOOK.new()
@@ -46,7 +52,11 @@ func setup(w) -> void:
 	_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_rect.color = Color(0, 0, 0, 0)
 	_rect.visible = false
-	add_child(_rect)
+	_fade_layer = CanvasLayer.new()
+	_fade_layer.name = "FadeLayer"
+	_fade_layer.layer = FADE_LAYER
+	_fade_layer.add_child(_rect)
+	add_child(_fade_layer)
 	bark_bubble = BARK_BUBBLE.new()
 	bark_bubble.setup(w)
 	add_child(bark_bubble)
@@ -59,10 +69,12 @@ func setup(w) -> void:
 
 # Called every frame by the module scene: updates the overlay from the core's
 # snapshot and reports a new camera order (the yaw to turn the camera to),
-# or null.
-func update():
+# or null. `page_open`: a menu or a panel covers the world. The HUD is hidden then, and some pages
+# lie below it, so the fade goes behind them.
+func update(page_open := false):
 	if world == null:
 		return null
+	_fade_layer.layer = 0 if page_open else FADE_LAYER
 	_update_look()
 	var c: Color = world.fade_color()
 	_rect.color = c
