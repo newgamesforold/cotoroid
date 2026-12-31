@@ -3471,7 +3471,6 @@ dependencies = [
 [[package]]
 name = "siloxide"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 dependencies = [
  "glam",
  "log",
@@ -3494,7 +3493,6 @@ dependencies = [
 [[package]]
 name = "siloxide-app"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -3524,7 +3522,6 @@ dependencies = [
 [[package]]
 name = "siloxide-asset"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 dependencies = [
  "bcdec_rs",
  "bytemuck",
@@ -3541,7 +3538,6 @@ dependencies = [
 [[package]]
 name = "siloxide-audio"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 dependencies = [
  "cpal",
  "glam",
@@ -3554,7 +3550,6 @@ dependencies = [
 [[package]]
 name = "siloxide-canvas"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 dependencies = [
  "glam",
  "read-fonts",
@@ -3567,7 +3562,6 @@ dependencies = [
 [[package]]
 name = "siloxide-gpu"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 dependencies = [
  "ash",
  "ash-window",
@@ -3583,7 +3577,6 @@ dependencies = [
 [[package]]
 name = "siloxide-input"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 dependencies = [
  "glam",
 ]
@@ -3591,7 +3584,6 @@ dependencies = [
 [[package]]
 name = "siloxide-language"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 dependencies = [
  "log",
 ]
@@ -3599,7 +3591,6 @@ dependencies = [
 [[package]]
 name = "siloxide-map"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 dependencies = [
  "bytemuck",
  "glam",
@@ -3612,12 +3603,10 @@ dependencies = [
 [[package]]
 name = "siloxide-profile"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 
 [[package]]
 name = "siloxide-render"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 dependencies = [
  "bytemuck",
  "glam",
@@ -3631,7 +3620,6 @@ dependencies = [
 [[package]]
 name = "siloxide-steam"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 dependencies = [
  "windows-sys 0.61.2",
 ]
@@ -3639,7 +3627,6 @@ dependencies = [
 [[package]]
 name = "siloxide-tree"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 dependencies = [
  "siloxide-input",
  "siloxide-profile",
@@ -3648,7 +3635,6 @@ dependencies = [
 [[package]]
 name = "siloxide-ui"
 version = "0.4.8"
-source = "git+https://github.com/newgamesforold/Siloxide?rev=7b8caed1f03c12524ef82919de774c0ea5a24084#7b8caed1f03c12524ef82919de774c0ea5a24084"
 dependencies = [
  "glam",
  "log",

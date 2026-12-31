@@ -661,7 +661,7 @@ pub fn open_saved_observed(
             // reads the same is a warning, never a refusal by itself.
             notes.push(format!("warning: {warning}"));
         }
-        if let Some(m) = &restored.migrated {
+        if restored.migrated.is_some() {
             let line = "This save was made by an older version of Cotoroid.".to_owned();
             content_note = if content_note.is_empty() {
                 line
