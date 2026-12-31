@@ -384,3 +384,10 @@ While `camera` is `Content` the core emits one `DialogueCamera { shot }` per ent
 - **Decision.** The clearing fade stays a line's fade. A conversation that opens (not a bark) clears at once whatever an ended conversation's line still leaves on the screen, before its first entry; an entry with a fade of its own then starts it as always. A script's fade is untouched.
 - **Unchanged.** The two seconds, a fade in between two lines of one conversation, and every fade within a conversation. No protocol, save-schema or fingerprint change.
 - **Tests.** `dialogue_fade.rs`: `a_new_conversation_clears_what_the_last_ones_line_left`.
+
+## Amendment 33 (2026-12-31): a shake moves the whole picture
+
+- **Status:** Accepted, both games, both frontends. Presentation only: no core, protocol or save-schema change. Replaces how amendment 6 moves the camera for `Rumble`.
+- **What was wrong.** The camera was moved sideways by up to 3 cm. Someone 1.5 m away then moves in the picture some seven times as far as a wall 10 m away, so in conversations the characters shook before a room that stood still.
+- **Decision.** A shake moves everything in the picture alike, by up to 0.008 (the tangent of the angle, about 8 pixels at 1080p). The Godot frontend shifts the camera's lens (an off-centre frustum) and still never touches its transform. The Siloxide frontend turns the camera.
+- **Tests.** `godot_headless_script_cues_shake_look_bark_and_tutorial`; in the Siloxide frontend `area_uses::a_shake_in_a_conversation_moves_the_walls_as_far_as_the_faces`.
