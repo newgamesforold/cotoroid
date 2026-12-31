@@ -384,3 +384,12 @@ While `camera` is `Content` the core emits one `DialogueCamera { shot }` per ent
 - **Decision.** The clearing fade stays a line's fade. A conversation that opens (not a bark) clears at once whatever an ended conversation's line still leaves on the screen, before its first entry; an entry with a fade of its own then starts it as always. A script's fade is untouched.
 - **Unchanged.** The two seconds, a fade in between two lines of one conversation, and every fade within a conversation. No protocol, save-schema or fingerprint change.
 - **Tests.** `dialogue_fade.rs`: `a_new_conversation_clears_what_the_last_ones_line_left`.
+
+## Amendment 33 (2026-12-31): a scene's fade covers the HUD
+
+- **Status:** Accepted, both games, both frontends. Frontend only; no protocol, save-schema or tick-model change. Replaces "under the HUD" in decision 12.
+- **What was wrong.** A script that fades out may leave a moment with neither a conversation nor a page on the screen, as before and after the party selection on the Endar Spire. The frontends took that for ordinary play and drew the party's portraits, the map and the quick items over the black.
+- **Decision.** In play, the fade lies over everything the HUD shows of the game. What is told in words stays above it: barks, messages and the "Paused" sign. Conversations and pages stay above it too. In the Godot frontend some pages lie below the HUD, so the fade goes behind them while a page is open.
+- **Unchanged.** A fade locks no input.
+- **Not known.** What the original draws of its interface during a script's fade.
+- **Tests.** Godot: `godot_headless_synthetic_party_screen_opens_without_an_empty_frame` (`fade_over_hud`, `fade_under_pages`). Siloxide: `hud_overlay::a_faded_scene_covers_the_interface_but_not_what_is_told`.

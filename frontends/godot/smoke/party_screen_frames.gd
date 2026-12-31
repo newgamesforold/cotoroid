@@ -27,6 +27,8 @@
 #                       at most; windowed the models' files are read on worker threads first)
 #   models_per_frame_max  the most models any one frame added (1)
 #   closed              Confirm closed the screen
+#   fade_over_hud       in play, a scene's fade lies over every part of the HUD and under what is told in words
+#   fade_under_pages    with a page open it lies under the page
 extends Node
 
 const BLACK_LUMA := 0.02
@@ -166,4 +168,15 @@ func _run() -> void:
 	_say("fill_usec", panel.get("fill_usec"))
 	_say("model_usec", panel.get("model_usec"))
 	_say("closed", (not panel.panel_visible()) and not _world.party_screen_open())
+	var fade: CanvasLayer = _main.find_child("FadeLayer", true, false)
+	var hud := [_main.get_node("HUD"), _main.get("_combat_hud"), _main.get("_mini_map")]
+	hud += [_main.get("_hp_bars").get("_layer"), _main.get("_combat_markers").get("_layer"), _main.get("_traps").get("_layer"), _main.get("_control").get("_layer")]
+	var words := [_main.get("_paused_layer"), _main.get("_presentation").bark_bubble]
+	var over := func(l: CanvasLayer) -> bool: return l.layer < fade.layer
+	var under := func(l: CanvasLayer) -> bool: return l.layer > fade.layer
+	_say("fade_over_hud", hud.all(over) and words.all(under))
+	_main.get("_inventory").toggle_inventory()
+	for i in 3:
+		await _last.after_all
+	_say("fade_under_pages", _main.get("_inventory").inventory_visible() and under.call(_main.get("_inventory")) and _main.get("_paused_layer").layer < _main.get("_inventory").layer)
 	get_tree().quit(0)
