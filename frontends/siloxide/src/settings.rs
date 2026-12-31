@@ -11,6 +11,7 @@ mod combat;
 mod conversation;
 mod general;
 pub mod graphics;
+pub mod help;
 pub mod keys;
 mod rules;
 mod window;

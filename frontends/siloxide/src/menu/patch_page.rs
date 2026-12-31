@@ -132,7 +132,7 @@ fn page(status: &PatchStatus, note: Option<&Line>) -> Element<Column> {
             };
             row()
                 .child(label(&patch.title).expand_x())
-                .child(label(version).style("Gold"))
+                .child(label(version).style("Ordinary"))
         });
         return frame("Update game data")
             .child(text(

@@ -170,7 +170,7 @@ pub fn screen() -> Element<Center> {
 }
 
 fn note(text: &str) -> Element<Label> {
-    label(text).style("Small").wrap(Wrap::WordSmart).expand_x()
+    label(text).style("Faint").wrap(Wrap::WordSmart).expand_x()
 }
 
 fn choice(text: &str) -> Element<Button> {
@@ -301,31 +301,48 @@ fn picture(tree: &mut Tree) -> Element<Column> {
     };
     let pen = check_box("Pen")
         .on_if(get(tree, |report| report.pen))
-        .expand_x()
         .on_press(|tree, _| with(tree, |report| report.pen = !report.pen));
-    let undo = choice("Undo").on_press(|tree, _| {
+    let undo = button("Undo").style("Choice").on_press(|tree, _| {
         with(tree, |report| _ = report.marks.pop());
     });
-    let clear = choice("Clear").on_press(|tree, _| with(tree, |report| report.marks.clear()));
+    let clear = button("Clear")
+        .style("Choice")
+        .on_press(|tree, _| with(tree, |report| report.marks.clear()));
     let done = button("Done")
         .style("Primary")
-        .expand_x()
+        .min_width(10.0 * SIZE)
         .on_press(|tree, _| leave_picture(tree));
-    column()
+    let count = follow(
+        |tree| get(tree, |report| report.marks.len()),
+        |_, marks| {
+            let words = match marks {
+                0 => "No marks yet".to_owned(),
+                1 => "1 mark".to_owned(),
+                marks => format!("{marks} marks"),
+            };
+            label(&words).style("Faint").align_y(Align::Center)
+        },
+    );
+    // What is done to the marks at the left, and the way on at the right.
+    let undo = undo.min_width(7.0 * SIZE);
+    let clear = clear.min_width(7.0 * SIZE);
+    let tools = row()
         .gap(0.5 * SIZE)
+        .child(pen.align_y(Align::Center))
+        .child(undo)
+        .child(clear)
+        .child(count)
+        .child(spacer())
+        .child(done);
+    column()
+        .gap(0.6 * SIZE)
+        .child(label("Mark up the screenshot").style("Subheading"))
         .child(note(
             "Drag to ring what is wrong, or turn on Pen to draw. With a controller, move the cross and press the accept \
              button to ring it.",
         ))
         .child(shown)
-        .child(
-            row()
-                .gap(0.5 * SIZE)
-                .child(pen)
-                .child(undo)
-                .child(clear)
-                .child(done),
-        )
+        .child(tools)
 }
 
 /// Make the report of what was written: with `send`, open the page for issues; without, only write the files.
