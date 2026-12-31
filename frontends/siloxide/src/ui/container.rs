@@ -7,7 +7,7 @@ use siloxide::prelude::*;
 use super::inventory::{Thing, thing};
 use super::item_tip::About;
 use super::kit::{Line, u};
-use super::{complain, hud, icons, member, with_play};
+use super::{complain, hints, hud, icons, member, with_play};
 use crate::play::Play;
 
 /// How high a line is.
@@ -61,6 +61,8 @@ struct Shown {
     title: String,
     things: Vec<Thing>,
     puts: bool,
+    /// The key that takes everything.
+    key: String,
 }
 
 /// Whether the pack is shown, to put something into the box. A resource of the tree while a box is open.
@@ -86,6 +88,7 @@ fn watch(tree: &Tree) -> Option<Shown> {
         title: name.unwrap_or_else(|| "Container".to_owned()),
         things,
         puts,
+        key: hints::take_all(tree),
     })
 }
 
@@ -137,6 +140,7 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
             .gap(u(0.5))
             .child(
                 button("Take all")
+                    .hint(&shown.key)
                     .style("Primary")
                     .disabled(puts || shown.things.is_empty())
                     .on_press(|tree, _| with_play(tree, |play| _ = play.stepper.take_all())),
