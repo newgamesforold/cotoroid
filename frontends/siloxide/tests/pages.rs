@@ -317,6 +317,12 @@ fn a_level_is_chosen_and_taken() -> Checked {
         .expect("Quest A")?
         .expect("Finished")?;
     look(&mut robot, "journal")?;
+    // Those that go on and those that are finished are listed apart, and the chosen one is read beside them.
+    robot
+        .click("#filter Finished")?
+        .expect("#quest > ✓ Finished")?
+        .click("#filter Active")?
+        .expect("#quest > Active")?;
     Ok(())
 }
 

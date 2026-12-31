@@ -125,6 +125,7 @@ pub(crate) fn begin(
 ) -> Result<(), BoxError> {
     if let Some(play) = tree.resource_mut::<Play>() {
         play.replace(session);
+        ui::journal::forget(tree);
         ui::open(tree, None);
         return Ok(());
     }

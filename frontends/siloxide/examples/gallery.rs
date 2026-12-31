@@ -20,6 +20,8 @@
 //! fight              go for the nearest enemy, until there is a fight
 //! go module          the story takes the party to another area
 //! shown              print what is on the screen
+//! patches            the page about the community patches, at the title
+//! over               the page for when a game is over
 //! ```
 //!
 //! Without a save it begins a new game in `--module`, or shows the title if there is none. The folder has to be outside the
@@ -31,7 +33,7 @@ use std::time::{Duration, Instant};
 use clap::Parser;
 use cotoroid_protocol::{CameraOwner, EntityKind};
 use cotoroid_siloxide::area::View;
-use cotoroid_siloxide::menu;
+use cotoroid_siloxide::menu::{self, title};
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::story::film;
@@ -277,6 +279,18 @@ fn commands(robot: &mut Robot) {
             .ok_or_else(|| wrong("it is nowhere"))?;
         let scale = robot.tree().ui_scale();
         robot.hover_at(place.center() * scale).map(|_| ())
+    });
+    robot.command("patches", |robot, _| {
+        title::open(robot.tree(), title::Page::Patches);
+        robot.wait(0.8)?;
+        Ok(())
+    });
+    robot.command("over", |robot, _| {
+        let over = cotoroid_siloxide::ui::saves::over(robot.tree());
+        let root = robot.tree().root();
+        robot.tree().add(root, over);
+        robot.wait(0.8)?;
+        Ok(())
     });
     robot.command("control", |robot, _| control(robot));
     robot.command("talk", |robot, _| {

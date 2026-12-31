@@ -93,14 +93,19 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
     column()
         .gap(8.0)
         .expand()
-        .child(label("Game files").style("Subheading"))
-        .child(label("The copy of the game Cotoroid reads. It is never changed.").style("Faint"))
+        .child(label("Game files").style("Heading"))
         .child(separator(Axis::X))
         .child(
             scroll_down()
                 .name("game files")
                 .expand()
-                .child(content.expand_x()),
+                // Clear of the bar that scrolls.
+                .child(
+                    margin(0.0)
+                        .with(|margin| margin.0.right = SIZE)
+                        .expand_x()
+                        .child(content.expand_x()),
+                ),
         )
         .child(note.name("note"))
         .child(buttons)
@@ -114,17 +119,29 @@ fn small(text: &str, color: Color) -> Element<Label> {
 }
 
 fn heading(text: &str) -> Element<Label> {
-    label(text).style("SettingHelp")
+    label(text).style("Subheading")
 }
 
 fn fact(name: &str, value: &str) -> Element<Row> {
     let value = label(value)
-        .style("Gold")
+        .style("Ordinary")
         .wrap(Wrap::WordSmart)
         .text_align(Align::End)
         .stretch(3.0)
         .expand_x();
-    row().gap(SIZE).child(label(name).expand_x()).child(value)
+    let name = label(name).style("Second").expand_x();
+    row().gap(SIZE).child(name).child(value)
+}
+
+/// A folder under what it is, broken only between its names.
+fn path(name: &str, value: &str) -> Element<Column> {
+    let parts = value.split_inclusive(['\\', '/']);
+    let parts = parts.map(|part| label(part).style("Ordinary"));
+    column()
+        .gap(0.1 * SIZE)
+        .expand_x()
+        .child(label(name).style("Second"))
+        .child(flow().gap(0.0, 0.0).expand_x().children(parts))
 }
 
 fn content(known: &Known) -> Element<Column> {
@@ -141,7 +158,7 @@ fn content(known: &Known) -> Element<Column> {
     let or = |text: &Option<String>, or: &str| text.clone().unwrap_or_else(|| or.to_owned());
     let mut all = all
         .child(heading("This game"))
-        .child(fact("Folder", &game.root))
+        .child(path("Folder", &game.root))
         .child(fact("Found by", &game.found_by_text));
     if !game.still_valid {
         let text = "This folder no longer passes the check. Search again to find the game.";
@@ -158,7 +175,7 @@ fn content(known: &Known) -> Element<Column> {
         .child(fact("Content", &game.profile))
         .child(second(known))
         .child(heading("Caches"))
-        .child(fact("Folder", &game.cache_root))
+        .child(path("Folder", &game.cache_root))
         .child(fact("Size", &size))
         .child(saves(&known.saves))
         .child(files(game))

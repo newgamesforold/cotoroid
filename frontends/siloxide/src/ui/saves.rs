@@ -5,6 +5,8 @@ use cotoroid_frontend::session_save::save_name;
 use siloxide::prelude::*;
 use siloxide::ui::DialogAction;
 
+use super::chart::Chart;
+use super::kit::fitted;
 use super::{Page, Screens, complain, hud, modal, open, with_play};
 use crate::menu::{loading, report, to_title};
 use crate::play::Play;
@@ -37,6 +39,12 @@ pub(crate) fn choice(text: &str, act: impl Fn(&mut Tree) + 'static) -> Element<B
         .on_press(move |tree, _| act(tree))
 }
 
+/// The area that the party is in, under the heading.
+fn place(tree: &Tree) -> Option<Element<Label>> {
+    let name = &tree.resource::<Chart>()?.name;
+    (!name.is_empty()).then(|| label(name).style("Faint").align_x(Align::Center))
+}
+
 pub fn pause(tree: &Tree) -> Element<Center> {
     // A race or a turret cannot be saved.
     let in_minigame = tree
@@ -50,6 +58,7 @@ pub fn pause(tree: &Tree) -> Element<Center> {
     let choices = column()
         .gap(8.0)
         .child(heading("Paused"))
+        .children(place(tree))
         .child(first)
         .child(choice("Save", |tree| open(tree, Some(Page::Save))).disabled(in_minigame))
         .child(choice("Load", |tree| browse::open(tree, Page::Load)))
@@ -79,7 +88,14 @@ fn last(tree: &mut Tree) -> Option<Saved> {
     saved::newest(&saves, run.as_deref()).cloned()
 }
 
-/// The player has died, or a script has ended the game.
+/// How large the picture of the save to go back to is, on the page for when a game is over.
+fn over_picture(tree: &Tree) -> Vec2 {
+    let is_tight = browse::is_tight(tree);
+    let wide = if is_tight { 17.0 } else { 26.0 } * SIZE;
+    Vec2::new(wide, wide * 9.0 / 16.0)
+}
+
+/// The player has died, or a script has ended the game. The save to go back to is shown with its picture.
 pub fn over(tree: &mut Tree) -> Element<Center> {
     let is_dead = with_play(tree, |play| play.stepper.player_dead());
     let title = if is_dead {
@@ -93,7 +109,7 @@ pub fn over(tree: &mut Tree) -> Element<Center> {
         || "(no save to load)".to_owned(),
         |save| {
             let when = saved::when(save.modified);
-            format!("{}  |  {}  |  {when}", save.name, save.place())
+            format!("{}\n{}  |  {when}", save.name, save.place())
         },
     );
     let focused = |is_first: bool| {
@@ -103,45 +119,46 @@ pub fn over(tree: &mut Tree) -> Element<Center> {
             }
         }
     };
-    let choices = column()
-        .gap(8.0)
-        .child(
-            label(title)
-                .style("Heading")
-                .look(siloxide::ui::Style::new().text(theme::COLORS.worse))
-                .align_x(Align::Center),
-        )
-        .child(
-            button("Load last save")
-                .style("Primary")
-                .expand_x()
-                .disabled(!is_there)
-                .then(focused(is_there))
-                .on_press(move |tree, _| {
-                    if let Some(save) = &last {
-                        loading::load(tree, &save.file);
-                    }
-                }),
-        )
-        .child(
-            label(&words)
-                .wrap(Wrap::WordSmart)
-                .style("Faint")
-                .expand_x(),
-        )
+    let title = label(title)
+        .style("Heading")
+        .look(siloxide::ui::Style::new().text(theme::COLORS.worse))
+        .align_x(Align::Center);
+    let mut choices = column().gap(8.0).child(title);
+    if let Some(save) = &last {
+        let shot = browse::shot(tree, Some(&save.file), over_picture);
+        choices = choices.child(center().child(shot));
+    }
+    let words = label(&words)
+        .wrap(Wrap::WordSmart)
+        .style("Faint")
+        .text_align(Align::Center)
+        .expand_x();
+    let load = button("Load last save")
+        .style("Primary")
+        .expand_x()
+        .disabled(!is_there)
+        .then(focused(is_there))
+        .on_press(move |tree, _| {
+            if let Some(save) = &last {
+                loading::load(tree, &save.file);
+            }
+        });
+    let choices = choices
+        .child(words)
+        .child(load)
         .child(choice("Load...", |tree| browse::open(tree, Page::Load)).then(focused(!is_there)))
         .child(choice("Quit", ask_to_quit))
         .child(message());
-    modal("Alarm", NARROW, choices).name("over")
+    modal("Frame", NARROW, choices).name("over")
 }
 
 pub fn save(tree: &mut Tree) -> Element<Center> {
     // A game that has no save yet is offered a name.
-    let place = with_play(tree, |play| play.module().map(|module| module.area.clone()));
+    let area = with_play(tree, |play| play.module().map(|module| module.area.clone()));
     let name = tree
         .resource::<LastName>()
         .map(|last| last.0.clone())
-        .or(place)
+        .or(area)
         .unwrap_or_default();
     let run = saving::present_run(tree);
     let mut saves = saving::list(tree).unwrap_or_default();
@@ -151,15 +168,21 @@ pub fn save(tree: &mut Tree) -> Element<Center> {
         (_, true) => "No saves in this run yet.",
         _ => "Saves in this run (choose one to use its name again)",
     };
-    let choices = column()
+    let page = column()
         .gap(8.0)
         .behavior(browse::Keys)
         .then(move |tree, box_| {
-            tree.add(box_, heading("Save"));
+            tree.add(box_, browse::as_wide_as_the_page());
+            tree.add(box_, label("Save").style("Heading"));
+            let columns = tree.add(box_, row().gap(2.0 * SIZE));
+            let tall = fitted(column().gap(8.0).expand_x(), |tree| {
+                Vec2::new(0.0, browse::list_height(tree))
+            });
+            let left = tree.add(columns, tall);
             let faint = "Letters, digits, spaces, - and _. The game chooses where saves go.";
-            tree.add(box_, label(faint).style("Faint"));
+            tree.add(left, label(faint).style("Faint").wrap(Wrap::WordSmart));
             let name = tree.add(
-                box_,
+                left,
                 line_edit()
                     .name("name")
                     .label("Name of the save")
@@ -176,52 +199,100 @@ pub fn save(tree: &mut Tree) -> Element<Center> {
                 ask_to_save(tree, name);
             };
             tree.on(name, move |tree, _, _: &TextSubmitted| store(tree));
-            tree.add(box_, super::section_title(words));
-            // Looked at again after one was renamed or deleted.
-            let run = run.clone();
-            let rows = follow(
-                |tree| {
-                    tree.resource::<browse::Changes>()
-                        .map_or(0, |changes| changes.0)
-                },
-                move |tree, _| {
-                    let mut saves = saving::list(tree).unwrap_or_default();
-                    saves.retain(|save| Some(&save.run) == run.as_ref());
-                    let rows = saves.into_iter().map(|save| {
-                        let again = save.name.clone();
-                        let line = browse::line(&save)
-                            .name(&save.file)
-                            .on_press(move |tree, _| {
-                                if let Some(edit) = tree.get_mut::<LineEdit>(name) {
-                                    edit.set_text(&again);
-                                }
-                            });
-                        browse::save_row(line, &save)
-                    });
-                    column().gap(4.0).expand_x().children(rows)
-                },
-            );
+            tree.add(left, super::section_title(words));
             tree.add(
-                box_,
+                left,
                 scroll_down()
-                    .min_height(browse::list_height(tree))
-                    .child(rows.expand_x()),
+                    .expand()
+                    .child(rows_of(run.clone(), name).expand_x()),
             );
-            tree.add(box_, message());
-            let deeds = row()
-                .gap(8.0)
-                .child(
-                    button("Save")
-                        .style("Primary")
-                        .name("save")
-                        .expand_x()
-                        .on_press(move |tree, _| store(tree)),
-                )
-                .child(choice("Back", |tree| open(tree, Some(Page::Pause))));
-            tree.add(box_, deeds);
+            tree.add(left, message());
+            let back = browse::back_button(|tree| open(tree, Some(Page::Pause)));
+            tree.add(left, row().expand_x().child(back));
+            tree.add(columns, target(run.clone(), name, store));
             tree.defer(move |tree| tree.grab_focus(name));
         });
-    modal("Frame", browse::width(tree, 0.0), choices).name("save page")
+    modal("Frame", 0.0, page).name("save page")
+}
+
+/// The saves of this run. One that is pressed gives its name to the field.
+fn rows_of(run: Option<String>, name: NodeId) -> Element<Follow> {
+    // Looked at again after one was renamed or deleted.
+    follow(
+        |tree| {
+            tree.resource::<browse::Changes>()
+                .map_or(0, |changes| changes.0)
+        },
+        move |tree, _| {
+            let mut saves = saving::list(tree).unwrap_or_default();
+            saves.retain(|save| Some(&save.run) == run.as_ref());
+            let rows = saves.into_iter().map(|save| {
+                let again = save.name.clone();
+                let line = browse::line(&save)
+                    .name(&save.file)
+                    .on_press(move |tree, _| {
+                        if let Some(edit) = tree.get_mut::<LineEdit>(name) {
+                            edit.set_text(&again);
+                        }
+                    });
+                browse::save_row(line, &save)
+            });
+            column().gap(4.0).expand_x().children(rows)
+        },
+    )
+}
+
+/// What is saved over if the name in the field is that of a save of this run, and the button that saves.
+fn target(
+    run: Option<String>,
+    name: NodeId,
+    store: impl Fn(&mut Tree) + Clone + 'static,
+) -> Element<Column> {
+    let replaced = follow(
+        move |tree| {
+            let typed = tree.get::<LineEdit>(name).map(|edit| edit.text().trim());
+            let typed = typed.unwrap_or_default().to_lowercase();
+            let changes = tree
+                .resource::<browse::Changes>()
+                .map_or(0, |changes| changes.0);
+            (typed, changes, browse::is_tight(tree))
+        },
+        move |tree, (typed, _, is_short)| {
+            let saves = saving::list(tree).unwrap_or_default();
+            let old = saves
+                .into_iter()
+                .find(|save| Some(&save.run) == run.as_ref() && save.name.to_lowercase() == *typed);
+            let all = column().gap(SIZE * 0.6);
+            let Some(old) = old else {
+                let words = "A new save. Nothing is replaced.";
+                return all
+                    .child(label("New save").style("Item"))
+                    .child(label(words).style("Faint").wrap(Wrap::WordSmart));
+            };
+            all.child(browse::shot(tree, Some(&old.file), browse::picture_size))
+                .child(
+                    label("Saving replaces this save")
+                        .style("Subheading")
+                        .ellipsis(),
+                )
+                .child(browse::facts(&old, *is_short))
+        },
+    );
+    let as_wide = fitted(plain().untouchable(), |tree| {
+        Vec2::new(browse::picture_size(tree).x, 0.0)
+    });
+    column()
+        .gap(SIZE * 0.6)
+        .child(as_wide)
+        .child(replaced)
+        .child(spacer().expand_y())
+        .child(
+            button("Save")
+                .style("Primary")
+                .name("save")
+                .expand_x()
+                .on_press(move |tree, _| store(tree)),
+        )
 }
 
 /// What did not work.

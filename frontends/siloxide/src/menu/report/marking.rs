@@ -14,7 +14,8 @@ use siloxide::pictures::upload_picture;
 use siloxide::prelude::*;
 
 use super::{Report, with};
-use crate::ui::theme::SIZE;
+use crate::ui::kit::ring;
+use crate::ui::theme::{COLORS, SIZE, THICK};
 
 const RED: Color = Color::rgb(255, 41, 31);
 /// How wide a line is, for a picture that is 1 high.
@@ -29,8 +30,11 @@ const DRAGGED: f32 = 0.01;
 const PARTS: usize = 64;
 /// A stick that is moved less than this is at rest.
 const REST: f32 = 0.2;
-/// The size of the picture on the page, at most.
+/// The size of the picture on the page, at most, and how much of the window the rest of the page needs beside it and above
+/// and below it.
 const LARGEST: Vec2 = Vec2::new(56.0 * SIZE, 31.5 * SIZE);
+const BESIDE: f32 = 7.0 * SIZE;
+const AROUND: f32 = 17.0 * SIZE;
 
 /// Something that was drawn.
 #[derive(Debug, Clone, PartialEq)]
@@ -103,6 +107,12 @@ fn place(picture: Vec2, widget: Vec2) -> Rect {
     }
 }
 
+/// How large a picture of this size is shown in a window: as large as the window lets it be, up to [`LARGEST`].
+fn fitting(picture: Vec2, window: Vec2) -> Vec2 {
+    let most = Vec2::new(window.x - BESIDE, window.y - AROUND).min(LARGEST);
+    place(picture, most.max(Vec2::splat(10.0 * SIZE))).size()
+}
+
 /// The way of the mouse while it is held, and where the cross of a gamepad is.
 #[derive(Debug)]
 struct Drawing {
@@ -123,10 +133,8 @@ impl Drawing {
 
 /// The picture with its marks, to draw on.
 pub fn picture(texture: TextureId, size: Vec2) -> Element<Plain> {
-    let shown = place(size, LARGEST).size();
     plain()
         .name("marking")
-        .min_size(shown.x, shown.y)
         .align_x(Align::Center)
         .focus(FocusMode::All)
         .mouse(MouseFilter::Stop)
@@ -202,6 +210,16 @@ impl Behavior for Drawing {
     fn process(&mut self, tree: &mut Tree, node: NodeId, seconds: f32) {
         // Undoing changes the marks from outside.
         tree.redraw(node);
+        let wanted = fitting(self.size, tree.ui_size());
+        let has = tree
+            .get::<siloxide::ui::Control>(node)
+            .map(|control| control.min_size);
+        // To change a control costs a new layout, even if it is as it was.
+        if has != Some(wanted)
+            && let Some(control) = tree.control(node)
+        {
+            control.min_size = wanted;
+        }
         let Some(input) = tree.resource::<Input>() else {
             return;
         };
@@ -225,6 +243,9 @@ fn draw(tree: &Tree, node: NodeId, painter: &mut Painter<'_>, texture: TextureId
     let place = place(size, painter.size());
     let width = (place.size().y * LINE).max(2.0);
     painter.canvas.image(texture, place);
+    if tree.focused() == Some(node) {
+        ring(painter.canvas, place, THICK, COLORS.highlight);
+    }
     let (Some(report), Some(drawing)) = (tree.resource::<Report>(), tree.behavior::<Drawing>(node))
     else {
         return;
@@ -327,6 +348,19 @@ mod tests {
             drawn(&click, false, 100.0),
             Some(Mark::around(click[0], 12.0))
         );
+    }
+
+    #[test]
+    fn the_picture_is_no_larger_than_the_window_lets_it_be() {
+        let shot = Vec2::new(1920.0, 1080.0);
+        let wide = fitting(shot, Vec2::new(1440.0, 810.0));
+        assert!((wide.x - LARGEST.x).abs() < 0.5, "{wide}");
+        let tight = fitting(shot, Vec2::new(960.0, 540.0));
+        assert!(
+            tight.x <= 960.0 - BESIDE && tight.y <= 540.0 - AROUND,
+            "{tight}"
+        );
+        assert!((tight.x / tight.y - 16.0 / 9.0).abs() < 0.01);
     }
 
     #[test]

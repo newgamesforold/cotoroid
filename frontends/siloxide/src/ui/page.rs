@@ -103,6 +103,24 @@ fn turn_to(tree: &mut Tree, page: Page) {
     }
 }
 
+/// A part of the room between the two strips. `range` is given the edges of all of it, and says where the part begins and ends.
+pub(crate) fn column_of(
+    range: impl Fn(&Frame, [f32; 2]) -> [f32; 2] + 'static,
+    broad: [bool; 4],
+) -> Spot {
+    Spot::straight(move |frame| {
+        let [left, right] = range(
+            frame,
+            [frame.left + frame.margin(), frame.right - frame.margin()],
+        );
+        Rect {
+            min: Vec2::new(left, frame.top()),
+            max: Vec2::new(right, frame.foot()),
+        }
+    })
+    .broad(broad)
+}
+
 /// A page: what is behind it, the strips, and between them the parts of `body`, each at its [`Spot`]. `beside` is at the right of the
 /// strip at the top.
 pub(crate) fn page(

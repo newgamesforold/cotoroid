@@ -474,6 +474,39 @@ pub fn row_box(content: impl Into<Child>, is_on: bool, is_disabled: bool) -> Ele
         })
 }
 
+/// Keep the least size of a widget what `wanted` says, also when the window or the size of the interface changes while it
+/// is shown.
+#[must_use]
+pub fn fitted<W: siloxide::ui::Widget>(
+    element: Element<W>,
+    wanted: impl Fn(&Tree) -> Vec2 + 'static,
+) -> Element<W> {
+    element.behavior(Fitted(Box::new(wanted)))
+}
+
+struct Fitted(Box<dyn Fn(&Tree) -> Vec2>);
+
+impl std::fmt::Debug for Fitted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Fitted")
+    }
+}
+
+impl Behavior for Fitted {
+    fn process(&mut self, tree: &mut Tree, node: NodeId, _: f32) {
+        let wanted = (self.0)(tree);
+        let has = tree
+            .get::<siloxide::ui::Control>(node)
+            .map(|control| control.min_size);
+        // To change a control costs a new layout, even if it is as it was.
+        if has != Some(wanted)
+            && let Some(control) = tree.control(node)
+        {
+            control.min_size = wanted;
+        }
+    }
+}
+
 /// The colour of words that matter less, or not.
 #[must_use]
 pub fn text_color(matters: bool) -> Color {

@@ -7,9 +7,13 @@ use cotoroid_protocol::CommandId;
 use siloxide::input::{Key, PadAxis};
 use siloxide::prelude::*;
 
+use super::bay::{Frame, GAP, Put, around};
 use super::chart::Chart;
-use super::theme::{COLORS, SIZE, draw_box};
-use super::{Page, close_button, hud, open, section_title, with_play, workspace};
+use super::hud::name_at;
+use super::kit::u;
+use super::page::{column_of, page};
+use super::theme::{COLORS, draw_box};
+use super::{Page, backdrop, close_button, hud, open, section_title, with_play, workspace};
 use crate::play::Play;
 
 /// What the game calls yes and no there.
@@ -99,8 +103,16 @@ fn way_back() -> Element<Follow> {
             let faint = if back.enabled { 255 } else { 128 };
             let (back, yes, no) = (back.clone(), yes.clone(), no.clone());
             let title = name.to_owned();
-            button(name)
-                .style("Choice")
+            let why = if back.enabled {
+                String::new()
+            } else {
+                back.refusal_text.clone()
+            };
+            let way = button(name)
+                // Not the main button of the page while it cannot be used.
+                .style(if back.enabled { "Primary" } else { "Choice" })
+                .expand_x()
+                .tooltip(&why)
                 .tint(Color::WHITE.with_alpha(faint))
                 .on_press(move |tree, _| {
                     if !back.enabled {
@@ -119,50 +131,146 @@ fn way_back() -> Element<Follow> {
                         }
                     })
                     .open(tree);
-                })
-                .into()
+                });
+            let mut all = column().gap(u(0.4)).expand_x().child(way);
+            if !why.is_empty() {
+                let why = label(&why).style("Faint").wrap(Wrap::WordSmart);
+                all = all.child(why.expand_x().max_lines(3));
+            }
+            all.into()
         },
     )
 }
 
+/// How wide the panel beside the map is.
+fn beside_width(frame: &Frame) -> f32 {
+    u(if frame.is_tight() { 18.0 } else { 23.0 })
+}
+
+/// The map over almost all of the page, with the name of the area, what the marks mean and the notes at its right.
 pub fn screen(tree: &mut Tree) -> Element<Plain> {
-    let beside = row()
-        .gap(12.0)
-        .expand_x()
-        .child(spacer())
-        .child(way_back())
-        .child(close_button());
+    let close = || row().expand_x().child(spacer()).child(close_button());
     let there = tree.resource::<Chart>().and_then(|chart| {
         let play = tree.resource::<Play>()?;
         Some((chart.domain()?, chart.view(chart.marks(play, 1.0, None))?))
     });
     let Some((domain, view)) = there else {
-        let nothing = label("This area has no map.").style("Faint");
-        return workspace("Map", beside, nothing).name("map");
+        let content = column()
+            .gap(u(1.0))
+            .child(label("This area has no map.").style("Faint"))
+            .child(way_back());
+        return workspace("Map", close(), content).name("map");
     };
-    let frame = margin(1.0)
+    let map = column_of(
+        |frame, [left, right]| [left, right - beside_width(frame) - u(GAP)],
+        [true, false, false, true],
+    );
+    let side = column_of(
+        |frame, [_, right]| [right - beside_width(frame), right],
+        [false, true, true, false],
+    );
+    let ground = margin(u(0.8))
         .expand()
         .draw(|_, _, painter| {
-            let room = painter.rect();
+            let all = painter.rect();
+            let inset = Vec2::splat(u(0.6));
+            let room = Rect {
+                min: all.min + inset,
+                max: all.max - inset,
+            };
             draw_box(
                 painter.canvas,
                 room,
                 0.0,
                 COLORS.cell.with_alpha(255),
-                COLORS.line,
+                Color::TRANSPARENT,
             );
         })
-        .child(view.name("area map").expand().behavior(Marks));
-    let content = row()
-        .gap(SIZE)
-        .expand()
-        .child(aspect(domain.x / domain.y).expand().child(frame))
-        .child(notes(tree));
-    workspace("Map", beside, content).name("map")
+        // Of the map's own shape, so that the ground is the same all round it.
+        .child(
+            aspect(domain.x / domain.y)
+                .expand()
+                .child(view.name("area map").expand().behavior(Marks)),
+        );
+    let body = around()
+        .put(&map, map.panel("Sheet", u(0.0), ground.expand()))
+        .put(&side, side.panel("Sheet", u(1.0), notes(tree)));
+    page("Map", close(), backdrop::plainly(), body).name("map")
 }
 
-/// The name of the area and what is noted on its map.
-fn notes(tree: &Tree) -> Element<Panel> {
+/// A mark of the map beside what it means.
+fn key_of(mark: MarkKind, words: &str) -> Element<Row> {
+    let picture = plain()
+        .min_size(u(1.2), u(1.2))
+        .untouchable()
+        .draw(move |_, _, painter| {
+            let room = painter.rect();
+            let (middle, size) = (room.center(), room.size().min_element() * 0.42);
+            match mark {
+                MarkKind::Leader => {
+                    let points = [
+                        middle + Vec2::new(0.0, -size),
+                        middle + Vec2::new(size * 0.8, size),
+                        middle + Vec2::new(0.0, size * 0.5),
+                        middle + Vec2::new(-size * 0.8, size),
+                    ];
+                    painter.canvas.fill_polygon(&points, COLORS.highlight);
+                }
+                MarkKind::Companion => {
+                    painter.canvas.fill_circle(middle, size * 0.6, COLORS.label);
+                }
+                MarkKind::Note => {
+                    let corners = [Vec2::NEG_Y, Vec2::X, Vec2::Y, Vec2::NEG_X];
+                    let points = corners.map(|corner| middle + corner * size * 0.75);
+                    painter.canvas.fill_polygon(&points, COLORS.text);
+                }
+            }
+        });
+    row()
+        .gap(u(0.6))
+        .child(picture.align_y(Align::Center))
+        .child(
+            label(words)
+                .style("Faint")
+                .ellipsis()
+                .expand_x()
+                .align_y(Align::Center),
+        )
+}
+
+#[derive(Debug, Clone, Copy)]
+enum MarkKind {
+    Leader,
+    Companion,
+    Note,
+}
+
+/// Who is where: the one the player leads first, then the others.
+fn legend(tree: &Tree) -> Element<Column> {
+    let mut leads = String::new();
+    let mut others = Vec::new();
+    if let Some(play) = tree.resource::<Play>() {
+        for (index, is_leader, ..) in play.stepper.map_party() {
+            let name = name_at(&play.stepper, index).unwrap_or_else(|| "Party member".to_owned());
+            if is_leader {
+                leads = name;
+            } else {
+                others.push(name);
+            }
+        }
+    }
+    let mut all = column()
+        .gap(u(0.3))
+        .name("legend")
+        .child(key_of(MarkKind::Leader, &format!("{leads} (you)")));
+    if !others.is_empty() {
+        all = all.child(key_of(MarkKind::Companion, &others.join(", ")));
+    }
+    all.child(key_of(MarkKind::Note, "Map note"))
+}
+
+/// The name of the area, what the marks mean, what is noted on its map and the way back to the ship.
+fn notes(tree: &Tree) -> Element<Column> {
     let chart = tree.resource::<Chart>();
     let name = chart.map(|chart| chart.name.clone()).unwrap_or_default();
     let list = follow(
@@ -181,30 +289,30 @@ fn notes(tree: &Tree) -> Element<Panel> {
                     .style("Line")
                     .toggle()
                     .on_if(*chosen == Some(place))
+                    .text_align(Align::Start)
                     .ellipsis()
                     .tooltip(&note.text)
                     .name(&note.text)
+                    .expand_x()
                     .on_press(move |tree, _| {
                         if let Some(journey) = tree.resource_mut::<Journey>() {
                             journey.note = Some(place);
                         }
                     })
             });
-            column().gap(SIZE * 0.25).expand_x().children(rows).into()
+            column().gap(u(0.25)).expand_x().children(rows).into()
         },
     );
-    let mut words = column().gap(SIZE * 0.5).expand_y();
+    let mut words = column().gap(u(0.6)).expand();
     if !name.is_empty() {
-        words = words.child(label(&name).style("Name").wrap(Wrap::WordSmart));
+        words = words.child(label(&name).style("Heading").wrap(Wrap::WordSmart));
     }
-    words = words
+    words
+        .child(legend(tree))
+        .child(separator(Axis::X))
         .child(section_title("Map notes"))
-        .child(scroll_down().expand().child(list.expand_x()));
-    panel()
-        .style("Card")
-        .min_width(SIZE * 18.0)
-        .expand_y()
-        .child(words)
+        .child(scroll_down().expand().child(list.expand_x()))
+        .child(way_back())
 }
 
 /// So much closer is one with a press of a key, and with a trigger held for a second.

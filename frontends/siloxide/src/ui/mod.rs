@@ -28,6 +28,7 @@ pub mod map;
 pub mod page;
 pub mod party;
 pub mod pazaak;
+pub mod plain_words;
 pub mod saves;
 pub mod store;
 pub mod swoop;
@@ -341,7 +342,7 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
             Page::Character => character::screen().into(),
             Page::LevelUp => level_up::screen(tree).into(),
             Page::Abilities => character::abilities().into(),
-            Page::Journal => journal::screen().into(),
+            Page::Journal => journal::screen(tree).into(),
             Page::Log => journal::log().into(),
             Page::Map => map::screen(tree).into(),
             Page::Settings => settings_page::screen(tree).into(),
@@ -419,6 +420,9 @@ impl Behavior for Interface {
         icons::update(tree);
         figure::update(tree, delta);
         map::finish(tree);
+        if shown(tree) != Shown::Loading {
+            journal::watch(tree);
+        }
         inventory::update(tree);
         store::finish(tree);
         if crate::story::holds_keys(tree) {

@@ -262,24 +262,36 @@ fn journal(player: &mut Player) -> Result {
     if quests.is_empty() {
         return Err(NotRun::because("the journal is empty"));
     }
-    // From above, as they are on the page. The cross goes from one to the next.
-    let page = player.robot.node("#journal")?;
-    let tree = player.robot.tree();
-    let order: Vec<_> = tree.descendants(page).into_iter().collect();
-    let order: Vec<_> = order.iter().map(|node| tree.name(*node)).collect();
-    let place = |quest: &str| order.iter().position(|own| *own == quest);
-    let mut quests = quests;
-    quests.sort_by_key(|quest| place(&quest.tag));
-    for quest in &quests {
-        player.press(&format!("#journal > #{}", quest.tag))?;
+    // Those that go on and those that are finished are two lists.
+    let total = quests.len();
+    for (is_done, filter) in [(false, "Active"), (true, "Finished")] {
+        let mut some: Vec<_> = quests
+            .iter()
+            .filter(|quest| quest.ends_quest == is_done)
+            .collect();
+        if some.is_empty() {
+            continue;
+        }
+        player.press(&format!("#journal > #filter {filter}"))?;
         player.robot.wait(0.1)?;
-        let name = quest.name.as_ref().unwrap_or(&quest.tag);
-        if !name.trim().is_empty() && !player.says("#quest", name)? {
-            return Err(format!("{} was chosen, and another is shown", quest.tag).into());
+        // From above, as they are on the page. The cross goes from one to the next.
+        let page = player.robot.node("#journal")?;
+        let tree = player.robot.tree();
+        let order: Vec<_> = tree.descendants(page).into_iter().collect();
+        let order: Vec<_> = order.iter().map(|node| tree.name(*node)).collect();
+        let place = |quest: &str| order.iter().position(|own| *own == quest);
+        some.sort_by_key(|quest| place(&quest.tag));
+        for quest in some {
+            player.press(&format!("#journal > #{}", quest.tag))?;
+            player.robot.wait(0.1)?;
+            let name = quest.name.as_ref().unwrap_or(&quest.tag);
+            if !name.trim().is_empty() && !player.says("#quest", name)? {
+                return Err(format!("{} was chosen, and another is shown", quest.tag).into());
+            }
         }
     }
     player.whole("last")?;
-    player.note = format!("{} quests", quests.len());
+    player.note = format!("{total} quests");
     player.close()
 }
 
