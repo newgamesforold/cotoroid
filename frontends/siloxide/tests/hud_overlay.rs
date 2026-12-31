@@ -293,6 +293,14 @@ fn a_faded_scene_covers_the_interface_but_not_what_is_told() -> Checked {
     robot.press("F11")?.wait(0.2)?.expect("Cursor controls")?;
     assert_eq!(cover(&mut robot)?, 1000);
     assert!(!is_black(&mut robot)?, "what is told is covered");
+    robot
+        .press("Space")?
+        .wait(0.2)?
+        .expect("#paused over a fade")?;
+    robot
+        .press("Space")?
+        .wait(0.2)?
+        .expect_gone("#paused over a fade")?;
     robot.wait(5.0)?;
     assert_eq!(cover(&mut robot)?, 0);
     assert!(!is_black(&mut robot)?, "it stays black");

@@ -26,7 +26,7 @@ path = "tests/integration.rs"
 
 [dependencies]
 # Always one commit, so that a build means the same thing on every computer.
-siloxide = { git = "https://github.com/newgamesforold/Siloxide", rev = "7b8caed1f03c12524ef82919de774c0ea5a24084" }
+siloxide = { git = "https://github.com/newgamesforold/Siloxide", rev = "0cc060b5c8b65f6737a7f294e9b0dc228cec4db5" }
 cotoroid-assets = { path = "../../crates/cotoroid-assets" }
 cotoroid-core = { path = "../../crates/cotoroid-core" }
 cotoroid-formats = { path = "../../crates/cotoroid-formats" }

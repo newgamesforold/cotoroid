@@ -16,6 +16,7 @@ use super::{begin, failed, read, title, to_title};
 use crate::area::View;
 use crate::play::Play;
 use crate::saving::{self, Checking, Reading, Wanted};
+use crate::ui::backdrop::{self, Bay};
 use crate::ui::theme::SIZE;
 
 /// For how many ticks a new game may have no camera of the content's, and any other.
@@ -87,24 +88,24 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) {
         .min_size(24.0 * SIZE, 0.28 * SIZE);
     let box_ = column()
         .gap(1.5 * SIZE)
-        .child(
-            label("Loading")
-                .uppercase()
-                .style("Heading")
-                .align_x(Align::Center),
-        )
+        .child(label("Loading").style("Heading").align_x(Align::Center))
         .child(bar)
-        .child(label("").style("Faint").name("note").align_x(Align::Center));
+        .child(
+            label("")
+                .style("Faint")
+                .name("note")
+                .wrap(Wrap::WordSmart)
+                .text_align(Align::Center)
+                .min_width(24.0 * SIZE),
+        );
     let cover = center()
         .name("loading")
         .fill()
         .layer(LAYER)
         .hidden()
         .mouse(MouseFilter::Stop)
-        .draw(|_, _, painter| {
-            let everything = painter.rect();
-            painter.canvas.fill_rect(everything, Color::BLACK);
-        })
+        // The dark bay in the lit display, so that it is no flash between two dark pictures. It fades with the cover.
+        .draw(|tree, _, painter| backdrop::paint(tree, painter, Some(Bay::EMPTY)))
         .child(box_);
     let cover = tree.add(parent, cover);
     let part = |tree: &Tree, name| tree.find_anywhere(cover, name).unwrap_or(cover);

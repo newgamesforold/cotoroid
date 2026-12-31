@@ -86,7 +86,7 @@ impl Default for Choices {
                 every_round: false,
             },
             text_scale: 1.0,
-            panel_opacity: 0.86,
+            panel_opacity: 1.0,
             input_lock: 0.35,
             typewriter: true,
         }

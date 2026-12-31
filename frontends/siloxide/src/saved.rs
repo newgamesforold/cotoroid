@@ -152,7 +152,8 @@ pub fn when(seconds: u64) -> String {
 }
 
 /// How long a game had gone on.
-fn played(seconds: u64) -> String {
+#[must_use]
+pub fn played(seconds: u64) -> String {
     format!("{} h {:02} min", seconds / 3600, seconds % 3600 / 60)
 }
 

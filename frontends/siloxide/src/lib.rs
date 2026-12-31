@@ -118,6 +118,7 @@ pub fn start(tree: &mut Tree, fonts: &mut Fonts, play: Play) -> Result<(), BoxEr
 pub(crate) fn play_game(tree: &mut Tree, mut play: Play) -> Result<(), BoxError> {
     leave_game(tree);
     saving::keep_commands(&mut play);
+    ui::theme::wear(tree, play.audio.manager.game().into());
     tree.insert_resource(play);
     let root = tree.root();
     let game = tree.spawn(root, "game");

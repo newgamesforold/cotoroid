@@ -9,7 +9,7 @@ use super::figures::{Fact, Figures, Property, Turn, facts, properties};
 use super::goods::destination;
 use super::inventory::Thing;
 use super::kit::u;
-use super::theme::{DIM, ERROR, GOOD, SIZE, TEXT};
+use super::theme::{COLORS, SIZE};
 use super::tips::wrapped;
 use crate::play::Play;
 use crate::ui::kit::Ink;
@@ -23,6 +23,8 @@ pub struct About {
     pub title: String,
     pub kind: String,
     pub facts: Vec<Fact>,
+    /// The same of what is worn, if it is of the same kind.
+    pub now: Vec<Fact>,
     /// What it is compared with, if it is of the same kind.
     pub worn: Option<String>,
     pub properties: Vec<Property>,
@@ -106,6 +108,7 @@ impl About {
                 && own.card.base_defence.is_some() == worn.card.base_defence.is_some()
         });
         self.worn = same.and(name).map(str::to_owned);
+        self.now = same.map(|worn| facts(worn, None)).unwrap_or_default();
         self.properties = match same {
             Some(worn) => properties(&own.card, &worn.card),
             None => {
@@ -122,29 +125,47 @@ impl About {
     /// The numbers and the properties only.
     #[must_use]
     pub fn numbers(&self) -> Element<Column> {
+        self.lines(false)
+    }
+
+    /// The same for a panel: a long number goes on in the next line, so that the panel is never made wider.
+    #[must_use]
+    pub fn numbers_in_a_panel(&self) -> Element<Column> {
+        self.lines(true)
+    }
+
+    fn lines(&self, wraps: bool) -> Element<Column> {
         let mut lines = column().gap(2.0);
         for fact in &self.facts {
-            let mut line = row()
-                .gap(u(0.6))
-                .child(label(fact.name).style("TipText").ink(DIM))
-                .child(label(&fact.text).style("TipText").ink(TEXT));
+            let mut parts: Vec<Child> = vec![
+                label(fact.name).style("TipText").ink(COLORS.text_2).into(),
+                label(&fact.text).style("TipText").ink(COLORS.text).into(),
+            ];
             if !fact.change.is_empty() {
-                line = line.child(
-                    label(&fact.change)
-                        .style("TipText")
-                        .ink(color(fact.turn))
-                        .name("change"),
-                );
+                let change = label(&fact.change).style("TipText").name("change");
+                parts.push(change.ink(color(fact.turn)).into());
             }
-            lines = lines.child(line);
+            lines = if wraps {
+                lines.child(flow().gap(u(0.6), 2.0).expand_x().children(parts))
+            } else {
+                lines.child(row().gap(u(0.6)).children(parts))
+            };
         }
         if let Some(worn) = self.worn.as_ref().filter(|_| !self.facts.is_empty()) {
             let text = format!("compared with {worn} (worn)");
-            lines = lines.child(label(&text).style("TipText").ink(DIM));
+            lines = lines.child(label(&text).style("TipText").ink(COLORS.text_2));
         }
         for property in &self.properties {
             let text = format!("-  {}", property.text);
-            lines = lines.child(wrapped(&text, "TipText", WIDE).ink(color(property.turn)));
+            let line = if wraps {
+                label(&text)
+                    .style("TipText")
+                    .wrap(Wrap::WordSmart)
+                    .expand_x()
+            } else {
+                wrapped(&text, "TipText", WIDE)
+            };
+            lines = lines.child(line.ink(color(property.turn)));
         }
         lines
     }
@@ -159,7 +180,7 @@ impl About {
         let mut words = column()
             .gap(u(0.5))
             .child(wrapped(&self.title, "TipTitle", WIDE))
-            .child(label(&self.kind).uppercase().style("TipKind"));
+            .child(label(&self.kind).style("TipKind"));
         if self.has_numbers() {
             words = words.child(self.numbers());
         }
@@ -178,9 +199,9 @@ impl About {
 
 fn color(turn: Turn) -> Color {
     match turn {
-        Turn::Better => GOOD,
-        Turn::Same => DIM,
-        Turn::Worse => ERROR,
+        Turn::Better => COLORS.better,
+        Turn::Same => COLORS.text_2,
+        Turn::Worse => COLORS.worse,
     }
 }
 

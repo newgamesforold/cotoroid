@@ -11,11 +11,13 @@ use super::globe::{SHARE, globe};
 use super::plan::{Course, FLAT, TILT, fitted, places, shifts};
 use super::{Galaxy, Jump, Planet, choose, travel};
 use crate::ui::kit::{lay, letters, u};
-use crate::ui::theme::{CYAN, DIM, GOLD, LINE, TEXT};
+use crate::ui::theme::COLORS;
 
 /// How large a planet is, and how much larger the chosen one.
 const SIZE: f32 = 2.6;
 const CHOSEN: f32 = 1.3;
+/// Below this height, in units, a chart has little room for names.
+const LITTLE: f32 = 18.0;
 
 /// What moves on the chart. On its node.
 #[derive(Debug, Default)]
@@ -181,7 +183,7 @@ fn below(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
         return;
     };
     let wide = reach(moving.fit);
-    let color = LINE.with_alpha(71);
+    let color = COLORS.line.with_alpha(71);
     for part in [0.25, 0.5, 0.75, 1.0] {
         let ring: Vec<Vec2> = (0..=96u8)
             .map(|step| {
@@ -201,9 +203,9 @@ fn below(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
     let globes = moving.at.iter().zip(&moving.sizes);
     for ((at, size), planet) in globes.zip(&galaxy.planets) {
         let glow = if planet.is_locked {
-            LINE.with_alpha(10)
+            COLORS.line.with_alpha(10)
         } else {
-            CYAN.with_alpha(13)
+            COLORS.label.with_alpha(13)
         };
         for step in 0..4u8 {
             let radius = size * (0.55 + 0.12 * f32::from(step));
@@ -244,22 +246,19 @@ fn above(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
             you_are_here(painter, *at, radius, moving.clock);
         }
         let mut ring = |color: Color| {
-            painter
-                .canvas
-                .stroke_circle(*at, radius, 5.0, color.with_alpha(64));
             painter.canvas.stroke_circle(*at, radius, 1.5, color);
         };
         if row == galaxy.chosen {
-            ring(GOLD);
+            ring(COLORS.highlight);
             for step in 0..24u8 {
                 let from = moving.clock * 0.25 + TAU * f32::from(step) / 24.0;
-                let color = GOLD.with_alpha(153);
+                let color = COLORS.highlight.with_alpha(153);
                 painter
                     .canvas
                     .arc(*at, radius + u(0.7), from, from + TAU / 48.0, 1.0, color);
             }
         } else if moving.hot == Some(place) && !planet.is_locked {
-            ring(CYAN);
+            ring(COLORS.label);
         }
     }
     names(painter, moving, galaxy);
@@ -268,7 +267,7 @@ fn above(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
 /// A ring that spreads, and an arrow from above.
 fn you_are_here(painter: &mut Painter<'_>, at: Vec2, radius: f32, clock: f32) {
     let share = (clock / 2.6).fract();
-    let color = GOLD.with_alpha((204.0 * (1.0 - share)) as u8);
+    let color = COLORS.text.with_alpha((204.0 * (1.0 - share)) as u8);
     painter
         .canvas
         .stroke_circle(at, radius * (1.0 + 0.8 * share), 1.0, color);
@@ -279,7 +278,7 @@ fn you_are_here(painter: &mut Painter<'_>, at: Vec2, radius: f32, clock: f32) {
         tip,
         tip + Vec2::new(side, -side),
     ];
-    painter.canvas.polyline(&arrow, 2.0, GOLD);
+    painter.canvas.polyline(&arrow, 2.0, COLORS.text);
 }
 
 fn names(painter: &mut Painter<'_>, moving: &Moving, galaxy: &Galaxy) {
@@ -287,22 +286,27 @@ fn names(painter: &mut Painter<'_>, moving: &Moving, galaxy: &Galaxy) {
     let mut lines = Vec::new();
     for ((at, size), planet) in moving.at.iter().zip(&moving.sizes).zip(&galaxy.planets) {
         let row = Some(planet.body.row);
+        // On a small chart only what matters is named: the planets below have all the names.
+        let is_small = moving.fit.size().y < u(LITTLE);
+        if is_small && row != galaxy.chosen && row != galaxy.here {
+            continue;
+        }
         let mut name = style;
         name.color = if planet.is_locked {
-            DIM
+            COLORS.text_2
         } else if row == galaxy.chosen {
-            GOLD
+            COLORS.highlight
         } else {
-            TEXT
+            COLORS.text
         };
-        let mut words = vec![(planet.name.to_uppercase(), name)];
+        let mut words = vec![(planet.name.clone(), name)];
         let mut state = style;
         if row == galaxy.here {
-            state.color = GOLD;
-            words.push(("CURRENT".to_owned(), state));
+            state.color = COLORS.label;
+            words.push(("Current".to_owned(), state));
         } else if planet.is_locked {
-            state.color = DIM;
-            words.push(("LOCKED".to_owned(), state));
+            state.color = COLORS.text_2;
+            words.push(("Locked".to_owned(), state));
         }
         let mut top = *at + Vec2::new(0.0, size * 0.5 + u(0.5));
         let mut placed = Vec::new();
@@ -346,8 +350,8 @@ fn course(painter: &mut Painter<'_>, moving: &Moving, from: (Vec2, f32), to: (Ve
     }
     let whole = course.part(start, end);
     let canvas = &mut *painter.canvas;
-    canvas.polyline(&whole, u(0.5), CYAN.with_alpha(26));
-    canvas.polyline(&whole, u(0.2), CYAN.with_alpha(46));
+    canvas.polyline(&whole, u(0.5), COLORS.label.with_alpha(26));
+    canvas.polyline(&whole, u(0.2), COLORS.label.with_alpha(46));
     let width = u(0.08).max(1.5);
     let (dash, period) = (u(0.55), u(0.9));
     let gone = moving.clock * u(1.6);
@@ -355,7 +359,7 @@ fn course(painter: &mut Painter<'_>, moving: &Moving, from: (Vec2, f32), to: (Ve
     while at < end {
         let (from, to) = (at.max(start), (at + dash).min(end));
         if to > from {
-            canvas.polyline(&course.part(from, to), width, CYAN);
+            canvas.polyline(&course.part(from, to), width, COLORS.label);
         }
         at += period;
     }
@@ -368,7 +372,7 @@ fn course(painter: &mut Painter<'_>, moving: &Moving, from: (Vec2, f32), to: (Ve
         let ahead = heading(at);
         let tip = course.at(at) + ahead * arm * 0.5;
         let fade = ((at - start).min(end - at) / u(1.5)).clamp(0.0, 1.0);
-        let color = CYAN.with_alpha((fade * 255.0) as u8);
+        let color = COLORS.label.with_alpha((fade * 255.0) as u8);
         let arrow = [
             tip - ahead * arm + ahead.perp() * arm,
             tip,
@@ -381,7 +385,7 @@ fn course(painter: &mut Painter<'_>, moving: &Moving, from: (Vec2, f32), to: (Ve
     let (tip, head) = (course.at(end), u(0.45));
     let foot = tip - ahead * head;
     let side = ahead.perp() * head * 0.6;
-    canvas.fill_polygon(&[tip, foot + side, foot - side], CYAN);
+    canvas.fill_polygon(&[tip, foot + side, foot - side], COLORS.label);
 }
 
 /// What draws the galaxy. A resource of the tree, `None` in it if the GPU cannot.
@@ -406,7 +410,9 @@ pub fn sky(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
     let room = painter.rect();
     let shader = tree.resource::<Stars>().and_then(|stars| stars.0.as_ref());
     let Some(shader) = shader else {
-        painter.canvas.fill_rect(room, crate::ui::theme::DEEP);
+        painter
+            .canvas
+            .fill_rect(room, crate::ui::theme::COLORS.cell);
         return;
     };
     let mut middle = room.center();
@@ -422,7 +428,8 @@ pub fn sky(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
     let mut material = CanvasMaterial::new(shader);
     // The clock starts again after an hour, before its steps are too large.
     let time = (painter.time() % 3600.0) as f32;
-    let jump = if tree.get::<Jump>(node).is_some() {
+    // The page is what jumps.
+    let jump = if tree.iter::<Jump>().next().is_some() {
         1.0
     } else {
         0.0

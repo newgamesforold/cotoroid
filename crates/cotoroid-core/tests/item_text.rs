@@ -550,6 +550,35 @@ fn a_real_name_that_spells_the_tag_in_mixed_case_is_kept() {
 }
 
 #[test]
+fn an_item_can_be_named_after_the_player() {
+    let mut m = text_module();
+    texts(
+        &mut m,
+        "syn_blaster.uti",
+        loc(None, &[(0, "<FullName>'s rifle")]),
+        loc(None, &[(0, "Made for <FirstName>.")]),
+        loc(None, &[]),
+    );
+    let text_for = |name: Option<cotoroid_core::PlayerName>| {
+        let spec = cotoroid_core::PlayerSpec {
+            name,
+            ..cotoroid_core::PlayerSpec::default()
+        };
+        let options = cotoroid_core::LoadOptions::default();
+        let module = cotoroid_core::synthetic::SYNTHETIC_MODULE;
+        let w = cotoroid_core::load_module_with_player(&m.manager(), module, 0, &options, &spec)
+            .unwrap()
+            .world;
+        of_base(&inventory(&w, plc()), BLASTER).text.clone()
+    };
+    let named = text_for(cotoroid_core::PlayerName::parse("Ana:Vel"));
+    assert_eq!(named.name.as_deref(), Some("Ana Vel's rifle"));
+    assert_eq!(named.description.as_deref(), Some("Made for Ana."));
+    let nameless = text_for(None);
+    assert_eq!(nameless.name.as_deref(), Some("<FullName>'s rifle"));
+}
+
+#[test]
 fn an_items_card_has_its_dice_and_the_defence_of_armour() {
     let mut w = load(&text_module());
     w.set_rules(Arc::new(

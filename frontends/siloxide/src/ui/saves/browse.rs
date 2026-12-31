@@ -5,23 +5,22 @@ use siloxide::prelude::*;
 use siloxide::ui::{FocusEntered, MouseEntered};
 
 use super::super::{Page, Screens, icons, modal};
-use super::{choice, heading};
 use crate::menu::{self, loading, title};
 use crate::play::Play;
 use crate::saved::{self, Run, Saved, runs};
 use crate::saving::{self, Change};
-use crate::ui::theme::SIZE;
+use crate::ui::bay::Frame;
+use crate::ui::kit::{fitted, ring};
+use crate::ui::theme::{COLORS, SIZE, THIN};
 
-/// How wide the page is, and how high its list.
-const WIDTH: f32 = 44.0 * SIZE;
-const LIST_HEIGHT: f32 = 24.0 * SIZE;
+/// How wide the page is at most, and how high its list.
+const WIDTH: f32 = 82.0 * SIZE;
+const LIST_HEIGHT: f32 = 30.0 * SIZE;
 /// How much is above and below the list, and beside the page.
-const AROUND: f32 = 17.0 * SIZE;
+const AROUND: f32 = 16.0 * SIZE;
 const BESIDE: f32 = 4.0 * SIZE;
 /// How high a row of it is.
 const ROW: f32 = 3.4 * SIZE;
-/// How large the picture of a save is at most.
-const PICTURE: Vec2 = Vec2::new(320.0, 180.0);
 
 /// How high the list is where the window has not room for all of it, so that the buttons below it are still seen.
 #[must_use]
@@ -29,10 +28,31 @@ pub fn list_height(tree: &Tree) -> f32 {
     (tree.ui_size().y - AROUND).clamp(ROW * 2.0, LIST_HEIGHT)
 }
 
-/// How wide the page is with this beside the list, or as wide as the window lets it be.
+/// How wide the page is, or as wide as the window lets it be.
 #[must_use]
-pub fn width(tree: &Tree, more: f32) -> f32 {
-    (WIDTH + more).min(tree.ui_size().x - BESIDE)
+pub fn width(tree: &Tree) -> f32 {
+    WIDTH.min(tree.ui_size().x - BESIDE)
+}
+
+/// Widen what the page holds to the width that the window lets it have, and again when that changes.
+pub(super) fn as_wide_as_the_page() -> Element<Plain> {
+    fitted(plain().untouchable(), |tree| {
+        // Inside the frame of the box.
+        Vec2::new(width(tree) - 2.6 * SIZE, 0.0)
+    })
+}
+
+/// Whether there is little room, so that what is beside the list is smaller.
+pub(super) fn is_tight(tree: &Tree) -> bool {
+    Frame::of(tree.ui_size()).is_tight()
+}
+
+/// The picture of the chosen save and what is beside it: how large the picture is.
+pub(super) fn picture_size(tree: &Tree) -> Vec2 {
+    // Never so wide that the rows of the list are cut short.
+    let wide = if is_tight(tree) { 16.0 } else { 32.0 } * SIZE;
+    let wide = wide.min(width(tree) * 0.38);
+    Vec2::new(wide, wide * 9.0 / 16.0)
 }
 
 /// What the page shows. A resource, so that it is where it was when a save has been renamed.
@@ -144,12 +164,13 @@ pub fn page(tree: &mut Tree) -> Element<Center> {
     );
     let content = column()
         .gap(8.0)
-        .child(heading("Load"))
+        .child(as_wide_as_the_page())
+        .child(label("Load").style("Heading"))
         .child(content)
         .child(news)
         .child(super::message())
         .behavior(Keys);
-    modal("Frame", width(tree, PICTURE.x + 16.0), content).name("load page")
+    modal("Frame", 0.0, content).name("load page")
 }
 
 fn note(text: &str) -> Element<Label> {
@@ -193,12 +214,23 @@ fn all_runs(tree: &mut Tree) -> Element<Column> {
         .child(note(
             "Your runs, newest first. Choose one to see its saves.",
         ))
-        .child(
-            scroll_down()
-                .min_height(list_height(tree))
-                .child(column().gap(4.0).expand_x().children(rows)),
-        )
-        .child(choice("Back", step_back))
+        .child(fitted(
+            scroll_down().child(column().gap(4.0).expand_x().children(rows)),
+            |tree| Vec2::new(0.0, list_height(tree)),
+        ))
+        .child(row_end().child(back_button(step_back)))
+}
+
+/// Where the buttons that leave a page are: under its list.
+fn row_end() -> Element<siloxide::prelude::Row> {
+    siloxide::prelude::row().gap(8.0).expand_x()
+}
+
+pub(super) fn back_button(act: impl Fn(&mut Tree) + 'static) -> Element<Button> {
+    button("Back")
+        .style("Choice")
+        .min_width(10.0 * SIZE)
+        .on_press(move |tree, _| act(tree))
 }
 
 fn saves_of(tree: &mut Tree, run: &str) -> Element<Column> {
@@ -269,49 +301,32 @@ fn saves_of(tree: &mut Tree, run: &str) -> Element<Column> {
                 tree.defer(move |tree| tree.grab_focus(node));
             }
         });
-    let mut last = row().gap(8.0);
-    if needs_two_steps(tree) {
+    let mut last = row_end();
+    if has_runs {
         last = last.child(
-            follow(
-                |tree| tree.resource::<Browser>().and_then(chosen).is_none(),
-                |_, is_missing| {
-                    button("Load")
-                        .style("Primary")
-                        .name("load")
-                        .expand_x()
-                        .disabled(*is_missing)
-                        .on_press(|tree, _| {
-                            if let Some(file) = tree.resource::<Browser>().and_then(chosen) {
-                                loading::load(tree, &file);
-                            }
-                        })
-                },
-            )
-            .expand_x(),
+            button("All runs")
+                .style("Choice")
+                .min_width(10.0 * SIZE)
+                .on_press(|tree, _| step_back(tree)),
         );
     }
-    if has_runs {
-        last = last.child(choice("All runs", step_back));
-    }
-    last = last.child(choice("Back", |tree| {
+    last = last.child(back_button(|tree| {
         change(tree, |browser| browser.has_runs = false);
         step_back(tree);
     }));
     let list = scroll_down()
         .expand()
         .child(column().expand_x().child(nothing).child(list));
+    let both = row()
+        .gap(2.0 * SIZE)
+        .child(column().gap(8.0).expand().child(list).child(last))
+        .child(details());
+    let both = fitted(both, |tree| Vec2::new(0.0, list_height(tree)));
     column()
         .gap(8.0)
         .child(note(&words))
         .child(search)
-        .child(
-            row()
-                .gap(16.0)
-                .min_height(list_height(tree))
-                .child(list)
-                .child(details()),
-        )
-        .child(last)
+        .child(both)
 }
 
 /// The save that the player has pointed at last, or else the first.
@@ -319,13 +334,6 @@ fn looked_at(browser: &Browser) -> Option<&Saved> {
     let shown = browser.shown();
     let is_it = |save: &&&Saved| Some(&save.file) == browser.looked_at.as_ref();
     shown.iter().find(is_it).or(shown.first()).copied()
-}
-
-/// The save that is chosen, if it can be loaded.
-fn chosen(browser: &Browser) -> Option<String> {
-    looked_at(browser)
-        .filter(|save| save.can_load())
-        .map(|save| save.file.clone())
 }
 
 /// Whether choosing a save does not load it yet, because a game is being played that would be lost.
@@ -351,10 +359,21 @@ pub fn line(save: &Saved) -> Element<ButtonBox> {
 
 fn entry(save: &Saved) -> Element<ButtonBox> {
     let (first, second, file) = (save.file.clone(), save.file.clone(), save.file.clone());
+    let own = save.file.clone();
     let look_at = |tree: &mut Tree, file: &str| {
         change(tree, |browser| browser.looked_at = Some(file.to_owned()));
     };
     line(save)
+        .behavior(Marked {
+            file: own.clone(),
+            was: false,
+        })
+        .draw(move |tree, _, painter| {
+            if is_looked_at(tree, &own) {
+                let room = painter.rect();
+                ring(painter.canvas, room, THIN * 1.5, COLORS.highlight);
+            }
+        })
         .name(&save.file)
         .tooltip(&save.refusal)
         .disabled(!save.can_load())
@@ -374,6 +393,29 @@ fn entry(save: &Saved) -> Element<ButtonBox> {
         })
 }
 
+fn is_looked_at(tree: &Tree, file: &str) -> bool {
+    tree.resource::<Browser>()
+        .and_then(looked_at)
+        .is_some_and(|save| save.file == file)
+}
+
+/// Draws a row again when it becomes the chosen one, or stops being that.
+#[derive(Debug)]
+struct Marked {
+    file: String,
+    was: bool,
+}
+
+impl Behavior for Marked {
+    fn process(&mut self, tree: &mut Tree, node: NodeId, _: f32) {
+        let is_it = is_looked_at(tree, &self.file);
+        if is_it != self.was {
+            self.was = is_it;
+            tree.redraw(node);
+        }
+    }
+}
+
 fn two_lines(name: &str, mark: Option<&str>, below: &str, style: &str) -> Element<Column> {
     let mut first = row().gap(8.0).child(label(name).ellipsis().expand_x());
     if let Some(mark) = mark {
@@ -387,39 +429,113 @@ fn two_lines(name: &str, mark: Option<&str>, below: &str, style: &str) -> Elemen
         .child(label(below).ellipsis().style(style).expand_x())
 }
 
-/// The picture of the save that the player points at, and what is known of it.
+/// The picture of a save, large, or a place for it.
+pub(super) fn shot(
+    tree: &mut Tree,
+    file: Option<&str>,
+    size: impl Fn(&Tree) -> Vec2 + 'static,
+) -> Child {
+    let shown = file
+        .and_then(|file| saving::picture(tree, file))
+        .and_then(|bytes| icons::show(tree, &bytes).ok());
+    match shown {
+        Some((texture, source)) => {
+            let picture = picture(texture, source).fit(PictureFit::Contain);
+            fitted(picture.name("picture"), size).into()
+        }
+        None => {
+            let none = center().child(label("No picture").style("Faint"));
+            fitted(panel().style("Well").child(none), size).into()
+        }
+    }
+}
+
+/// Where, when, how long and who: a line for each, or two lines where there is little room.
+pub(super) fn facts(save: &Saved, is_short: bool) -> Element<Column> {
+    let character = match (save.class.as_str(), save.level) {
+        (class, 1..) if !class.is_empty() => format!("{class}, level {}", save.level),
+        (_, 1..) => format!("Level {}", save.level),
+        (class, _) => class.to_owned(),
+    };
+    let character = [save.who.as_str(), &character]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let time = saved::when(save.modified);
+    let played = save.played.map(saved::played).unwrap_or_default();
+    let all = column().gap(2.0).expand_x();
+    if is_short {
+        let line = |text: String| label(&text).style("Faint").ellipsis().expand_x();
+        let mut time = time;
+        if !played.is_empty() {
+            time = format!("{time}, {played}");
+        }
+        return all
+            .child(line(save.place().to_owned()))
+            .child(line(time))
+            .child(line(character));
+    }
+    let facts = [
+        ("Place", save.place().to_owned()),
+        ("Saved", time),
+        ("Played", played),
+        ("Character", character),
+        ("Run", save.run.clone()),
+    ];
+    let rows = facts
+        .into_iter()
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(name, value)| {
+            siloxide::prelude::row()
+                .gap(SIZE)
+                .expand_x()
+                .child(label(name).style("Caption").min_width(6.0 * SIZE))
+                .child(
+                    label(&value)
+                        .style("Ordinary")
+                        .wrap(Wrap::WordSmart)
+                        .max_lines(2)
+                        .expand_x(),
+                )
+        });
+    all.children(rows)
+}
+
+/// The picture of the save that the player points at, what is known of it, and the button that loads it.
 fn details() -> Element<Follow> {
     follow(
         |tree| {
             let browser = tree.resource::<Browser>()?;
-            looked_at(browser).cloned()
+            Some((looked_at(browser).cloned(), is_tight(tree)))
         },
-        |tree, save| {
-            let column = column().gap(6.0).min_width(PICTURE.x);
-            let Some(save) = save else {
+        |tree, seen| {
+            // The width of the picture, also with no save to show.
+            let as_wide = fitted(plain().untouchable(), |tree| {
+                Vec2::new(picture_size(tree).x, 0.0)
+            });
+            let column = column().gap(SIZE * 0.6).child(as_wide);
+            let Some((Some(save), is_short)) = seen else {
                 return column;
             };
-            let shown =
-                saving::picture(tree, &save.file).and_then(|bytes| icons::show(tree, &bytes).ok());
-            let shown: Child = match shown {
-                Some((texture, size)) => picture(texture, size)
-                    .fit(PictureFit::Contain)
-                    .min_size(PICTURE.x, PICTURE.y)
-                    .name("picture")
-                    .into(),
-                None => center()
-                    .min_size(PICTURE.x, PICTURE.y)
-                    .child(label("No picture").style("Faint"))
-                    .into(),
-            };
-            let who = Run {
-                folder: save.run.clone(),
-                saves: vec![save.clone()],
-            };
-            column
-                .child(shown)
-                .child(label(&save.name).style("Name").ellipsis().expand_x())
-                .child(note(&who.details()))
+            let mut column = column
+                .child(shot(tree, Some(&save.file), picture_size))
+                .child(label(&save.name).style("Item").ellipsis().expand_x())
+                .child(facts(save, *is_short));
+            if !save.can_load() {
+                let why = format!("✗ {}", save.refusal);
+                column = column.child(note(&why).style("SmallError"));
+            }
+            let file = save.file.clone();
+            column.child(spacer().expand_y()).child(
+                button("Load")
+                    .style("Primary")
+                    .name("load")
+                    .expand_x()
+                    .disabled(!save.can_load())
+                    .tooltip(&save.refusal)
+                    .on_press(move |tree, _| loading::load(tree, &file)),
+            )
         },
     )
 }
@@ -466,9 +582,14 @@ impl Thing {
 /// Add the buttons to rename and delete to a line of the list.
 fn deeds(line: Element<Row>, thing: Thing) -> Element<Row> {
     let other = thing.clone();
-    let deed = |text: &str| button(text).style("Line").align_y(Align::Fill);
-    line.child(deed("Rename").on_press(move |tree, _| ask_for_name(tree, thing.clone(), None, "")))
-        .child(deed("Delete").on_press(move |tree, _| ask_to_delete(tree, other.clone())))
+    let deed = |text: &str| button(text).style("SmallButton").expand_x();
+    // One above the other, so that the line has the width for its words.
+    let both = column()
+        .gap(2.0)
+        .align_y(Align::Center)
+        .child(deed("Rename").on_press(move |tree, _| ask_for_name(tree, thing.clone(), None, "")))
+        .child(deed("Delete").on_press(move |tree, _| ask_to_delete(tree, other.clone())));
+    line.child(both)
 }
 
 /// The row of a save, with its buttons for the mouse beside it.

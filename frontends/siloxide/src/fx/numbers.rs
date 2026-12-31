@@ -20,6 +20,8 @@ pub struct ShowNumbers(pub bool);
 
 const LIFE: f32 = 1.0;
 const RISE: f32 = 0.9;
+/// Nearer to the camera than this, in metres, the letters grow no more.
+const NEAR: f32 = 8.0;
 /// So long after another number a new one is put above it, in ticks.
 const APART: f64 = 18.0;
 
@@ -112,9 +114,11 @@ impl Numbers {
         scene.drive(node, move |scene, age| {
             let gone = age / kind.seconds();
             let (rise, size, alpha) = motion(kind, gone);
+            let at = start + Vec3::Y * rise;
+            let near = (scene.eye.distance(at) / NEAR).min(1.0);
             let place = Transform {
-                scale: Vec3::splat(size),
-                ..Transform::at(start + Vec3::Y * rise)
+                scale: Vec3::splat(size * near),
+                ..Transform::at(at)
             };
             put(scene.tree, node, place);
             let mut tint = kind.color();

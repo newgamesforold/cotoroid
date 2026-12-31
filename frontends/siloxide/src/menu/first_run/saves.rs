@@ -6,13 +6,11 @@ use std::path::PathBuf;
 use siloxide::prelude::*;
 
 use super::pages::{first, frame, item, lines};
+use super::sheet::Sheet;
 use super::{FirstRun, Step, change, go, next, say, small};
 use crate::menu::setup::model::{self, OriginalSave, Progress};
 use crate::menu::setup::{self, words, work};
-use crate::ui::theme::{DIM, ERROR, GOOD, SIZE, WARN};
-
-/// How high the list is at the most.
-const LIST: f32 = 16.0 * SIZE;
+use crate::ui::theme::{COLORS, SIZE};
 
 /// Look which saves there are, unless that is known.
 pub fn look(tree: &mut Tree) {
@@ -35,14 +33,17 @@ fn line(save: &OriginalSave, is_ticked: bool) -> Element<Panel> {
         let area = save.area.as_deref().filter(|area| !area.is_empty());
         let place = area.or(save.module.as_deref()).unwrap_or_default();
         let played = words::played(save.time_played_seconds.unwrap_or_default());
-        texts = texts.child(small(&format!("{place} | {played} played"), DIM));
+        texts = texts.child(small(&format!("{place} | {played} played"), COLORS.text_2));
         if save.imported {
             let name = save.import_name.as_deref().unwrap_or_default();
-            texts = texts.child(small(&format!("Already imported as \"{name}\""), GOOD));
+            texts = texts.child(small(
+                &format!("Already imported as \"{name}\""),
+                COLORS.better,
+            ));
         }
     } else {
         let why = save.reason.as_deref().unwrap_or_default();
-        texts = texts.child(small(&format!("Cannot be read: {why}"), WARN));
+        texts = texts.child(small(&format!("Cannot be read: {why}"), COLORS.worse));
     }
     let tick = save.can_be_imported().then(|| {
         let path = save.path.clone();
@@ -63,9 +64,9 @@ fn line(save: &OriginalSave, is_ticked: bool) -> Element<Panel> {
     item(row().gap(0.8 * SIZE).child(texts).children(tick), is_ticked)
 }
 
-pub fn page(tree: &mut Tree) -> Element<Column> {
+pub fn page(tree: &mut Tree) -> Sheet {
     let Some(run) = tree.resource::<FirstRun>() else {
-        return column();
+        return Sheet::new("", "");
     };
     let mut page = frame(
         "Your saved games",
@@ -83,19 +84,18 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
             }
             let rows = found.saves.iter();
             let rows = rows.map(|save| line(save, run.ticked.contains(&save.path)));
-            let height = LIST.min(4.4 * SIZE * found.saves.len() as f32);
             page = page
-                .child(small(&words::saves_found(&found.saves), DIM))
+                .child(small(&words::saves_found(&found.saves), COLORS.text_2))
                 .child(
-                    scroll_down()
+                    column()
                         .name("original saves")
-                        .min_height(height)
+                        .gap(0.3 * SIZE)
                         .expand_x()
-                        .child(column().gap(0.3 * SIZE).expand_x().children(rows)),
+                        .children(rows),
                 )
-                .children(found.notes.iter().map(|note| small(note, DIM)));
+                .children(found.notes.iter().map(|note| small(note, COLORS.text_2)));
         }
-        Some(Err(error)) => page = page.child(small(error, WARN)),
+        Some(Err(error)) => page = page.child(small(error, COLORS.worse)),
         None => {}
     }
     page = page
@@ -119,7 +119,7 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
     };
     let foot = row().gap(0.6 * SIZE).align_x(Align::End);
     let (count, most) = (ticked.len(), all.len());
-    page.child(if most == 0 {
+    page.foot(if most == 0 {
         foot.child(first(skip("Continue", "Primary")))
     } else if count > 0 {
         let every = (most > count).then(|| import(format!("Import all {most}"), &all, "Choice"));
@@ -144,7 +144,7 @@ fn import(tree: &mut Tree, paths: &[String]) {
             "Reading each save and writing it as a Cotoroid save. The originals are not changed.",
             imported,
         ),
-        Err(error) => say(tree, format!("Cannot import: {error}"), ERROR),
+        Err(error) => say(tree, format!("Cannot import: {error}"), COLORS.worse),
     }
 }
 

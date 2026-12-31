@@ -7,11 +7,11 @@ use super::fight::Fight;
 use crate::play::Play;
 use crate::ui::chart::Chart;
 use crate::ui::choices::Choices;
-use crate::ui::theme::{DEEP, LINE, SIZE, draw_box};
+use crate::ui::theme::{COLORS, SIZE, draw_box};
 
 const SIDE: f32 = 10.0 * SIZE;
 /// How far below the top it is.
-const DROP: f32 = 3.6 * SIZE;
+pub const DROP: f32 = 0.6 * SIZE;
 /// How much of the map is seen at first, in its units.
 const SEEN: f32 = 120.0;
 /// And the least and the most, in parts of it.
@@ -36,7 +36,7 @@ pub fn small_map() -> Element<Follow> {
                 .is_none_or(|choices| choices.shows_small_map);
             let is_played = tree
                 .resource::<Fight>()
-                .is_some_and(|fight| fight.is_played);
+                .is_some_and(|fight| fight.is_played && fight.presence < 1.0);
             let play = tree.resource::<Play>()?;
             if !is_wanted || !is_played || play.stepper.map_disabled() {
                 return None;
@@ -57,7 +57,7 @@ pub fn small_map() -> Element<Follow> {
                 .name("small map")
                 .draw(|_, _, painter| {
                     let room = painter.rect();
-                    draw_box(painter.canvas, room, SIZE * 0.45, DEEP, LINE);
+                    draw_box(painter.canvas, room, SIZE, COLORS.hud, COLORS.line);
                 })
                 .child(view.fixed(Vec2::ZERO, 1.0).expand().behavior(Center))
                 .into()
@@ -114,7 +114,7 @@ pub fn place(room: Vec2) -> Rect {
 pub fn turn_wheel(tree: &mut Tree, at: Vec2, is_closer: bool) -> bool {
     let is_there = tree
         .resource::<Fight>()
-        .is_some_and(|fight| fight.is_played)
+        .is_some_and(|fight| fight.is_played && fight.presence < 0.5)
         && tree
             .resource::<Choices>()
             .is_none_or(|choices| choices.shows_small_map);

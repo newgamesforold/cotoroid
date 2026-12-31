@@ -14,11 +14,13 @@ use cotoroid_formats::gff::{Struct, Value};
 use cotoroid_formats::twoda::TwoDa;
 use cotoroid_protocol::EntityKind;
 use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::ui::bay::{Frame, PANELS};
 use cotoroid_siloxide::ui::chart::Chart;
 use cotoroid_siloxide::ui::{Page, Shown, member, shown};
 use siloxide::canvas::TextureId;
 use siloxide::input::{Binding, PadButton, PadId};
 use siloxide::prelude::*;
+use siloxide::settings::SettingsTree;
 use siloxide::testing::Robot;
 use siloxide::world::Rig;
 
@@ -179,6 +181,16 @@ fn things_are_taken_out_of_a_box_and_worn() -> Checked {
             lists.next().is_some_and(|(_, list)| list.len() == count)
         }
     };
+    // The keys go from one end of a long list to the other.
+    robot
+        .wait_until("both are listed", listed(2))?
+        .press("ArrowDown")?
+        .press("End")?
+        .expect("#card > SYN_MEDPAC")?
+        .press("Home")?
+        .expect("#card > SYN_BLASTER")?
+        .press("PageDown")?
+        .expect("#card > SYN_MEDPAC")?;
     robot
         .wait_until("both are listed", listed(2))?
         .press("BracketRight")?
@@ -206,7 +218,7 @@ fn things_are_taken_out_of_a_box_and_worn() -> Checked {
     robot
         .press("Escape")?
         .click("#Right hand")?
-        .click("Unequip")?
+        .click("#Unequip")?
         .expect("SYN_BLASTER is back in the pack.")?;
     assert_eq!(worn(&mut robot)?, []);
     Ok(())
@@ -235,9 +247,27 @@ fn one_of_two_of_a_kind_is_worn_and_joins_the_other_again() -> Checked {
     robot
         .press("Escape")?
         .click("#Right hand")?
-        .click("Unequip")?
+        .click("#Unequip")?
         .expect("SYN_BLASTER is back in the pack.")?;
     assert_eq!(worn(&mut robot)?, []);
+    Ok(())
+}
+
+#[test]
+fn the_first_arrow_goes_to_the_list_of_the_pack() -> Checked {
+    let (_content, mut robot) = robot(&items_common::items_module(), None)?;
+    let stepper = &mut play(&mut robot)?.stepper;
+    let leader = stepper.leader_id().ok_or("nobody leads")?;
+    let given = stepper.world.create_item_on("syn_blaster", leader, 1);
+    given.map_err(|error| format!("{error:?}"))?;
+    robot.wait(0.2)?.press("KeyI")?.click("#to the pack")?;
+    robot.wait(0.5)?.press("ArrowDown")?.wait(0.3)?;
+    let line = robot.node("#pack > SYN_BLASTER")?;
+    let focused = robot.tree().focused().ok_or("nothing has the focus")?;
+    let is_in =
+        |tree: &Tree, one, other| one == other || tree.ancestors(one).any(|node| node == other);
+    let tree = robot.tree();
+    assert!(is_in(tree, focused, line) || is_in(tree, line, focused));
     Ok(())
 }
 
@@ -284,7 +314,10 @@ fn a_store_sells_and_buys() -> Checked {
         .click("#For sale > SYN_BLASTER")?
         .click("Buy")?
         .expect("#credits > 80")?
-        .expect("#Your pack > SYN_BLASTER")?;
+        .click("#show Your pack")?
+        .expect("#Your pack > SYN_BLASTER")?
+        .expect_gone("#For sale")?
+        .click("#show For sale")?;
     // What the player is told is a warning in the log too.
     robot
         .stop_keeping_quiet()
@@ -297,6 +330,7 @@ fn a_store_sells_and_buys() -> Checked {
         "it was bought without the credits for it"
     );
     robot
+        .click("#show Your pack")?
         .click("#Your pack > SYN_BLASTER")?
         .click("Sell")?
         .expect("#credits > 140")?;
@@ -368,6 +402,63 @@ fn a_level_is_chosen_and_taken() -> Checked {
         .expect("Quest A")?
         .expect("Finished")?;
     look(&mut robot, "journal")?;
+    // Those that go on and those that are finished are listed apart, and the chosen one is read beside them.
+    robot
+        .click("#filter Finished")?
+        .expect("#quest > ✓ Finished")?
+        .click("#filter Active")?
+        .expect("#quest > Active")?;
+    Ok(())
+}
+
+/// Beside the bay a panel ends on a curve. What a step lists must not push the head of the panel out over it.
+#[test]
+fn a_step_of_a_level_stays_in_its_panel_in_a_narrow_window() -> Checked {
+    let module = screens_fixture::module(1000);
+    let mut content = common::Content::of(module.files(), Some("beta:1"))?;
+    content.size = Vec2::new(960.0, 720.0);
+    let mut robot = content.robot()?;
+    robot.press("KeyC")?.expect("#character")?;
+    robot.click("Level up")?.expect("#level up")?;
+    loop {
+        if robot.sees("#count") {
+            let node = robot.expect("#count")?.node("#count")?;
+            let tree = robot.tree();
+            let count = tree.rect(node).ok_or("no count")?;
+            let edge = Frame::of(tree.ui_size()).left_at(PANELS, 0.0, count.min.y);
+            assert!(count.max.x <= edge, "{count:?} reaches past {edge}");
+        }
+        if !robot.sees("Next") {
+            return Ok(());
+        }
+        robot.click("Next")?;
+    }
+}
+
+#[test]
+fn the_character_page_stays_in_the_window_at_a_large_size_of_the_interface() -> Checked {
+    let module = screens_fixture::module(1000);
+    let mut content = common::Content::of(module.files(), Some("beta:1"))?;
+    content.size = Vec2::new(1280.0, 720.0);
+    let mut robot = content.robot()?;
+    robot
+        .tree()
+        .defer(|tree| tree.set_setting("graphics.ui_scale", "150"));
+    robot.wait(0.5)?.press("KeyC")?.expect("#character")?;
+    let node = robot.expect("#character")?.node("#character")?;
+    let tree = robot.tree();
+    let window = tree.ui_size();
+    let mut left = vec![node];
+    while let Some(node) = left.pop() {
+        if let Some(rect) = tree.rect(node) {
+            assert!(
+                rect.max.x <= window.x + 0.5,
+                "{}: {rect:?}",
+                tree.name(node)
+            );
+        }
+        left.extend_from_slice(tree.children(node));
+    }
     Ok(())
 }
 

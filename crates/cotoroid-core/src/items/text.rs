@@ -28,6 +28,8 @@ use cotoroid_formats::uti::Uti;
 use cotoroid_protocol::{ItemId, ItemText};
 use serde::{Deserialize, Serialize};
 
+use crate::dialogue::text::substitute_name;
+
 use crate::dialogue::TalkTable;
 use crate::dialogue::text::own_text;
 use crate::world::World;
@@ -196,8 +198,8 @@ impl World {
         };
         if let Some(texts) = self.item_texts(id) {
             let talk = self.talk.as_deref();
-            text.name = texts.name.resolve(talk);
-            text.description = texts.description_for(item.identified).resolve(talk);
+            text.name = self.named(texts.name.resolve(talk));
+            text.description = self.named(texts.description_for(item.identified).resolve(talk));
         }
         text.name = self.display_name(text.name, &item.tag, item.base_item);
         text
@@ -213,9 +215,20 @@ impl World {
             identified: item.identified,
             name_ref: texts.name.strref,
             description_ref: texts.description_for(item.identified).strref,
-            name: self.display_name(texts.name.resolve(talk), &item.tag, item.base_item),
-            description: texts.description_for(item.identified).resolve(talk),
+            name: self.display_name(
+                self.named(texts.name.resolve(talk)),
+                &item.tag,
+                item.base_item,
+            ),
+            description: self.named(texts.description_for(item.identified).resolve(talk)),
         }
+    }
+
+    /// The text with the player's name in place of its tokens (ADR-0044): KotOR II has items named after the player.
+    fn named(&self, text: Option<String>) -> Option<String> {
+        let sheet = self.player().and_then(|player| self.sheet(player));
+        let name = sheet.and_then(|sheet| sheet.name.as_ref());
+        text.map(|text| substitute_name(&text, name))
     }
 }
 

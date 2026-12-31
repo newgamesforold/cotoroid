@@ -13,7 +13,7 @@ use super::setup::model::{
 use super::setup::words::{self, Line, bytes};
 use super::setup::{self, work};
 use super::title::cards;
-use crate::ui::theme::{CYAN, DIM, ERROR, GOOD, SIZE, WARN};
+use crate::ui::theme::{COLORS, SIZE};
 
 /// How many files of a kind are listed.
 const FILES: usize = 60;
@@ -68,7 +68,7 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
             let known = tree.resource::<Known>();
             let note = known.and_then(|known| known.note.clone());
             work::goes_on(tree)
-                .then(|| ("Importing saves...".to_owned(), CYAN))
+                .then(|| ("Importing saves...".to_owned(), COLORS.label))
                 .or(note)
         },
         |_, note| {
@@ -93,14 +93,19 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
     column()
         .gap(8.0)
         .expand()
-        .child(label("Game files").uppercase().style("Subheading"))
-        .child(label("The copy of the game Cotoroid reads. It is never changed.").style("Faint"))
+        .child(label("Game files").style("Heading"))
         .child(separator(Axis::X))
         .child(
             scroll_down()
                 .name("game files")
                 .expand()
-                .child(content.expand_x()),
+                // Clear of the bar that scrolls.
+                .child(
+                    margin(0.0)
+                        .with(|margin| margin.0.right = SIZE)
+                        .expand_x()
+                        .child(content.expand_x()),
+                ),
         )
         .child(note.name("note"))
         .child(buttons)
@@ -114,17 +119,29 @@ fn small(text: &str, color: Color) -> Element<Label> {
 }
 
 fn heading(text: &str) -> Element<Label> {
-    label(text).uppercase().style("SettingHelp")
+    label(text).style("Subheading")
 }
 
 fn fact(name: &str, value: &str) -> Element<Row> {
     let value = label(value)
-        .style("Gold")
+        .style("Ordinary")
         .wrap(Wrap::WordSmart)
         .text_align(Align::End)
         .stretch(3.0)
         .expand_x();
-    row().gap(SIZE).child(label(name).expand_x()).child(value)
+    let name = label(name).style("Second").expand_x();
+    row().gap(SIZE).child(name).child(value)
+}
+
+/// A folder under what it is, broken only between its names.
+fn path(name: &str, value: &str) -> Element<Column> {
+    let parts = value.split_inclusive(['\\', '/']);
+    let parts = parts.map(|part| label(part).style("Ordinary"));
+    column()
+        .gap(0.1 * SIZE)
+        .expand_x()
+        .child(label(name).style("Second"))
+        .child(flow().gap(0.0, 0.0).expand_x().children(parts))
 }
 
 fn content(known: &Known) -> Element<Column> {
@@ -141,11 +158,11 @@ fn content(known: &Known) -> Element<Column> {
     let or = |text: &Option<String>, or: &str| text.clone().unwrap_or_else(|| or.to_owned());
     let mut all = all
         .child(heading("This game"))
-        .child(fact("Folder", &game.root))
+        .child(path("Folder", &game.root))
         .child(fact("Found by", &game.found_by_text));
     if !game.still_valid {
         let text = "This folder no longer passes the check. Search again to find the game.";
-        all = all.child(small(text, ERROR));
+        all = all.child(small(text, COLORS.worse));
     }
     let size = match &known.size {
         Some(size) if size.exists => bytes(size.bytes),
@@ -158,7 +175,7 @@ fn content(known: &Known) -> Element<Column> {
         .child(fact("Content", &game.profile))
         .child(second(known))
         .child(heading("Caches"))
-        .child(fact("Folder", &game.cache_root))
+        .child(path("Folder", &game.cache_root))
         .child(fact("Size", &size))
         .child(saves(&known.saves))
         .child(files(game))
@@ -177,9 +194,9 @@ fn second(known: &Known) -> Element<Column> {
         .on_press(move |tree, _| {
             let turned = setup::with(tree, |setup| setup.set_k2_enabled(!is_on));
             let note = match turned {
-                Err(error) => (error, ERROR),
-                Ok(_) if is_on => ("KotOR II is off.".to_owned(), GOOD),
-                Ok(_) => ("KotOR II is on.".to_owned(), GOOD),
+                Err(error) => (error, COLORS.worse),
+                Ok(_) if is_on => ("KotOR II is off.".to_owned(), COLORS.better),
+                Ok(_) => ("KotOR II is on.".to_owned(), COLORS.better),
             };
             // Not while the tick is still busy with being pressed.
             tree.defer(move |tree| {
@@ -192,7 +209,8 @@ fn second(known: &Known) -> Element<Column> {
         .child(heading("KotOR II (experimental)"))
         .child(tick)
         .children(
-            (!state.can_change).then(|| small(state.why.as_deref().unwrap_or_default(), DIM)),
+            (!state.can_change)
+                .then(|| small(state.why.as_deref().unwrap_or_default(), COLORS.text_2)),
         );
     if !is_on {
         return all;
@@ -200,21 +218,21 @@ fn second(known: &Known) -> Element<Column> {
     if state.ready {
         let text =
             "KotOR II is set up. Choose Switch game on the main menu to change between the games.";
-        return all.child(small(text, DIM));
+        return all.child(small(text, COLORS.text_2));
     }
     if !known.can_add {
-        return all.child(small(&state.problem, WARN));
+        return all.child(small(&state.problem, COLORS.worse));
     }
     let why = if state.lost.is_empty() {
         let text = "Not set up. Add your copy of Knights of the Old Republic II to play it from Cotoroid too; KotOR I stays \
                     as it is.";
-        small(text, DIM)
+        small(text, COLORS.text_2)
     } else {
         let text = format!(
             "KotOR II is no longer in {}. Add it again from where it is now; your saves are kept.",
             state.lost
         );
-        small(&text, WARN)
+        small(&text, COLORS.worse)
     };
     let add = button("Add KotOR II")
         .style("Choice")
@@ -228,9 +246,12 @@ fn saves(found: &Result<OriginalSaves, String>) -> Element<Column> {
         .gap(0.4 * SIZE)
         .child(heading("The original game's saves"));
     let saves = match found {
-        Err(error) => return all.child(small(error, DIM)),
+        Err(error) => return all.child(small(error, COLORS.text_2)),
         Ok(found) if found.saves.is_empty() => {
-            return all.child(small("None were found for this copy of the game.", DIM));
+            return all.child(small(
+                "None were found for this copy of the game.",
+                COLORS.text_2,
+            ));
         }
         Ok(found) => &found.saves,
     };
@@ -248,7 +269,7 @@ fn saves(found: &Result<OriginalSaves, String>) -> Element<Column> {
             .align_x(Align::Start)
             .on_press(move |tree, _| import(tree, &new))
     });
-    all.child(small(&words::saves_found(saves), DIM))
+    all.child(small(&words::saves_found(saves), COLORS.text_2))
         .children(bad)
         .children(import)
 }
@@ -258,7 +279,7 @@ fn files(game: &GameFiles) -> Element<Column> {
         .gap(0.4 * SIZE)
         .child(heading("The game's override folder"));
     if !game.files.present {
-        return all.child(small("There is no override folder.", DIM));
+        return all.child(small("There is no override folder.", COLORS.text_2));
     }
     let Unused {
         unsupported,
@@ -280,7 +301,7 @@ fn files(game: &GameFiles) -> Element<Column> {
     });
     let fine = is_fine.then(|| {
         let text = "Every file there was read or is ignored by the original game too.";
-        small(text, GOOD)
+        small(text, COLORS.better)
     });
     all.child(fact("Read by Cotoroid", &game.files.used.to_string()))
         .child(fact(
@@ -310,7 +331,8 @@ fn group(title: &str, files: &[File]) -> Option<Element<Column>> {
         fact(&file.name, &format!("{kind}  |  {}", bytes(file.size)))
     });
     let more = files.len().saturating_sub(FILES);
-    let more = (more > 0).then(|| small(&format!("...and {more} more in the report."), DIM));
+    let more =
+        (more > 0).then(|| small(&format!("...and {more} more in the report."), COLORS.text_2));
     let title = format!("{title} ({})", files.len());
     Some(
         column()
@@ -325,8 +347,8 @@ fn group(title: &str, files: &[File]) -> Option<Element<Column>> {
 fn search(tree: &mut Tree) {
     let found = setup::with(tree, |setup| setup.rescan());
     let note = match found {
-        Ok(_) => ("Searched again.".to_owned(), GOOD),
-        Err(error) => (error, ERROR),
+        Ok(_) => ("Searched again.".to_owned(), COLORS.better),
+        Err(error) => (error, COLORS.worse),
     };
     look(tree, Some(note));
 }
@@ -339,8 +361,8 @@ fn copy_report(tree: &mut Tree) {
     };
     let system = tree.resource::<siloxide::app::System>();
     match system.map(|system| system.clipboard().set_text(&report)) {
-        Some(Err(error)) => say(tree, format!("It cannot be copied: {error}"), ERROR),
-        _ => say(tree, "Report copied.", GOOD),
+        Some(Err(error)) => say(tree, format!("It cannot be copied: {error}"), COLORS.worse),
+        _ => say(tree, "Report copied.", COLORS.better),
     }
 }
 
@@ -349,7 +371,7 @@ fn import(tree: &mut Tree, paths: &[PathBuf]) {
         return;
     }
     if let Err(error) = setup::with(tree, |setup| setup.start_import(paths)) {
-        say(tree, format!("Cannot import: {error}"), ERROR);
+        say(tree, format!("Cannot import: {error}"), COLORS.worse);
         return;
     }
     work::begin(tree, "Importing saves", "", |tree, progress| {

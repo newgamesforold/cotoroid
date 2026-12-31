@@ -17,7 +17,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use cotoroid_core::World;
-use cotoroid_protocol::{EntityId, EntityKind, Position};
+use cotoroid_protocol::{Affordance, EntityId, EntityKind, Position};
 use cotoroid_resources::{ResolvedConfig, ResourceManager, StackOptions};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::area::cast::Cast;
@@ -532,6 +532,10 @@ fn named(player: &mut Player, thing: Thing) -> Result<Try> {
             return Ok(Try::new("passed", ""));
         }
     }
+    // Nothing is told any more once the player has fallen.
+    if let Some(why) = interrupted(player)? {
+        return Ok(why);
+    }
     let why = "it glows, and the panel does not name it";
     Ok(Try::new("failed", why))
 }
@@ -819,6 +823,11 @@ impl Start {
     }
 }
 
+/// Whether there is anything to do with it now. What offers nothing takes no click, such as a doorway that stands open.
+fn is_offered(one: &Affordance) -> bool {
+    one.action.is_some() || one.extra.iter().any(|way| way.unavailable.is_none())
+}
+
 /// Whether the core would let the leader use a thing from here.
 fn is_usable(player: &mut Player, thing: Thing) -> Result<bool> {
     let stepper = &player.play()?.stepper;
@@ -828,16 +837,14 @@ fn is_usable(player: &mut Player, thing: Thing) -> Result<bool> {
     }
     Ok(stepper.with_affordances(|list| {
         let own = list.iter().find(|one| one.target == thing.id);
-        own.is_some_and(|own| {
-            (own.action.is_some() || !own.extra.is_empty()) && own.line_of_sight != Some(false)
-        })
+        own.is_some_and(|own| is_offered(own) && own.line_of_sight != Some(false))
     }))
 }
 
 /// Everything in the area that one can do something with, in the order of the core.
 fn things(play: &Play) -> Vec<Thing> {
     let all = play.stepper.affordances().into_iter();
-    let usable = all.filter(|one| one.action.is_some() || !one.extra.is_empty());
+    let usable = all.filter(is_offered);
     let mut things: Vec<Thing> = usable
         .map(|one| Thing {
             id: one.target,

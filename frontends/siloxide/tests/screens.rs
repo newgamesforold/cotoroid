@@ -165,7 +165,7 @@ fn a_conversation_is_read_and_answered() -> Checked {
     robot
         .press("KeyH")?
         .expect("#history > Is anyone there?")?
-        .expect("YOU \u{2014} I am.")?
+        .expect("#history > I am.")?
         .press("KeyH")?
         .expect_gone("Is anyone there?")?;
     robot.wait_until("an answer is awaited", |robot| {
@@ -386,6 +386,22 @@ fn pictures() -> Checked {
     Ok(())
 }
 
+#[test]
+fn the_setting_under_the_mouse_is_explained_in_one_place() -> Checked {
+    let content = common::Content::new()?;
+    let mut robot = content.robot()?;
+    open(robot.tree(), Some(Page::Settings));
+    robot.expect("#settings")?.wait(0.3)?;
+    let node = robot.node("#gameplay.difficulty")?;
+    let place = robot.tree().rect(node).ok_or("no line")?;
+    // Nowhere else is it written.
+    robot.expect_gone("Changes the damage your party takes")?;
+    let at = place.center() * robot.tree().ui_scale();
+    robot.hover_at(at)?.wait(0.2)?;
+    robot.expect("#explanation > Changes the damage your party takes. Easy halves it; Difficult adds half again.")?;
+    Ok(())
+}
+
 /// The rule of `workspace_rect` in `ui_kit.gd`: a wide window has room at the sides of a page, and no stretched page.
 #[test]
 fn a_page_is_no_wider_than_16_to_9_and_in_the_middle_of_a_wide_window() -> Checked {
@@ -400,26 +416,25 @@ fn a_page_is_no_wider_than_16_to_9_and_in_the_middle_of_a_wide_window() -> Check
     content.size = Vec2::new(2560.0, 720.0);
     let mut robot = content.robot()?;
     let check = |robot: &mut Robot, name: &str, is_wide: bool| -> Checked {
-        let node = robot.expect(name)?.node("#sheet")?;
+        let node = robot.expect(name)?.node("#top strip")?;
         let tree = robot.tree();
         let (page, window) = (tree.rect(node).ok_or("no page")?, tree.ui_size());
         let size = page.size();
         assert_eq!(is_wide, window.x > window.y * 3.0, "{name} in {window}");
-        assert!(size.x <= size.y * 16.0 / 9.0 + 1.0, "{name} is {size}");
+        assert!(size.x <= window.y * 16.0 / 9.0, "{name} is {size}");
         let sides = [page.min.x, window.x - page.max.x];
         assert!((sides[0] - sides[1]).abs() <= 1.0, "{name} has {sides:?}");
-        assert!(size.x > size.y * 1.7, "{name} is narrow: {size}");
-        assert!(size.y > window.y * 0.85, "{name} is low: {size}");
+        assert!(size.x > window.y * 1.6, "{name} is narrow: {size}");
         Ok(())
     };
     for (page, name) in pages {
         open(robot.tree(), Some(page));
         check(&mut robot, name, true)?;
-        // The grid is beside it, and not the world, which is brown here. A click there does nothing.
+        // The lit display is beside it, and not the world, which is brown here. A click there does nothing.
         let picture = robot.picture()?;
         for x in [100, picture.width - 100] {
             let [r, _, b, _] = picture.pixel(x, 360);
-            assert!(b > r && b < 60, "{name} has {r} {b} beside it");
+            assert!(b > 60 && b > 2 * r, "{name} has {r} {b} beside it");
         }
         robot.click_at(MouseButton::Left, Vec2::new(100.0, 360.0))?;
         assert_eq!(shown(robot.tree()), Shown::Page(page));
@@ -432,4 +447,41 @@ fn a_page_is_no_wider_than_16_to_9_and_in_the_middle_of_a_wide_window() -> Check
     robot.game().window().set_size(Vec2::new(1280.0, 720.0));
     robot.wait(0.1)?;
     check(&mut robot, "#map", false)
+}
+
+/// The lines of the races and turrets have four places for keys, so a narrow window has to break them.
+#[test]
+fn every_line_of_the_keys_page_ends_within_the_window() -> Checked {
+    for size in [
+        Vec2::new(960.0, 540.0),
+        Vec2::new(1440.0, 1080.0),
+        Vec2::new(1920.0, 1080.0),
+    ] {
+        let mut content = common::Content::new()?;
+        content.size = size;
+        content.allowed.push(common::NO_NAMES);
+        let mut robot = content.robot()?;
+        open(robot.tree(), Some(Page::Settings));
+        robot.wait(0.3)?.click("#section keys")?.wait(0.5)?;
+        let tree = robot.tree();
+        let window = tree.ui_size().x;
+        let mut nodes = vec![tree.root()];
+        let mut lines = 0;
+        while let Some(node) = nodes.pop() {
+            nodes.extend(tree.children(node).iter().copied());
+            let name = tree.name(node);
+            if !name.starts_with(cotoroid_siloxide::settings::keys::PREFIX) {
+                continue;
+            }
+            lines += 1;
+            let line = tree.rect(node).ok_or("no line")?;
+            assert!(
+                line.max.x <= window,
+                "{name} ends at {} in {size}",
+                line.max.x
+            );
+        }
+        assert!(lines > 20, "{lines} lines in {size}");
+    }
+    Ok(())
 }

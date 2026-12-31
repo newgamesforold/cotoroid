@@ -4,7 +4,7 @@
 use super::model::{
     Candidate, ImportReport, InstalledPatch, OriginalSave, Override, Patch, Patched, Patches,
 };
-use crate::ui::theme::{DIM, ERROR, GOOD, WARN};
+use crate::ui::theme::COLORS;
 use siloxide::canvas::Color;
 
 /// Something to say, and in which colour.
@@ -182,14 +182,14 @@ pub fn patches_to_do(patches: &Patches) -> Vec<Line> {
     let (missing, by_hand) = (patches.missing, by_hand(patches));
     if missing > 0 {
         if missing > by_hand {
-            lines.push((downloads(patches), DIM));
+            lines.push((downloads(patches), COLORS.text_2));
         }
         if by_hand > 0 && patches.games.iter().any(|game| game.wine) {
             let text = "TSLRCM: choose \"Get TSLRCM\" and download its installer from the page that opens. It is a Windows \
                         program: run it with Wine or Protontricks. When it asks where to install, paste the KotOR II folder \
                         shown; \"Copy KotOR path\" copies it the way Windows programs write it. Cotoroid notices it by \
                         itself; \"I have installed it\" looks at once. A copy from the Steam Workshop is not used.";
-            lines.push((text.to_owned(), DIM));
+            lines.push((text.to_owned(), COLORS.text_2));
         } else if by_hand > 0 {
             let begin = if missing > by_hand {
                 "For the others, choose \"Get\" beside the patch"
@@ -200,19 +200,19 @@ pub fn patches_to_do(patches: &Patches) -> Vec<Line> {
                 "{begin}, download it and run its installer on the folder shown. Cotoroid notices it by itself; \"I have \
                  installed it\" looks at once."
             );
-            lines.push((text, DIM));
+            lines.push((text, COLORS.text_2));
         }
         let text = format!(
             "You can go on without {}. Installing {} later means preparing the game data again.",
             plural(missing, "it", "them"),
             plural(missing, "it", "one")
         );
-        lines.push((text, WARN));
+        lines.push((text, COLORS.worse));
     }
     if patches.blocked {
         let text =
             "Run the patch's installer again on that folder to fix it, then Cotoroid goes on.";
-        lines.push((text.to_owned(), WARN));
+        lines.push((text.to_owned(), COLORS.worse));
     }
     lines
 }
@@ -311,18 +311,27 @@ pub fn after_import(state: &str, message: &str, report: &ImportReport) -> Vec<Li
         } else {
             message
         };
-        lines.push((text.to_owned(), ERROR));
+        lines.push((text.to_owned(), COLORS.worse));
     } else if state == "cancelled" {
-        lines.push((format!("Cancelled after {imported} imported."), DIM));
+        lines.push((
+            format!("Cancelled after {imported} imported."),
+            COLORS.text_2,
+        ));
     } else if imported > 0 {
         let what = plural(imported, "save", "saves");
-        lines.push((format!("Imported {imported} {what} into Load Game."), GOOD));
+        lines.push((
+            format!("Imported {imported} {what} into Load Game."),
+            COLORS.better,
+        ));
     }
     let failed = report.failed.iter().take(FAILURES);
-    lines.extend(failed.map(|save| (format!("{}: {}", save.name, save.reason), WARN)));
+    lines.extend(failed.map(|save| (format!("{}: {}", save.name, save.reason), COLORS.worse)));
     if report.failed.len() > FAILURES {
         let more = report.failed.len() - FAILURES;
-        lines.push((format!("...and {more} more could not be imported."), WARN));
+        lines.push((
+            format!("...and {more} more could not be imported."),
+            COLORS.worse,
+        ));
     }
     lines
 }

@@ -11,7 +11,8 @@ use siloxide::ui::{Drag, Style};
 use super::model::{Badge, Mod, Unpacker};
 use super::page::small;
 use super::{Doing, Mods, act};
-use crate::ui::theme::{DIM, ERROR, GOLD, GOOD, SIZE, WARN};
+use crate::ui::kit::{Looks, u};
+use crate::ui::theme::{COLORS, SIZE};
 
 /// The name of the mod that is dragged.
 #[derive(Debug)]
@@ -20,10 +21,10 @@ struct Dragged(String);
 /// Where a mod would come: which row the mouse is over, and whether below it.
 type Place = Rc<Cell<Option<(usize, bool)>>>;
 
-pub fn list(mods: &Mods) -> Element<Scroll> {
+pub fn list(mods: &Mods, above: impl Into<Child>) -> Element<Scroll> {
     let model = mods.model.clone().unwrap_or_default();
     let is_looking = matches!(mods.doing, Some(Doing::Looking | Doing::Choosing));
-    let mut all = column().gap(0.25 * SIZE).expand_x();
+    let mut all = column().gap(0.25 * SIZE).expand_x().child(above);
     if model.mods.is_empty() {
         let text = if mods.model.is_none() || is_looking {
             "Looking at your mods...".to_owned()
@@ -36,7 +37,7 @@ pub fn list(mods: &Mods) -> Element<Scroll> {
         all = all.child(
             label(&text)
                 .wrap(Wrap::WordSmart)
-                .look(Style::new().text(DIM)),
+                .look(Style::new().text(COLORS.text_2)),
         );
     }
     all = all.children(model.unpacker.as_ref().map(unpacker));
@@ -47,22 +48,25 @@ pub fn list(mods: &Mods) -> Element<Scroll> {
     let ignored = (!model.ignored.is_empty()).then(|| {
         small(
             &format!("Not mods, left alone: {}", model.ignored.join(", ")),
-            DIM,
+            COLORS.text_2,
         )
     });
     let changes = (!model.changes.is_empty()).then(|| {
+        // One change to a line.
         small(
-            &format!("Since last time: {}", model.changes.join("  ")),
-            GOLD,
+            &format!("Since last time:\n{}", model.changes.join("\n")),
+            COLORS.text_2,
         )
     });
-    let problem = (!model.problem.is_empty()).then(|| small(&model.problem, WARN));
+    let problem = (!model.problem.is_empty()).then(|| small(&model.problem, COLORS.worse));
     let all = all
         .children(rows)
         .children(ignored)
         .children(changes)
         .children(problem);
-    scroll_down().name("mods").child(all)
+    let mut beside_bar = margin(0.0).expand_x();
+    beside_bar = beside_bar.with(|margin| margin.0.right = u(0.6));
+    scroll_down().name("mods").child(beside_bar.child(all))
 }
 
 /// How to get the tool without which some mods cannot be read.
@@ -83,30 +87,28 @@ fn unpacker(advice: &Unpacker) -> Element<Panel> {
                         let system = tree.resource::<siloxide::app::System>();
                         let copied = system.map(|system| system.clipboard().set_text(&command));
                         act(tree, |mods| match copied {
-                            Some(Err(error)) => mods.say(error.to_string(), ERROR),
-                            _ => mods.say("Copied.", GOOD),
+                            Some(Err(error)) => mods.say(error.to_string(), COLORS.worse),
+                            _ => mods.say("Copied.", COLORS.better),
                         });
                     }),
             )
     });
-    panel().style("Card").child(
+    panel().style("Table2").child(
         column()
             .gap(0.4 * SIZE)
-            .child(small(&advice.text, WARN))
+            .child(small(&advice.text, COLORS.worse))
             .children(command),
     )
 }
 
 fn badge(badge: &Badge) -> Element<Label> {
     let color = match badge.badge.as_str() {
-        "New" => GOOD,
-        "Updated" => GOLD,
-        "Needs choice" | "Other game?" => WARN,
-        _ => ERROR,
+        "New" => COLORS.better,
+        "Updated" => COLORS.label,
+        _ => COLORS.worse,
     };
     let own = label(&badge.badge)
-        .uppercase()
-        .style("SettingHelp")
+        .style("Caption")
         .look(Style::new().text(color))
         .align_y(Align::Center);
     if badge.detail.is_empty() {
@@ -120,7 +122,7 @@ fn line(own: &Mod, at: usize, count: usize, mods: &Mods, place: &Place) -> Eleme
     let is_locked = mods.is_locked();
     let name = &own.name;
     let grip = label("::")
-        .look(Style::new().text(DIM))
+        .look(Style::new().text(COLORS.text_2))
         .align_y(Align::Center)
         .mouse(MouseFilter::Pass)
         .tooltip("Drag to change the order");
@@ -140,17 +142,37 @@ fn line(own: &Mod, at: usize, count: usize, mods: &Mods, place: &Place) -> Eleme
             });
         });
     let named = name.clone();
-    let open = button(name)
+    let is_chosen = *name == mods.selected;
+    let color = if is_chosen {
+        COLORS.highlight
+    } else {
+        COLORS.text
+    };
+    // A button's own words are not cut off, so a label of its own has them.
+    let words = label(name)
+        .style("Strong")
+        .look(Style::new().text(color))
+        .ellipsis()
+        .expand_x()
+        .align_y(Align::Center)
+        .untouchable();
+    let open = button_box(words)
         .style("Bare")
-        .text_align(Align::Start)
         .name(&format!("mod {name}"))
+        .label(name)
         .tooltip(name)
         .expand_x()
+        .min_height(u(2.0))
+        .draw(|_, _, painter| {
+            let room = painter.rect();
+            Looks::focus(painter, room);
+        })
         .on_press(move |tree, _| act(tree, |mods| mods.select(&named)));
     let step = |text: &str, down: bool, is_off: bool| {
         let named = name.clone();
         button(text)
-            .style("Choice")
+            .style("SmallButton")
+            .align_y(Align::Center)
             .name(&format!("{} {name}", text.to_lowercase()))
             .label(&format!("{text}: {name}"))
             .disabled(is_locked || is_off)
@@ -166,11 +188,7 @@ fn line(own: &Mod, at: usize, count: usize, mods: &Mods, place: &Place) -> Eleme
         .child(step("Up", false, at == 0))
         .child(step("Down", true, at + 1 == count));
 
-    let style = if *name == mods.selected {
-        "ChosenCard"
-    } else {
-        "Card"
-    };
+    let style = if is_chosen { "Chosen" } else { "Entry" };
     let (dragged, target) = (name.clone(), name.clone());
     let (over, shown, taken) = (Rc::clone(place), Rc::clone(place), Rc::clone(place));
     let own_name = name.clone();
@@ -182,7 +200,7 @@ fn line(own: &Mod, at: usize, count: usize, mods: &Mods, place: &Place) -> Eleme
             let is_free = tree
                 .resource::<Mods>()
                 .is_some_and(|mods| !mods.is_locked());
-            let preview = label(&dragged).look(Style::new().text(GOLD));
+            let preview = label(&dragged).look(Style::new().text(COLORS.text));
             is_free.then(|| Drag::new(Dragged(dragged.clone())).preview(preview))
         })
         .drop_target::<Dragged>(
@@ -247,7 +265,7 @@ impl Behavior for Hint {
                         _ => 1.0,
                     };
                     let (from, to) = (Vec2::new(0.0, y), Vec2::new(size.x, y));
-                    painter.canvas.line(from, to, 3.0, GOLD);
+                    painter.canvas.line(from, to, 3.0, COLORS.text);
                 })
                 .behavior(Redraw);
             self.line = Some(tree.add(node, line));

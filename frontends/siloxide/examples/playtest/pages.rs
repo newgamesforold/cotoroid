@@ -144,6 +144,8 @@ fn items(player: &mut Player, places: &Places) -> Result {
         Ok(own.map(|(_, one)| one.stack).sum())
     };
     let had = count(player)?;
+    // The list for a slot has no kinds to choose from. This leads to the whole pack.
+    player.press("#slot")?;
     player.press("#All")?;
     player.press_line("#pack", &medpac_name)?;
     player.press("Use")?;
@@ -328,7 +330,8 @@ fn shop(player: &mut Player, places: &Places) -> Result {
         return Err(format!("the page does not show that {after} credits are left").into());
     }
     player.whole("bought")?;
-    player.press(&format!("#Your pack > #{first}[1]"))?;
+    player.press("#show Your pack")?;
+    player.press_line("#Your pack", &first)?;
     player.press("Sell")?;
     player.until("it was sold again", 5.0, |player| {
         Ok(things(player)? == had && credits(player)? >= after)

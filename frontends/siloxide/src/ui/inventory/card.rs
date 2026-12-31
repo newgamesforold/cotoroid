@@ -5,10 +5,12 @@ use siloxide::prelude::*;
 
 use super::{Shelf, change, emptied, slot_title, take_off, use_up, wear};
 use crate::play::Play;
+use crate::ui::bay::Frame;
 use crate::ui::item_tip::About;
-use crate::ui::kit::Ink;
 use crate::ui::kit::u;
-use crate::ui::theme::WARN;
+use crate::ui::thing_model::{self, Model};
+use crate::ui::wares;
+use crate::ui::wares::{comparison, main_button, told};
 use crate::ui::{hud, icons};
 use cotoroid_protocol::ItemId;
 
@@ -18,6 +20,8 @@ struct Shown {
     id: ItemId,
     about: About,
     icon: Option<String>,
+    /// Its model, where there is room for one.
+    model: Option<Model>,
     member: String,
     is_leader: bool,
     is_usable: bool,
@@ -53,6 +57,13 @@ fn shown(tree: &Tree) -> Option<Shown> {
         id,
         about: About::thing(play, Some(member), thing, slot, other),
         icon: thing.icon.clone(),
+        model: super::is_whole(tree)
+            .then(|| {
+                // What somebody cannot wear is not shown on them.
+                let trial = shelf.trial().filter(|_| shelf.goes_to.is_some());
+                thing_model::tried(play, member, thing, trial)
+            })
+            .flatten(),
         member: hud::name_of(play, member),
         is_leader: shelf.is_leader,
         is_usable: thing.good.is_usable,
@@ -71,153 +82,166 @@ fn shown(tree: &Tree) -> Option<Shown> {
     })
 }
 
-pub fn card(_: &mut Tree) -> Child {
-    let content = follow(shown, |tree, shown| match shown {
-        Some(shown) => filled(tree, shown),
-        None => column()
-            .gap(u(0.5))
-            .child(label("Nothing selected").uppercase().style("Subheading"))
-            .child(
-                label(
-                    "Select an item in the list, or a slot on the equipment page, to see it here.",
-                )
-                .wrap(Wrap::WordSmart)
-                .expand_x(),
-            ),
-    });
-    panel()
-        .style("Card")
-        .name("card")
-        .expand()
-        .child(content.expand())
-        .into()
+/// The card, with everything side by side, or below each other if it is `narrow`.
+pub fn card(narrow: bool) -> Element<Follow> {
+    follow(shown, move |tree, shown| match shown {
+        Some(shown) if narrow => Child::from(narrowly(tree, shown)),
+        Some(shown) => filled(tree, shown).into(),
+        None => label("Choose something in the list to see it here.")
+            .style("Second")
+            .align_y(Align::Center)
+            .text_align(Align::Center)
+            .into(),
+    })
 }
 
-fn text(words: &str) -> Element<Label> {
-    label(words).wrap(Wrap::WordSmart).expand_x()
-}
-
-fn filled(tree: &mut Tree, shown: &Shown) -> Element<Column> {
-    let about = &shown.about;
-    let mut head = row().gap(u(0.7));
-    if let Some(icon) = icons::icon(tree, shown.icon.as_deref(), u(4.5)) {
-        head = head.child(icon);
-    }
-    head = head.child(text(&about.title).style("Name").align_y(Align::Center));
-    let mut words = column()
+fn buttons(shown: &Shown) -> Element<Column> {
+    let mut buttons = column()
         .gap(u(0.4))
-        .expand_x()
-        .child(head)
-        .child(label(&about.kind).uppercase().style("Subheading"));
-    let where_to = places(shown);
-    if !where_to.is_empty() {
-        words = words.child(text(&where_to));
-    }
-    words = words.child(about.numbers());
-    if !about.blocks.is_empty() {
-        words = words.child(text(&about.blocks).ink(WARN));
-    }
-    let what = if about.text.is_empty() {
-        "(no description)"
-    } else {
-        &about.text
-    };
-    words = words.child(text(what));
-    // A long text never pushes the buttons out of the page.
-    let mut all = column()
-        .gap(u(0.4))
-        .expand()
-        .child(scroll_down().expand().child(words));
+        .min_width(u(11.5))
+        .align_y(Align::Center);
     for deed in deeds(shown) {
-        all = all.child(deed);
+        buttons = buttons.child(deed);
     }
-    all
+    wares::deeds_of(buttons)
+}
+
+/// What the card is about: what is in use, or what was chosen in the list.
+fn caption(shown: &Shown) -> Element<Label> {
+    let words = if shown.worn.is_some() {
+        "In use now"
+    } else {
+        "Chosen"
+    };
+    label(words).style("Subheading").name("card is about")
+}
+
+fn narrowly(tree: &mut Tree, shown: &Shown) -> Element<Column> {
+    let mut all = column().gap(u(0.6)).child(caption(shown));
+    let is_tight = Frame::of(tree.ui_size()).is_tight();
+    if !is_tight {
+        let picture: Option<Child> = match &shown.model {
+            Some(model) => Some(thing_model::view(model).min_size(0.0, u(10.0)).into()),
+            None => icons::icon(tree, shown.icon.as_deref(), u(6.0))
+                .map(|icon| center().min_size(0.0, u(10.0)).child(icon).into()),
+        };
+        all = all.children(picture);
+    }
+    let has_facts = !shown.about.facts.is_empty();
+    // Where the words would have no room beside the numbers, all of it is scrolled.
+    if is_tight && has_facts {
+        let title = label(&shown.about.title).style("Item").name("title");
+        all = all.child(title.ellipsis());
+        let mut rest = shown.about.clone();
+        rest.title.clear();
+        let both = column()
+            .gap(u(0.6))
+            .expand_x()
+            .child(comparison(&shown.about))
+            .child(told(&rest, &places(shown)));
+        all = all.child(scroll_down().expand().child(both));
+    } else {
+        let words = told(&shown.about, &places(shown));
+        all = all.child(scroll_down().expand().child(words));
+        if has_facts {
+            all = all.child(comparison(&shown.about));
+        }
+    }
+    all.child(buttons(shown).align_y(Align::End))
+}
+
+fn filled(tree: &mut Tree, shown: &Shown) -> Element<Row> {
+    let mut all = row().gap(u(1.0));
+    if let Some(icon) = icons::icon(tree, shown.icon.as_deref(), u(4.6)) {
+        all = all.child(icon.align_y(Align::Center));
+    }
+    // A long text never pushes the buttons out of the page.
+    let words = column().expand().child(caption(shown)).child(
+        scroll_down()
+            .expand()
+            .child(told(&shown.about, &places(shown))),
+    );
+    all = all.child(words);
+    let about = &shown.about;
+    if !about.facts.is_empty() {
+        all = all.child(comparison(about).align_y(Align::Center));
+    }
+    all.child(buttons(shown))
 }
 
 /// Where the thing is worn or could be.
 fn places(shown: &Shown) -> String {
     let who = &shown.member;
-    if let Some(slot) = shown.worn {
-        return format!("Worn by {who} in: {}", slot_title(slot));
-    }
-    if !shown.is_gear {
+    // The title of the list says where it is worn, and the figure on whom.
+    if !shown.is_gear || shown.worn.is_some() {
         return String::new();
     }
     if shown.legal.is_empty() {
-        return format!("No legal slot for {who}.");
+        return format!("{who} cannot wear this.");
     }
-    let names: Vec<_> = shown.legal.iter().map(|slot| slot_title(*slot)).collect();
-    let mut lines = vec![format!("Fits for {who}: {}", names.join(", "))];
+    let mut lines = Vec::new();
     if shown.takes_both_hands {
-        lines.push("Uses both hands: the off hand is emptied.".to_owned());
+        lines.push("Needs both hands.");
     }
     match shown.is_light {
-        Some(true) => lines.push(
-            "Light in the off hand: main-hand penalty 2 lower when dual-wielding.".to_owned(),
-        ),
-        Some(false) => lines.push(
-            "Not light in the off hand: full main-hand penalty when dual-wielding.".to_owned(),
-        ),
+        Some(true) => lines.push("Light in the left hand: the right one hits as well as it can."),
+        Some(false) => lines.push("Heavy in the left hand: the right one hits less often."),
         None => {}
     }
-    lines.join("\n")
+    lines.join(" ")
 }
 
 fn deeds(shown: &Shown) -> Vec<Child> {
     let mut deeds: Vec<Child> = Vec::new();
     if shown.worn.is_some() {
         deeds.push(
-            button("Unequip (returns to the pack)")
+            button("Take off")
                 .style("Choice")
                 .name("Unequip")
-                .expand_x()
                 .on_press(|tree, _| take_off(tree))
                 .into(),
         );
     } else if shown.is_gear {
-        if shown.legal.len() > 1 {
+        if shown.legal.len() > 1 && !shown.is_fixed {
             let legal = shown.legal.clone();
             let place = legal.iter().position(|slot| Some(*slot) == shown.goes_to);
             let choice = option_button(legal.iter().map(|slot| slot_title(*slot)))
                 .selected(place.unwrap_or(0))
                 .style("Choice")
                 .name("goes to")
-                .disabled(shown.is_fixed)
-                .expand_x()
                 .on_select(move |tree, _, place| {
                     let slot = legal.get(place).copied();
                     change(tree, |shelf| shelf.chosen = slot);
                 });
-            let line = row()
-                .gap(u(0.5))
-                .child(label("Slot:").style("Faint").align_y(Align::Center));
-            deeds.push(line.child(choice).into());
+            deeds.push(choice.into());
         }
-        if !shown.returned.is_empty() {
-            let line = format!("Returns to the pack: {}", shown.returned.join(", "));
-            deeds.push(text(&line).ink(WARN).into());
-        }
-        let line = match shown.goes_to {
-            Some(slot) => format!("Equip to: {}", slot_title(slot)),
-            None => format!("{} cannot equip this", shown.member),
-        };
-        deeds.push(
-            button(&line)
+        deeds.push(match shown.goes_to {
+            Some(slot) => {
+                let below = if shown.returned.is_empty() {
+                    slot_title(slot).to_owned()
+                } else {
+                    format!("Replaces {}", shown.returned.join(" and "))
+                };
+                main_button("Equip", &below)
+                    .on_press(|tree, _| wear(tree))
+                    .into()
+            }
+            None => button("Equip")
                 .style("Primary")
                 .name("Equip")
-                .disabled(shown.goes_to.is_none())
-                .expand_x()
-                .on_press(|tree, _| wear(tree))
+                .disabled(true)
+                .tooltip(&format!("{} cannot wear this.", shown.member))
                 .into(),
-        );
+        });
     }
     if shown.is_usable {
         let id = shown.id;
         let words = if shown.is_mine { "Lay it here" } else { "Use" };
+        // What is mainly there to be used has the main button.
+        let style = if shown.is_gear { "Choice" } else { "Primary" };
         let deed = button(words)
-            .style("Primary")
+            .style(style)
             .disabled(!shown.is_leader || shown.worn.is_some())
-            .expand_x()
             .on_press(move |tree, _| use_up(tree, id));
         deeds.push(
             if shown.is_leader {

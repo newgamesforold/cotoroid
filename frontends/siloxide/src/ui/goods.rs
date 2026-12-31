@@ -31,7 +31,7 @@ pub enum Class {
 }
 
 /// A thing as far as its place in a list goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Good {
     pub id: ItemId,
     pub name: String,
@@ -44,6 +44,9 @@ pub struct Good {
     pub charges: i32,
     /// The order in which the things came.
     pub arrived: i64,
+    /// What a weapon or armour is worth in a fight, in tenths, and how much more that is than what is worn there.
+    pub worth: Option<i32>,
+    pub gain: Option<i32>,
 }
 
 impl Good {
@@ -71,7 +74,7 @@ impl Good {
     pub fn text(&self) -> String {
         let mut text = self.name.clone();
         if self.count > 1 {
-            text += &format!("  x{}", self.count);
+            text += &format!("  ×{}", self.count);
         }
         match self.charges {
             ..=0 => {}
@@ -192,15 +195,15 @@ pub enum Order {
     #[default]
     Type,
     Name,
+    /// The strongest first.
+    Worth,
+    /// What is most of a gain first.
+    Gain,
     /// What came last is first.
     Recent,
+    /// The dearest first. Only a store has prices, and sorts by them itself.
+    Price,
 }
-
-pub const ORDERS: [(Order, &str); 3] = [
-    (Order::Type, "Type"),
-    (Order::Name, "Name"),
-    (Order::Recent, "Recent"),
-];
 
 /// Which things are listed, and how.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -236,7 +239,11 @@ impl Sieve {
         match self.order {
             Order::Type => kept.sort_by_key(|good| (good.class(), name(good))),
             Order::Name => kept.sort_by_key(name),
+            // What cannot be compared is last.
+            Order::Worth => kept.sort_by_key(|good| std::cmp::Reverse(good.worth)),
+            Order::Gain => kept.sort_by_key(|good| std::cmp::Reverse(good.gain)),
             Order::Recent => kept.reverse(),
+            Order::Price => {}
         }
         if self.is_reversed {
             kept.reverse();
@@ -247,6 +254,13 @@ impl Sieve {
     /// Look at another part of the pack. A slot whose things are not there is no longer looked for.
     pub fn turn_to(&mut self, tab: Tab) {
         self.tab = tab;
+        let has_worth = matches!(tab, Tab::Weapons | Tab::Armour);
+        // An order by numbers is only for what has them, and is then the usual one.
+        match self.order {
+            Order::Type if has_worth => self.order = Order::Worth,
+            Order::Worth | Order::Gain if !has_worth => self.order = Order::Type,
+            _ => {}
+        }
         self.slot = self.slot.filter(|slot| Tab::of(*slot) == tab);
     }
 }
@@ -323,6 +337,8 @@ mod tests {
             count: 1,
             charges: 0,
             arrived: i64::from(id),
+            worth: None,
+            gain: None,
         }
     }
 
@@ -390,7 +406,7 @@ mod tests {
     #[test]
     fn a_thing_says_what_it_is() {
         let pack = pack();
-        assert_eq!(pack[0].text(), "Medpac  x3  (2 charges)");
+        assert_eq!(pack[0].text(), "Medpac  ×3  (2 charges)");
         assert_eq!(pack[0].kind(), "Usable");
         assert_eq!(pack[2].kind(), "Gear, plot item");
     }

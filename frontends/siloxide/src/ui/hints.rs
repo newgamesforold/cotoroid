@@ -4,6 +4,7 @@
 
 use siloxide::prelude::*;
 
+use super::kit::{key_hint, u};
 use super::{Page, Shown, inventory, shown};
 use crate::menu::{first_run, pad, title};
 
@@ -116,7 +117,13 @@ fn of(tree: &Tree) -> Hints {
             Page::Inventory => {
                 let mut hints = vec![(Member, "Member")];
                 if inventory::is_pack(tree) {
-                    hints.extend([(Tabs, "Tab"), (Accept, "Equip")]);
+                    if inventory::is_whole(tree) {
+                        hints.push((Tabs, "Kind"));
+                    }
+                    hints.push((Accept, "Select"));
+                    if inventory::can_clear_slot(tree) {
+                        hints.push((Swap, "Take off"));
+                    }
                 } else {
                     hints.push((Accept, "Open slot"));
                 }
@@ -129,7 +136,11 @@ fn of(tree: &Tree) -> Hints {
                 (Member, "Next member"),
                 (Close("open_character"), "Close"),
             ],
-            Page::Abilities => vec![(Accept, "Cast"), (Close("open_abilities"), "Close")],
+            Page::Abilities => vec![
+                (Move, "Move"),
+                (Accept, "Use"),
+                (Close("open_abilities"), "Close"),
+            ],
             Page::Journal => vec![(UpDown, "Quests"), (Close("open_journal"), "Close")],
             Page::Log => vec![(UpDown, "Scroll"), (Close("open_log"), "Close")],
             Page::Map => vec![
@@ -151,6 +162,16 @@ fn of(tree: &Tree) -> Hints {
     }
 }
 
+/// The keys on their caps, each with what it does.
+fn caps<'a>(hints: impl Iterator<Item = (&'a str, &'a str)>) -> Element<Flow> {
+    flow()
+        .gap(u(1.4), u(0.3))
+        .name("key hints")
+        .expand_x()
+        .untouchable()
+        .children(hints.map(|(key, what)| key_hint(key, what)))
+}
+
 /// The line of hints, or nothing where there is none.
 fn line(wanted: impl Fn(&Tree) -> bool + 'static) -> Element<Follow> {
     follow(
@@ -158,20 +179,15 @@ fn line(wanted: impl Fn(&Tree) -> bool + 'static) -> Element<Follow> {
             let hints = if wanted(tree) { of(tree) } else { Vec::new() };
             let written = hints.into_iter().filter_map(|(keys, what)| {
                 let key = text(tree, keys);
-                (!key.is_empty()).then(|| format!("{key}  {what}"))
+                (!key.is_empty()).then_some((key, what))
             });
-            written.collect::<Vec<_>>().join("    ")
+            written.collect::<Vec<_>>()
         },
         |_, hints| -> Child {
             if hints.is_empty() {
                 return plain().untouchable().into();
             }
-            label(hints)
-                .style("Faint")
-                .name("key hints")
-                .wrap(Wrap::WordSmart)
-                .expand_x()
-                .into()
+            caps(hints.iter().map(|(key, what)| (key.as_str(), *what))).into()
         },
     )
 }
@@ -205,16 +221,9 @@ pub(super) fn in_box() -> Element<Follow> {
 fn saves_at_title() -> Element<Follow> {
     follow(
         |tree| {
-            let written = [(Keys::Rename, "Rename"), (Keys::Delete, "Delete")]
-                .map(|(keys, what)| format!("{}  {what}", text(tree, keys)));
-            written.join("    ")
+            [(Keys::Rename, "Rename"), (Keys::Delete, "Delete")]
+                .map(|(keys, what)| (text(tree, keys), what))
         },
-        |_, hints| {
-            label(hints)
-                .style("Faint")
-                .name("key hints")
-                .wrap(Wrap::WordSmart)
-                .expand_x()
-        },
+        |_, hints| caps(hints.iter().map(|(key, what)| (key.as_str(), *what))),
     )
 }

@@ -14,6 +14,7 @@ use siloxide::prelude::*;
 use self::carried::Carried;
 use self::line::{Line, line};
 use self::spoken::Reading;
+use super::bay::Frame;
 use super::choices::Choices;
 use super::kit::u;
 use super::with_play;
@@ -94,7 +95,7 @@ impl Behavior for Talk {
             self.shows_history = true;
         } else if self.is_typing() && (goes_on || aborts || number.is_some()) {
             self.show_all(tree);
-        } else if let Some(place) = number {
+        } else if let Some(place) = number.filter(|_| !self.shows_history) {
             self.answer(tree, place);
         } else if goes_on {
             self.go_on(tree);
@@ -257,50 +258,54 @@ pub fn panel() -> Element<Plain> {
         })
 }
 
-/// The panel at the lower edge, with what was said before over it if that is wanted.
-fn shown(talk: NodeId, line: &Line, reading: Reading, is_pad: bool) -> Element<Plain> {
+/// What is said at the lower edge, with the answers below it and the keys beside them. What was said before takes its place if that
+/// is wanted.
+fn shown(talk: NodeId, line: &Line, reading: Reading, is_pad: bool) -> Element<Follow> {
     let watch = move |tree: &Tree| {
         let talk = tree.behavior::<Talk>(talk)?;
         talk.shows_history.then(|| talk.history.clone())
     };
-    let before = follow(watch, move |_, said| match said {
-        Some(said) => Child::from(spoken::history(said, reading)),
-        None => plain().untouchable().into(),
-    });
-    let mut all = column()
-        .gap(u(0.4))
-        .place(Place::Bottom, spoken::below(line, reading))
-        .child(before.mouse(MouseFilter::Ignore));
-    // A line without words can still show the rest of the voice before it.
-    if line.has_words || !line.text.is_empty() {
-        all = all.child(spoken::spoken(talk, line, reading, is_pad));
-    }
-    // What stands in a container cannot choose its place.
-    plain().mouse(MouseFilter::Ignore).child(all)
+    let line = line.clone();
+    follow(watch, move |_, said| {
+        let shown = plain().mouse(MouseFilter::Ignore);
+        let below = spoken::below();
+        let frame = Frame::of(reading.window);
+        let side = frame.left + frame.margin();
+        let keys = spoken::keys(&line, is_pad, said.is_some()).at(
+            side,
+            reading.window.y - below - u(2.0),
+            reading.window.x - 2.0 * side,
+            u(2.0),
+        );
+        if let Some(said) = said {
+            let record = spoken::beside(said, reading);
+            return shown.child(record.fill()).child(keys);
+        }
+        let mut all = column().gap(u(0.6)).place(Place::Bottom, below);
+        if !line.text.is_empty() {
+            all = all.child(spoken::subtitle(talk, &line, reading));
+        }
+        if line.has_words && line.awaits_reply && !line.replies.is_empty() {
+            all = all.child(spoken::answers(talk, &line, reading));
+        }
+        // What stands in a container cannot choose its place.
+        let shown = shown.child(all);
+        // A line without words can still show the rest of the voice before it.
+        if line.has_words {
+            shown.child(keys)
+        } else {
+            shown
+        }
+    })
 }
 
-/// What can be pressed.
-fn hint(line: &Line, is_pad: bool) -> String {
-    if is_pad {
-        return match line.replies.len() {
-            0 | 1 if line.awaits_reply => "A: answer",
-            _ if line.awaits_reply => "D-pad: choose \u{b7} A: answer",
-            _ if line.can_skip => "A: skip line",
-            _ => "",
-        }
-        .to_owned();
+/// The key that goes on or answers, and what it does.
+fn hint(line: &Line, is_pad: bool) -> Option<(String, &'static str)> {
+    let key = |pad: &str, own: &str| if is_pad { pad } else { own }.to_owned();
+    match line.replies.len() {
+        0 | 1 if line.awaits_reply => Some((key("A", "1"), "Answer")),
+        count if line.awaits_reply => Some((key("A", &format!("1–{}", count.min(9))), "Choose")),
+        _ if line.can_skip => Some((key("A", "Space"), "Skip")),
+        _ => None,
     }
-    let mut parts = Vec::new();
-    if line.awaits_reply {
-        parts.push(match line.replies.len() {
-            0 | 1 => "1 or click: answer".to_owned(),
-            count => format!("1\u{2013}{} or click: answer", count.min(9)),
-        });
-    } else if line.can_skip {
-        parts.push("Space: skip line".to_owned());
-    }
-    if !line.is_terminal {
-        parts.push("H: history".to_owned());
-    }
-    parts.join(" \u{b7} ")
 }

@@ -14,7 +14,7 @@ use super::setup::model::{Notice, PatchStatus, Progress};
 use super::setup::words::Line;
 use super::setup::{self, work};
 use super::title::{self, Page, Title, cards};
-use crate::ui::theme::{CYAN, DIM, ERROR, GOOD, SIZE};
+use crate::ui::theme::{COLORS, SIZE};
 
 const WIDTH: f32 = 40.0 * SIZE;
 
@@ -118,7 +118,7 @@ fn page(status: &PatchStatus, note: Option<&Line>) -> Element<Column> {
             .child(small(
                 "Cotoroid converts the game's models, textures and sounds once, into its own folder. This is the long \
                  step. You can cancel; building again continues where it stopped.",
-                DIM,
+                COLORS.text_2,
             ))
             .children(note)
             .child(foot(vec![later("Later"), primary("Build now", build)]));
@@ -132,7 +132,7 @@ fn page(status: &PatchStatus, note: Option<&Line>) -> Element<Column> {
             };
             row()
                 .child(label(&patch.title).expand_x())
-                .child(label(version).style("Gold"))
+                .child(label(version).style("Ordinary"))
         });
         return frame("Update game data")
             .child(text(
@@ -142,7 +142,7 @@ fn page(status: &PatchStatus, note: Option<&Line>) -> Element<Column> {
             .child(small(
                 "Cotoroid prepares the changed files before you play. Your saves are kept, but a game begun before the \
                  change may not load with it: start a new one.",
-                DIM,
+                COLORS.text_2,
             ))
             .children(note)
             .child(foot(vec![later("Later"), primary("Update now", build)]));
@@ -204,7 +204,7 @@ fn about(status: &PatchStatus, notice: &Notice, note: Option<Element<Label>>) ->
     };
     let wine = status.wine.then(|| {
         let text = "That is how Windows programs write your folder. A copy from the Steam Workshop is not used.";
-        small(text, DIM)
+        small(text, COLORS.text_2)
     });
     let copied = folder.clone();
     buttons.push(
@@ -213,8 +213,10 @@ fn about(status: &PatchStatus, notice: &Notice, note: Option<Element<Label>>) ->
             .on_press(move |tree, _| {
                 let system = tree.resource::<System>();
                 match system.map(|system| system.clipboard().set_text(&copied)) {
-                    Some(Err(error)) => say(tree, format!("It cannot be copied: {error}"), ERROR),
-                    _ => say(tree, "The KotOR path is copied.", GOOD),
+                    Some(Err(error)) => {
+                        say(tree, format!("It cannot be copied: {error}"), COLORS.worse)
+                    }
+                    _ => say(tree, "The KotOR path is copied.", COLORS.better),
                 }
             }),
     );
@@ -226,13 +228,13 @@ fn about(status: &PatchStatus, notice: &Notice, note: Option<Element<Label>>) ->
     buttons.push(primary(&get, browse));
     page.child(small(
         &format!("Run its installer on your {game} folder:"),
-        DIM,
+        COLORS.text_2,
     ))
-    .child(small(folder, CYAN).name("folder"))
+    .child(small(folder, COLORS.label).name("folder"))
     .children(wine)
     .child(small(
         "When it has finished, choose I have installed it.",
-        DIM,
+        COLORS.text_2,
     ))
     .children(note)
     .child(foot(buttons))
@@ -287,7 +289,11 @@ fn apply(tree: &mut Tree) {
                 title::reload(tree, "");
             }
         }),
-        Err(error) => say(tree, format!("{title} was not added: {error}."), ERROR),
+        Err(error) => say(
+            tree,
+            format!("{title} was not added: {error}."),
+            COLORS.worse,
+        ),
     }
 }
 
@@ -314,10 +320,14 @@ pub fn build(tree: &mut Tree) {
             }
             match setup::with(tree, |setup| setup.rebuild_done()) {
                 Ok(_) => title::reload(tree, ""),
-                Err(error) => say(tree, error, ERROR),
+                Err(error) => say(tree, error, COLORS.worse),
             }
         }),
-        Err(error) => say(tree, format!("The build could not start: {error}"), ERROR),
+        Err(error) => say(
+            tree,
+            format!("The build could not start: {error}"),
+            COLORS.worse,
+        ),
     }
 }
 
@@ -325,8 +335,8 @@ pub fn build(tree: &mut Tree) {
 fn went_well(tree: &mut Tree, progress: &Progress) -> bool {
     match progress.state.as_str() {
         "done" => return true,
-        "failed" => say(tree, progress.message.clone(), ERROR),
-        _ => say(tree, "Cancelled.", DIM),
+        "failed" => say(tree, progress.message.clone(), COLORS.worse),
+        _ => say(tree, "Cancelled.", COLORS.text_2),
     }
     false
 }

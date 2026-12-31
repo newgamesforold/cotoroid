@@ -11,11 +11,11 @@ use super::fight::Fight;
 use crate::area::View;
 use crate::play::Play;
 use crate::ui::kit::Ink;
-use crate::ui::theme::{ERROR, GOOD, SIZE, TEXT};
+use crate::ui::theme::{COLORS, SIZE};
 use crate::ui::{icons, kit};
 
 /// The side of a small picture.
-const SLOT: f32 = 1.6 * SIZE;
+pub const SLOT: f32 = 1.5 * SIZE;
 /// Ticks of the core in a second.
 const TICKS: u64 = 60;
 
@@ -139,7 +139,14 @@ fn find<'a>(tree: &'a Tree, index: usize, key: &str) -> Option<&'a EffectGroup> 
 pub fn icon(tree: &Tree, index: usize, place: usize, look: &Look) -> Element<Plain> {
     let picture = icons::icon(tree, Some(&look.icon), SLOT - 4.0);
     let has_picture = picture.is_some();
-    let (glyph, rim) = (look.glyph, if look.is_good { GOOD } else { ERROR });
+    let (glyph, rim) = (
+        look.glyph,
+        if look.is_good {
+            COLORS.better
+        } else {
+            COLORS.worse
+        },
+    );
     let key = look.key.clone();
     let told = key.clone();
     let over = plain().fill().untouchable().draw(move |tree, _, painter| {
@@ -184,7 +191,7 @@ pub fn icon(tree: &Tree, index: usize, place: usize, look: &Look) -> Element<Pla
             painter.canvas.stroke_rect(room, 1.0, rim);
             if !has_picture {
                 let mut style = kit::letters(painter, "HudKey");
-                style.color = TEXT;
+                style.color = COLORS.text;
                 painter.text_in(room, glyph, style, Align::Center);
             }
         })
@@ -203,7 +210,11 @@ pub fn icon(tree: &Tree, index: usize, place: usize, look: &Look) -> Element<Pla
 
 /// All about an effect in words.
 fn words(group: &EffectGroup, is_tip: bool) -> Element<Column> {
-    let color = if group.good { GOOD } else { ERROR };
+    let color = if group.good {
+        COLORS.better
+    } else {
+        COLORS.worse
+    };
     let mut words = column()
         .gap(1.0)
         .child(label(&group.name).style("Strong").ink(color));

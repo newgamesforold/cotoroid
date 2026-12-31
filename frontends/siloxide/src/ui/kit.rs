@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Small things of which the screens are made: bars, caps for keys, chips and tiles. The sizes are those of `ui_kit.gd`
-//! and `ui_tile.gd`.
+//! Small things of which the screens are made (section 7 of `specs/ui-design-language.md`): bars, caps for keys, tiles, rows and
+//! faces. A screen draws none of these itself.
 
-use siloxide::canvas::{FontId, TextLayout, TextStyle};
+use siloxide::canvas::{BoxStyle, Corners, TextLayout, TextStyle};
 use siloxide::prelude::*;
 use siloxide::ui::Metric;
 
 use super::icons;
-use super::theme::{self, CYAN, DEEP, DIM, GOLD, HOVER, LINE, SIZE, STEEL, TEXT, draw_box};
+use super::theme::{self, COLORS, SIZE, draw_box};
 
 /// So many heights of the ordinary letters.
 #[must_use]
@@ -54,21 +54,48 @@ pub fn write(painter: &mut Painter<'_>, room: Rect, text: &str, style: TextStyle
     painter.text_in(room, &text, style, align);
 }
 
-/// The cap of a key, with its top left at `at`.
-pub fn key_cap(painter: &mut Painter<'_>, at: Vec2, key: &str) {
+/// The cap of a key, with its top left at `at`. Returns how wide it is.
+pub fn key_cap(painter: &mut Painter<'_>, at: Vec2, key: &str) -> f32 {
     if key.is_empty() {
-        return;
+        return 0.0;
     }
-    let style = letters(painter, "HudKey");
-    let width = lay(painter, key, style).size().x;
-    let size = Vec2::new((width + SIZE * 0.4).max(SIZE * 0.95), SIZE * 0.95);
+    let style = letters(painter, "Mark");
+    let size = cap_size(painter, key);
     let room = Rect {
         min: at,
         max: at + size,
     };
-    painter.canvas.fill_rect(room, Color::rgba(5, 10, 19, 217));
-    painter.canvas.stroke_rect(room, 1.0, STEEL.with_alpha(180));
+    draw_box(painter.canvas, room, theme::ROUND, COLORS.key, COLORS.line);
     painter.text_in(room, key, style, Align::Center);
+    size.x
+}
+
+/// How large the cap of a key is.
+pub fn cap_size(painter: &mut Painter<'_>, key: &str) -> Vec2 {
+    let style = letters(painter, "Mark");
+    let width = lay(painter, key, style).size().x;
+    Vec2::new((width + SIZE * 0.6).max(SIZE * 1.3), SIZE * 1.3)
+}
+
+/// A key and what it does.
+#[must_use]
+pub fn key_hint(key: &str, what: &str) -> Element<Row> {
+    row()
+        .gap(u(0.5))
+        .untouchable()
+        .child(cap(key))
+        .child(label(what).style("Faint").align_y(Align::Center))
+}
+
+/// A key or a button by itself.
+#[must_use]
+pub fn cap(key: &str) -> Element<Panel> {
+    panel()
+        .style("KeyCap")
+        .min_width(u(1.45))
+        .align_y(Align::Center)
+        .untouchable()
+        .child(label(key).style("Mark").text_align(Align::Center))
 }
 
 /// A thin bar for how much is left of something.
@@ -81,7 +108,7 @@ pub fn meter(share: f32, color: Color, height: f32) -> Element<Plain> {
         .untouchable()
         .draw(move |_, _, painter| {
             let room = painter.rect();
-            painter.canvas.fill_rect(room, Color::rgba(0, 0, 0, 179));
+            painter.canvas.fill_rect(room, COLORS.track);
             let mut full = room;
             full.max.x = room.min.x + room.size().x * share;
             if share > 0.0 {
@@ -108,7 +135,7 @@ pub fn stat(value: &str, name: &str, color: Color) -> Element<Column> {
     column()
         .expand_x()
         .child(label(value).style("Name").ink(color))
-        .child(label(name).uppercase().style("Caption"))
+        .child(label(name).style("Caption"))
 }
 
 /// How much one has of what one can have.
@@ -148,22 +175,22 @@ pub struct Tile {
     pub glyph: Option<&'static str>,
 }
 
-/// Which font big letters have. The theme has it with the style of names.
-fn big(painter: &Painter<'_>) -> FontId {
-    letters(painter, "Name").font
-}
-
 impl Tile {
     #[must_use]
     pub fn element(&self, tree: &Tree, side: f32) -> Element<ButtonBox> {
         let tile = self.clone();
-        let picture = icons::icon(tree, tile.icon.as_deref(), side * 0.68);
+        let picture = icons::icon(tree, tile.icon.as_deref(), side * 0.76);
         let has_picture = picture.is_some();
         let initial = tile.name.chars().next().filter(|_| tile.glyph.is_none());
-        let content = center().min_size(side, side).untouchable();
-        let content = match picture {
-            Some(picture) => content.child(picture),
-            None => content,
+        let mut content = center().min_size(side, side).untouchable();
+        if let Some(picture) = picture {
+            let faint = Color::WHITE.with_alpha(if tile.is_disabled { 110 } else { 255 });
+            content = content.child(picture.tint(faint));
+        }
+        let looks = Looks {
+            // Where something can go is a choice that one has, and is drawn as one.
+            is_on: tile.is_on,
+            is_disabled: tile.is_disabled,
         };
         button_box(content)
             .style("Bare")
@@ -171,197 +198,212 @@ impl Tile {
             .label(&tile.name)
             .disabled(tile.is_disabled)
             .draw(move |_, _, painter| {
-                let is_hot = (painter.is_hovered() || painter.is_focused()) && !tile.is_disabled;
                 let room = painter.rect();
-                let (fill, line) = match (tile.is_on, is_hot) {
-                    (true, _) => (theme::CHOSEN, GOLD),
-                    (false, true) => (HOVER, CYAN),
-                    (false, false) if tile.is_lit => (DEEP, GOLD),
-                    (false, false) => (DEEP, LINE),
-                };
-                draw_box(painter.canvas, room, SIZE * 0.53, fill, line);
+                looks.draw(painter, room);
                 if tile.is_lit && !tile.is_on {
-                    corner_ticks(painter.canvas, room);
+                    ring(painter.canvas, room, theme::THIN * 1.5, COLORS.highlight);
                 }
+                let color = match (tile.is_disabled, tile.is_on) {
+                    (true, _) => COLORS.dimmed(),
+                    (false, true) => COLORS.highlight,
+                    (false, false) => COLORS.label,
+                };
                 if !has_picture {
-                    let color = if tile.is_on { GOLD } else { STEEL };
                     if let Some(glyph) = tile.glyph {
                         let side = room.size().min_element() * 0.6;
                         let place = Rect::from_center(room.center(), Vec2::splat(side));
                         super::glyphs::draw(painter.canvas, glyph, place, color);
                     } else if let Some(initial) = initial {
                         let mut style = letters(painter, "Name");
-                        style.font = big(painter);
                         style.size = room.size().y * 0.4;
-                        style.color = if tile.is_on { GOLD } else { CYAN };
+                        style.color = color;
                         painter.text_in(room, &initial.to_string(), style, Align::Center);
                     }
                 }
                 if !tile.caption.is_empty() {
-                    let mut style = letters(painter, "Caption");
-                    style.color = STEEL.with_alpha(if is_hot { 242 } else { 140 });
+                    let style = letters(painter, "Caption");
                     let line = Rect {
-                        min: room.min + Vec2::new(SIZE * 0.47, SIZE * 0.1),
-                        max: Vec2::new(room.max.x - SIZE * 0.2, room.min.y + SIZE),
+                        min: room.min + Vec2::new(SIZE * 0.4, SIZE * 0.1),
+                        max: Vec2::new(room.max.x - SIZE * 0.2, room.min.y + SIZE * 1.3),
                     };
-                    write(
-                        painter,
-                        line,
-                        &tile.caption.to_uppercase(),
-                        style,
-                        Align::Start,
-                    );
+                    write(painter, line, &tile.caption, style, Align::Start);
                 }
                 if !tile.badge.is_empty() {
                     badge(painter, room, &tile.badge);
                 }
-                if tile.is_disabled {
-                    painter.canvas.fill_rect(room, Color::rgba(5, 10, 19, 148));
-                }
+                Looks::focus(painter, room);
             })
     }
-}
-
-/// What is in a hand: its number, its picture and its name beside each other.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct WideTile {
-    /// The large number.
-    pub number: String,
-    pub caption: String,
-    /// Nothing for an empty place.
-    pub name: Option<String>,
-    pub below: String,
-    pub icon: Option<String>,
-    /// The outline that is shown while there is no picture.
-    pub glyph: &'static str,
-}
-
-impl WideTile {
-    #[must_use]
-    pub fn element(&self, tree: &Tree, height: f32) -> Element<ButtonBox> {
-        let tile = self.clone();
-        let pad = u(0.53);
-        let head = height * 0.78;
-        let side = height - pad * 2.0 - u(0.4);
-        let at = Vec2::new(pad + head + u(0.8), pad + u(0.4));
-        let picture = icons::icon(tree, tile.icon.as_deref(), side * 0.84);
-        let has_picture = picture.is_some();
-        let mut content = plain().min_height(height).untouchable();
-        if let Some(picture) = picture {
-            let corner = at + Vec2::splat(side * 0.08);
-            content = content.child(picture.at(corner.x, corner.y, side * 0.84, side * 0.84));
-        }
-        button_box(content)
-            .style("Bare")
-            .name(&tile.caption)
-            .label(&format!(
-                "{}: {}",
-                tile.caption,
-                tile.name.as_deref().unwrap_or("Empty")
-            ))
-            .min_height(height)
-            .expand_x()
-            .draw(move |_, _, painter| {
-                let is_hot = painter.is_hovered() || painter.is_focused();
-                let room = painter.rect();
-                let (fill, line) = if is_hot { (HOVER, CYAN) } else { (DEEP, LINE) };
-                draw_box(painter.canvas, room, u(0.53), fill, line);
-                let top = room.min.y + pad + u(0.53);
-                if tile.number.is_empty() {
-                    let y = top + (room.max.y - pad - top) * 0.55;
-                    let x = room.min.x + pad;
-                    painter.canvas.line(
-                        Vec2::new(x + head * 0.25, y),
-                        Vec2::new(x + head * 0.75, y),
-                        2.0,
-                        STEEL.with_alpha(77),
-                    );
-                } else {
-                    let place = Rect {
-                        min: Vec2::new(room.min.x + pad, top),
-                        max: Vec2::new(room.min.x + pad + head, room.max.y - pad),
-                    };
-                    let mut style = letters(painter, "Name");
-                    style.size = place.size().y * 0.6;
-                    // As large as it can be, so that a long number is not cut.
-                    let wide = lay(painter, &tile.number, style).size().x;
-                    style.size *= (place.size().x / wide.max(1.0)).min(1.0);
-                    painter.text_in(place, &tile.number, style, Align::Center);
-                }
-                let x = room.min.x + pad + head + u(0.27);
-                painter.canvas.line(
-                    Vec2::new(x, top),
-                    Vec2::new(x, room.max.y - pad),
-                    1.0,
-                    LINE.with_alpha(153),
-                );
-                if !has_picture {
-                    let min = room.min + at + Vec2::splat(side * 0.16);
-                    let place = Rect {
-                        min,
-                        max: min + Vec2::splat(side * 0.68),
-                    };
-                    let faint = if tile.name.is_some() { 230 } else { 115 };
-                    super::glyphs::draw(painter.canvas, tile.glyph, place, STEEL.with_alpha(faint));
-                }
-                let left = room.min.x + at.x + side + u(0.67);
-                let line = |middle: f32| Rect {
-                    min: Vec2::new(left, middle - u(0.7)),
-                    max: Vec2::new(room.max.x - u(0.67), middle + u(0.7)),
-                };
-                let mut style = letters(painter, "Caption");
-                style.color = STEEL.with_alpha(if is_hot { 255 } else { 179 });
-                write(
-                    painter,
-                    line(room.min.y + u(1.1)),
-                    &tile.caption.to_uppercase(),
-                    style,
-                    Align::Start,
-                );
-                let mut style = letters(painter, "Strong");
-                let middle = room.min.y + height * 0.56 - u(0.35);
-                if tile.name.is_none() {
-                    style.color = DIM.with_alpha(179);
-                }
-                let name = tile.name.as_deref().unwrap_or("Empty");
-                write(painter, line(middle), name, style, Align::Start);
-                let mut style = letters(painter, "Faint");
-                style.color = DIM.with_alpha(242);
-                write(
-                    painter,
-                    line(middle + u(1.25)),
-                    &tile.below,
-                    style,
-                    Align::Start,
-                );
-            })
-    }
-}
-
-/// Marks at two corners of a place that something can go to.
-fn corner_ticks(canvas: &mut Canvas, room: Rect) {
-    let (long, off) = (SIZE * 0.47, SIZE * 0.4);
-    let top = Vec2::new(room.max.x - 1.0, room.min.y + off);
-    canvas.line(top, top + Vec2::Y * long, 2.0, GOLD);
-    let bottom = Vec2::new(room.min.x + off, room.max.y - 1.0);
-    canvas.line(bottom, bottom + Vec2::X * long, 2.0, GOLD);
 }
 
 /// A number in the bottom right corner of a tile.
 pub fn badge(painter: &mut Painter<'_>, room: Rect, text: &str) {
-    let mut style = letters(painter, "HudKey");
-    style.size = SIZE * 0.75;
-    style.color = GOLD;
-    let width = lay(painter, text, style).size().x + SIZE * 0.4;
-    let size = Vec2::new(width, SIZE * 1.05);
-    let max = room.max - Vec2::new(SIZE * 0.27, SIZE * 0.2);
+    let mut style = letters(painter, "Mark");
+    let width = lay(painter, text, style).size().x + SIZE * 0.5;
+    let size = Vec2::new(width, SIZE * 1.15);
+    let max = room.max - Vec2::splat(SIZE * 0.15);
     let place = Rect {
         min: max - size,
         max,
     };
-    painter.canvas.fill_rect(place, DEEP);
-    painter.canvas.stroke_rect(place, 1.0, GOLD);
+    style.color = COLORS.text;
+    draw_box(painter.canvas, place, theme::ROUND, COLORS.key, COLORS.line);
     painter.text_in(place, text, style, Align::Center);
+}
+
+/// The order of something, on a small disc.
+pub fn number(painter: &mut Painter<'_>, at: Vec2, text: &str, is_on: bool) {
+    let radius = SIZE * 0.6;
+    let (fill, ink) = if is_on {
+        (COLORS.highlight, COLORS.on_highlight)
+    } else {
+        (COLORS.key, COLORS.text)
+    };
+    painter.canvas.fill_circle(at, radius, fill);
+    let line = if is_on { COLORS.key } else { COLORS.line };
+    painter.canvas.stroke_circle(at, radius, theme::THIN, line);
+    let mut style = letters(painter, "Mark");
+    style.color = ink;
+    let room = Rect::from_center(at, Vec2::splat(radius * 2.0));
+    painter.text_in(room, text, style, Align::Center);
+}
+
+/// How something that can be pressed looks, for what draws itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Looks {
+    pub is_on: bool,
+    pub is_disabled: bool,
+}
+
+impl Looks {
+    /// Draw the box of a control in the state that it has.
+    pub fn draw(self, painter: &mut Painter<'_>, room: Rect) {
+        let is_hot = painter.is_hovered() && !self.is_disabled;
+        let fill = match (self.is_on, is_hot) {
+            (true, _) => COLORS.chosen,
+            (false, true) => COLORS.over,
+            (false, false) => COLORS.cell,
+        };
+        draw_box(painter.canvas, room, theme::ROUND, fill, Color::TRANSPARENT);
+        if self.is_on {
+            ring(painter.canvas, room, theme::THIN * 1.5, COLORS.highlight);
+        } else {
+            ring(painter.canvas, room, theme::THIN, COLORS.line);
+        }
+    }
+
+    /// Draw the thick outline of what has the focus, over everything else.
+    pub fn focus(painter: &mut Painter<'_>, room: Rect) {
+        if painter.is_focused() {
+            ring(painter.canvas, room, theme::THICK, COLORS.highlight);
+        }
+    }
+}
+
+/// An outline of a box.
+pub fn ring(canvas: &mut Canvas, room: Rect, thick: f32, color: Color) {
+    let mut style = BoxStyle::new(Color::TRANSPARENT).with_border(thick, color);
+    style.radius = Corners::all(theme::ROUND);
+    canvas.styled_box(room, &style);
+}
+
+/// How far up and down the two curves round a face go, in radians.
+const CURVE: f32 = 0.873;
+
+/// The two curves round a circle: vitality on the left and Force on the right, both from the bottom up.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Curves {
+    pub vitality: f32,
+    /// Nothing for those who have none.
+    pub force: Option<f32>,
+}
+
+impl Curves {
+    pub fn draw(&self, canvas: &mut Canvas, center: Vec2, radius: f32, thick: f32, track: Color) {
+        use std::f32::consts::PI;
+        let low = PI - CURVE;
+        let end = low + 2.0 * CURVE * self.vitality.clamp(0.0, 1.0);
+        canvas.arc(center, radius, low, PI + CURVE, thick, track);
+        if self.vitality > 0.0 {
+            canvas.arc(center, radius, low, end, thick, COLORS.vitality);
+        }
+        if let Some(force) = self.force {
+            let end = CURVE - 2.0 * CURVE * force.clamp(0.0, 1.0);
+            canvas.arc(center, radius, -CURVE, CURVE, thick, track);
+            if force > 0.0 {
+                canvas.arc(center, radius, end, CURVE, thick, COLORS.force);
+            }
+        }
+    }
+}
+
+/// How much is left of a creature, as a shallow arch that is high in the middle. `room` is as wide as the arch, and its top is that
+/// of the arch.
+pub fn arch(canvas: &mut Canvas, room: Rect, share: f32, thick: f32, track: Color) {
+    let (wide, rise) = (room.size().x, room.size().y);
+    let half = wide / 2.0;
+    let radius = (half * half + rise * rise) / (2.0 * rise.max(0.1));
+    let center = Vec2::new(room.center().x, room.min.y + radius);
+    let reach = (half / radius).clamp(-1.0, 1.0).asin();
+    let up = -std::f32::consts::FRAC_PI_2;
+    canvas.arc(center, radius, up - reach, up + reach, thick, track);
+    if share > 0.0 {
+        let end = up - reach + 2.0 * reach * share.clamp(0.0, 1.0);
+        canvas.arc(center, radius, up - reach, end, thick, COLORS.vitality);
+    }
+}
+
+/// Someone's face in a circle, with the curves of their vitality and Force round it. `face` is the name of a picture.
+#[must_use]
+pub fn face(
+    tree: &Tree,
+    name: &str,
+    face: Option<&str>,
+    side: f32,
+    curves: Option<Curves>,
+    is_on: bool,
+) -> Element<Plain> {
+    // With curves the face leaves them their room.
+    let radius = side * if curves.is_some() { 0.34 } else { 0.46 };
+    let own = icons::known(tree, face);
+    let has_face = own.is_some();
+    let initial: String = name.chars().take(1).collect();
+    let mut all = plain()
+        .min_size(side, side)
+        .untouchable()
+        .draw(move |_, _, painter| {
+            let center = painter.rect().center();
+            painter.canvas.fill_circle(center, radius, COLORS.bay[0]);
+            if !has_face {
+                let mut style = letters(painter, "Name");
+                style.size = radius;
+                let room = Rect::from_center(center, Vec2::splat(radius * 2.0));
+                painter.text_in(room, &initial, style, Align::Center);
+            }
+            let (color, thick) = if is_on {
+                (COLORS.highlight, theme::THICK * 1.2)
+            } else {
+                (COLORS.line, theme::THIN)
+            };
+            // Behind the picture, of which nothing is hidden by it.
+            let around = radius + thick * 0.5;
+            painter.canvas.stroke_circle(center, around, thick, color);
+            if let Some(curves) = curves {
+                let track = COLORS.track_hud;
+                curves.draw(painter.canvas, center, side * 0.45, side * 0.062, track);
+            }
+        });
+    if let Some(own) = own {
+        let corner = side / 2.0 - radius;
+        all = all.child(
+            named_picture(&own, radius * 2.0, radius * 2.0)
+                .round()
+                .aim(0.0, -0.5)
+                .untouchable()
+                .at(corner, corner, radius * 2.0, radius * 2.0),
+        );
+    }
+    all
 }
 
 /// How many there are and how often each can still be used, for [`Tile::badge`].
@@ -373,11 +415,13 @@ pub fn badge_text(count: u32, charges: i32) -> String {
     parts.join(" ")
 }
 
-/// A line of a list: a picture, a name and something small at the right.
+/// A row of a list: a picture, a name with something small under it, and something small at the right.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Line {
     pub name: String,
     pub icon: Option<String>,
+    /// What kind of thing it is.
+    pub below: String,
     pub side: String,
     pub is_on: bool,
     pub is_disabled: bool,
@@ -386,70 +430,93 @@ pub struct Line {
 impl Line {
     #[must_use]
     pub fn element(&self, tree: &Tree, height: f32) -> Element<ButtonBox> {
-        let line = self.clone();
-        let side = height - SIZE * 0.53;
-        let picture = icons::icon(tree, line.icon.as_deref(), side);
-        let has_picture = picture.is_some();
-        let picture: Child = match picture {
+        let side = height - SIZE * 0.4;
+        // Without a picture its place stays empty, so that the names are below each other.
+        let picture: Child = match icons::icon(tree, self.icon.as_deref(), side) {
             Some(picture) => picture.into(),
             None => plain().min_size(side, side).untouchable().into(),
         };
-        let words = row()
-            .gap(SIZE * 0.67)
+        let mut words = column().expand_x().align_y(Align::Center).child(
+            label(&self.name)
+                .style(if self.is_on { "GoldStrong" } else { "Strong" })
+                .ellipsis(),
+        );
+        if !self.below.is_empty() {
+            words = words.child(label(&self.below).style("Faint").ellipsis());
+        }
+        let content = row()
+            .gap(SIZE * 0.7)
             .child(picture)
-            .child(
-                label(&line.name)
-                    .style(if line.is_on { "GoldStrong" } else { "Strong" })
-                    .ellipsis()
-                    .expand_x()
-                    .align_y(Align::Center),
-            )
-            .child(label(&line.side).style("Faint").align_y(Align::Center));
-        let words = margin(SIZE * 0.27).untouchable().child(words);
-        button_box(words)
-            .style("Bare")
-            .name(&line.name)
-            .label(&line.name)
-            .disabled(line.is_disabled)
+            .child(words)
+            .child(label(&self.side).style("Faint").align_y(Align::Center));
+        let faint = Color::WHITE.with_alpha(if self.is_disabled { 150 } else { 255 });
+        let mut pad = margin(SIZE * 0.2).untouchable();
+        pad = pad.with(|margin| margin.0.right = SIZE * 0.8);
+        row_box(pad.child(content).tint(faint), self.is_on, self.is_disabled)
+            .name(&self.name)
+            .label(&self.name)
             .min_height(height)
-            .draw(move |_, _, painter| {
-                let is_hot = painter.is_hovered() || painter.is_focused();
-                let room = painter.rect();
-                let fill = match (line.is_on, is_hot) {
-                    (true, _) => theme::CHOSEN,
-                    (false, true) => HOVER,
-                    _ => DEEP.with_alpha(140),
-                };
-                painter.canvas.fill_rect(room, fill);
-                if line.is_on || is_hot {
-                    let mut edge = room;
-                    edge.max.x = room.min.x + 3.0;
-                    let color = if line.is_on { GOLD } else { CYAN };
-                    painter.canvas.fill_rect(edge, color);
-                }
-                if !has_picture {
-                    let min = room.min + Vec2::splat(SIZE * 0.27);
-                    let place = Rect {
-                        min,
-                        max: min + Vec2::splat(side),
-                    };
-                    painter.canvas.fill_rect(place, theme::REST);
-                    painter.canvas.stroke_rect(place, 1.0, LINE.with_alpha(204));
-                    if let Some(initial) = line.name.chars().next() {
-                        let mut style = letters(painter, "Name");
-                        style.size = side * 0.5;
-                        style.color = if line.is_on { GOLD } else { CYAN };
-                        painter.text_in(place, &initial.to_string(), style, Align::Center);
-                    }
-                }
-            })
+    }
+}
+
+/// A row of a list with anything in it. It looks chosen if it is.
+#[must_use]
+pub fn row_box(content: impl Into<Child>, is_on: bool, is_disabled: bool) -> Element<ButtonBox> {
+    button_box(content)
+        .style("Bare")
+        .disabled(is_disabled)
+        .draw(move |_, _, painter| {
+            let room = painter.rect();
+            let fill = match (is_on, painter.is_hovered() && !is_disabled) {
+                (true, _) => COLORS.chosen,
+                (false, true) => COLORS.over,
+                (false, false) => COLORS.cell,
+            };
+            draw_box(painter.canvas, room, theme::ROUND, fill, Color::TRANSPARENT);
+            if is_on {
+                ring(painter.canvas, room, theme::THIN * 1.5, COLORS.highlight);
+            }
+            Looks::focus(painter, room);
+        })
+}
+
+/// Keep the least size of a widget what `wanted` says, also when the window or the size of the interface changes while it
+/// is shown.
+#[must_use]
+pub fn fitted<W: siloxide::ui::Widget>(
+    element: Element<W>,
+    wanted: impl Fn(&Tree) -> Vec2 + 'static,
+) -> Element<W> {
+    element.behavior(Fitted(Box::new(wanted)))
+}
+
+struct Fitted(Box<dyn Fn(&Tree) -> Vec2>);
+
+impl std::fmt::Debug for Fitted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Fitted")
+    }
+}
+
+impl Behavior for Fitted {
+    fn process(&mut self, tree: &mut Tree, node: NodeId, _: f32) {
+        let wanted = (self.0)(tree);
+        let has = tree
+            .get::<siloxide::ui::Control>(node)
+            .map(|control| control.min_size);
+        // To change a control costs a new layout, even if it is as it was.
+        if has != Some(wanted)
+            && let Some(control) = tree.control(node)
+        {
+            control.min_size = wanted;
+        }
     }
 }
 
 /// The colour of words that matter less, or not.
 #[must_use]
 pub fn text_color(matters: bool) -> Color {
-    if matters { TEXT } else { DIM }
+    if matters { COLORS.text } else { COLORS.text_2 }
 }
 
 #[cfg(test)]

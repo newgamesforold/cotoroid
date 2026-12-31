@@ -1,29 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What the title looks like: the logo and under it the bars of the menu, in a column right of the middle, where the
-//! original has them. Everything follows the height of the window.
+//! What the title looks like: the logo and under it the menu, one group of bars in a column right of the middle, where
+//! the original has it. Everything follows the height of the window.
 
-use siloxide::canvas::Sides;
+use siloxide::canvas::{BoxStyle, Corners, Sides};
 use siloxide::prelude::*;
-use siloxide::ui::{Cue, FocusEntered, FocusExited, MouseEntered, Piece, State, Style, StyleBox};
+use siloxide::ui::{Cue, FocusEntered, MouseEntered, Piece, State, Style, StyleBox};
 
 use super::{Item, Page, Title, What, cards, choose, items};
-use crate::menu::games::Game;
 use crate::menu::{creation, first_run, mods, noise, patch_page, settings_page};
+use crate::ui::kit::key_hint;
 use crate::ui::saves;
-use crate::ui::theme::{ERROR, GOOD, SIZE, box_style};
+use crate::ui::theme::{BROAD, COLORS, SIZE, THICK, THIN};
 
-/// How high a bar is, how far they are apart, and how much room the small line under one takes.
-const BAR: f32 = 3.1 * SIZE;
-const GAP: f32 = 0.75 * SIZE;
-const BELOW: f32 = 1.6 * SIZE;
+/// How high a bar is, how far they are apart, and how much more a bar with a small line needs.
+const BAR: f32 = 2.8 * SIZE;
+const GAP: f32 = 0.4 * SIZE;
+const BELOW: f32 = 1.3 * SIZE;
+/// A bar is never lower than this, without and with a small line.
+const ONE_LINE: f32 = 2.2 * SIZE;
+const TWO_LINES: f32 = 3.5 * SIZE;
 /// If there is too little room the bars get smaller, but not smaller than this.
 const LEAST_SCALE: f32 = 0.72;
-/// How far the bar that has the focus moves to the right, and how fast.
-const NUDGE: f32 = 0.5 * SIZE;
-const SLIDE: f32 = 0.12;
 /// Where the lowest pixel of a logo is that is written in letters, as a share of its height.
 const FOOT: f32 = 0.72;
-const CUT: f32 = 0.45 * SIZE;
 
 /// The title and what is open over it.
 pub fn screen() -> Element<Plain> {
@@ -136,7 +135,10 @@ pub fn column(size: Vec2) -> [f32; 2] {
 fn lay_out(size: Vec2, bars: usize, lines: usize, foot: f32) -> Layout {
     let width = (size.y * 0.62).clamp(300.0, (size.x * 0.45).max(300.0));
     let middle = (size.x * 0.5 + size.y * 0.24).min(size.x - width * 0.5 - size.x * 0.03);
-    let height = |scale: f32| bars as f32 * (BAR + GAP) * scale + lines as f32 * BELOW;
+    let height = |scale: f32| {
+        let plain = (bars - lines) as f32 * bar_height(false, scale);
+        plain + lines as f32 * bar_height(true, scale) + bars as f32 * GAP * scale
+    };
     let logo_top = size.y * 0.05;
     let below_logo = |logo: f32| logo_top + logo * foot + 0.6 * SIZE;
     // Room for what has to be said, and the line at the foot of the window.
@@ -147,8 +149,7 @@ fn lay_out(size: Vec2, bars: usize, lines: usize, foot: f32) -> Layout {
     let mut scale = 1.0;
     // First the bars give way, and then the logo.
     if too_much > 0.0 {
-        let all = bars as f32 * (BAR + GAP);
-        scale = (1.0 - too_much / all).clamp(LEAST_SCALE, 1.0);
+        scale = (1.0 - too_much / height(1.0)).clamp(LEAST_SCALE, 1.0);
         let largest = (end - height(scale) - below_logo(0.0)) / foot;
         logo = logo.min(largest).max(size.y * 0.1);
     }
@@ -159,6 +160,15 @@ fn lay_out(size: Vec2, bars: usize, lines: usize, foot: f32) -> Layout {
         scale,
         logo,
         logo_top,
+    }
+}
+
+/// How high a bar is. Its letters do not get smaller with it, so it never gets lower than they need.
+fn bar_height(has_below: bool, scale: f32) -> f32 {
+    if has_below {
+        ((BAR + BELOW) * scale).max(TWO_LINES)
+    } else {
+        (BAR * scale).max(ONE_LINE)
     }
 }
 
@@ -183,12 +193,11 @@ fn menu(tree: &mut Tree) -> Element<Plain> {
             )
             .into(),
         None => label(game.title)
-            .uppercase()
             .wrap(Wrap::WordSmart)
             .text_align(Align::Center)
             .with(|label| label.align_y = Align::End)
             .style("TitleLogo")
-            .look(Style::new().text(game.accent))
+            .look(Style::new().text(COLORS.text))
             .at(
                 layout.left,
                 layout.logo_top,
@@ -204,24 +213,29 @@ fn menu(tree: &mut Tree) -> Element<Plain> {
         seen.profile
     );
     let foot = row()
+        .gap(SIZE)
+        .align_y(Align::End)
         .at(
             size.x * 0.025,
-            size.y - size.y * 0.045,
+            size.y - 3.2 * SIZE,
             size.x * 0.95,
-            size.y * 0.04,
+            2.4 * SIZE,
         )
-        .child(label(&version).style("Faint").expand_x())
-        .child(hints());
+        .child(plate(label(&version).style("Faint")))
+        .child(plain().expand_x().untouchable())
+        .child(plate(hints()));
     if seen.is_behind {
         return all.child(foot);
     }
 
     let mut top = layout.top;
     let mut rows = plain().fill().mouse(MouseFilter::Ignore).name("menu");
-    for item in &seen.items {
-        let bar = BAR * layout.scale;
-        let height = bar + if item.below.is_empty() { 0.0 } else { BELOW };
-        rows = rows.child(line(item, game, layout.width, bar).at(
+    let count = seen.items.len();
+    for (at, item) in seen.items.iter().enumerate() {
+        let height = bar_height(!item.below.is_empty(), layout.scale);
+        // Only the corners of the whole group are round.
+        let ends = [at == 0, at + 1 == count];
+        rows = rows.child(line(item, ends, [layout.width, height]).at(
             layout.left,
             top,
             layout.width,
@@ -232,16 +246,37 @@ fn menu(tree: &mut Tree) -> Element<Plain> {
     // The first and the last line are next to each other, and what was chosen last has the focus.
     let rows = rows.then(move |tree, rows| tree.defer(move |tree| join(tree, rows, chosen)));
 
-    let message_top = (size.y * 0.8).max(top + 0.5 * SIZE);
-    let color = if seen.is_good { GOOD } else { ERROR };
-    let message = label(&seen.message)
-        .wrap(Wrap::WordSmart)
-        .text_align(Align::Center)
-        .style("SmallError")
-        .look(Style::new().text(color))
-        .name("message")
-        .at(layout.left, message_top, layout.width, 2.0 * SIZE);
-    all.child(logo).child(rows).child(message).child(foot)
+    let message_top = (size.y * 0.8).max(top + 0.3 * SIZE);
+    let color = if seen.is_good {
+        COLORS.better
+    } else {
+        COLORS.worse
+    };
+    let mut all = all.child(logo).child(rows).child(foot);
+    if !seen.message.is_empty() {
+        let message = label(&seen.message)
+            .wrap(Wrap::WordSmart)
+            .text_align(Align::Center)
+            .style("SmallError")
+            .look(Style::new().text(color))
+            .name("message");
+        all = all.child(panel().style("Plate").child(message).at(
+            layout.left,
+            message_top,
+            layout.width,
+            2.0 * SIZE,
+        ));
+    }
+    all
+}
+
+/// Loose words over the scene have something dark behind them.
+fn plate(content: impl Into<Child>) -> Element<Panel> {
+    panel()
+        .style("Plate")
+        .untouchable()
+        .align_y(Align::End)
+        .child(content)
 }
 
 /// Which keys do what now.
@@ -268,90 +303,95 @@ fn hints() -> Element<Follow> {
             } else {
                 ("Up / Down", "Enter", "Esc")
             };
-            let mut hints = vec![format!("{moves}  Move")];
+            let mut hints = vec![(moves, "Move")];
             if *is_open {
-                hints.push(format!("{takes}  Select"));
-                hints.push(format!("{leaves}  Back"));
-            } else if let Some(name) = name {
-                hints.push(format!("{takes}  {name}"));
+                hints.push((takes, "Select"));
+                hints.push((leaves, "Back"));
+            } else if let Some(name) = *name {
+                hints.push((takes, name));
             }
-            label(&hints.join("    ")).style("Faint")
+            row()
+                .gap(1.4 * SIZE)
+                .untouchable()
+                .children(hints.into_iter().map(|(key, what)| key_hint(key, what)))
         },
     )
 }
 
-/// A bar with its text, and the small line under it.
-fn line(item: &Item, game: &Game, width: f32, height: f32) -> Element<Plain> {
+/// A bar with its name, and the small line in it.
+fn line(item: &Item, [is_first, is_last]: [bool; 2], [width, height]: [f32; 2]) -> Element<Plain> {
     let what = item.what;
-    let bar = button(&item.text.to_uppercase())
+    let below = !item.below.is_empty();
+    let bar = button(item.text)
         .style("TitleItem")
-        .look(look(game))
+        .look(look([is_first, is_last], below))
         .name(item.text)
         .label(item.text)
         .disabled(!item.is_enabled)
-        .at(0.0, 0.0, width - NUDGE, height)
+        .fill()
         .on_press(move |tree, _| choose(tree, what))
         // The mouse and the keys share one place in the menu.
         .on(|tree, node, _: &MouseEntered| tree.grab_focus(node))
-        .on(move |tree, node, _: &FocusEntered| {
+        .on(move |tree, _, _: &FocusEntered| {
             if let Some(title) = tree.resource_mut::<Title>() {
                 title.chosen = what;
             }
-            slide(tree, node, true);
-        })
-        .on(|tree, node, _: &FocusExited| slide(tree, node, false));
-    let faint = game.text.with_alpha(if item.is_enabled { 178 } else { 89 });
-    let below = label(&item.below)
+        });
+    let all = plain().mouse(MouseFilter::Ignore).child(bar);
+    if !below {
+        return all;
+    }
+    let color = if item.is_enabled {
+        COLORS.text_2
+    } else {
+        COLORS.dimmed()
+    };
+    let text = label(&item.below)
         .style("Faint")
-        .look(Style::new().text(faint))
+        .look(Style::new().text(color))
         .ellipsis()
         .text_align(Align::Center)
-        .at(0.0, height + 0.2 * SIZE, width - NUDGE, BELOW);
-    plain().mouse(MouseFilter::Ignore).child(bar).child(below)
+        .at(SIZE, height - 1.7 * SIZE, width - 2.0 * SIZE, 1.4 * SIZE)
+        .untouchable();
+    all.child(text)
 }
 
-/// Move the line of a bar to the right, or back.
-fn slide(tree: &mut Tree, bar: NodeId, is_out: bool) {
-    let Some(line) = tree.parent(bar) else {
-        return;
+/// The box of a bar, round where it ends the group.
+fn look([is_first, is_last]: [bool; 2], has_below: bool) -> Style {
+    let corners = {
+        let round = |is_end: bool| if is_end { BROAD * 0.8 } else { 0.0 };
+        Corners {
+            top_left: round(is_first),
+            top_right: round(is_first),
+            bottom_right: round(is_last),
+            bottom_left: round(is_last),
+        }
     };
-    tree.tween(
-        line,
-        Tween::new()
-            .then(SLIDE, Ease::Linear, move |tree, line, share| {
-                let share = if is_out { share } else { 1.0 - share };
-                tree.shift(line, Vec2::new(NUDGE * share, 0.0), Color::WHITE);
-            })
-            .decorative(),
-    );
-}
-
-fn look(game: &Game) -> Style {
-    let accent = game.accent;
-    let bar = |fill: Color, line: Color, thick: f32| {
-        let mut style = box_style(CUT, fill, line);
-        style = style.with_border(thick, line);
-        style
+    let pad = Sides {
+        bottom: if has_below { BELOW } else { 0.0 },
+        ..Sides::all(0.0)
     };
-    let none = Sides::all(0.0);
-    let calm = |share: f32| {
-        let faded = |alpha: f32| (alpha * share * 255.0) as u8;
-        let fill = accent.shaded(0.22).with_alpha(faded(0.5));
-        StyleBox::flat(bar(fill, accent.with_alpha(faded(0.38)), 1.0), none)
+    let boxed = move |fill: Color, line: Color, thick: f32| {
+        let mut style = BoxStyle::new(fill).with_border(thick, line);
+        style.radius = corners;
+        StyleBox::flat(style, pad)
     };
-    let lit = bar(accent.with_alpha(87), accent.with_alpha(242), 1.5)
-        .with_glow(accent.with_alpha(77), 0.5 * SIZE);
+    let calm = boxed(COLORS.hud, COLORS.line, THIN);
+    let faint = boxed(COLORS.hud, COLORS.line.with_alpha(100), THIN);
+    // The one that is chosen is the one that has the focus.
+    let lit = boxed(COLORS.chosen, COLORS.highlight, THICK);
+    let chosen = COLORS.highlight;
     Style::new()
-        .text(game.text)
-        .color(Piece::Text, State::Focus, game.accent)
-        .color(Piece::Text, State::Hover, game.accent)
-        .color(Piece::Text, State::Pressed, game.accent)
-        .color(Piece::Text, State::Disabled, game.text.with_alpha(82))
-        .body(State::Normal, calm(1.0))
-        .body(State::Hover, calm(1.0))
-        .body(State::Pressed, calm(1.0))
-        .body(State::Disabled, calm(0.45))
-        .body(State::Focus, StyleBox::flat(lit, none))
+        .text(COLORS.text)
+        .color(Piece::Text, State::Focus, chosen)
+        .color(Piece::Text, State::Hover, chosen)
+        .color(Piece::Text, State::Pressed, chosen)
+        .color(Piece::Text, State::Disabled, COLORS.dimmed())
+        .body(State::Normal, calm.clone())
+        .body(State::Hover, calm.clone())
+        .body(State::Pressed, calm)
+        .body(State::Disabled, faint)
+        .body(State::Focus, lit)
         .sound(Cue::Hover, "")
         .sound(Cue::Focus, noise::HOVER)
         .sound(Cue::Press, noise::PRESS)
@@ -402,7 +442,9 @@ mod tests {
         ] {
             for bars in 5..=8 {
                 let layout = lay_out(size, bars, 3, 0.72);
-                let height = bars as f32 * (BAR + GAP) * layout.scale + 3.0 * BELOW;
+                let height = (bars - 3) as f32 * bar_height(false, layout.scale)
+                    + 3.0 * bar_height(true, layout.scale)
+                    + bars as f32 * GAP * layout.scale;
                 assert!(layout.left > 0.0 && layout.left + layout.width < size.x);
                 assert!(layout.scale >= LEAST_SCALE);
                 assert!(
@@ -411,6 +453,13 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_small_bar_still_holds_its_letters() {
+        assert_eq!(bar_height(true, LEAST_SCALE), TWO_LINES);
+        assert_eq!(bar_height(false, LEAST_SCALE), ONE_LINE);
+        assert_eq!(bar_height(true, 1.0), BAR + BELOW);
     }
 
     #[test]

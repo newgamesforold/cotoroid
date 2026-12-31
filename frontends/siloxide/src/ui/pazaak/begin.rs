@@ -6,15 +6,15 @@ use cotoroid_protocol::{PazaakCard, PazaakView};
 use siloxide::prelude::*;
 
 use super::cards::{Face, Kind, place};
-use super::{Choices, choices, send};
+use super::{Choices, choices, middle, send, sides};
+use crate::ui::bay::{Around, Put, around};
 use crate::ui::kit::Ink;
 use crate::ui::kit::u;
 use crate::ui::section_title;
-use crate::ui::theme::{ERROR, FP, GOLD, WARN};
+use crate::ui::theme::COLORS;
 
-/// The widths of the cards one holds, of those in the deck, and of those beside a count.
-const HELD: f32 = 3.4;
-const TRAY: f32 = 2.5;
+/// The widths of the cards one holds, and of those beside a count.
+const HELD: f32 = 3.6;
 const COUNTED: f32 = 1.3;
 const QUICK_STAKES: [u32; 6] = [10, 25, 50, 100, 250, 500];
 
@@ -31,17 +31,23 @@ fn quick_stakes(most: u32) -> Vec<u32> {
     stakes
 }
 
-pub fn beginning(view: &PazaakView, choices: &Choices, held: &[PazaakCard]) -> Element<Row> {
-    let left = panel()
-        .style("Card")
-        .min_size(u(19.0), 0.0)
-        .expand_y()
-        .child(stake(view, choices, held));
-    let right = panel()
-        .style("Card")
-        .expand()
-        .child(side_deck(choices, held));
-    row().gap(u(1.0)).expand().child(left).child(right)
+/// The stake at the left, the side deck in the middle, and the cards one holds at the right.
+pub(super) fn beginning(
+    view: &PazaakView,
+    choices: &Choices,
+    held: &[PazaakCard],
+    is_tight: bool,
+) -> Element<Around> {
+    let [left, right] = sides(0.0, true);
+    let pad = u(if is_tight { 0.6 } else { 1.0 });
+    let middle = middle(1.0);
+    around()
+        .put(&left, left.panel("Sheet", pad, stake(view, choices, held)))
+        .put(&middle, deck_of(choices, held, is_tight))
+        .put(
+            &right,
+            right.panel("Sheet", pad, cards_held(choices, held, is_tight)),
+        )
 }
 
 fn stake(view: &PazaakView, chosen: &Choices, held: &[PazaakCard]) -> Element<Column> {
@@ -57,8 +63,8 @@ fn stake(view: &PazaakView, chosen: &Choices, held: &[PazaakCard]) -> Element<Co
     let least = most.min(1);
     let mut all = column()
         .gap(u(0.5))
-        .expand()
-        .child(label("Before the match").style("Name"))
+        .expand_x()
+        .child(label("Before the match").style("Heading"))
         .child(section_title("Stake"));
     if most > 0 {
         let step = |sign: &str, to: u32| {
@@ -76,7 +82,6 @@ fn stake(view: &PazaakView, chosen: &Choices, held: &[PazaakCard]) -> Element<Co
         };
         let number = label(&stake.to_string())
             .style("Heading")
-            .ink(GOLD)
             .align_x(Align::Center)
             .name("stake");
         let steps = row()
@@ -109,7 +114,8 @@ fn stake(view: &PazaakView, chosen: &Choices, held: &[PazaakCard]) -> Element<Co
     } else {
         "No stake on this match.".to_owned()
     };
-    all.child(text(&note))
+    all = all
+        .child(text(&note))
         .child(section_title("Your side deck"))
         .child(mix(chosen, held))
         .child(text(
@@ -118,13 +124,23 @@ fn stake(view: &PazaakView, chosen: &Choices, held: &[PazaakCard]) -> Element<Co
             } else {
                 "A flip card plays as plus or minus: your pick."
             },
-        ))
-        .child(spacer())
+        ));
+    let is_ready = chosen.deck.len() == SIDE_DECK_SIZE.min(held.len());
+    column()
+        .gap(u(0.6))
+        .expand()
+        .child(scroll_down().expand().child(all))
         .child(
             button("Start")
                 .style("Primary")
+                .min_size(0.0, u(2.8))
                 .expand_x()
-                .disabled(chosen.deck.len() != SIDE_DECK_SIZE.min(held.len()))
+                .disabled(!is_ready)
+                .tooltip(if is_ready {
+                    ""
+                } else {
+                    "Choose ten cards for the side deck first."
+                })
                 .on_press(|tree, _| start(tree)),
         )
 }
@@ -164,28 +180,51 @@ fn mix(chosen: &Choices, held: &[PazaakCard]) -> Element<Flow> {
     let mut all = flow()
         .gap(u(0.9), u(0.4))
         .expand_x()
-        .child(entry(Kind::Plus, "+", "plus", FP))
-        .child(entry(Kind::Minus, "\u{2212}", "minus", ERROR))
-        .child(entry(Kind::Flip, "\u{b1}", "flip", WARN));
+        .child(entry(Kind::Plus, "+", "plus", COLORS.force))
+        .child(entry(Kind::Minus, "\u{2212}", "minus", COLORS.worse))
+        .child(entry(Kind::Flip, "\u{b1}", "flip", COLORS.worse));
     if has_special {
-        all = all.child(entry(Kind::Special, "x2", "special", GOLD));
+        all = all.child(entry(Kind::Special, "x2", "special", COLORS.highlight));
     }
     all
 }
 
-fn side_deck(chosen: &Choices, held: &[PazaakCard]) -> Element<Column> {
+/// The ten places of the side deck, in the bay.
+fn deck_of(chosen: &Choices, held: &[PazaakCard], is_tight: bool) -> Element<Column> {
+    let width = if is_tight { 2.6 } else { 3.8 };
     let deck = chosen.deck.iter().filter_map(|place| held.get(*place));
     let mut tray: Vec<Child> = deck
-        .map(|card| Face::of(*card).small().show(TRAY).into())
+        .map(|card| Face::of(*card).small().show(width).into())
         .collect();
     while tray.len() < SIDE_DECK_SIZE {
-        tray.push(place(TRAY).into());
+        tray.push(place(width).into());
     }
+    let title = format!("Side deck \u{b7} {} of {SIDE_DECK_SIZE}", chosen.deck.len());
+    let line = |words: &str, style: &str| {
+        label(words)
+            .style(style)
+            .wrap(Wrap::WordSmart)
+            .text_align(Align::Center)
+            .expand_x()
+    };
+    column()
+        .gap(u(0.8))
+        .align_y(Align::Center)
+        .child(line(&title, "Subheading").name("side deck"))
+        .child(center().child(grid(5).gap(u(0.35), u(0.35)).children(tray)))
+        .child(line(
+            "The match deals you four of these at random.",
+            "Faint",
+        ))
+}
+
+fn cards_held(chosen: &Choices, held: &[PazaakCard], is_tight: bool) -> Element<Column> {
+    let width = if is_tight { 2.8 } else { HELD };
     let is_full = chosen.deck.len() >= SIDE_DECK_SIZE;
     let cards = held.iter().enumerate().map(|(place, card)| {
         let is_chosen = chosen.deck.contains(&place);
         Face::of(*card)
-            .button(HELD)
+            .button(width)
             .toggle()
             .on_if(is_chosen)
             .disabled(is_full && !is_chosen)
@@ -203,14 +242,10 @@ fn side_deck(chosen: &Choices, held: &[PazaakCard]) -> Element<Column> {
     } else {
         "Click a held card to choose or release it."
     };
-    let title = format!("Side deck \u{b7} {} of {SIDE_DECK_SIZE}", chosen.deck.len());
     column()
-        .gap(u(0.5))
+        .gap(u(0.6))
         .expand()
-        .child(section_title(&title).name("side deck"))
-        .child(row().gap(u(0.25)).children(tray))
-        .child(text("The match deals you four of these at random."))
-        .child(section_title("Cards held"))
+        .child(label("Cards held").style("Heading"))
         .child(text(note))
         .child(
             scroll_down()

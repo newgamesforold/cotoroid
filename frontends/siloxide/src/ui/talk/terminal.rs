@@ -8,7 +8,7 @@ use super::spoken::around;
 use super::{Talk, hint};
 use crate::ui::choices::Choices;
 use crate::ui::kit::u;
-use crate::ui::theme::{GOLD, HEIGHT, WIDTH};
+use crate::ui::theme::{COLORS, HEIGHT, WIDTH};
 
 pub const PHOSPHOR: Color = Color::rgb(124, 255, 196);
 const DIM: Color = Color::rgba(124, 204, 168, 199);
@@ -58,13 +58,8 @@ pub fn terminal(
     }
     let head = row()
         .expand_x()
-        .child(
-            mono(&title, size, PHOSPHOR)
-                .uppercase()
-                .name("title")
-                .expand_x(),
-        )
-        .child(mono(&line.means, small, DIM).uppercase().name("means"));
+        .child(mono(&title, size, PHOSPHOR).name("title").expand_x())
+        .child(mono(&line.means, small, DIM).name("means"));
     let mut content = column().gap(u(0.7)).expand_x();
     if !line.text.is_empty() {
         let text = rich_text("")
@@ -110,7 +105,7 @@ pub fn terminal(
                 .focus(FocusMode::All)
                 .draw(|_, _, painter| {
                     let color = if painter.is_held() {
-                        GOLD
+                        COLORS.highlight
                     } else if painter.is_hovered() || painter.is_focused() {
                         PHOSPHOR
                     } else {
@@ -139,7 +134,10 @@ pub fn terminal(
         };
         all.to_owned()
     } else {
-        hint(line, is_pad)
+        let hint = hint(line, is_pad);
+        hint.map_or_else(String::new, |(key, what)| {
+            format!("{key}: {}", what.to_lowercase())
+        })
     };
     let words = column()
         .gap(u(0.5))

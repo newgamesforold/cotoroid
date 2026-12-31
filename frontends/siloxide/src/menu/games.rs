@@ -2,7 +2,7 @@
 //! What the title takes from each game's content, by name. The names are those of
 //! `frontends/godot/scripts/game_assets.gd`; what is not there is left out.
 
-use siloxide::prelude::*;
+use crate::ui::theme::Light;
 
 /// What the title of a game is made of.
 #[derive(Debug)]
@@ -16,8 +16,7 @@ pub struct Game {
     pub scenes: &'static [&'static str],
     /// Parts of them that are not shown.
     pub hidden: &'static [&'static str],
-    pub accent: Color,
-    pub text: Color,
+    pub light: Light,
 }
 
 static FIRST: Game = Game {
@@ -27,8 +26,7 @@ static FIRST: Game = Game {
     films: &["legal", "biologo", "leclogo"],
     scenes: &["mainmenu"],
     hidden: &[],
-    accent: Color::rgb(102, 219, 255),
-    text: Color::rgb(128, 163, 194),
+    light: Light::First,
 };
 
 static SECOND: Game = Game {
@@ -44,8 +42,7 @@ static SECOND: Game = Game {
         "mainmenu05",
     ],
     hidden: &["plane01"],
-    accent: Color::rgb(41, 204, 158),
-    text: Color::rgb(107, 199, 173),
+    light: Light::Second,
 };
 
 /// The game that a profile such as `k1-vanilla` belongs to. Without a profile it is the first.

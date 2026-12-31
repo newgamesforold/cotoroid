@@ -12,7 +12,7 @@ use crate::play::Play;
 use crate::ui::character::well;
 use crate::ui::kit::{Ink, stat, u};
 use crate::ui::section_title;
-use crate::ui::theme::{GOLD, TEXT};
+use crate::ui::theme::COLORS;
 
 /// The side of the pictures in the lists.
 const WELL: f32 = 2.0;
@@ -24,6 +24,8 @@ pub struct Form<'a> {
     pub options: &'a LevelUpOptionsView,
     pub class: &'a LevelUpClassView,
     pub choices: &'a Choices,
+    /// The list is too narrow for a name and its buttons side by side.
+    pub is_narrow: bool,
 }
 
 pub fn page(form: Form<'_>, step: Step) -> Element<Column> {
@@ -72,7 +74,11 @@ fn sheet(
         .child(small(about));
     let mut head = row().gap(u(1.0)).expand_x().child(words);
     if let Some((number, name, is_open)) = number {
-        let color = if is_open { GOLD } else { TEXT };
+        let color = if is_open {
+            COLORS.highlight
+        } else {
+            COLORS.text
+        };
         let count = center().child(stat(&number, &name, color));
         head = head.child(count.name("count"));
     }
@@ -133,6 +139,7 @@ fn classes(form: Form<'_>) -> Element<Column> {
         let choice = button(&words)
             .style("Line")
             .text_align(Align::Start)
+            .wrap(Wrap::WordSmart)
             .expand_x()
             .toggle()
             .on_if(row_id == own)
@@ -158,12 +165,17 @@ fn abilities(form: Form<'_>) -> Element<Column> {
     let rows = rows.map(|((place, name), base)| {
         let added = form.choices.ability(place);
         let value = plus(&base.to_string(), added);
-        let content = row()
-            .child(label(name).expand_x().align_y(Align::Center))
-            .child(number(&value, added, "Value"))
-            .children(stepper(name, [added > 0, left > 0], move |tree, up| {
-                change(tree, |choices| choices.change_ability(place, up));
-            }));
+        let words = label(name).expand_x().align_y(Align::Center);
+        let buttons = stepper(name, [added > 0, left > 0], move |tree, up| {
+            change(tree, |choices| choices.change_ability(place, up));
+        });
+        let number = number(&value, added, "Value");
+        let content = if form.is_narrow {
+            let under = row().expand_x().child(number.expand_x()).children(buttons);
+            row().child(column().expand_x().child(words).child(under))
+        } else {
+            row().child(words).child(number).children(buttons)
+        };
         explains(line(added > 0, content), Topic::Ability(place))
     });
     sheet(
@@ -184,7 +196,11 @@ fn plus(base: &str, added: u32) -> String {
 fn number(text: &str, added: u32, style: &str) -> Element<Label> {
     label(text)
         .style(style)
-        .ink(if added > 0 { GOLD } else { TEXT })
+        .ink(if added > 0 {
+            COLORS.highlight
+        } else {
+            COLORS.text
+        })
         .min_width(u(5.0))
         .text_align(Align::End)
         .align_y(Align::Center)
@@ -233,19 +249,23 @@ fn skill_line(form: Form<'_>, skill: &LevelUpSkillView) -> Element<Panel> {
         plus(&skill.ranks.to_string(), added),
         skill.max_rank
     );
-    let words = column()
-        .expand_x()
-        .align_y(Align::Center)
-        .child(label(&name).ellipsis().expand_x())
-        .child(label(&format!("costs {} per rank", skill.cost)).style("Faint"));
     let can = [added > 0, form.choices.can_add_rank(form.class, skill)];
-    let content = row()
-        .child(well(form.tree, icon.as_deref(), u(WELL)))
-        .child(words)
-        .child(number(&ranks, added, "Strong"))
+    let cost = label(&format!("costs {} per rank", skill.cost)).style("Faint");
+    // Two lines, so that the buttons fit in a narrow list.
+    let over = row()
+        .expand_x()
+        .child(label(&name).wrap(Wrap::WordSmart).expand_x())
+        .child(number(&ranks, added, "Strong").min_width(u(3.0)));
+    let under = row()
+        .expand_x()
+        .child(cost.wrap(Wrap::WordSmart).expand_x().align_y(Align::Center))
         .children(stepper(&name, can, move |tree, up| {
             change(tree, |choices| choices.change_rank(row_id, up));
         }));
+    let words = column().expand_x().child(over).child(under);
+    let content = row()
+        .child(well(form.tree, icon.as_deref(), u(WELL)))
+        .child(words);
     explains(line(added > 0, content), Topic::Skill(row_id))
 }
 
@@ -259,6 +279,7 @@ fn pick(
     act: impl Fn(&mut Tree) + 'static,
 ) -> Element<Panel> {
     let choice = check_box(name)
+        .wrap(Wrap::WordSmart)
         .expand_x()
         .align_y(Align::Center)
         .on_if(is_chosen)
@@ -411,7 +432,7 @@ fn summary(form: Form<'_>) -> Element<Column> {
     }
     sheet(
         "Summary",
-        "Confirm sends exactly these picks. Auto-fill the rest also lets the automatic policy spend what is left.",
+        "Confirm takes exactly these picks. Auto-fill the rest also lets the game spend what is left.",
         None,
         list.children(parts),
     )

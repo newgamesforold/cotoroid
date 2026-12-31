@@ -113,6 +113,22 @@ pub struct Kind {
     pub total: u32,
 }
 
+impl Kind {
+    /// What it is for, in a word.
+    #[must_use]
+    pub fn does(&self) -> &'static str {
+        match self.word {
+            "healing" if self.thing.for_droids == Some(true) => "Repair",
+            "healing" => "Heal",
+            "stims" => "Stim",
+            "grenades" => "Grenade",
+            "shields" => "Shield",
+            "mines" => "Mine",
+            _ => "Other",
+        }
+    }
+}
+
 /// What the party has had at hand since the game began.
 #[derive(Debug, Default)]
 pub struct AtHand {

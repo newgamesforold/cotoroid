@@ -11,11 +11,12 @@ use siloxide::prelude::*;
 use siloxide::ui::file_chooser;
 
 use super::pages::{first, frame, go_button, item, lines};
+use super::sheet::Sheet;
 use super::{FirstRun, Step, browse_to, change, copy, go, next, say, second, small};
 use crate::menu::folder;
 use crate::menu::setup::model::{self, Patch, PatchedGame, Patches, Progress};
 use crate::menu::setup::{self, words, work};
-use crate::ui::theme::{DIM, ERROR, GOOD, SIZE, WARN};
+use crate::ui::theme::{COLORS, SIZE};
 
 /// The files that a patch is downloaded as.
 const ARCHIVES: [&str; 3] = ["zip", "7z", "rar"];
@@ -166,7 +167,11 @@ fn apply(tree: &mut Tree) {
             "Cotoroid applies it to its own copy. Your game folder stays as it is.",
             applied,
         ),
-        Err(error) => say(tree, format!("{title} was not added: {error}."), ERROR),
+        Err(error) => say(
+            tree,
+            format!("{title} was not added: {error}."),
+            COLORS.worse,
+        ),
     }
 }
 
@@ -175,17 +180,21 @@ fn applied(tree: &mut Tree, progress: &Progress) {
     let title = tree.resource::<FirstRun>().map(|run| run.patch.1.clone());
     match progress.state.as_str() {
         "done" => {}
-        "cancelled" => say(tree, progress.message.clone(), DIM),
+        "cancelled" => say(tree, progress.message.clone(), COLORS.text_2),
         _ if progress.message.is_empty() => {
             let title = title.unwrap_or_default();
-            say(tree, format!("{title} was not applied."), ERROR);
+            say(tree, format!("{title} was not applied."), COLORS.worse);
         }
-        _ => say(tree, progress.message.clone(), ERROR),
+        _ => say(tree, progress.message.clone(), COLORS.worse),
     }
 }
 
 fn line(patch: &Patch) -> Element<Panel> {
-    let color = if patch.is_in() { GOOD } else { WARN };
+    let color = if patch.is_in() {
+        COLORS.better
+    } else {
+        COLORS.worse
+    };
     let text = format!("{}: {}", patch.title, words::patch(patch));
     let texts = column()
         .gap(0.1 * SIZE)
@@ -195,7 +204,7 @@ fn line(patch: &Patch) -> Element<Panel> {
                 .wrap(Wrap::WordSmart)
                 .look(siloxide::ui::Style::new().text(color)),
         )
-        .child(small(&patch.why, DIM));
+        .child(small(&patch.why, COLORS.text_2));
     let mut all = row().gap(0.8 * SIZE).child(texts);
     if patch.state == "missing" {
         let url = patch.url.clone();
@@ -232,22 +241,22 @@ fn folder(game: &PatchedGame) -> Element<Panel> {
             .align_y(Align::Center)
             .on_press(move |tree, _| {
                 let text = "KotOR path copied. Paste it into the patch's installer.";
-                say(tree, text, GOOD);
+                say(tree, text, COLORS.better);
                 copy(tree, &folder);
             })
     });
-    let text = small(&game.root, DIM).align_y(Align::Center);
+    let text = small(&game.root, COLORS.text_2).align_y(Align::Center);
     item(row().gap(0.8 * SIZE).child(text).children(copies), false)
 }
 
-pub fn page(tree: &mut Tree) -> Element<Column> {
+pub fn page(tree: &mut Tree) -> Sheet {
     let back = {
         let second = second(tree);
         let has_second = second.on || second.can_change;
         go_button("Back", if has_second { Step::Second } else { Step::Find })
     };
     let Some(run) = tree.resource::<FirstRun>() else {
-        return column();
+        return Sheet::new("", "");
     };
     let heading = "Community patches";
     let foot = row().gap(0.6 * SIZE).align_x(Align::End);
@@ -258,8 +267,8 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
                 .style("Primary")
                 .on_press(|tree, _| leave(tree));
             return frame(heading, "")
-                .child(small(error, ERROR))
-                .child(foot.child(back).child(first(go_on)));
+                .child(small(error, COLORS.worse))
+                .foot(foot.child(back).child(first(go_on)));
         }
     };
     let mut page = frame(heading, &words::about_patches(&patches));
@@ -268,9 +277,12 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
         page = page.child(label(&all_in).style("Name").name("patches are in"));
     }
     for game in &patches.games {
-        let problem = game.problem.as_ref().map(|problem| small(problem, ERROR));
+        let problem = game
+            .problem
+            .as_ref()
+            .map(|problem| small(problem, COLORS.worse));
         page = page
-            .child(label(&game.title).style("SettingHelp"))
+            .child(label(&game.title).style("Subheading"))
             .child(folder(game))
             .children(problem)
             .children(game.patches.iter().map(line));
@@ -299,7 +311,7 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
         .disabled(patches.blocked)
         .on_press(|tree, _| leave(tree));
     let go_on = if patches.blocked { go_on } else { first(go_on) };
-    page.child(foot.child(back).children(again).child(go_on))
+    page.foot(foot.child(back).children(again).child(go_on))
 }
 
 fn leave(tree: &mut Tree) {

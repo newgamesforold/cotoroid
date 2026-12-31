@@ -72,8 +72,12 @@ fn hints(robot: &mut Robot) -> Result<String, BoxError> {
     robot.wait(0.2)?;
     let tree = robot.tree();
     let node = tree.find_anywhere(tree.root(), "key hints");
-    let label = node.and_then(|node| tree.get::<Label>(node));
-    Ok(label.map(|label| label.text.clone()).unwrap_or_default())
+    // The keys and what they do, in turn.
+    let parts = node.map(|node| tree.descendants(node)).unwrap_or_default();
+    let parts = parts.into_iter().filter_map(|node| tree.get::<Label>(node));
+    let parts: Vec<&str> = parts.map(|label| label.text.as_str()).collect();
+    let hints: Vec<String> = parts.chunks(2).map(|hint| hint.join("  ")).collect();
+    Ok(hints.join("    "))
 }
 
 /// How many of the things that heal are left.
@@ -254,7 +258,7 @@ fn every_page_names_its_keys_at_its_foot() -> Checked {
             "KeyC",
             "Up / Down  Move    Enter  Select    Tab  Next member    C / Escape  Close",
         ),
-        ("KeyK", "Enter  Cast    K / Escape  Close"),
+        ("KeyK", "Tab  Move    Enter  Use    K / Escape  Close"),
         ("KeyJ", "Up / Down  Quests    J / Escape  Close"),
         ("KeyL", "Up / Down  Scroll    L / Escape  Close"),
         (
@@ -562,6 +566,32 @@ fn the_map_is_zoomed_with_keys_and_the_triggers() -> Checked {
     Ok(())
 }
 
+#[test]
+fn a_trigger_that_is_held_goes_on_zooming_when_the_map_gets_the_focus() -> Checked {
+    let (_content, mut robot) = mapped()?;
+    robot.wait(0.5)?.press("KeyM")?.wait(0.3)?;
+    connect(&mut robot)?;
+    robot.tree().release_focus();
+    let (pad, axis) = (PadId(0), PadAxis::RightTrigger);
+    robot.game().event(InputEvent::PadAxis {
+        pad,
+        axis,
+        value: 1.0,
+    });
+    robot.frame()?;
+    // Whoever holds a gamepad is given the focus on a page within a moment, at no set frame.
+    let tree = robot.tree();
+    let map = tree
+        .find_anywhere(tree.root(), "area map")
+        .ok_or("no map")?;
+    tree.grab_focus(map);
+    let before = closeness(&mut robot)?;
+    robot.wait(0.2)?;
+    let after = closeness(&mut robot)?;
+    assert!(after > before, "{after} {before}");
+    Ok(())
+}
+
 /// Whether what has the focus is within the node of this name.
 fn focus_is_in(robot: &mut Robot, name: &str) -> bool {
     let tree = robot.tree();
@@ -710,11 +740,54 @@ fn a_long_message_does_not_make_a_page_wider_than_the_window() -> Checked {
     robot.wait(0.3)?;
     let tree = robot.tree();
     let window = tree.ui_size();
-    for name in ["sheet", "key hints"] {
+    for name in ["top strip", "foot strip", "key hints"] {
         let node = tree.find_anywhere(tree.root(), name).ok_or(name)?;
         let rect = tree.rect(node).ok_or("not placed")?;
         assert!(rect.min.cmpge(Vec2::ZERO).all(), "{name}: {rect:?}");
         assert!(rect.max.cmple(window).all(), "{name}: {rect:?} in {window}");
     }
+    Ok(())
+}
+
+/// The name of what has the focus.
+fn marked(robot: &mut Robot) -> String {
+    let tree = robot.tree();
+    let focused = tree.focused();
+    focused.map_or_else(String::new, |node| tree.name(node).to_owned())
+}
+
+#[test]
+fn a_gamepad_goes_from_a_thing_to_what_can_be_done_with_it_and_back() -> Checked {
+    let content = Content::of(items_common::items_module().files(), None)?;
+    let mut robot = content.robot()?;
+    let stepper = &mut play(&mut robot)?.stepper;
+    let leader = stepper.leader_id().ok_or("nobody leads")?;
+    let given = stepper.world.create_item_on("syn_blaster", leader, 1);
+    given.map_err(|error| format!("{error:?}"))?;
+    connect(&mut robot)?;
+    tap(&mut robot, PadButton::Start)?;
+    robot.wait(0.4)?;
+    assert_eq!(marked(&mut robot), "Right hand");
+    tap(&mut robot, PadButton::South)?;
+    robot.wait(0.3)?;
+    assert_eq!(marked(&mut robot), "SYN_BLASTER");
+    // To what can be done with it, and back to the same row.
+    tap(&mut robot, PadButton::DpadRight)?;
+    assert_eq!(marked(&mut robot), "Equip");
+    tap(&mut robot, PadButton::DpadLeft)?;
+    assert_eq!(marked(&mut robot), "SYN_BLASTER");
+    tap(&mut robot, PadButton::South)?;
+    assert_eq!(marked(&mut robot), "Equip");
+    tap(&mut robot, PadButton::South)?;
+    robot.expect("Equipped SYN_BLASTER.")?.wait(0.3)?;
+    // What a hand holds is taken off with a button of its own.
+    robot.wait_until("the slots", |robot| robot.sees("#Right hand"))?;
+    robot.tree().release_focus();
+    robot.wait(0.3)?;
+    assert_eq!(marked(&mut robot), "Right hand");
+    tap(&mut robot, PadButton::South)?;
+    robot.wait(0.2)?.expect("Take off")?;
+    tap(&mut robot, PadButton::West)?;
+    robot.expect("SYN_BLASTER is back in the pack.")?;
     Ok(())
 }

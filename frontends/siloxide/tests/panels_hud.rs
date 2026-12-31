@@ -287,7 +287,10 @@ fn a_throw_goes_to_the_floor_and_shows_whom_it_would_hit() -> Checked {
 #[test]
 fn what_is_shown_names_the_buttons_of_a_gamepad_while_one_is_used() -> Checked {
     let (_content, mut robot) = fighting(|_| ())?;
-    robot.press("Space")?.expect("Paused  (Space)")?;
+    robot
+        .press("Space")?
+        .expect("#paused > Paused")?
+        .expect("Space")?;
     look(&mut robot, "hud paused keys")?;
     // What is on the caps of the slots is only painted, so it is written here as well.
     let texts = follow(
@@ -305,8 +308,9 @@ fn what_is_shown_names_the_buttons_of_a_gamepad_while_one_is_used() -> Checked {
     robot.game().event(InputEvent::PadConnected { pad, name });
     tap(&mut robot, PadButton::RightStick)?;
     robot
-        .expect("Paused  (View)")?
-        .expect_gone("Paused  (Space)")?;
+        .expect("#paused > Paused")?
+        .expect("View")?
+        .expect_gone("Space")?;
     robot.expect("caps Up ; LT ; ")?;
     look(&mut robot, "hud paused gamepad")?;
     // That button lets the game go on.

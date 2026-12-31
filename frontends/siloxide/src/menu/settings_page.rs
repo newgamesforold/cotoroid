@@ -2,15 +2,20 @@
 //! Where the player changes the settings, at the title and in a game. The engine makes the pages from the list of settings.
 
 use siloxide::prelude::*;
-use siloxide::settings::{SettingsList, settings_page_of};
+use siloxide::settings::{SettingsList, SettingsTree, settings_page_of};
 
 use super::{back, game_files, pad, title};
 use crate::settings::keys::PREFIX;
-use crate::ui::theme::SIZE;
-use crate::ui::workspace;
+use crate::ui::backdrop;
+use crate::ui::bay::{Frame, GAP, Put, Spot, around};
+use crate::ui::kit::u;
+use crate::ui::page::column_of;
 
-/// How wide the list of the pages is.
-const LIST_WIDTH: f32 = 11.0 * SIZE;
+/// How wide the list of the pages is, the panel that explains, and how high that is below the settings where there is
+/// little room.
+const LIST_WIDTH: f32 = 13.0;
+const HELP_WIDTH: f32 = 24.0;
+const HELP_HEIGHT: f32 = 7.5;
 
 /// The page about the installed game, which is only there at the title.
 const FILES: &str = "gamefiles";
@@ -47,11 +52,13 @@ const PAGES: [(&str, &str, &[&str]); 8] = [
     (FILES, "Game files", &[]),
 ];
 
-/// What is said at the top of a page.
+/// What is said about a page while nothing in it is looked at.
 fn intro(page: &str) -> &'static str {
     match page {
         "graphics" => "Changes apply at once and are kept. Turn the preset down for a slower PC.",
         "combat" => "Changes apply at once and are kept. The pauses work in the game window only.",
+        FILES => "The copy of the game Cotoroid reads. It is never changed.",
+        GAMEPAD => pad::page::NOTE,
         "keys" => {
             "Choose a key, then press the new one. Esc leaves it as it is. A gamepad's buttons are on the Gamepad page."
         }
@@ -69,6 +76,75 @@ fn sections<'a>(tree: &'a Tree, page: &[&str]) -> Vec<&'a str> {
     page.iter()
         .flat_map(|own| all.iter().copied().filter(|name| is_named(name, own)))
         .collect()
+}
+
+/// Whether what is said about a setting has to stand below the settings: beside them it would leave no room for the
+/// lines in a narrow or tight window, and never for the pages whose lines end in several buttons.
+fn stands_below(window: Vec2, open: &str) -> bool {
+    let frame = Frame::of(window);
+    let is_narrow = frame.right - frame.left < 1.7 * frame.height();
+    frame.is_tight() || is_narrow || open == "keys" || open == GAMEPAD
+}
+
+/// Where the list of the pages is.
+fn list_spot() -> Spot {
+    column_of(
+        |_, [left, _]| [left, left + u(LIST_WIDTH)],
+        [true, false, false, true],
+    )
+}
+
+/// Where the settings are, and what is said about the one looked at.
+fn spots(below: bool) -> [Spot; 2] {
+    let edges = |frame: &Frame| [frame.left + frame.margin(), frame.right - frame.margin()];
+    let middle = Spot::straight(move |frame| {
+        let [left, right] = edges(frame);
+        let (beside, under) = if below {
+            (0.0, u(HELP_HEIGHT + GAP))
+        } else {
+            (u(HELP_WIDTH + GAP), 0.0)
+        };
+        Rect {
+            min: Vec2::new(left + u(LIST_WIDTH + GAP), frame.top()),
+            max: Vec2::new(right - beside, frame.foot() - under),
+        }
+    });
+    let help = Spot::straight(move |frame| {
+        let [left, right] = edges(frame);
+        let min = if below {
+            Vec2::new(left + u(LIST_WIDTH + GAP), frame.foot() - u(HELP_HEIGHT))
+        } else {
+            Vec2::new(right - u(HELP_WIDTH), frame.top())
+        };
+        Rect {
+            min,
+            max: Vec2::new(right, frame.foot()),
+        }
+    });
+    let middle = if below {
+        middle.broad([false, true, false, false])
+    } else {
+        middle
+    };
+    [middle, help.broad([false, !below, true, false])]
+}
+
+/// The two panels at the right of the list, where they go on this page in this window.
+fn panels(tree: &mut Tree, (open, below): &(Option<Open>, bool)) -> Element<Plain> {
+    let [at_middle, at_help] = spots(*below);
+    let page = settings_of(tree, open);
+    let body = around()
+        .put(&at_middle, at_middle.panel("Sheet", u(1.2), page.expand()))
+        .put(
+            &at_help,
+            at_help
+                .panel("Sheet", u(1.0), explanation())
+                .name("explanation"),
+        );
+    plain()
+        .expand()
+        .mouse(MouseFilter::Ignore)
+        .child(body.fill())
 }
 
 /// The settings over the whole window.
@@ -102,47 +178,96 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
             })
     });
     let list = column()
-        .gap(4.0)
-        .min_width(LIST_WIDTH)
+        .gap(u(0.25))
+        .expand()
         .children(names)
-        .child(spacer())
+        .child(spacer().expand_y())
         .child(
             button("Back")
                 .style("Choice")
                 .expand_x()
                 .on_press(|tree, _| back(tree)),
         );
-    let page = follow(
-        |tree| tree.resource::<Open>().cloned(),
-        |tree, open| {
-            let open = open.as_ref().map_or("", |open| open.0);
-            if open == FILES {
-                return game_files::page(tree);
-            }
-            if open == GAMEPAD {
-                return pad::page::page(tree);
-            }
-            let page = PAGES.iter().find(|(name, ..)| *name == open);
-            let (_, title, own) = page.unwrap_or(&PAGES[0]);
-            column()
-                .gap(8.0)
-                .expand()
-                .child(label(title).uppercase().style("Subheading"))
-                .child(label(intro(open)).style("Faint"))
-                .child(separator(Axis::X))
-                .child(
-                    settings_page_of(&sections(tree, own))
-                        .name("settings page")
-                        .expand(),
-                )
+    let panels = follow(
+        |tree| {
+            let open = tree.resource::<Open>().cloned();
+            let below = stands_below(tree.ui_size(), open.as_ref().map_or("", |open| open.0));
+            (open, below)
         },
+        panels,
     );
-    let content = row()
-        .gap(16.0)
+    let everything = Spot::straight(|frame| Rect {
+        min: Vec2::ZERO,
+        max: frame.window,
+    });
+    let at_list = list_spot();
+    let body = around()
+        .put(&everything, panels.mouse(MouseFilter::Ignore))
+        .put(&at_list, at_list.panel("Sheet", u(0.8), list));
+    crate::ui::page::page("Settings", plain(), backdrop::plainly(), body).name("settings")
+}
+
+/// The settings of the page that is open.
+fn settings_of(tree: &mut Tree, open: &Option<Open>) -> Element<Column> {
+    let open = open.as_ref().map_or("", |open| open.0);
+    if open == FILES {
+        return game_files::page(tree);
+    }
+    if open == GAMEPAD {
+        return pad::page::page(tree);
+    }
+    let page = PAGES.iter().find(|(name, ..)| *name == open);
+    let (_, title, own) = page.unwrap_or(&PAGES[0]);
+    column()
+        .gap(u(0.5))
         .expand()
-        .child(list)
-        .child(panel().style("Card").expand().child(page.expand()));
-    workspace("Settings", plain(), content).name("settings")
+        .child(label(title).style("Heading"))
+        .child(separator(Axis::X))
+        .child(
+            settings_page_of(&sections(tree, own))
+                .name("settings page")
+                .expand(),
+        )
+}
+
+/// What is looked at, under the mouse or else with the focus: its title and what it does. With nothing, the page.
+fn looked_at(tree: &Tree) -> (String, String) {
+    let nodes = [tree.hovered(), tree.focused()].into_iter().flatten();
+    let name = nodes.filter_map(|node| tree.setting_at(node)).next();
+    let texts = name.and_then(|name| tree.setting_texts(&name));
+    let open = tree.resource::<Open>().map_or(PAGES[0].0, |open| open.0);
+    let page = PAGES.iter().find(|(name, ..)| *name == open);
+    let page = page.map_or("", |page| page.1);
+    match texts {
+        Some((title, Some(help))) => (title, help),
+        Some((title, None)) => (title, intro(open).to_owned()),
+        None => (page.to_owned(), intro(open).to_owned()),
+    }
+}
+
+/// The one place where a setting is explained.
+fn explanation() -> Element<Follow> {
+    follow(looked_at, |_, (title, help)| {
+        column()
+            .gap(u(0.6))
+            .expand()
+            .child(
+                label(title)
+                    .style("Subheading")
+                    .wrap(Wrap::WordSmart)
+                    .expand_x(),
+            )
+            .child(
+                scroll_down().expand().child(
+                    label(help)
+                        .name("help")
+                        .style("Second")
+                        .wrap(Wrap::WordSmart)
+                        .expand_x(),
+                ),
+            )
+    })
+    .expand()
 }
 
 #[cfg(test)]

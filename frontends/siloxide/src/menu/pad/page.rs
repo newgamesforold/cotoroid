@@ -27,7 +27,7 @@ const FIXED: [(&str, &str); 14] = [
     ("Walk (click)", "L3"),
 ];
 
-const NOTE: &str = "Click a button, then press the new one on the gamepad (Start cancels). The chords, the wheel and the screens \
+pub(crate) const NOTE: &str = "Click a button, then press the new one on the gamepad (Start cancels). The chords, the wheel and the screens \
                     are fixed.";
 
 /// The page's own state. A resource of the tree.
@@ -205,7 +205,7 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
             for (what, buttons) in FIXED {
                 let fixed = row()
                     .gap(12.0)
-                    .child(label(what).expand_x())
+                    .child(label(what).wrap(Wrap::WordSmart).expand_x())
                     .child(label(buttons).style("Faint"));
                 list = list.child(fixed);
             }
@@ -230,10 +230,8 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
         .name("gamepad page")
         .gap(8.0)
         .expand()
-        .child(label("Gamepad").uppercase().style("Subheading"))
-        .child(label(NOTE).style("Faint").wrap(Wrap::WordSmart).expand_x())
+        .child(label("Gamepad").style("Heading"))
         .child(status)
-        .child(separator(Axis::X))
         .child(scroll_down().expand().child(rows.expand_x()))
 }
 
@@ -261,7 +259,12 @@ fn line(bindings: &bindings::Bindings, state: &Rebinding, action: &'static str) 
     row()
         .gap(8.0)
         .expand_x()
-        .child(label(title(action)).expand_x().align_y(Align::Center))
+        .child(
+            label(title(action))
+                .wrap(Wrap::WordSmart)
+                .expand_x()
+                .align_y(Align::Center),
+        )
         .child(choice)
         .child(reset)
 }

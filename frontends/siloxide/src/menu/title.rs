@@ -21,7 +21,7 @@ use super::setup::{Other, work};
 use super::{creation, first_run, loading, mods, noise, patch_page, setup};
 use crate::saved::{self, Saved};
 use crate::story::{film, shelf};
-use crate::ui::saves::browse;
+use crate::ui::{saves::browse, theme};
 use crate::{saving, settings};
 use cards::Cards;
 use logo::Logo;
@@ -166,6 +166,7 @@ pub fn show(tree: &mut Tree, notice: &str) {
             .as_ref()
             .map_or(options.profile.as_str(), |profile| &profile.profile),
     );
+    theme::wear(tree, game.light);
     let logo = profile
         .as_ref()
         .and_then(|profile| Logo::read(tree, &profile.cache_dir, game.logo));

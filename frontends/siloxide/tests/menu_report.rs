@@ -147,6 +147,7 @@ fn the_picture_shows_what_the_window_did() -> Checked {
     })?;
     let name = robot.wait(0.5)?.node("Unnamed")?;
     let name = robot.tree().rect(name).ok_or("it has no place")?;
+    let scale = robot.tree().ui_scale();
     let seen = robot.game().picture()?;
     robot.press("Escape")?.click("Report a problem")?;
     robot.click("Attach a screenshot")?.click("#export")?;
@@ -161,7 +162,7 @@ fn the_picture_shows_what_the_window_did() -> Checked {
     let pixels = seen.rgba.as_chunks::<4>().0.iter();
     for (place, pair) in pixels.zip(shot.rgba.as_chunks::<4>().0).enumerate() {
         let (x, y) = (place as u32 % seen.width, place as u32 / seen.width);
-        if name.contains(Vec2::new(x as f32, y as f32)) {
+        if name.contains(Vec2::new(x as f32, y as f32) / scale) {
             let is_close = pair.0.iter().zip(pair.1).all(|(a, b)| a.abs_diff(*b) < 12);
             (same, all) = (same + usize::from(is_close), all + 1);
         }

@@ -77,7 +77,7 @@ fn a_check_is_a_tag_and_what_was_said_is_kept() -> Checked {
     let (_content, mut robot) = talk(&conversation)?;
     robot
         .expect("#line > Is anyone there?")?
-        .expect("#reply 1 > PERSUADE")?
+        .expect("#reply 1 > Persuade")?
         .expect("#reply 1 > I am a friend.")?
         .expect_gone("[Persuade] I am a friend.")?;
     wait_for_answers(&mut robot)?;
@@ -87,7 +87,7 @@ fn a_check_is_a_tag_and_what_was_said_is_kept() -> Checked {
         .expect("#line > Then come closer.")?
         .press("KeyH")?
         .expect("#history > Is anyone there?")?
-        .expect("YOU \u{2014} [PERSUADE] I am a friend.")?;
+        .expect("[Persuade] I am a friend.")?;
     look(&mut robot, "talk history")?;
     // Escape closes only what was said before.
     robot.press("Escape")?.expect_gone("#history")?;
@@ -105,7 +105,7 @@ fn marked(robot: &mut Robot) -> Option<String> {
 fn with_a_gamepad_the_first_answer_is_marked_and_buttons_are_named() -> Checked {
     let (_content, mut robot) = talk(&common::conversation())?;
     wait_for_answers(&mut robot)?;
-    robot.expect("H: history")?;
+    robot.expect("What was said")?;
     assert_eq!(marked(&mut robot), None, "with the mouse nothing is");
     let tap = |robot: &mut Robot, button: PadButton| -> Checked {
         for pressed in [true, false] {
@@ -124,8 +124,8 @@ fn with_a_gamepad_the_first_answer_is_marked_and_buttons_are_named() -> Checked 
     tap(&mut robot, PadButton::RightStick)?;
     robot
         .wait(0.2)?
-        .expect("A: answer")?
-        .expect_gone("H: history")?;
+        .expect("Choose")?
+        .expect_gone("What was said")?;
     assert_eq!(marked(&mut robot).as_deref(), Some("reply 1"));
     look(&mut robot, "talk gamepad")?;
     tap(&mut robot, PadButton::South)?;
@@ -245,7 +245,7 @@ fn a_computer_writes_its_text_and_then_asks() -> Checked {
     robot
         .press("Digit1")?
         .expect_gone("any key or click: show all")?
-        .expect("Space: skip line")?;
+        .expect("Space: skip")?;
     assert!(!play(&mut robot)?.stepper.dialogue_awaiting_reply());
     // The next one ends the time that the line is given to be read.
     robot.press("Space")?;

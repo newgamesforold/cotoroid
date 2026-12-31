@@ -8,8 +8,10 @@ use siloxide::prelude::*;
 
 use super::fight::Fight;
 use super::name_at;
+use super::place::Room;
 use crate::play::Play;
 use crate::sound::Spoken;
+use crate::ui::bay::{Put, Spot, around};
 use crate::ui::theme::SIZE;
 
 /// It stays for this long, and longer for each letter.
@@ -137,11 +139,12 @@ pub fn bubble() -> Element<Follow> {
                 .resource::<Fight>()
                 .is_some_and(|fight| fight.is_played);
             let line = tree.resource::<Bark>()?.line.as_ref();
-            line.filter(|_| is_played)
-                .map(|line| (line.who.clone(), line.text.clone()))
+            let line = line.filter(|_| is_played)?;
+            let room = Room::of(tree.ui_size());
+            Some((line.who.clone(), line.text.clone(), room))
         },
         |_, line| {
-            let Some((who, text)) = line else {
+            let Some((who, text, room)) = line else {
                 return Child::from(plain().untouchable());
             };
             let mut words = column().gap(2.0);
@@ -153,13 +156,24 @@ pub fn bubble() -> Element<Follow> {
                     .wrap(Wrap::WordSmart)
                     .min_width(WIDE - SIZE * 2.0),
             );
-            panel()
+            let bubble = panel()
                 .style("Chip")
                 .name("bark")
                 .untouchable()
+                .align_x(Align::Start)
                 .max_width(WIDE)
-                .child(words)
-                .into()
+                .child(words);
+            // Over the party and what works on them.
+            let party = room.over_party();
+            let spot = Spot::straight(move |frame| {
+                let below = party.place(frame.window);
+                Rect {
+                    min: Vec2::new(below.min.x, 0.0),
+                    max: Vec2::new(below.min.x + WIDE, below.min.y - SIZE * 0.4),
+                }
+            });
+            let whole = column().untouchable().child(spacer()).child(bubble);
+            around().put(&spot, whole).into()
         },
     )
     .untouchable()

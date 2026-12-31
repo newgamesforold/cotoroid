@@ -15,10 +15,20 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - Both games: the mod manager reads a text with a negative language number as English, with a warning. It refused the whole mod ([ADR-0054](docs/adr/0054-mod-manager.md) amendment 4).
 - Both games: a scene that fades to black covers the party's portraits, the map and the quick items too. They came up over the black, as before and after the party selection on the Endar Spire. Messages, spoken lines and "Paused" stay readable ([ADR-0029](docs/adr/0029-presentation-state.md) amendment 34).
 - KotOR I: Affect Mind and Dominate Mind are no longer on the action bar, in its picker or on the gamepad's Force wheel. They only work in conversations, where nothing changes. A slot of your own bar that held one is now free ([ADR-0047](docs/adr/0047-combat-orders.md) amendment 8).
+- KotOR II: an item that is named after your character shows the name, no longer the placeholder `<FullName>`.
 - Both games: when the camera shakes, the whole picture moves. In conversations the characters shook, while the room behind them hardly moved ([ADR-0029](docs/adr/0029-presentation-state.md) amendment 33).
 
 ### For contributors
 
+- In the Siloxide frontend, both games have a new look on every screen ([specs/ui-design-language.md](specs/ui-design-language.md)):
+  - A lit display lies behind the panels, blue and gold in KotOR I, green and bone white in KotOR II, and whoever or whatever a page is about stands in a dark bay in the middle. Worn items are shown as they are, faces are in circles with vitality and Force round them, and one colour marks what is chosen.
+  - Conversations are subtitles with a slim panel of answers below, which together take less than half of the picture, however long the texts are.
+  - In a fight, your plan stands over the enemies as icons with numbers. While the game is paused the display closes in, with what happened in the last round, what your target is doing, and lines from your companions to whom they attack.
+  - The pack and the stores can be searched and sorted, and say what each thing changes against what you wear. The messages are in plain words. Each setting is explained in one place.
+  - With a gamepad, the shoulder buttons turn through one strip of pages, pressing a thing leads to its button and back, X takes off what a slot holds, and powers that cannot be used now can be read about.
+  - Pages keep to the middle of wide screens, and fit 16:10 and 4:3 screens and an interface scale of 150%.
+- In KotOR II, a companion you play as during a scene keeps their name and portrait in the interface. They were "Companion" with a number.
+- The notice for a save from an older version no longer names save schemas.
 - The Linux package no longer names whoever built it: its archive had the user name beside every file. `tooling/check-release.py` looks through the finished files of a release for names, home folders, notes in pictures and game files, and compares their checksums, versions and tag ([Releasing](docs/RELEASING.md)).
 - Both packages have a `BUILD.txt` with the commit they were built from. `tooling/package-linux.sh` packs only a clean checkout of the release's tag, unless `--trial` is given.
 - In the Siloxide frontend, the settings, the inventory and the other full pages are no wider than 16:9 and stay in the middle, as in the Godot frontend. On an ultrawide screen they were stretched over the whole window. The drifting grid of the Godot frontend is behind them, where the world showed.
