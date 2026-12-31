@@ -265,3 +265,36 @@ fn conditions_are_only_shown_while_the_settings_ask_for_it() -> Checked {
     assert_eq!(stage.effects().conditions.count(), 1);
     Ok(())
 }
+
+#[test]
+fn a_faded_scene_covers_the_interface_but_not_what_is_told() -> Checked {
+    let mut module = TestModule::new();
+    // Black for four seconds, and clear again half a second later.
+    let times = [4.0, 0.5, 0.0, 0.0, 0.0];
+    let fade = d("SetGlobalFadeIn", times.map(E::F).to_vec());
+    module.script("syn_begin", vec![fade]);
+    module.on_module_load("syn_begin");
+    let content = unseen(Content::of(module.files(), None)?);
+    let mut robot = content.robot()?;
+    let cover = |robot: &mut Robot| -> Result<u16, BoxError> {
+        let snapshot = play(robot)?.stepper.snapshot();
+        Ok(snapshot.presentation.fade.alpha_permille)
+    };
+    let is_black = |robot: &mut Robot| -> Result<bool, BoxError> {
+        let picture = robot.picture()?;
+        let mut pixels = picture.rgba.as_chunks::<4>().0.iter();
+        Ok(pixels.all(|pixel| pixel[..3] == [0, 0, 0]))
+    };
+    robot.wait(0.5)?;
+    assert_eq!(shown(robot.tree()), Shown::World);
+    assert_eq!(cover(&mut robot)?, 1000);
+    assert!(is_black(&mut robot)?, "something is over the black");
+    // This says what it did.
+    robot.press("F11")?.wait(0.2)?.expect("Cursor controls")?;
+    assert_eq!(cover(&mut robot)?, 1000);
+    assert!(!is_black(&mut robot)?, "what is told is covered");
+    robot.wait(5.0)?;
+    assert_eq!(cover(&mut robot)?, 0);
+    assert!(!is_black(&mut robot)?, "it stays black");
+    Ok(())
+}
