@@ -62,6 +62,22 @@ fn fs(in: CanvasIn) -> @location(0) vec4f {
     let glow = max(ring * 0.24, max(marks, low) * 0.2);
     color = mix(color, backdrop.line.rgb, glow);
 
+    if (backdrop.about.w > 1.5) {
+        // The display has closed in from above and below, and the world is between two circles.
+        let edges = backdrop.bay[0];
+        let above = length(place - vec2f(0.0, edges.x)) - edges.y;
+        let below = length(place - vec2f(0.0, edges.z)) - edges.w;
+        let edge = max(above, below);
+        // A crescent along each, widest in the middle.
+        let half = size.x / size.y * 0.5;
+        let across = place.x / (half * 0.72);
+        let thick = 0.024 * max(1.0 - across * across, 0.0);
+        let on = 1.0 - smoothstep(thick - soft * 0.5, thick + soft * 0.5, edge);
+        color = mix(color, backdrop.crescent.rgb, on);
+        color = mix(color, backdrop.line.rgb, line(edge, 0.0018, soft));
+        let shown = smoothstep(-soft * 0.5, soft * 0.5, edge + 0.0009);
+        return vec4f(color, 1.0) * shown * in.color.a;
+    }
     if (backdrop.about.w > 0.5) {
         let beyond = backdrop.more.y;
         let own = place - vec2f(shift, 0.0);

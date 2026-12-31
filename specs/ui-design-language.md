@@ -169,6 +169,7 @@ Character creation, and later anything of the same kind (*proposed*). The dark b
 - Each reply is a full sentence with its number. What the game knows about it stands at the right: the skill and its value, the cost, **Ends the conversation**, **Asked before**.
 - Bottom left: **What was said**, which opens the record on the side away from the speaker. Bottom right: **Skip** or **Choose**.
 - The panel never covers the speaker's face.
+- What is said takes at most 17% of the height and the replies at most 24%, at any size of the letters; the rest is scrolled to. A line of more than 130 letters, and any line over replies, is set smaller.
 
 **Combat.** Two states, and the difference between them is plain at a glance.
 

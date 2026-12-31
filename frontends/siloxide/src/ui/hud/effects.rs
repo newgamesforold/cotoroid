@@ -15,7 +15,7 @@ use crate::ui::theme::{COLORS, SIZE};
 use crate::ui::{icons, kit};
 
 /// The side of a small picture.
-const SLOT: f32 = 1.6 * SIZE;
+pub const SLOT: f32 = 1.5 * SIZE;
 /// Ticks of the core in a second.
 const TICKS: u64 = 60;
 

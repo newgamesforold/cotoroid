@@ -177,7 +177,7 @@ impl Letters {
 }
 
 /// How far the lines of a text are apart, as a share of the size of its letters.
-const LINE: f32 = 1.3;
+pub const LINE: f32 = 1.3;
 
 const STATES: [State; 6] = [
     State::Normal,
@@ -366,6 +366,7 @@ fn theme(fonts: &mut Fonts, own: &Letters, palette: &Palette) -> Theme {
     // Over the world.
     theme.set("Chip", framed(palette.hud, palette.line, 0.5));
     theme.set("Hud", framed(palette.hud, palette.line, 0.6));
+    theme.set("HudSheet", framed(palette.hud, palette.line, 0.0));
     theme.set("Fold", framed(palette.hud, palette.line, 0.25));
     theme.set(
         "Tip",

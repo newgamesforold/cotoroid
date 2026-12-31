@@ -19,8 +19,12 @@ const BESIDE: f32 = 10.8;
 const LINE: f32 = 31.0;
 /// How far the upper edge of the answers rises in the middle.
 const RISE: f32 = 0.5;
-/// How much of the picture's height the answers take at most.
-const MOST: f32 = 0.45;
+/// How much of the picture's height the answers and the subtitle take at most. What does not fit is scrolled to, so that
+/// whoever speaks is never hidden.
+const MOST: f32 = 0.24;
+const MOST_SAID: f32 = 0.17;
+/// A subtitle with more letters than this is smaller and wider, so that it has fewer lines. So is one over answers.
+const LONG: usize = 130;
 
 /// How the player wants to read, and how large the window is.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -99,23 +103,36 @@ pub fn subtitle(talk: NodeId, line: &Line, reading: Reading) -> Element<Column> 
     }
     let runs = pieces(&line.text, None);
     let runs = runs.into_iter().map(|run| run.align(Align::Center));
-    let size = reading.size(1.5);
-    let wide = (size * LINE).min(reading.window.x - u(3.0));
+    // It was heard by the time that one answers, and the answers need room.
+    let is_small =
+        line.text.chars().count() > LONG || (line.awaits_reply && line.replies.len() > 1);
+    let (size, wide) = if is_small {
+        (reading.size(1.2), LINE * 1.3)
+    } else {
+        (reading.size(1.5), LINE)
+    };
+    let wide = (size * wide).min(reading.window.x - u(3.0));
     let pad = Sides::symmetric(u(0.8), u(0.15));
     let look = Style::new()
         .size(size)
         .body(State::Normal, StyleBox::flat(plate(reading), pad));
+    let words = rich_text("")
+        .runs(runs)
+        .style("Spoken")
+        .look(look)
+        .balanced()
+        .plates()
+        .untouchable()
+        .name("line")
+        .min_width(wide)
+        .align_x(Align::Center);
+    let most = (reading.window.y * MOST_SAID).max(size * theme::LINE * 2.0 + u(0.3));
     all.child(
-        rich_text("")
-            .runs(runs)
-            .style("Spoken")
-            .look(look)
-            .balanced()
-            .plates()
-            .untouchable()
-            .name("line")
-            .min_width(wide)
-            .align_x(Align::Center),
+        scroll_down()
+            .fit()
+            .max_height(most)
+            .align_x(Align::Center)
+            .child(words),
     )
 }
 

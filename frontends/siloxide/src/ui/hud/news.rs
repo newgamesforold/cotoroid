@@ -14,8 +14,6 @@ use crate::ui::{Shown, shown, with_play};
 const SECONDS: f32 = 4.0;
 const FADE: f32 = 0.6;
 const MOST: usize = 4;
-const GOT: Color = Color::rgb(255, 204, 92);
-const LOST: Color = Color::rgb(230, 140, 128);
 
 #[derive(Debug, Clone, PartialEq)]
 struct Line {
@@ -54,14 +52,15 @@ impl News {
     }
 }
 
+/// What is lost has another colour, and a word for it.
 fn color_of(kind: ItemNoticeKind) -> Color {
     match kind {
         ItemNoticeKind::Lost
         | ItemNoticeKind::LostMany
         | ItemNoticeKind::CreditsLost
         | ItemNoticeKind::InfluenceLost
-        | ItemNoticeKind::BonusForcePointsLost => LOST,
-        _ => GOT,
+        | ItemNoticeKind::BonusForcePointsLost => COLORS.worse,
+        _ => COLORS.text,
     }
 }
 
@@ -148,7 +147,7 @@ mod tests {
     fn only_the_last_lines_are_kept_and_they_go() {
         let mut news = News::default();
         for text in ["a", "b", "c", "d", "e"] {
-            news.add(text, GOT);
+            news.add(text, COLORS.text);
         }
         assert_eq!(news.lines.len(), MOST);
         assert_eq!(news.lines[0].text, "b");
@@ -156,6 +155,6 @@ mod tests {
         assert_eq!(news.lines.len(), MOST);
         news.pass_time(FADE);
         assert!(news.lines.is_empty());
-        assert_eq!(color_of(ItemNoticeKind::CreditsLost), LOST);
+        assert_eq!(color_of(ItemNoticeKind::CreditsLost), COLORS.worse);
     }
 }

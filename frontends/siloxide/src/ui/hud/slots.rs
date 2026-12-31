@@ -2,23 +2,33 @@
 //! The action bar and the things that are quickly at hand (`combat_hud.gd`). The other powers of a line, and the other
 //! things of a kind, are shown above a slot while the mouse is on it.
 
+use cotoroid_frontend::stepper::ActionRow;
+use siloxide::canvas::{BoxStyle, Corners};
 use siloxide::input::MouseButton;
 use siloxide::prelude::*;
 
 use super::bar::{Bars, Deed, Slot};
 use super::commands::Use;
 use super::fight::{self, Fight, stealth_refusal, with_fight};
+use super::place::{Room, beside};
 use super::quick::{self, Kind, Thing};
 use crate::keys;
 use crate::menu::pad;
 use crate::play::Play;
-use crate::ui::theme::{self, COLORS, SIZE, draw_box};
+use crate::ui::bay::{Put, around};
+use crate::ui::kit::u;
+use crate::ui::theme::{self, COLORS};
 use crate::ui::tips::Tip;
 use crate::ui::{icons, kit};
 
-/// The size of a slot and of the picture on it.
-pub const SLOT: Vec2 = Vec2::new(3.6 * SIZE, 4.6 * SIZE);
-const ICON: f32 = 2.2 * SIZE;
+/// How a slot is made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    /// Of the bar, rounder below.
+    Slot,
+    /// For a thing, round above and below.
+    Capsule,
+}
 
 /// How a slot looks.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -31,96 +41,84 @@ pub struct Face {
     pub is_usable: bool,
     /// It is what is used, or what goes on.
     pub is_on: bool,
-    pub is_hostile: bool,
 }
 
 impl Face {
     /// A slot of this size with nothing that it does yet.
     #[must_use]
-    pub fn element(&self, tree: &Tree, size: Vec2, icon: f32) -> Element<ButtonBox> {
+    pub fn element(&self, tree: &Tree, size: Vec2, shape: Shape) -> Element<ButtonBox> {
         let face = self.clone();
+        let is_capsule = shape == Shape::Capsule;
+        // Below the picture are the key and, for a thing, how many there are.
+        let line = u(1.2);
+        let lines = f32::from(u8::from(!face.key.is_empty())) + f32::from(u8::from(is_capsule));
+        let above = if is_capsule { size.x * 0.14 } else { u(0.2) };
+        let free = size.y - above - lines * line - u(if is_capsule { 0.5 } else { 0.1 });
+        let icon = free.min(size.x * if is_capsule { 0.68 } else { 0.84 });
         let picture = icons::icon(tree, face.icon.as_deref(), icon);
         let initial = face.name.chars().next().filter(|_| picture.is_none());
         let initial = initial.map(String::from).unwrap_or_default();
         let mut content = plain().min_size(size.x, size.y).untouchable();
+        let top = above + (free - icon) / 2.0;
         if let Some(picture) = picture {
             let faint = Color::WHITE.with_alpha(if face.is_usable { 255 } else { 102 });
             let left = (size.x - icon) / 2.0;
-            content = content.child(picture.tint(faint).at(left, SIZE * 0.55, icon, icon));
-        }
-        if !face.key.is_empty() {
-            // Over the picture, which a button with its trigger reaches into.
-            let key = face.key.clone();
-            let cap = plain().untouchable().draw(move |_, _, painter| {
-                let corner = painter.rect().min + Vec2::splat(SIZE * 0.15);
-                kit::key_cap(painter, corner, &key);
-            });
-            content = content.child(cap.at(0.0, 0.0, size.x, size.y));
+            content = content.child(picture.tint(faint).at(left, top, icon, icon));
         }
         button_box(content)
             .style("Bare")
             .focus(FocusMode::None)
             .name(&face.name)
             .label(&face.name)
+            .min_size(size.x, size.y)
             .draw(move |_, _, painter| {
                 let room = painter.rect();
                 let is_hot = painter.is_hovered() && face.is_usable;
-                let (fill, line) = match (face.is_on, is_hot) {
-                    (true, _) => (theme::COLORS.chosen, COLORS.highlight),
-                    (false, true) => (theme::COLORS.over, COLORS.label),
-                    (false, false) => (COLORS.cell, COLORS.line),
+                let (fill, line_color, thick) = match (face.is_on, is_hot) {
+                    (true, _) => (COLORS.chosen, COLORS.highlight, theme::THICK),
+                    (false, true) => (COLORS.over, COLORS.line, theme::THIN),
+                    (false, false) => (COLORS.cell, COLORS.line, theme::THIN),
                 };
-                draw_box(painter.canvas, room, SIZE * 0.35, fill, line);
-                let alpha = if face.is_usable { 255 } else { 102 };
+                let mut style = BoxStyle::new(fill).with_border(thick, line_color);
+                style.radius = if is_capsule {
+                    Corners::all(room.size().x / 2.0)
+                } else {
+                    Corners {
+                        top_left: u(0.4),
+                        top_right: u(0.4),
+                        bottom_right: u(0.85),
+                        bottom_left: u(0.85),
+                    }
+                };
+                painter.canvas.styled_box(room, &style);
+                let alpha = if face.is_usable { 255 } else { 130 };
                 if !initial.is_empty() {
                     let mut style = kit::letters(painter, "Name");
                     style.color = COLORS.label.with_alpha(alpha);
-                    let mut place = room;
-                    place.max.y -= SIZE * 1.2;
+                    let place = Rect {
+                        min: Vec2::new(room.min.x, room.min.y + top),
+                        max: Vec2::new(room.max.x, room.min.y + top + icon),
+                    };
                     painter.text_in(place, &initial, style, Align::Center);
                 }
-                let mut style = kit::letters(painter, "HudCaption");
-                style.color.a = alpha;
-                caption(painter, room, &face.caption, style);
-                if face.is_hostile {
-                    let from = Vec2::new(room.max.x - SIZE * 0.55, room.min.y + 1.0);
-                    let to = Vec2::new(room.max.x - 1.0, room.min.y + SIZE * 0.55);
-                    let color = COLORS.worse.with_alpha(alpha);
-                    painter.canvas.line(from, to, 2.0, color);
+                let mut foot = room.max.y - u(if is_capsule { 0.5 } else { 0.1 });
+                let mut write = |painter: &mut Painter<'_>, text: &str, name: &str| {
+                    let mut style = kit::letters(painter, name);
+                    style.color.a = alpha;
+                    let place = Rect {
+                        min: Vec2::new(room.min.x + 2.0, foot - line),
+                        max: Vec2::new(room.max.x - 2.0, foot),
+                    };
+                    kit::write(painter, place, text, style, Align::Center);
+                    foot -= line;
+                };
+                if !face.key.is_empty() {
+                    write(painter, &face.key, "HudKey");
+                }
+                if is_capsule {
+                    write(painter, &face.caption, "HudName");
                 }
             })
-    }
-}
-
-/// Up to two lines of small letters at the bottom.
-fn caption(painter: &mut Painter<'_>, room: Rect, text: &str, style: siloxide::canvas::TextStyle) {
-    let width = room.size().x - 4.0;
-    let mut lines = vec![String::new()];
-    for word in text.split_whitespace() {
-        let last = lines.last_mut().filter(|line| !line.is_empty());
-        let longer = last.map(|line| format!("{line} {word}"));
-        let fits = longer
-            .as_ref()
-            .is_some_and(|line| kit::lay(painter, line, style).size().x <= width);
-        match longer {
-            Some(longer) if fits || lines.len() == 2 => {
-                if let Some(line) = lines.last_mut() {
-                    *line = longer;
-                }
-            }
-            Some(_) => lines.push(word.to_owned()),
-            None => word.clone_into(&mut lines[0]),
-        }
-    }
-    let high = SIZE * 0.75;
-    let count = lines.len() as f32;
-    for (place, line) in lines.iter().enumerate() {
-        let top = room.max.y - 2.0 - high * (count - place as f32);
-        let line_room = Rect {
-            min: Vec2::new(room.min.x + 2.0, top),
-            max: Vec2::new(room.max.x - 2.0, top + high),
-        };
-        kit::write(painter, line_room, line, style, Align::Center);
     }
 }
 
@@ -129,8 +127,9 @@ fn caption(painter: &mut Painter<'_>, room: Rect, text: &str, style: siloxide::c
 struct Shown {
     slots: Vec<Slot>,
     keys: Vec<String>,
-    edit: String,
     armed: Option<Use>,
+    /// What the leader does now.
+    now: Option<Use>,
 }
 
 /// How a key is written on its cap.
@@ -147,7 +146,8 @@ pub fn hint_text(tree: &Tree, action: &str) -> String {
     pad::button_text(tree, action).unwrap_or_else(|| key_text(tree, action))
 }
 
-pub fn bar() -> Element<Follow> {
+/// The actions of the bar, in the room that there is.
+pub fn bar(room: Room) -> Element<Follow> {
     follow(
         |tree| {
             let fight = tree.resource::<Fight>()?;
@@ -158,35 +158,34 @@ pub fn bar() -> Element<Follow> {
                         .collect()
                 }),
                 slots: fight.slots.clone(),
-                edit: hint_text(tree, "open_bar_picker"),
                 armed: fight.armed.as_ref().map(|armed| armed.what),
+                now: fight
+                    .leader
+                    .as_ref()
+                    .and_then(|row| now_of(row.current.as_ref()?)),
             })
         },
-        |tree, shown| {
+        move |tree, shown| {
             let Some(shown) = shown else {
                 return Child::from(plain().untouchable());
             };
-            let mut line = row().gap(SIZE * 0.25);
-            let mut before = None;
+            let mut line = row().gap(room.between);
             for (place, slot) in shown.slots.iter().enumerate() {
-                let kind = slot.deed.map(|deed| std::mem::discriminant(&deed));
-                if before.is_some_and(|before| before != kind) {
-                    line = line.child(plain().min_width(SIZE * 0.25).untouchable());
-                }
-                before = Some(kind);
-                line = line.child(slot_of(tree, place, slot, shown));
+                line = line.child(slot_of(tree, place, slot, shown, room.slot));
             }
-            line.child(
-                button("Edit")
-                    .hint(&shown.edit)
-                    .style("SmallButton")
-                    .focus(FocusMode::None)
-                    .label("Edit the action bar")
-                    .on_press(|tree, _| super::picker::open(tree)),
-            )
-            .into()
+            line.into()
         },
     )
+}
+
+/// The action of the bar that someone does.
+fn now_of(now: &ActionRow) -> Option<Use> {
+    match (now.power, now.mode, now.item) {
+        (Some(power), ..) => Some(Use::Power(power)),
+        (None, Some(mode), _) => Some(Use::Mode(mode)),
+        (None, None, None) if now.kind == "attack" => Some(Use::Attack),
+        _ => None,
+    }
 }
 
 /// What a slot would do with the present choice of its powers.
@@ -198,7 +197,13 @@ fn use_of(slot: &Slot) -> Option<Use> {
     })
 }
 
-fn slot_of(tree: &mut Tree, place: usize, slot: &Slot, shown: &Shown) -> Element<Plain> {
+fn slot_of(
+    tree: &mut Tree,
+    place: usize,
+    slot: &Slot,
+    shown: &Shown,
+    size: Vec2,
+) -> Element<Plain> {
     let own = use_of(slot);
     let face = Face {
         name: slot.label.clone(),
@@ -206,12 +211,11 @@ fn slot_of(tree: &mut Tree, place: usize, slot: &Slot, shown: &Shown) -> Element
         icon: slot.icon.clone(),
         key: shown.keys.get(place).cloned().unwrap_or_default(),
         is_usable: slot.is_usable,
-        is_on: own.is_some() && own == shown.armed,
-        is_hostile: slot.deed.is_some_and(|deed| matches!(deed, Deed::Power(_))) && slot.is_hostile,
+        is_on: own.is_some() && own == shown.armed.or(shown.now),
     };
     let (pressed, tip) = (slot.clone(), slot.clone());
     let button = face
-        .element(tree, SLOT, ICON)
+        .element(tree, size, Shape::Slot)
         .fill()
         .on_click(move |tree, _, click| {
             if click.button == MouseButton::Left {
@@ -230,7 +234,7 @@ fn slot_of(tree: &mut Tree, place: usize, slot: &Slot, shown: &Shown) -> Element
     let entered = name.clone();
     let left = name.clone();
     let whole = plain()
-        .min_size(SLOT.x, SLOT.y)
+        .min_size(size.x, size.y)
         .mouse(MouseFilter::Pass)
         .on::<MouseEntered>(move |tree, _, _| {
             with_fight(tree, |fight, _, _| {
@@ -263,11 +267,10 @@ fn slot_of(tree: &mut Tree, place: usize, slot: &Slot, shown: &Shown) -> Element
                 key: String::new(),
                 is_usable: power.is_usable(),
                 is_on: Some(spell) == tiers.spell,
-                is_hostile: false,
             };
             let line = power.line;
             column = column.child(
-                face.element(tree, SLOT, ICON)
+                face.element(tree, Vec2::splat(size.x.max(u(2.6))), Shape::Slot)
                     .tooltip_place(TooltipPlace::Above)
                     .tooltip_with(move |tree, node| {
                         if let Some(tip) = Tip::known_power(tree, spell) {
@@ -326,6 +329,7 @@ fn above<C: Into<Child> + 'static>(
 /// What the row of things shows.
 #[derive(Debug, Clone, PartialEq)]
 struct Things {
+    room: Room,
     kinds: Vec<Kind>,
     keys: Vec<String>,
     armed: Option<Use>,
@@ -341,6 +345,7 @@ pub fn things() -> Element<Follow> {
             // Sneaking takes a stealth field generator.
             let stealth = fight.stealth.filter(|(is_on, can, _)| *is_on || *can);
             Some(Things {
+                room: Room::of(tree.ui_size()),
                 keys: fight
                     .kinds
                     .iter()
@@ -356,34 +361,53 @@ pub fn things() -> Element<Follow> {
             let Some(shown) = shown else {
                 return Child::from(plain().untouchable());
             };
-            let mut line = row().gap(SIZE * 0.25);
+            let count = shown.kinds.len() + usize::from(shown.stealth.is_some());
+            if count == 0 {
+                return Child::from(plain().untouchable());
+            }
+            // More kinds than usual are narrower.
+            let mut room = shown.room;
+            let wide = room.capsule * 4.0 + room.between * 3.0;
+            let each = (wide + room.between) / count.max(4) as f32 - room.between;
+            room.capsule = room.capsule.min(each);
+            let high = (room.foot - room.top - u(1.0)).min(u(7.6));
+            let size = Vec2::new(room.capsule, high.min(room.capsule * 2.3));
+            let mut line = row().gap(room.between).align_y(Align::Center);
+            line = line.align_x(Align::End);
             if let Some((is_on, why)) = shown.stealth {
-                line = line.child(stealth(tree, is_on, why, &shown.stealth_key));
+                line = line.child(stealth(tree, is_on, why, &shown.stealth_key, size));
             }
             for (kind, key) in shown.kinds.iter().zip(&shown.keys) {
-                line = line.child(kind_of(tree, kind, key, shown.armed));
+                line = line.child(kind_of(tree, kind, key, shown.armed, size));
             }
-            line.into()
+            let spot = room.things(count);
+            let panel = spot.panel("HudSheet", 0.0, beside(room.pad, line));
+            around().put(&spot, panel).into()
         },
     )
 }
 
-fn stealth(tree: &Tree, is_on: bool, why: &'static str, key: &str) -> Element<ButtonBox> {
+fn stealth(
+    tree: &Tree,
+    is_on: bool,
+    why: &'static str,
+    key: &str,
+    size: Vec2,
+) -> Element<ButtonBox> {
     let face = Face {
         name: "Stealth".to_owned(),
-        caption: "Stealth".to_owned(),
+        caption: if is_on { "On" } else { "Off" }.to_owned(),
         icon: None,
         key: key.to_owned(),
         is_usable: why.is_empty(),
         is_on,
-        is_hostile: false,
     };
     let tip = match (is_on, why.is_empty()) {
         (true, _) => "Leave stealth",
         (false, true) => "Enter stealth",
         (false, false) => stealth_refusal(why),
     };
-    face.element(tree, SLOT, ICON)
+    face.element(tree, size, Shape::Capsule)
         .tooltip(tip)
         .tooltip_place(TooltipPlace::Above)
         .on_press(|tree, _| fight::toggle_stealth(tree))
@@ -394,25 +418,22 @@ fn is_armed(thing: &Thing, armed: Option<Use>) -> bool {
 }
 
 fn face_of(kind: &Kind, thing: &Thing, key: &str, is_on: bool) -> Face {
-    let count = if thing.count == kind.total {
-        format!("×{}", thing.count)
-    } else {
-        format!("×{} / {}", thing.count, kind.total)
-    };
     Face {
         name: thing.name.clone(),
-        caption: count,
+        caption: thing.count.to_string(),
         icon: thing.icon.clone(),
         key: key.to_owned(),
         is_usable: thing.count > 0 && !kind.things.is_empty(),
         is_on,
-        is_hostile: thing.is_hostile,
     }
 }
 
-fn kind_of(tree: &Tree, kind: &Kind, key: &str, armed: Option<Use>) -> Element<Plain> {
+fn kind_of(tree: &Tree, kind: &Kind, key: &str, armed: Option<Use>, size: Vec2) -> Element<Plain> {
     let thing = &kind.thing;
     let mut tip = vec![thing.name.clone()];
+    if thing.count != kind.total {
+        tip.push(format!("{} of {} such things", thing.count, kind.total));
+    }
     if thing.is_mine() {
         tip.push("Click to lay it where you stand".to_owned());
     } else if thing.is_hostile {
@@ -422,7 +443,7 @@ fn kind_of(tree: &Tree, kind: &Kind, key: &str, armed: Option<Use>) -> Element<P
     }
     let own = kind.clone();
     let button = face_of(kind, thing, key, is_armed(thing, armed))
-        .element(tree, SLOT, ICON)
+        .element(tree, size, Shape::Capsule)
         .fill()
         .tooltip(&tip.join("\n"))
         .tooltip_place(TooltipPlace::Above)
@@ -437,7 +458,7 @@ fn kind_of(tree: &Tree, kind: &Kind, key: &str, armed: Option<Use>) -> Element<P
         .then_some(Use::Throw(thing.item, thing.power));
     let has_more = kind.things.len() > 1;
     let whole = plain()
-        .min_size(SLOT.x, SLOT.y)
+        .min_size(size.x, size.y)
         .mouse(MouseFilter::Pass)
         .on::<MouseEntered>(move |tree, _, _| {
             with_fight(tree, |fight, _, _| {
@@ -462,12 +483,11 @@ fn kind_of(tree: &Tree, kind: &Kind, key: &str, armed: Option<Use>) -> Element<P
         let mut line = column().gap(3.0);
         for thing in kind.things.iter().rev() {
             let face = Face {
-                caption: format!("×{}", thing.count),
                 ..face_of(&kind, thing, "", thing.key == kind.thing.key)
             };
             let (word, chosen) = (kind.word, thing.clone());
             line = line.child(
-                face.element(tree, SLOT, ICON)
+                face.element(tree, Vec2::new(size.x, size.x * 1.4), Shape::Capsule)
                     .tooltip(&thing.name)
                     .on_press(move |tree, _| {
                         if let Some(bars) = tree.resource_mut::<Bars>() {

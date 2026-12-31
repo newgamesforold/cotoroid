@@ -5,11 +5,12 @@
 use siloxide::prelude::*;
 
 use super::fight::Fight;
+use super::place::Room;
 use super::slots::key_text;
 use crate::menu::aim;
 use crate::play::Play;
-use crate::ui::kit::Ink;
-use crate::ui::theme::COLORS;
+use crate::ui::bay::{Put, Spot, around};
+use crate::ui::kit::u;
 
 /// How long it stays, in seconds, and how much of it goes in a second after that.
 const SECONDS: f32 = 5.0;
@@ -111,24 +112,36 @@ pub fn update(tree: &mut Tree, delta: f32) {
 pub fn line() -> Element<Follow> {
     follow(
         |tree| {
-            let is_played = tree
-                .resource::<Fight>()
-                .is_some_and(|fight| fight.is_played);
+            let fight = tree.resource::<Fight>().filter(|fight| fight.is_played)?;
             let hint = tree.resource::<ControlHint>()?;
             let alpha = (hint.alpha * 255.0) as u8;
-            (is_played && alpha > 0).then(|| (hint.text.clone(), alpha))
+            let room = Room::of(tree.ui_size());
+            // Over the plan, if that is there.
+            let foot = if fight.presence > 0.0 {
+                room.top - u(0.5)
+            } else {
+                room.foot
+            };
+            (alpha > 0).then(|| (hint.text.clone(), alpha, foot))
         },
         |_, hint| {
-            let Some((text, alpha)) = hint else {
+            let Some((text, alpha, foot)) = hint else {
                 return Child::from(plain().untouchable());
             };
-            label(text)
-                .style("HudSmall")
-                .ink(COLORS.text)
-                .name("control hint")
-                .tint(Color::WHITE.with_alpha(*alpha))
+            let foot = *foot;
+            let words = label(text).style("HudSmall").name("control hint");
+            let plate = panel().style("Plate").align_x(Align::Center).child(words);
+            let whole = Spot::straight(move |frame| Rect {
+                min: Vec2::new(0.0, foot - u(2.0)),
+                max: Vec2::new(frame.window.x, foot),
+            });
+            let tint = Color::WHITE.with_alpha(*alpha);
+            let line = column()
                 .untouchable()
-                .into()
+                .tint(tint)
+                .child(spacer())
+                .child(plate);
+            around().put(&whole, line).into()
         },
     )
     .untouchable()

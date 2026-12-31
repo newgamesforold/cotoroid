@@ -42,6 +42,8 @@ pub struct Frame {
     pub window: Vec2,
     pub left: f32,
     pub right: f32,
+    /// How far the middles of the circles are beyond the middle, if not as far as on a page.
+    bent: Option<f32>,
 }
 
 impl Frame {
@@ -53,6 +55,16 @@ impl Frame {
             window,
             left,
             right: left + width,
+            bent: None,
+        }
+    }
+
+    /// The same with the middles of the circles somewhere else.
+    #[must_use]
+    pub fn with_beyond(self, beyond: f32) -> Self {
+        Self {
+            bent: Some(beyond),
+            ..self
         }
     }
 
@@ -71,6 +83,9 @@ impl Frame {
     /// How far the middles of the circles are beyond the middle of the window, as a share of its height.
     #[must_use]
     pub fn beyond(&self) -> f32 {
+        if let Some(bent) = self.bent {
+            return bent;
+        }
         let missing = (WIDTH / HEIGHT - (self.right - self.left) / self.height()).max(0.0);
         let tight = if self.is_tight() { TIGHT } else { 0.0 };
         (BEYOND + NARROW * missing + tight).min(0.62)
@@ -152,9 +167,15 @@ type Range = Rc<dyn Fn(&Frame) -> Rect>;
 #[derive(Clone)]
 pub struct Spot {
     side: Option<Side>,
+    /// It is between the circles instead, and both of its sides are curved.
+    is_within: bool,
     radius: f32,
     /// Whether the bay has moved aside.
     is_aside: bool,
+    /// How far its curved side is from the circle, away from the middle, or into it for one between the circles.
+    off: f32,
+    /// Where the circles are, if not where a page has them.
+    beyond: Option<fn(&Frame) -> f32>,
     /// Which corners are those of the whole group: top left, top right, bottom right, bottom left.
     broad: [bool; 4],
     range: Range,
@@ -183,8 +204,11 @@ impl Spot {
     pub fn beside(side: Side, range: impl Fn(&Frame) -> Rect + 'static) -> Self {
         Self {
             side: Some(side),
+            is_within: false,
             radius: PANELS,
             is_aside: false,
+            off: 0.0,
+            beyond: None,
             broad: [false; 4],
             range: Rc::new(range),
         }
@@ -196,6 +220,59 @@ impl Spot {
             side: None,
             ..Self::beside(Side::Left, range)
         }
+    }
+
+    /// Between the circles. `range` says where it is from top to bottom.
+    pub fn within(range: impl Fn(&Frame) -> Rect + 'static) -> Self {
+        Self {
+            side: None,
+            is_within: true,
+            ..Self::beside(Side::Left, range)
+        }
+    }
+
+    /// Keep this far away from the circle.
+    #[must_use]
+    pub fn off(self, off: f32) -> Self {
+        Self { off, ..self }
+    }
+
+    /// Follow circles that are somewhere else than those of a page.
+    #[must_use]
+    pub fn beyond(self, beyond: fn(&Frame) -> f32) -> Self {
+        Self {
+            beyond: Some(beyond),
+            ..self
+        }
+    }
+
+    fn frame(&self, window: Vec2) -> Frame {
+        let frame = Frame::of(window);
+        match self.beyond {
+            Some(beyond) => frame.with_beyond(beyond(&frame)),
+            None => frame,
+        }
+    }
+
+    /// Where the curve of its right side is at a height, if that is curved, and then the one of its left side.
+    fn curves(&self, frame: &Frame) -> [Option<impl Fn(f32) -> f32 + use<>>; 2] {
+        let (frame, radius, shift) = (*frame, self.radius, self.shift(frame));
+        let side = self.curved(&frame);
+        let off = if self.is_within { self.off } else { -self.off };
+        let has = |own| self.is_within || side == Some(own);
+        let at = move |is_left: bool| {
+            move |y| {
+                if is_left {
+                    frame.left_at(radius, shift, y) + off
+                } else {
+                    frame.right_at(radius, shift, y) - off
+                }
+            }
+        };
+        [
+            has(Side::Left).then(|| at(true)),
+            has(Side::Right).then(|| at(false)),
+        ]
     }
 
     /// Follow another of the circles.
@@ -232,23 +309,22 @@ impl Spot {
     /// The box around it.
     #[must_use]
     pub fn place(&self, window: Vec2) -> Rect {
-        let frame = Frame::of(window);
+        let frame = self.frame(window);
         let mut place = (self.range)(&frame);
         let range = [place.min.y, place.max.y];
-        let (middle, shift) = (frame.middle().y, self.shift(&frame));
-        match self.curved(&frame) {
-            Some(Side::Left) => {
-                let at = |y| frame.left_at(self.radius, shift, y);
-                place.max.x = ends(at, middle, range)[1];
-            }
-            Some(Side::Right) => {
-                let at = |y| frame.right_at(self.radius, shift, y);
-                place.min.x = ends(at, middle, range)[0];
-            }
-            None if self.side == Some(Side::Right) => {
-                place.min.x = place.min.x.max(frame.left + frame.margin());
-            }
-            None => {}
+        let middle = frame.middle().y;
+        let [on_left, on_right] = self.curves(&frame);
+        let on_left = on_left.map(|at| ends(at, middle, range));
+        let on_right = on_right.map(|at| ends(at, middle, range));
+        if self.is_within {
+            place.min.x = on_left.map_or(place.min.x, |[least, _]| least);
+            place.max.x = on_right.map_or(place.max.x, |[_, most]| most);
+        } else if let Some([_, most]) = on_left {
+            place.max.x = most;
+        } else if let Some([least, _]) = on_right {
+            place.min.x = least;
+        } else if self.side == Some(Side::Right) {
+            place.min.x = place.min.x.max(frame.left + frame.margin());
         }
         place
     }
@@ -256,22 +332,18 @@ impl Spot {
     /// How much of that box is outside the shape, on the left and on the right.
     #[must_use]
     pub fn lost(&self, window: Vec2) -> [f32; 2] {
-        let frame = Frame::of(window);
+        let frame = self.frame(window);
         let place = (self.range)(&frame);
         let range = [place.min.y, place.max.y];
-        let (middle, shift) = (frame.middle().y, self.shift(&frame));
-        match self.curved(&frame) {
-            Some(Side::Left) => {
-                let at = |y| frame.left_at(self.radius, shift, y);
-                let [least, most] = ends(at, middle, range);
-                [0.0, most - least]
-            }
-            Some(Side::Right) => {
-                let at = |y| frame.right_at(self.radius, shift, y);
-                let [least, most] = ends(at, middle, range);
-                [most - least, 0.0]
-            }
-            None => [0.0; 2],
+        let middle = frame.middle().y;
+        let [on_left, on_right] = self.curves(&frame);
+        let lost = |[least, most]: [f32; 2]| most - least;
+        let on_left = on_left.map_or(0.0, |at| lost(ends(at, middle, range)));
+        let on_right = on_right.map_or(0.0, |at| lost(ends(at, middle, range)));
+        if self.is_within {
+            [on_left, on_right]
+        } else {
+            [on_right, on_left]
         }
     }
 
@@ -279,35 +351,35 @@ impl Spot {
     pub fn outline(&self) -> impl Fn(Rect, Vec2) -> Outline + 'static {
         let spot = self.clone();
         move |place, window| {
-            let frame = Frame::of(window);
-            let (side, shift) = (spot.curved(&frame), spot.shift(&frame));
+            let frame = spot.frame(window);
             let Rect { min, max } = place;
             let round = |at: usize| {
                 let broad = BROAD.min(place.size().min_element() / 2.0);
                 if spot.broad[at] { broad } else { 0.0 }
             };
             let circle = spot.radius * frame.height();
-            let left = |y| match side {
-                Some(Side::Right) => frame.right_at(spot.radius, shift, y),
-                _ => min.x,
+            let [on_left, on_right] = spot.curves(&frame);
+            // The circle that is on the left of what is within, and on the right of what is beside it.
+            let (first, second, turn) = if spot.is_within {
+                (on_left, on_right, Turn::Clockwise)
+            } else {
+                (on_right, on_left, Turn::Counterclockwise)
             };
-            let right = |y| match side {
-                Some(Side::Left) => frame.left_at(spot.radius, shift, y),
-                _ => max.x,
-            };
+            let left = |y| first.as_ref().map_or(min.x, |at| at(y));
+            let right = |y| second.as_ref().map_or(max.x, |at| at(y));
             let top = f32::midpoint(left(min.y), right(min.y));
             let shape = Outline::new(Vec2::new(top, min.y))
                 .corner(Vec2::new(right(min.y), min.y), round(1));
             let foot = Vec2::new(right(max.y), max.y);
-            let shape = if side == Some(Side::Left) {
-                shape.arc_to(foot, circle, Turn::Counterclockwise)
+            let shape = if second.is_some() {
+                shape.arc_to(foot, circle, turn)
             } else {
                 shape.corner(foot, round(2))
             };
             let shape = shape.corner(Vec2::new(left(max.y), max.y), round(3));
             let head = Vec2::new(left(min.y), min.y);
-            if side == Some(Side::Right) {
-                shape.arc_to(head, circle, Turn::Counterclockwise)
+            if first.is_some() {
+                shape.arc_to(head, circle, turn)
             } else {
                 shape.corner(head, round(0))
             }
@@ -506,6 +578,26 @@ mod tests {
         let shape = spot.outline()(place, WINDOW);
         assert!(shape.contains(Vec2::new(place.max.x - 2.0, 101.0)));
         assert!(!shape.contains(Vec2::new(place.max.x - 2.0, frame.middle().y - 1.0)));
+    }
+
+    #[test]
+    fn what_is_between_the_circles_follows_both() {
+        let range = |frame: &Frame| Rect {
+            min: Vec2::new(0.0, frame.height() - 100.0),
+            max: Vec2::new(0.0, frame.height() - 20.0),
+        };
+        let spot = Spot::within(range).radius(CORNERS).off(6.0);
+        let (place, frame) = (spot.place(WINDOW), Frame::of(WINDOW));
+        assert_eq!(place.min.x, frame.left_at(CORNERS, 0.0, 710.0) + 6.0);
+        assert!((place.min.x + place.max.x - WIDTH).abs() < 0.01);
+        let [left, right] = spot.lost(WINDOW);
+        assert!(left > 10.0 && (left - right).abs() < 0.01);
+        let shape = spot.outline()(place, WINDOW);
+        assert!(shape.contains(Vec2::new(place.min.x + 2.0, 711.0)));
+        assert!(!shape.contains(Vec2::new(place.min.x + 2.0, 789.0)));
+        // Moved circles leave more or less room.
+        let spot = spot.beyond(|_| 0.5);
+        assert!(spot.place(WINDOW).size().x < place.size().x);
     }
 
     #[test]

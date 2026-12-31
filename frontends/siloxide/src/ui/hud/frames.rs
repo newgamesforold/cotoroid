@@ -1,24 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The party at the top left: a picture, health, the Force, what everyone does, their orders and effects.
+//! The party at the bottom left: a face each with the curves of their vitality and Force, what everyone does, and over them their
+//! effects and what waits for them.
 
-use cotoroid_frontend::stepper::ActionRow;
 use siloxide::prelude::*;
 
 use super::fight::{self, Fight};
+use super::place::{Room, beside};
 use super::{effects, fight::with_fight, portrait};
 use crate::play::Play;
+use crate::ui::bay::{Put, around};
 use crate::ui::choices::Choices;
-use crate::ui::kit::Ink;
-use crate::ui::theme::{self, COLORS, SIZE, draw_box};
-use crate::ui::{Page, Screens, icons, kit, open, with_play};
+use crate::ui::kit::{Ink, u};
+use crate::ui::theme::{self, COLORS};
+use crate::ui::{Page, Screens, kit, open, with_play};
 
-/// How wide a frame is without and with a picture.
-const WIDE: f32 = 12.5 * SIZE;
-const FACE: f32 = 3.2 * SIZE;
-/// How many effects are shown below a name.
-const EFFECTS: usize = 6;
-/// The side of an order's picture.
-const ORDER: f32 = 1.5 * SIZE;
+/// The largest circle of a face, with the curves round it.
+const FACE: f32 = 6.2;
 
 /// What a frame shows, but for what moves all the time.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,22 +27,52 @@ struct Frame {
     is_alive: bool,
     health: [i32; 2],
     force: [i32; 2],
-    /// What they do now, and what they mean to do.
+    /// What they do now, and what they mean to do. The first is short enough for below a face.
+    does: String,
     doing: String,
     intent: String,
-    /// The pictures and the names of their orders.
-    orders: Vec<(Option<String>, String)>,
+    /// What they were told to do after that.
+    orders: Vec<String>,
     /// The Force form, whether it does anything, and what it is called.
     form: Option<(String, bool)>,
     effects: Vec<effects::Look>,
     levels_up: bool,
 }
 
+impl Frame {
+    /// The one thing about what they do that there is room for.
+    fn does(&self) -> &str {
+        if self.does.is_empty() {
+            &self.intent
+        } else {
+            &self.does
+        }
+    }
+}
+
 pub fn party() -> Element<Follow> {
-    follow(watch, |tree, frames| {
-        let frames: Vec<_> = frames.iter().map(|frame| build(tree, frame)).collect();
-        column().gap(SIZE * 0.35).children(frames)
-    })
+    follow(
+        |tree| (watch(tree), Room::of(tree.ui_size())),
+        |tree, (frames, room)| {
+            if frames.is_empty() {
+                return Child::from(plain().untouchable());
+            }
+            let spot = room.party(frames.len());
+            let mut faces = row().gap(0.0);
+            let mut over = row().gap(0.0).mouse(MouseFilter::Ignore);
+            // If one of them does something, the faces of all make room for it.
+            let has_lines = frames.iter().any(|frame| !frame.does().is_empty());
+            for frame in frames {
+                faces = faces.child(member(tree, frame, room, has_lines));
+                over = over.child(above(tree, frame, room));
+            }
+            let faces = spot.panel("HudSheet", 0.0, beside(room.pad, faces));
+            around()
+                .put(&spot, faces)
+                .put(&room.over_party(), over)
+                .into()
+        },
+    )
 }
 
 fn watch(tree: &Tree) -> Vec<Frame> {
@@ -80,16 +107,24 @@ fn watch(tree: &Tree) -> Vec<Frame> {
             is_alive: row.alive,
             health: [row.hp, row.max_hp],
             force: [row.fp, row.max_fp],
+            does: row
+                .current
+                .as_ref()
+                .filter(|now| now.kind != "other")
+                .map(|now| super::deed_of(stepper, now))
+                .unwrap_or_default(),
             doing: row
                 .current
                 .as_ref()
+                // Of something else there is nothing to tell.
+                .filter(|now| now.kind != "other")
                 .map(|now| super::line_of(play, now))
                 .unwrap_or_default(),
             intent: intent.map(|intent| intent.line).unwrap_or_default(),
             orders: row
                 .orders
                 .iter()
-                .map(|order| look_of(play, order))
+                .map(|order| super::line_of(play, order))
                 .collect(),
             form: form.map(|forms| {
                 let now = forms
@@ -114,70 +149,74 @@ fn watch(tree: &Tree) -> Vec<Frame> {
     .collect()
 }
 
-fn look_of(play: &Play, order: &ActionRow) -> (Option<String>, String) {
-    (
-        super::icon_of(&play.stepper, order),
-        super::line_of(play, order),
-    )
+/// All that is known of someone, for who points at them.
+fn tip(frame: &Frame) -> String {
+    let [now, most] = frame.health;
+    let mut lines = vec![frame.name.clone(), format!("Vitality {now} of {most}")];
+    if frame.force[1] > 0 {
+        lines.push(format!("Force {} of {}", frame.force[0], frame.force[1]));
+    }
+    let does = [&frame.doing, &frame.intent];
+    lines.extend(does.into_iter().filter(|line| !line.is_empty()).cloned());
+    lines.extend(frame.orders.iter().map(|order| format!("Then {order}")));
+    lines.join("\n")
 }
 
-fn build(tree: &Tree, frame: &Frame) -> Element<Column> {
-    let mut words = column().gap(SIZE * 0.12).expand_x();
-    words = words.child(
-        row()
-            .child(label(&frame.name).style("HudName").ellipsis().expand_x())
-            .child(label(&format!("{}/{}", frame.health[0], frame.health[1])).style("HudNumber")),
-    );
-    let share = kit::share(frame.health[0], frame.health[1]);
-    words = words.child(kit::meter(share, COLORS.vitality, SIZE * 0.28));
-    if frame.force[1] > 0 {
-        let text = format!("Force {}/{}", frame.force[0], frame.force[1]);
-        words = words.child(label(&text).style("HudTiny").ink(COLORS.force));
-        let share = kit::share(frame.force[0], frame.force[1]);
-        words = words.child(kit::meter(share, COLORS.force, SIZE * 0.28));
-    }
-    if !frame.doing.is_empty() {
-        words = words.child(label(&frame.doing).style("HudSmall").ellipsis());
-    }
-    if !frame.intent.is_empty() {
-        words = words.child(label(&frame.intent).style("HudTiny").ellipsis());
-    }
-    if !frame.orders.is_empty() {
-        let orders = frame
-            .orders
-            .iter()
-            .enumerate()
-            .map(|(place, order)| order_chip(tree, place, order));
-        words = words.child(row().gap(3.0).children(orders));
-    }
-    let mut line = row().gap(SIZE * 0.45);
-    if let Some(face) = icons::icon(tree, frame.portrait.as_deref(), FACE) {
-        line = line.child(face.align_y(Align::Start));
-    }
+/// Someone's face, their name with their vitality, and what they do.
+fn member(tree: &Tree, frame: &Frame, room: &Room, has_lines: bool) -> Element<ButtonBox> {
+    let high = room.foot - room.top;
+    let lines = if room.is_tight { 1.35 } else { 2.7 };
+    let side = (high - u(lines + 0.7)).min(room.member).min(u(FACE));
+    let curves = kit::Curves {
+        vitality: kit::share(frame.health[0], frame.health[1]),
+        force: (frame.force[1] > 0).then(|| kit::share(frame.force[0], frame.force[1])),
+    };
+    let own = frame.portrait.as_deref();
+    let face = kit::face(tree, &frame.name, own, side, Some(curves), frame.is_leader);
     let color = if frame.is_leader {
         COLORS.highlight
     } else {
-        COLORS.line
+        COLORS.text
     };
-    let width = if frame.is_leader { 1.5 } else { 1.0 };
+    let first = frame.name.split_whitespace().next().unwrap_or_default();
+    let health = frame.health[0].to_string();
+    // Where there is little room, only the number stays: the face says who it is.
+    let mut words = row().gap(u(0.3)).align_x(Align::Center);
+    if !room.is_tight {
+        let name = label(first).style("HudNumber").ink(color).ellipsis();
+        words = words.child(name.max_width(room.member - u(0.6 + 0.62 * health.len() as f32)));
+    }
+    words = words.child(label(&health).style("HudNumber"));
+    let mut all = column()
+        .gap(0.0)
+        .align_y(Align::Center)
+        .child(face.align_x(Align::Center))
+        .child(words);
+    if !room.is_tight && has_lines {
+        let line = label(frame.does()).style("HudSmall").ellipsis();
+        let line = line.text_align(Align::Center);
+        all = all.child(line.max_width(room.member - u(0.4)).align_x(Align::Center));
+    }
     let index = frame.index;
-    let is_leader = frame.is_leader;
-    let body = button_box(margin(SIZE * 0.4).untouchable().child(line.child(words)))
+    let body = button_box(all.untouchable())
         .style("Bare")
         .focus(FocusMode::None)
         .name(&frame.name)
         .label(&frame.name)
-        .min_width(WIDE + frame.portrait.as_ref().map_or(0.0, |_| FACE))
-        .max_width(WIDE + FACE)
-        .draw(move |_, _, painter| {
-            let line = if painter.is_hovered() && !is_leader {
-                theme::COLORS.label
-            } else {
-                color
-            };
-            let mut style = theme::box_style(SIZE * 0.45, COLORS.cell, line);
-            style = style.with_border(width, line);
-            painter.canvas.styled_box(painter.rect(), &style);
+        .tooltip(&tip(frame))
+        .tooltip_place(TooltipPlace::Above)
+        .min_size(room.member, high)
+        .draw(|_, _, painter| {
+            if painter.is_hovered() {
+                let place = painter.rect().inset(u(0.3));
+                theme::draw_box(
+                    painter.canvas,
+                    place,
+                    u(1.0),
+                    COLORS.over,
+                    Color::TRANSPARENT,
+                );
+            }
         })
         .on_press(move |tree, _| {
             let Some(index) = index else { return };
@@ -186,78 +225,63 @@ fn build(tree: &Tree, frame: &Frame) -> Element<Column> {
                 with_play(tree, |play| _ = play.stepper.set_leader(index));
             }
         });
-    let body = if frame.is_alive {
+    if frame.is_alive {
         body
     } else {
         body.tint(Color::WHITE.with_alpha(115))
-    };
-    let mut whole = column().gap(3.0).child(body);
-    let mut below = row().gap(3.0);
-    if let Some((name, is_active)) = &frame.form {
-        below = below.child(form_chip(name, *is_active));
     }
-    if let Some(index) = index {
-        for (place, look) in frame.effects.iter().take(EFFECTS).enumerate() {
-            below = below.child(effects::icon(tree, index, place, look));
-        }
-        if frame.effects.len() > EFFECTS {
-            let more = format!("+{}", frame.effects.len() - EFFECTS);
-            below = below.child(label(&more).style("HudSmall").align_y(Align::Center));
-        }
-    }
-    if frame.levels_up {
-        below = below.child(
-            button("Level up")
-                .style("SmallButton")
-                .focus(FocusMode::None)
-                .on_press(move |tree, _| {
-                    // The page of this one, not of whoever was looked at last.
-                    let id = tree
-                        .resource::<Play>()
-                        .and_then(|play| play.stepper.entity_id(index?));
-                    if let Some(screens) = tree.resource_mut::<Screens>() {
-                        screens.member = id;
-                    }
-                    open(tree, Some(Page::Character));
-                }),
-        );
-    }
-    whole = whole.child(below);
-    whole
 }
 
-/// The picture of an order with its place.
-fn order_chip(
-    tree: &Tree,
-    place: usize,
-    (icon, name): &(Option<String>, String),
-) -> Element<Plain> {
-    let picture = icons::icon(tree, icon.as_deref(), ORDER - 4.0);
-    let has_picture = picture.is_some();
-    let letter = name.chars().next().map(String::from).unwrap_or_default();
-    let chip = plain()
-        .min_size(ORDER, ORDER)
-        .tooltip(name)
-        .mouse(MouseFilter::Pass)
-        .draw(move |_, _, painter| {
-            let room = painter.rect();
-            draw_box(painter.canvas, room, 3.0, COLORS.cell, COLORS.line);
-            let mut style = kit::letters(painter, "HudKey");
-            if !has_picture {
-                painter.text_in(room, &letter, style, Align::Center);
-            }
-            style.size = SIZE * 0.5;
-            style.color = theme::COLORS.label;
-            let corner = Rect {
-                min: room.max - Vec2::splat(SIZE * 0.55),
-                max: room.max,
-            };
-            painter.text_in(corner, &(place + 2).to_string(), style, Align::Center);
-        });
-    match picture {
-        Some(picture) => chip.child(picture.place(Place::Center, 0.0)),
-        None => chip,
+/// What works on someone, and what waits for them, over their face.
+fn above(tree: &Tree, frame: &Frame, room: &Room) -> Element<Column> {
+    let index = frame.index;
+    let mut all = column()
+        .gap(u(0.3))
+        .mouse(MouseFilter::Ignore)
+        .min_width(room.member)
+        .align_y(Align::End);
+    if frame.levels_up {
+        let button = button("Level up")
+            .style("SmallButton")
+            .focus(FocusMode::None)
+            .align_x(Align::Center)
+            .on_press(move |tree, _| {
+                // The page of this one, not of whoever was looked at last.
+                let id = tree
+                    .resource::<Play>()
+                    .and_then(|play| play.stepper.entity_id(index?));
+                if let Some(screens) = tree.resource_mut::<Screens>() {
+                    screens.member = id;
+                }
+                open(tree, Some(Page::Character));
+            });
+        all = all.child(button);
     }
+    let mut line = row()
+        .gap(u(0.2))
+        .mouse(MouseFilter::Ignore)
+        .align_x(Align::Center);
+    let mut left = ((room.member - u(0.4)) / (effects::SLOT + u(0.2))) as usize;
+    if let Some((name, is_active)) = &frame.form {
+        line = line.child(form_chip(name, *is_active));
+        left = left.saturating_sub(1);
+    }
+    if let Some(index) = index {
+        let count = frame.effects.len();
+        let shown = if count > left {
+            left.saturating_sub(1)
+        } else {
+            count
+        };
+        for (place, look) in frame.effects.iter().take(shown).enumerate() {
+            line = line.child(effects::icon(tree, index, place, look));
+        }
+        if count > shown {
+            let more = format!("+{}", count - shown);
+            line = line.child(label(&more).style("HudSmall").align_y(Align::Center));
+        }
+    }
+    all.child(line)
 }
 
 /// The first letters of a name, for where there is little room.

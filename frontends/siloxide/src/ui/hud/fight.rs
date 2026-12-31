@@ -31,6 +31,8 @@ use crate::ui::choices::Choices;
 const LINGER: f32 = 1.5;
 /// How much of it comes or goes in a second.
 const FADE: f32 = 4.0;
+/// How long the display takes to close in when the game stops, in seconds.
+const CLOSES: f32 = 0.22;
 /// How long the things that are said in passing stay, in seconds.
 const NOTICE: f32 = 2.5;
 const TOAST: f32 = 2.0;
@@ -117,7 +119,13 @@ pub struct Fight {
     pub sequence: Sequence,
     pub target: Option<Target>,
     pub odds: Odds,
+    /// The key for how the chance to hit comes about is held, and whether the mouse is on the target's panel.
     pub shows_terms: bool,
+    pub is_asked: bool,
+    /// How far the display has closed in because the game stands still, from 0 to 1.
+    pub closed: f32,
+    /// Whom something in the plan is aimed at that the mouse is on.
+    pub lit: Option<usize>,
     pub known: Known,
     /// The leader's name in the file of bars.
     pub who: String,
@@ -195,7 +203,8 @@ impl Fight {
         if self.is_played && choices.goes_on {
             self.go_on(play);
         }
-        self.pass_time(delta);
+        self.pass_time(play.stepper.tactical_pause(), delta);
+        self.close_in(tree, play.stepper.tactical_pause(), delta);
 
         if self.armed.is_none() {
             self.snapped = None;
@@ -234,7 +243,7 @@ impl Fight {
         }
     }
 
-    fn pass_time(&mut self, delta: f32) {
+    fn pass_time(&mut self, is_paused: bool, delta: f32) {
         if let Some(left) = self.unfolded.as_mut().and_then(|one| one.left.as_mut()) {
             *left -= delta;
             if *left <= 0.0 {
@@ -255,7 +264,7 @@ impl Fight {
             failure.left -= delta;
             failure.left > 0.0
         });
-        let is_needed = self.is_pinned || self.is_fighting || self.armed.is_some() || self.stopped;
+        let is_needed = is_paused || self.is_pinned || self.is_fighting || self.armed.is_some();
         self.lingers = if is_needed {
             LINGER
         } else {
@@ -270,6 +279,21 @@ impl Fight {
         } else {
             (self.presence - step).max(0.0)
         };
+    }
+
+    /// The display is closed while the game stands still.
+    fn close_in(&mut self, tree: &Tree, is_paused: bool, delta: f32) {
+        let wanted = if is_paused && self.is_played {
+            1.0
+        } else {
+            0.0
+        };
+        let step = if tree.comfort().less_motion {
+            1.0
+        } else {
+            delta / CLOSES
+        };
+        self.closed += (wanted - self.closed).clamp(-step, step);
     }
 
     /// Keep what belongs to fights on the screen for a moment.
@@ -420,7 +444,12 @@ impl Fight {
         });
         self.effects.clear();
         let party = self.rows.iter().filter_map(|row| row.entity);
-        for index in party.chain(self.examined) {
+        for index in party.chain(self.examined).chain(
+            self.target
+                .as_ref()
+                .filter(|_| self.closed > 0.0)
+                .map(|target| target.index),
+        ) {
             self.effects
                 .entry(index)
                 .or_insert_with(|| stepper.active_effects(index));

@@ -153,8 +153,13 @@ impl Stepper {
     /// shows.
     #[must_use]
     pub fn leader_weapon_icon_resref(&self) -> Option<String> {
-        let leader = self.current.control.leader?;
-        let weapon = cotoroid_core::items::equipped_weapon(&self.world, leader)?;
+        self.weapon_icon_resref(self.current.control.leader?)
+    }
+
+    /// The icon of the weapon that anyone holds, if any.
+    #[must_use]
+    pub fn weapon_icon_resref(&self, actor: EntityId) -> Option<String> {
+        let weapon = cotoroid_core::items::equipped_weapon(&self.world, actor)?;
         self.item_icon_resref(weapon)
     }
 

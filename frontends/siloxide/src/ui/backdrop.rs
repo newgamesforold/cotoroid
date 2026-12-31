@@ -91,6 +91,65 @@ pub fn paint(tree: &Tree, painter: &mut Painter<'_>, bay: Option<Bay>) {
     }
 }
 
+/// Draw the display closing in from above and below, `share` of the way. The world is seen between two arcs.
+pub fn close_in(tree: &Tree, painter: &mut Painter<'_>, share: f32) {
+    let Some(Display(shader)) = tree.resource::<Display>() else {
+        return;
+    };
+    let everything = painter.rect();
+    let size = everything.size();
+    let colors = &*COLORS;
+    let away = (1.0 - ease(share)) * lens::AWAY;
+    let [above, below] = [lens::ABOVE, lens::BELOW].map(|edge| {
+        let [middle, radius] = lens::circle(edge, size);
+        [middle, radius]
+    });
+    let mut params = [[0.0; 4]; 10];
+    params[0] = [size.x, size.y, 0.0, 2.0];
+    params[1] = [1.0, 0.0, 0.0, 0.0];
+    for (place, color) in colors.lit.into_iter().enumerate() {
+        params[2 + place] = part(color);
+    }
+    params[5] = [above[0] - away, above[1], below[0] + away, below[1]];
+    params[8] = part(colors.crescent);
+    params[9] = part(colors.line);
+    let material = CanvasMaterial::new(shader).with_params(&params);
+    painter.canvas.set_material(Some(&material));
+    painter.canvas.fill_rect(everything, Color::WHITE);
+    painter.canvas.set_material(None);
+}
+
+/// The two arcs between which the world is seen while the display has closed in.
+pub mod lens {
+    use siloxide::prelude::Vec2;
+
+    /// Where the edges are at the sides of the window and in its middle, from the top in shares of its height.
+    pub const ABOVE: [f32; 2] = [0.333, 0.1956];
+    pub const BELOW: [f32; 2] = [0.6844, 0.7911];
+    /// How far each goes until none of it is left.
+    pub const AWAY: f32 = 0.36;
+
+    /// The middle and the radius of the circle of an edge, as shares of the height from the middle of the window.
+    #[must_use]
+    pub fn circle([side, middle]: [f32; 2], window: Vec2) -> [f32; 2] {
+        let half = window.x / window.y / 2.0;
+        let rise = (side - middle).abs();
+        let radius = (half * half + rise * rise) / (2.0 * rise);
+        let toward = if side > middle { 1.0 } else { -1.0 };
+        [middle - 0.5 + toward * radius, radius]
+    }
+
+    /// Where an edge is at a place from the left, from the top of the window.
+    #[must_use]
+    pub fn at(edge: [f32; 2], window: Vec2, x: f32) -> f32 {
+        let [middle, radius] = circle(edge, window);
+        let across = (x - window.x / 2.0) / window.y;
+        let up = (radius * radius - across * across).max(0.0).sqrt();
+        let toward = if edge[0] > edge[1] { -1.0 } else { 1.0 };
+        (middle + toward * up + 0.5) * window.y
+    }
+}
+
 /// The bars along both sides of the bay.
 fn rails(painter: &mut Painter<'_>, bay: &Bay) {
     let frame = Frame::of(painter.size());

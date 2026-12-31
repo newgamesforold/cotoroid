@@ -18,10 +18,13 @@ pub mod minimap;
 mod news;
 pub mod pause;
 pub mod picker;
+mod place;
 pub mod plan;
 pub mod quick;
+mod recent;
 pub mod slots;
 pub mod soft;
+mod stopped;
 mod strip;
 mod target;
 
@@ -51,8 +54,6 @@ pub(crate) use news::tell;
 pub const BAR: f32 = 0.12;
 /// How far everything is from the edges of the window.
 const MARGIN: f32 = 0.6 * SIZE;
-/// How far below the top the news are.
-const NEWS: f32 = 12.5 * SIZE;
 /// The right button is only held to look around if the mouse moves further than this, in pixels.
 const CLICK: f32 = 4.0;
 
@@ -96,18 +97,12 @@ pub fn portrait(play: &Play, index: usize) -> Option<String> {
     Some(dark.unwrap_or(usual))
 }
 
-/// A part of the interface that comes and goes with a fight.
+/// A part of the interface that comes or goes with a fight.
 #[derive(Debug)]
 struct Fading {
-    /// Moved to the left where it would lie on the things at the right.
-    keeps_clear: bool,
-    /// It is only there in a fight.
-    fades: bool,
+    /// It is there in a fight, and otherwise while there is none.
+    in_fight: bool,
 }
-
-/// The node with the things that are quickly at hand. A resource of the tree.
-#[derive(Debug, Clone, Copy)]
-struct ThingsNode(Node);
 
 /// The node of all of this. A resource of the tree.
 #[derive(Debug, Clone, Copy)]
@@ -116,26 +111,14 @@ struct HudNode(Node);
 impl Behavior for Fading {
     fn process(&mut self, tree: &mut Tree, node: Node, _: f32) {
         let presence = tree.resource::<Fight>().map_or(0.0, |fight| fight.presence);
-        let mut by = 0.0;
-        if self.keeps_clear {
-            let things = tree.resource::<ThingsNode>().map(|things| things.0);
-            let taken = things.map_or(0.0, |things| tree.min_size(things).x);
-            by = aside(tree.ui_size().x, tree.min_size(node).x, taken);
-        }
-        let shown = if self.fades { presence } else { 1.0 };
+        let shown = if self.in_fight {
+            presence
+        } else {
+            1.0 - presence
+        };
         let tint = Color::WHITE.with_alpha((shown * 255.0) as u8);
-        tree.shift(node, Vec2::X * by, tint);
+        tree.shift(node, Vec2::ZERO, tint);
     }
-}
-
-/// How far the bar has to go to the left so that the things at the right have room. It never leaves the window.
-fn aside(room: f32, bar: f32, things: f32) -> f32 {
-    let left = (room - bar) / 2.0;
-    let over = left + bar + MARGIN - (room - MARGIN - things);
-    if things <= 0.0 || over <= 0.0 {
-        return 0.0;
-    }
-    (-over).max(MARGIN - left).min(0.0)
 }
 
 /// Both corners at one place, from which something grows.
@@ -160,6 +143,7 @@ pub fn spawn(tree: &mut Tree, parent: Node) -> Node {
     }
     tree.insert_resource(Chart::default());
     tree.insert_resource(news::News::default());
+    tree.insert_resource(recent::Recent::default());
     // What was told once is not told again in the next game.
     if tree.resource::<hints::ControlHint>().is_none() {
         tree.insert_resource(hints::ControlHint::default());
@@ -170,63 +154,37 @@ pub fn spawn(tree: &mut Tree, parent: Node) -> Node {
     );
     // The bars and the colour that a scene fades to are below all words.
     tree.add(hud, plain().fill().untouchable().draw(draw_scene));
+    tree.add(hud, stopped::display());
     tree.add(hud, marks::marks());
-    let frames = only_in_play(frames::party).place(Place::TopLeft, MARGIN);
-    tree.add(hud, frames);
-    let map = minimap::small_map().control(|control| {
-        control.anchors = point(1.0, 0.0);
-        control.offsets = point(-MARGIN, 3.6 * SIZE);
-        control.grow = [Grow::Start, Grow::End];
-    });
+    let map = minimap::small_map()
+        .behavior(Fading { in_fight: false })
+        .control(|control| {
+            control.anchors = point(1.0, 0.0);
+            control.offsets = point(-MARGIN, minimap::DROP);
+            control.grow = [Grow::Start, Grow::End];
+        });
     tree.add(hud, map);
+    let parts = [
+        only_in_play(frames::party),
+        only_in_play(slots::things),
+        strip::middle().behavior(Fading { in_fight: true }),
+        stopped::last_round(),
+        stopped::about_target(),
+        barks::bubble(),
+        hints::line(),
+    ];
+    for part in parts {
+        tree.add(hud, part.fill().mouse(MouseFilter::Ignore));
+    }
+    // What is said and told stands below each other, whatever there is of it.
+    let target = target::panel_of().behavior(Fading { in_fight: true });
+    let parts = [target, sayings(), exits::sign(), news::lines()];
     let top = column()
-        .gap(SIZE * 0.4)
-        .mouse(MouseFilter::Ignore)
-        .place(Place::Top, MARGIN)
-        .child(target::panel_of().align_x(Align::Center).behavior(Fading {
-            keeps_clear: false,
-            fades: true,
-        }))
-        .child(paused().align_x(Align::Center))
-        .child(sayings().align_x(Align::Center));
-    tree.add(hud, top);
-    let below = |share: f32, element: Element<Follow>| {
-        element.control(|control| {
-            control.anchors = point(0.5, share);
-            control.grow = [Grow::Both, Grow::End];
-        })
-    };
-    tree.add(hud, below(80.0 / 480.0, exits::sign()));
-    let news = below(0.0, news::lines()).control(|control| {
-        control.offsets = point(0.0, NEWS);
-    });
-    tree.add(hud, news);
-    let left = MARGIN + 16.3 * SIZE;
-    let bark = barks::bubble().at(left, 4.0 * SIZE, 0.0, 0.0);
-    tree.add(hud, bark);
-    let things = only_in_play(slots::things).place(Place::BottomRight, MARGIN);
-    let things = tree.add(hud, things);
-    tree.insert_resource(ThingsNode(things));
-    let bar = column()
         .gap(SIZE * 0.6)
         .mouse(MouseFilter::Ignore)
-        .behavior(Fading {
-            keeps_clear: true,
-            fades: true,
-        })
-        .child(strip::strip().align_x(Align::Center))
-        .child(slots::bar().align_x(Align::Center));
-    let hint = hints::line().align_x(Align::Center).behavior(Fading {
-        keeps_clear: true,
-        fades: false,
-    });
-    let bottom = column()
-        .gap(SIZE * 0.25)
-        .mouse(MouseFilter::Ignore)
-        .place(Place::Bottom, MARGIN)
-        .child(bar)
-        .child(hint);
-    tree.add(hud, bottom);
+        .place(Place::Top, 0.0)
+        .children(parts.map(|part| part.align_x(Align::Center)));
+    tree.add(hud, top);
     tree.add(hud, plain().fill().untouchable().draw(draw_cue));
     tree.add(hud, effects::examined());
     tree.attach(hud, Hud::default());
@@ -299,7 +257,7 @@ fn only_in_play(part: impl Fn() -> Element<Follow> + 'static) -> Element<Follow>
         },
         move |_, is_shown| {
             if *is_shown {
-                Child::from(part())
+                Child::from(part().mouse(MouseFilter::Ignore))
             } else {
                 plain().untouchable().into()
             }
@@ -319,6 +277,12 @@ impl Behavior for Hud {
     fn process(&mut self, tree: &mut Tree, hud: Node, delta: f32) {
         barks::update(tree, delta);
         news::update(tree, delta);
+        tree.with_resource::<recent::Recent, _>(|recent, tree| {
+            if let Some(play) = tree.resource::<Play>() {
+                let serial = (play.game, play.stepper.module_serial());
+                recent.hear(&play.stepper, serial, &play.events);
+            }
+        });
         let is_played = shown(tree) == Shown::World;
         hints::update(tree, delta);
         if !is_played {
@@ -523,11 +487,15 @@ fn sayings() -> Element<Follow> {
                 let saying = saying.as_ref()?;
                 Some((saying.text.clone(), saying.is_bad))
             };
-            Some((armed, said(&fight.notice), said(&fight.toast)))
+            let why = said(&fight.reason).map(|(text, _)| text);
+            Some((armed.or(why), said(&fight.notice), said(&fight.toast)))
         },
         |_, said| {
             let (armed, notice, toast) = said.clone().unwrap_or_default();
             let mut lines = column().gap(4.0);
+            if armed.is_some() || notice.is_some() || toast.is_some() {
+                lines = lines.child(plain().min_height(SIZE * 0.2).untouchable());
+            }
             let mut add = |text: &str, color: Color| {
                 let words = label(text).style("Strong").ink(color).name("saying");
                 let chip = panel().style("Chip").untouchable().child(words);
@@ -548,40 +516,17 @@ fn sayings() -> Element<Follow> {
     .untouchable()
 }
 
-fn paused() -> Element<Follow> {
-    follow(
-        |tree| {
-            let play = tree.resource::<Play>()?;
-            let fight = tree.resource::<Fight>().filter(|fight| fight.is_played)?;
-            let is_paused = play.stepper.tactical_pause();
-            is_paused.then(|| {
-                let key = slots::hint_text(tree, "tactical_pause");
-                let why = fight.reason.as_ref().map(|reason| reason.text.clone());
-                (key, why.unwrap_or_default())
-            })
-        },
-        |_, paused| {
-            let Some((key, why)) = paused else {
-                return Child::from(plain().untouchable());
-            };
-            let mut words = column().gap(2.0).child(
-                label(&format!("Paused  ({key})"))
-                    .style("Subheading")
-                    .ink(COLORS.worse)
-                    .name("paused")
-                    .align_x(Align::Center),
-            );
-            if !why.is_empty() {
-                words = words.child(label(why).style("Strong").align_x(Align::Center));
-            }
-            panel().style("Chip").untouchable().child(words).into()
-        },
-    )
-    .untouchable()
+/// The picture for something that the leader does.
+pub(super) fn icon_of(stepper: &Stepper, action: &ActionRow) -> Option<String> {
+    icon_by(stepper, stepper.leader_id(), action)
 }
 
-/// The picture for something that is done.
-pub(super) fn icon_of(stepper: &Stepper, action: &ActionRow) -> Option<String> {
+/// The picture for something that someone does. A plain attack has that of the weapon in their hand.
+pub(super) fn icon_by(
+    stepper: &Stepper,
+    actor: Option<EntityId>,
+    action: &ActionRow,
+) -> Option<String> {
     if let Some(item) = action.item {
         return stepper.item_icon_resref(item);
     }
@@ -589,31 +534,38 @@ pub(super) fn icon_of(stepper: &Stepper, action: &ActionRow) -> Option<String> {
         return stepper.power_icon_resref(power);
     }
     match action.mode {
-        Some(mode) => stepper.mode_icon_resref(mode),
-        None if action.kind == "attack" => stepper.leader_weapon_icon_resref(),
+        // The way to attack of someone else is not always known.
+        Some(mode) => stepper
+            .mode_icon_resref(mode)
+            .or_else(|| stepper.weapon_icon_resref(actor?)),
+        None if action.kind == "attack" => stepper.weapon_icon_resref(actor?),
         None => None,
     }
 }
 
-/// Something that is done, in words: what, and on whom.
-pub(super) fn line_of(play: &Play, action: &ActionRow) -> String {
-    let stepper = &play.stepper;
-    let what = if let Some(item) = action.item {
+/// Something that is done, in words.
+pub(super) fn deed_of(stepper: &Stepper, action: &ActionRow) -> String {
+    if let Some(item) = action.item {
         stepper.mine_name(item)
     } else if let Some(power) = action.power {
-        stepper
-            .power_name(power)
-            .unwrap_or_else(|| "Force power".to_owned())
+        let name = stepper.power_name(power);
+        name.unwrap_or_else(|| "Force power".to_owned())
     } else if let Some(mode) = action.mode {
         bar::mode_label(mode).to_owned()
+    } else if action.kind == "attack" {
+        "Attacking".to_owned()
     } else {
-        let mut letters = action.kind.replace('_', " ");
-        if let Some(first) = letters.get_mut(..1) {
-            first.make_ascii_uppercase();
-        }
-        letters
-    };
-    match action.target.and_then(|target| name_at(stepper, target)) {
+        strip::capital(&action.kind.replace('_', " "))
+    }
+}
+
+/// The same, with whom it is aimed at.
+pub(super) fn line_of(play: &Play, action: &ActionRow) -> String {
+    let what = deed_of(&play.stepper, action);
+    let is_attack = action.kind == "attack" && action.mode.is_none();
+    match action.target.and_then(|at| name_at(&play.stepper, at)) {
+        Some(who) if is_attack => format!("Attack {who}"),
+        None if is_attack => "Attack".to_owned(),
         Some(who) => format!("{what} on {who}"),
         None => what,
     }
@@ -624,19 +576,4 @@ pub(super) fn page_button(text: &str, page: Page) -> Element<Button> {
     button(text)
         .style("Choice")
         .on_press(move |tree, _| open(tree, Some(page)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_bar_makes_room_for_what_is_at_the_right() {
-        assert_eq!(aside(1000.0, 400.0, 0.0), 0.0);
-        assert_eq!(aside(1000.0, 400.0, 100.0), 0.0);
-        let by = aside(1000.0, 600.0, 250.0);
-        assert!((by + 68.0).abs() < 1e-3, "{by}");
-        // It does not leave the window.
-        assert!((aside(1000.0, 900.0, 250.0) + 41.0).abs() < 1e-3);
-    }
 }
