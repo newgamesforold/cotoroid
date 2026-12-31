@@ -102,8 +102,8 @@ pub fn portrait(play: &Play, index: usize) -> Option<String> {
 /// A part of the interface that comes or goes with a fight.
 #[derive(Debug)]
 struct Fading {
-    /// It is there in a fight, and otherwise while there is none.
-    in_fight: bool,
+    /// It is there in a fight, or while there is none, or always.
+    in_fight: Option<bool>,
 }
 
 /// The node of all of this. A resource of the tree.
@@ -113,12 +113,14 @@ struct HudNode(Node);
 impl Behavior for Fading {
     fn process(&mut self, tree: &mut Tree, node: Node, _: f32) {
         let presence = tree.resource::<Fight>().map_or(0.0, |fight| fight.presence);
-        let shown = if self.in_fight {
-            presence
-        } else {
-            1.0 - presence
+        let shown = match self.in_fight {
+            Some(true) => presence,
+            Some(false) => 1.0 - presence,
+            None => 1.0,
         };
-        let tint = Color::WHITE.with_alpha((shown * 255.0) as u8);
+        // What stands among the words is not covered by the colour of a scene, but is no word.
+        let seen = 1.0 - f32::from(fade_color(tree).a) / 255.0;
+        let tint = Color::WHITE.with_alpha((shown * seen * 255.0) as u8);
         tree.shift(node, Vec2::ZERO, tint);
     }
 }
@@ -154,12 +156,14 @@ pub fn spawn(tree: &mut Tree, parent: Node) -> Node {
         parent,
         plain().name("hud").fill().mouse(MouseFilter::Ignore),
     );
-    // The bars and the colour that a scene fades to are below all words.
-    tree.add(hud, plain().fill().untouchable().draw(draw_scene));
+    // The bars of a scene are below everything.
+    tree.add(hud, plain().fill().untouchable().draw(draw_bars));
     tree.add(hud, stopped::display());
     tree.add(hud, marks::marks());
     let map = minimap::small_map()
-        .behavior(Fading { in_fight: false })
+        .behavior(Fading {
+            in_fight: Some(false),
+        })
         .control(|control| {
             control.anchors = point(1.0, 0.0);
             control.offsets = point(-MARGIN, minimap::DROP);
@@ -169,26 +173,42 @@ pub fn spawn(tree: &mut Tree, parent: Node) -> Node {
     let parts = [
         only_in_play(frames::party),
         only_in_play(slots::things),
-        strip::middle().behavior(Fading { in_fight: true }),
+        strip::middle().behavior(Fading {
+            in_fight: Some(true),
+        }),
         stopped::last_round(),
         stopped::about_target(),
-        barks::bubble(),
         hints::line(),
     ];
     for part in parts {
         tree.add(hud, part.fill().mouse(MouseFilter::Ignore));
     }
+    tree.add(hud, plain().fill().untouchable().draw(draw_cue));
+    tree.add(hud, effects::examined());
+    // The colour that a scene fades to covers what is shown of the game. What is told in words stays above it.
+    tree.add(
+        hud,
+        plain().name("fade").fill().untouchable().draw(draw_fade),
+    );
     // What is said and told stands below each other, whatever there is of it.
-    let target = target::panel_of().behavior(Fading { in_fight: true });
-    let parts = [target, sayings(), exits::sign(), news::lines()];
+    let target = target::panel_of().behavior(Fading {
+        in_fight: Some(true),
+    });
+    let exits = exits::sign().behavior(Fading { in_fight: None });
+    let parts = [
+        paused_under_a_fade(),
+        target,
+        sayings(),
+        exits,
+        news::lines(),
+    ];
     let top = column()
         .gap(SIZE * 0.6)
         .mouse(MouseFilter::Ignore)
         .place(Place::Top, 0.0)
         .children(parts.map(|part| part.align_x(Align::Center)));
     tree.add(hud, top);
-    tree.add(hud, plain().fill().untouchable().draw(draw_cue));
-    tree.add(hud, effects::examined());
+    tree.add(hud, barks::bubble().fill().mouse(MouseFilter::Ignore));
     tree.attach(hud, Hud::default());
     tree.insert_resource(HudNode(hud));
     hud
@@ -201,34 +221,43 @@ pub(crate) fn powers_on_bar(tree: &Tree) -> Vec<bool> {
     slots.unwrap_or_default().iter().map(is_power).collect()
 }
 
-/// The bars above and below a scene, and the colour that it fades to.
-fn draw_scene(tree: &Tree, _: Node, painter: &mut Painter<'_>) {
+/// The bars above and below a scene.
+fn draw_bars(tree: &Tree, _: Node, painter: &mut Painter<'_>) {
     painter.redraw_in(0.0);
-    let everything = painter.rect();
-    let Some(play) = tree.resource::<Play>() else {
+    if tree.resource::<View>().is_none_or(|view| !view.letterbox) {
         return;
-    };
-    if tree.resource::<View>().is_some_and(|view| view.letterbox) {
-        let high = everything.size().y * BAR;
-        let Rect { min, max } = everything;
-        let (above, below) = (
-            Vec2::new(max.x, min.y + high),
-            Vec2::new(min.x, max.y - high),
-        );
-        painter
-            .canvas
-            .fill_rect(Rect { min, max: above }, Color::BLACK);
-        painter
-            .canvas
-            .fill_rect(Rect { min: below, max }, Color::BLACK);
     }
+    let everything = painter.rect();
+    let high = everything.size().y * BAR;
+    let Rect { min, max } = everything;
+    let (above, below) = (
+        Vec2::new(max.x, min.y + high),
+        Vec2::new(min.x, max.y - high),
+    );
+    painter
+        .canvas
+        .fill_rect(Rect { min, max: above }, Color::BLACK);
+    painter
+        .canvas
+        .fill_rect(Rect { min: below, max }, Color::BLACK);
+}
+
+/// The colour that a scene fades to, as far as it has.
+fn fade_color(tree: &Tree) -> Color {
+    let Some(play) = tree.resource::<Play>() else {
+        return Color::BLACK.with_alpha(0);
+    };
     let fade = play.stepper.snapshot().presentation.fade;
-    if fade.alpha_permille > 0 {
-        let part = |share: u16| (u32::from(share.min(1000)) * 255 / 1000) as u8;
-        let [r, g, b] = fade.colour.map(part);
-        painter
-            .canvas
-            .fill_rect(everything, Color::rgba(r, g, b, part(fade.alpha_permille)));
+    let part = |share: u16| (u32::from(share.min(1000)) * 255 / 1000) as u8;
+    let [r, g, b] = fade.colour.map(part);
+    Color::rgba(r, g, b, part(fade.alpha_permille))
+}
+
+fn draw_fade(tree: &Tree, _: Node, painter: &mut Painter<'_>) {
+    painter.redraw_in(0.0);
+    let color = fade_color(tree);
+    if color.a > 0 {
+        painter.canvas.fill_rect(painter.rect(), color);
     }
 }
 
@@ -470,6 +499,31 @@ impl Hud {
             });
         }
     }
+}
+
+/// That the game stands still, while the colour of a scene covers the plan, which says it otherwise.
+fn paused_under_a_fade() -> Element<Follow> {
+    follow(
+        |tree| {
+            let play = tree.resource::<Play>()?;
+            tree.resource::<Fight>().filter(|fight| fight.is_played)?;
+            let is_told = play.stepper.tactical_pause() && fade_color(tree).a > 127;
+            is_told.then(|| slots::hint_text(tree, "tactical_pause"))
+        },
+        |_, key| {
+            let Some(key) = key else {
+                return Child::from(plain().untouchable());
+            };
+            let word = label(&format!("Paused ({key})"));
+            let word = word
+                .style("Item")
+                .ink(COLORS.highlight)
+                .name("paused over a fade");
+            let chip = panel().style("Chip").untouchable().child(word);
+            margin(SIZE * 0.6).untouchable().child(chip).into()
+        },
+    )
+    .mouse(MouseFilter::Ignore)
 }
 
 /// What to click on now, and what the player is told about the fight.

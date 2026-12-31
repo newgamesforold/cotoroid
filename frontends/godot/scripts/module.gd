@@ -450,6 +450,7 @@ var _hud_text_visible: bool = false
 # "PAUSED" while the tactical pause is on, whatever the debug text does.
 var _paused_label: Label
 var _paused_chip: PanelContainer
+var _paused_layer: CanvasLayer
 var _save_at_tick := -1
 var _save_at_path := ""
 var _save_at_done := false
@@ -726,7 +727,10 @@ func _ready() -> void:
 	paused_root.name = "PausedRoot"
 	paused_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	paused_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	$HUD.add_child(paused_root)
+	_paused_layer = CanvasLayer.new()
+	_paused_layer.name = "PausedLayer"
+	_paused_layer.add_child(paused_root)
+	add_child(_paused_layer)
 	var paused_margin := UI.margin(0.6)
 	paused_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	paused_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2239,7 +2243,7 @@ func _process(delta: float) -> void:
 	fs = FRAME_SECTIONS.lap(&"m.detonation", fs)
 	_update_path()
 	# A script's SetCameraFacing turns the orbit camera (the core decided it).
-	var ordered = _presentation.update()
+	var ordered = _presentation.update(_screen_over_world())
 	if ordered != null:
 		_yaw = ordered
 	# While content owns the camera (a conversation's directive), it places it.
@@ -2269,7 +2273,7 @@ func _process(delta: float) -> void:
 			_follow_behind(focus)
 		_update_camera()
 	_content_camera_was_active = content
-	# A rumble pattern shakes whichever camera is in force (an offset, not a move).
+	# A rumble pattern shakes whichever camera is in force (its lens, not its place).
 	_presentation.apply_shake(camera, delta)
 	fs = FRAME_SECTIONS.lap(&"m.path_camera", fs)
 	_skip.update(delta)
@@ -2319,6 +2323,8 @@ func _process(delta: float) -> void:
 	var player := _focus()
 	_paused_label.visible = world.tactical_pause()
 	_paused_chip.visible = _paused_label.visible
+	# Over a scene's fade, and behind a page.
+	_paused_layer.layer = 0 if _screen_over_world() else PRESENTATION.WORDS_LAYER
 	if _paused_label.visible:
 		_paused_label.text = ("Paused  (%s)" % KEYMAP.hint(KEYMAP.TACTICAL_PAUSE)).to_upper()
 		if _combat_hud != null and _combat_hud.pause_note() != "":

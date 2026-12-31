@@ -33,8 +33,9 @@ extends CanvasLayer
 
 const UI := preload("res://scripts/ui_kit.gd")
 
-## Under the panels (journal 9, mini map 5, combat bar 4), over the world.
-const LAYER := 3
+## Under the panels (journal 9), over the HUD (mini map 5, combat bar 4) and over a scene's fade
+## (presentation.gd WORDS_LAYER).
+const LAYER := 7
 const MAX_LINES := 1
 ## Seconds = characters * 0.11 + 1.0, no cap.
 const BASE_SECONDS := 1.0

@@ -4,9 +4,9 @@
 # package A, scripts/presentation.gd with screen_shake.gd, video_look.gd, bark_bubble.gd and
 # tutorial_window.gd). A stand-in world with hand-built rows (no game content) stands in for
 # CotoroidWorld. It checks:
-#   rumble        a pattern moves the camera's frustum offset (never its transform), ends after its
-#                 last keyframe with the offset exactly 0, a stop ends it early, an unknown pattern
-#                 is counted, a looping pattern runs until stopped;
+#   rumble        a pattern moves the whole picture, near and far alike, by the camera's lens (never
+#                 its transform), ends after its last keyframe with the camera's own lens back, a stop
+#                 ends it early, an unknown pattern is counted, a looping pattern runs until stopped;
 #   video effect  effect 0 is drawn (it is a real effect), -1 is none, the conversation's wins over
 #                 the script's and the look is gone with the conversation, an unknown row is counted;
 #   bark          the string shows as a panel with the speaker's name, goes after its time, the cap
@@ -183,6 +183,13 @@ func _run() -> void:
 	camera.rotation = Vector3(0.1, 0.2, 0.0)
 	add_child(camera)
 	var home := camera.transform
+	# A face and a wall behind it, off the middle, and where they are in the still picture.
+	var face := camera.to_global(Vector3(0.2, 0.1, -1.5))
+	var wall := camera.to_global(Vector3(-4.0, 2.0, -20.0))
+	var face_home := camera.unproject_position(face)
+	var wall_home := camera.unproject_position(wall)
+	# In pixels: the furthest a shake may take the picture.
+	var most := SHAKE.AMPLITUDE * get_viewport().get_visible_rect().size.y * 0.5 / tan(deg_to_rad(camera.fov) * 0.5)
 
 	# ---- screen_shake.gd, the pure parts ----
 	var row: Dictionary = world.tables["rumble"][3]
@@ -201,21 +208,24 @@ func _run() -> void:
 	while t < 0.9:
 		presentation.apply_shake(camera, 1.0 / 60.0)
 		t += 1.0 / 60.0
-		moved = moved or camera.h_offset != 0.0 or camera.v_offset != 0.0
-		_check(absf(camera.h_offset) <= SHAKE.AMPLITUDE and absf(camera.v_offset) <= SHAKE.AMPLITUDE, "the toned-down shake stays within 3 cm")
+		var face_by := camera.unproject_position(face) - face_home
+		var wall_by := camera.unproject_position(wall) - wall_home
+		moved = moved or wall_by.length() > most * 0.1
+		_check(face_by.distance_to(wall_by) < 0.02, "the wall moves as far as the face: %s and %s" % [wall_by, face_by])
+		_check(maxf(absf(wall_by.x), absf(wall_by.y)) <= most + 0.02, "the shake stays toned down: %s" % wall_by)
 		_check(camera.transform == home, "the camera's transform is never touched")
-	_check(moved, "the render offset moved while the pattern ran")
+	_check(moved, "the picture moved while the pattern ran")
 	for i in 20:
 		presentation.apply_shake(camera, 1.0 / 60.0)
 	_check(presentation.shake.active_count() == 0, "the pattern ended after its last keyframe")
-	_check(camera.h_offset == 0.0 and camera.v_offset == 0.0, "the offset is exactly 0 after it")
+	_check(camera.projection == Camera3D.PROJECTION_PERSPECTIVE and camera.unproject_position(wall) == wall_home, "the camera's own lens is back after it")
 	presentation.ingest([_event({"Rumble": {"pattern": 4, "start": true}})])
 	for i in 600:
 		presentation.apply_shake(camera, 1.0 / 60.0)
 	_check(presentation.shake.active_count() == 1, "a looping pattern runs until stopped")
 	presentation.ingest([_event({"Rumble": {"pattern": 4, "start": false}})])
 	presentation.apply_shake(camera, 1.0 / 60.0)
-	_check(presentation.shake.active_count() == 0 and camera.h_offset == 0.0, "a stop ends it at once")
+	_check(presentation.shake.active_count() == 0 and camera.unproject_position(wall) == wall_home, "a stop ends it at once")
 	presentation.ingest([_event({"Rumble": {"pattern": 99, "start": true}}), _event({"Rumble": {"pattern": 5, "start": true}})])
 	_check(presentation.shake.counts["unknown"] == 1 and presentation.shake.counts["empty"] == 1, "an unknown row and an empty row are counted")
 	# A pattern that is stopped before it is started again is not an error.

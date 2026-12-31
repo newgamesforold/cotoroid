@@ -5749,6 +5749,9 @@ fn assert_party_screen_frames(out: &common::Output, windowed: bool) {
     let per_frame: usize = value("models_per_frame_max").parse().expect("a number");
     assert!(per_frame <= 1, "models per frame {per_frame}");
     assert_eq!(value("closed"), "true");
+    // A script's black screen covers the HUD, but no page and no words.
+    assert_eq!(value("fade_over_hud"), "true");
+    assert_eq!(value("fade_under_pages"), "true");
 }
 
 /// The party selection screen opens in the frame the core reports it and in that frame already
