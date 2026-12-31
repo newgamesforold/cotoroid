@@ -131,7 +131,9 @@ fn short(words: Element<Label>, lines: usize) -> Element<Label> {
     if lines == 1 {
         words
     } else {
-        words.balanced().shrink_to(0.62).max_lines(lines)
+        // Not balanced: Siloxide 0.5.0 breaks long words for that.
+        let words = words.wrap(Wrap::Word);
+        words.shrink_to(0.62).max_lines(lines)
     }
 }
 
@@ -197,8 +199,14 @@ fn slot_at(spot: &Spot, slot: u8) -> Element<Follow> {
                 true => u(4.0),
                 false => 0.0,
             };
+            // A large weapon would lie over the small words.
+            let above = if is_weapon && !frame.is_tight() {
+                u(1.1)
+            } else {
+                0.0
+            };
             let picture = margin(0.0)
-                .with(|margin| margin.0.left = clear)
+                .with(|margin| (margin.0.left, margin.0.top) = (clear, above))
                 .expand()
                 .child(picture);
             let content = column()

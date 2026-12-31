@@ -244,6 +244,24 @@ fn one_of_two_of_a_kind_is_worn_and_joins_the_other_again() -> Checked {
 }
 
 #[test]
+fn the_first_arrow_goes_to_the_list_of_the_pack() -> Checked {
+    let (_content, mut robot) = robot(&items_common::items_module(), None)?;
+    let stepper = &mut play(&mut robot)?.stepper;
+    let leader = stepper.leader_id().ok_or("nobody leads")?;
+    let given = stepper.world.create_item_on("syn_blaster", leader, 1);
+    given.map_err(|error| format!("{error:?}"))?;
+    robot.wait(0.2)?.press("KeyI")?.click("#to the pack")?;
+    robot.wait(0.5)?.press("ArrowDown")?.wait(0.3)?;
+    let line = robot.node("#pack > SYN_BLASTER")?;
+    let focused = robot.tree().focused().ok_or("nothing has the focus")?;
+    let is_in =
+        |tree: &Tree, one, other| one == other || tree.ancestors(one).any(|node| node == other);
+    let tree = robot.tree();
+    assert!(is_in(tree, focused, line) || is_in(tree, line, focused));
+    Ok(())
+}
+
+#[test]
 fn a_store_sells_and_buys() -> Checked {
     let mut module = items_common::items_module();
     for (file, cost) in [

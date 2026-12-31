@@ -107,7 +107,7 @@ fn watch(tree: &Tree) -> Option<Shown> {
     let known = Known::of(&play.stepper);
     let name = match (row.name.is_empty(), row.player) {
         (false, _) => row.name.clone(),
-        (true, true) => "Player".to_owned(),
+        (true, true) => "Unnamed".to_owned(),
         (true, false) => String::new(),
     };
     Some(Shown {

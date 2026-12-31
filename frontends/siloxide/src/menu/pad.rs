@@ -595,6 +595,9 @@ fn focus_first(tree: &mut Tree) -> bool {
     if tree.focused().is_some() {
         return false;
     }
+    if shown(tree) == Shown::Page(Page::Inventory) && inventory::to_list(tree) {
+        return true;
+    }
     let root = tree.root();
     let within = ["interface", "title"];
     let within = within

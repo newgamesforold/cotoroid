@@ -26,7 +26,7 @@
 //! bench              open the workbench; lab opens the lab station of KotOR II; swoop the parts of the swoop bike
 //! loot               open the nearest box of the area that holds something
 //! use tag            walk to the thing with this tag and use it, getting past what it says
-//! pad Start          press a button of a gamepad: A, B, X, Y, LB, RB, LT, RT, Up, Down, Left, Right, View or Start; or hold LT
+//! pad Start          press a button of a gamepad: A, B, X, Y, LB, RB, LT, RT, Up, Down, Left, Right, View, L3 or Start; or hold LT
 //! shown              print what is on the screen
 //! patches            the page about the community patches, at the title
 //! over               the page for when a game is over
@@ -424,6 +424,7 @@ fn commands(robot: &mut Robot) {
             "Left" => PadButton::DpadLeft,
             "Right" => PadButton::DpadRight,
             "View" => PadButton::Back,
+            "L3" => PadButton::LeftStick,
             "Start" => PadButton::Start,
             _ if trigger.is_some() => PadButton::South,
             _ => return Err(wrong("there is no such button")),

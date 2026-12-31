@@ -14,7 +14,7 @@ use super::recent::Recent;
 use super::{name_at, portrait, target};
 use crate::play::Play;
 use crate::ui::backdrop::{self, lens};
-use crate::ui::bay::{Put, Side, Spot, around};
+use crate::ui::bay::{Frame, Put, Side, Spot, around};
 use crate::ui::kit::{self, Ink, u};
 use crate::ui::theme::{BROAD, COLORS, LINE};
 
@@ -22,6 +22,9 @@ use crate::ui::theme::{BROAD, COLORS, LINE};
 const OVER: f32 = 1.0;
 /// How many effects that stay are named.
 const NAMED: usize = 3;
+/// How high the heading of a panel is with what is above it, and each line below it.
+const HEAD: f32 = 2.6;
+const ROW: f32 = 1.1 * LINE + 0.1;
 /// Ticks of the core in a second.
 const TICKS: u64 = 60;
 
@@ -36,8 +39,8 @@ pub fn display() -> Element<Plain> {
     })
 }
 
-/// Where one of the two panels is.
-fn corner(room: Room, side: Side) -> Spot {
+/// Where one of the two panels is, and how much further down than usual it goes.
+fn corner(room: Room, side: Side, lower: f32) -> Spot {
     let half = room.target() / 2.0 + u(0.6);
     Spot::straight(move |frame| {
         let middle = frame.middle().x;
@@ -48,7 +51,7 @@ fn corner(room: Room, side: Side) -> Spot {
         let outer = if side == Side::Left { left } else { right };
         Rect {
             min: Vec2::new(left, u(1.1)),
-            max: Vec2::new(right, edge(room.window, outer)),
+            max: Vec2::new(right, edge(room.window, outer) + lower),
         }
     })
 }
@@ -71,17 +74,40 @@ fn outline(place: Rect, window: Vec2) -> Outline {
         .corner(min, BROAD)
 }
 
+/// How much room there is below a heading, where the panel is lowest.
+fn free(room: &Room, side: Side) -> f32 {
+    let place = corner(*room, side, 0.0).place(room.window);
+    let inner = edge(room.window, place.min.x).min(edge(room.window, place.max.x));
+    inner - place.min.y - u(HEAD)
+}
+
 /// How many lines there is room for below a heading.
 fn lines(room: &Room, side: Side) -> usize {
-    let place = corner(*room, side).place(room.window);
-    let inner = edge(room.window, place.min.x).min(edge(room.window, place.max.x));
-    let free = inner - place.min.y - u(2.6);
-    (free / u(1.1 * LINE + 0.1)).max(1.0) as usize
+    (free(room, side) / u(ROW)).max(1.0) as usize
+}
+
+/// How much further down the panel has to go for what the chance to hit is made of.
+fn lower(room: &Room, about: &About) -> f32 {
+    let About::Why { terms, .. } = about else {
+        return 0.0;
+    };
+    let is_new = |term: &(String, String, bool)| term.2;
+    let second = terms.iter().skip(1).position(is_new).map(|at| at + 1);
+    let first = second.unwrap_or(terms.len());
+    let rows = first.max(terms.len() - first);
+    let words = if room.is_tight { 2 } else { 1 };
+    let need = u((rows + words) as f32 * ROW + 0.6);
+    (need - free(room, Side::Right)).max(0.0)
 }
 
 /// One of the panels, which slides in from above with the display.
-fn framed(room: Room, side: Side, content: Element<Column>) -> Element<crate::ui::bay::Around> {
-    let spot = corner(room, side);
+fn framed(
+    room: Room,
+    side: Side,
+    lower: f32,
+    content: Element<Column>,
+) -> Element<crate::ui::bay::Around> {
+    let spot = corner(room, side, lower);
     let content = margin(0.0)
         .with(|margin| margin.0.top = u(0.8))
         .child(content);
@@ -95,7 +121,7 @@ fn framed(room: Room, side: Side, content: Element<Column>) -> Element<crate::ui
 
 /// Whether there is room for the two.
 fn fits(room: &Room) -> bool {
-    corner(*room, Side::Left).place(room.window).size().x > u(14.0)
+    corner(*room, Side::Left, 0.0).place(room.window).size().x > u(14.0)
 }
 
 /// Lets a panel come from above together with the display.
@@ -145,7 +171,7 @@ pub fn last_round() -> Element<Follow> {
                 .gap(u(0.1))
                 .child(label("Last round").style("Subheading").name("last round"))
                 .children(all);
-            framed(*room, Side::Left, all).into()
+            framed(*room, Side::Left, 0.0, all).into()
         },
     )
     .untouchable()
@@ -217,7 +243,7 @@ pub fn about_target() -> Element<Follow> {
                 About::Why { .. } => why(about),
                 About::Doing { .. } => does(tree, about),
             };
-            framed(*room, Side::Right, content).into()
+            framed(*room, Side::Right, lower(room, about), content).into()
         },
     )
     .untouchable()
@@ -341,12 +367,16 @@ fn does(tree: &Tree, about: &About) -> Element<Column> {
             .name("does")
             .align_y(Align::Center),
     );
-    let mut all = column().gap(u(0.15)).child(head).child(line).child(
-        label(effects)
-            .style("Caption")
-            .wrap(Wrap::WordSmart)
-            .max_lines(2),
-    );
+    let is_tight = Frame::of(tree.ui_size()).is_tight();
+    let effects = label(effects).style("Caption");
+    let effects = if is_tight {
+        effects.ellipsis()
+    } else {
+        effects.wrap(Wrap::WordSmart).max_lines(2)
+    };
+    let mut all = column().gap(u(0.15)).child(head).child(line).child(effects);
+    // Where there is little height, only the question why tells the sum.
+    let sum = sum.as_ref().filter(|_| !is_tight);
     if let Some([attack, defence, needed]) = sum {
         let runs = [
             Run::new(attack).bold(),
@@ -392,12 +422,39 @@ fn why(about: &About) -> Element<Column> {
                 .name("why"),
         )
         .child(row().gap(u(1.6)).children(halves))
-        .child(label(needed).style("HudSmall").ink(COLORS.text))
+        .child(
+            label(needed)
+                .style("HudSmall")
+                .ink(COLORS.text)
+                .wrap(Wrap::Word)
+                .max_lines(2),
+        )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_panel_grows_with_the_sum_and_only_then() {
+        let room = Room::of(Vec2::new(1920.0, 1080.0));
+        let why = |parts: usize| {
+            let sum = |name: &str| (name.to_owned(), "+1".to_owned(), true);
+            let part = ("Part".to_owned(), "+1".to_owned(), false);
+            let mut terms = vec![sum("Your attack")];
+            terms.extend(vec![part.clone(); 2]);
+            terms.push(sum("Their defence"));
+            terms.extend(vec![part; parts]);
+            About::Why {
+                percent: 50,
+                terms,
+                needed: String::new(),
+            }
+        };
+        assert_eq!(lower(&room, &why(1)), 0.0);
+        let more = lower(&room, &why(9)) - lower(&room, &why(8));
+        assert!((more - u(ROW)).abs() < 0.01);
+    }
 
     #[test]
     fn numbers_stand_out() {

@@ -68,7 +68,9 @@ pub fn name_at(stepper: &Stepper, index: usize) -> Option<String> {
     let tag = stepper
         .entity_descriptor(index)
         .and_then(|entity| entity.tag.as_deref());
-    (!name.is_empty() && tag != Some(name.as_str())).then_some(name)
+    // Someone in the party can have a tag that is their name, as Mission does.
+    let is_ours = stepper.party_members().iter().any(|one| one.actor == id);
+    (!name.is_empty() && (is_ours || tag != Some(name.as_str()))).then_some(name)
 }
 
 /// The name of someone in the party.

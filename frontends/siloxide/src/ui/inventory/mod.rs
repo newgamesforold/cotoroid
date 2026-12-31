@@ -584,6 +584,16 @@ pub(super) fn is_pack(tree: &Tree) -> bool {
     tree.resource::<Shelf>().is_some_and(|shelf| shelf.is_pack)
 }
 
+/// Let the list of the pack take the focus: what is selected in it, or else its first line. Returns whether there is one.
+pub fn to_list(tree: &mut Tree) -> bool {
+    let shelf = tree.resource_mut::<Shelf>();
+    let Some(shelf) = shelf.filter(|shelf| shelf.is_pack && !shelf.listed.is_empty()) else {
+        return false;
+    };
+    shelf.wants_focus = true;
+    true
+}
+
 /// The list and what is chosen in it, beside the bay that has moved out of their way. Where there is little room, the list gets
 /// all of the height, and the card stands beside it.
 fn pack(tree: &mut Tree) -> Element<Around> {

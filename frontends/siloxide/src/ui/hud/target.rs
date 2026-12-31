@@ -22,6 +22,8 @@ struct Shown {
     odds: Odds,
     key: String,
     wide: f32,
+    /// Whether the chance and the damage each need a line.
+    is_tight: bool,
 }
 
 pub fn panel_of() -> Element<Follow> {
@@ -50,11 +52,13 @@ fn watch(tree: &Tree) -> Option<Shown> {
     } else {
         Odds::default()
     };
+    let room = Room::of(tree.ui_size());
     Some(Shown {
         target,
         odds,
         key: hint_text(tree, "show_hit_terms"),
-        wide: Room::of(tree.ui_size()).target(),
+        wide: room.target(),
+        is_tight: room.is_tight,
     })
 }
 
@@ -99,19 +103,30 @@ fn build(shown: &Shown) -> Element<Panel> {
         let view = &preview.view;
         let figure = |text: String| label(&text).style("Name").align_y(Align::Center);
         let word = |text: &str| label(text).style("HudSmall").align_y(Align::Center);
-        let mut line = row()
+        let chance = row()
             .gap(u(0.45))
             .name("odds")
             .child(figure(format!("{}%", view.hit_percent)))
-            .child(word("to hit"))
-            .child(plain().min_width(u(0.5)).untouchable())
-            .child(figure(format!("{}–{}", view.damage.min, view.damage.max)))
-            .child(word(&format!("damage{}", times(view.attacks))))
-            .child(spacer());
-        if !shown.key.is_empty() {
-            line = line.child(kit::key_hint(&shown.key, "Why"));
+            .child(word("to hit"));
+        let damage = |line: Element<Row>| {
+            line.child(figure(format!("{}–{}", view.damage.min, view.damage.max)))
+                .child(word(&format!("damage{}", times(view.attacks))))
+        };
+        let ask = |line: Element<Row>| {
+            let line = line.child(spacer());
+            if shown.key.is_empty() {
+                line
+            } else {
+                line.child(kit::key_hint(&shown.key, "Why"))
+            }
+        };
+        if shown.is_tight {
+            words = words.child(ask(chance));
+            words = words.child(damage(row().gap(u(0.45))));
+        } else {
+            let apart = plain().min_width(u(0.5)).untouchable();
+            words = words.child(ask(damage(chance.child(apart))));
         }
-        words = words.child(line);
     } else if !odds.refusal.is_empty() {
         let text = format!("Cannot attack: {}", odds.refusal);
         words = words.child(label(&text).name("odds").style("HudOdds").ink(COLORS.worse));
