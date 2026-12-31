@@ -377,10 +377,15 @@ func _route_changed(_from: StringName, to: StringName) -> void:
 			vp.gui_release_focus()
 	if to != &"world" and to != &"wheel":
 		_chord = &""
-		_l3_down = false
-		_clear_button = -1
-		_end_terms()
+		_drop_holds()
 	_show_chord()
+
+
+# Ends every tap or hold under way without doing what it was for: whoever has the pad now sees the release.
+func _drop_holds() -> void:
+	_l3_down = false
+	_clear_button = -1
+	_end_terms()
 
 
 func _tick_holds(delta: float) -> void:
@@ -408,7 +413,8 @@ func _open_wheel() -> void:
 	_wheel.world = world
 	_wheel.hud = hud
 	_wheel.actions = _actions_node()
-	_wheel.open()
+	if _wheel.open():
+		_drop_holds()
 	_chord = &"force"
 	_show_chord()
 
