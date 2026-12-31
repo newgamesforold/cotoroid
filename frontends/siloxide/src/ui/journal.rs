@@ -6,7 +6,7 @@ use siloxide::prelude::*;
 use siloxide::ui::Scroll;
 
 use super::kit::u;
-use super::theme::{CYAN, GOOD};
+use super::theme::COLORS;
 use super::{close_button, section_title, workspace};
 use crate::play::Play;
 use crate::ui::kit::Ink;
@@ -79,9 +79,9 @@ pub fn screen() -> Element<Plain> {
             }
         }
         let (state, color) = if chosen.is_done {
-            ("Finished", GOOD)
+            ("Finished", COLORS.better)
         } else {
-            ("Active", CYAN)
+            ("Active", COLORS.label)
         };
         let text = match chosen.text.as_str() {
             "" => "(no text for this entry)",

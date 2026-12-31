@@ -26,10 +26,7 @@ const NARROW: f32 = 28.0 * SIZE;
 struct LastName(String);
 
 pub(crate) fn heading(text: &str) -> Element<Label> {
-    label(text)
-        .uppercase()
-        .style("Heading")
-        .align_x(Align::Center)
+    label(text).style("Heading").align_x(Align::Center)
 }
 
 /// A line of a small page.
@@ -111,7 +108,7 @@ pub fn over(tree: &mut Tree) -> Element<Center> {
         .child(
             label(title)
                 .style("Heading")
-                .look(siloxide::ui::Style::new().text(theme::ERROR))
+                .look(siloxide::ui::Style::new().text(theme::COLORS.worse))
                 .align_x(Align::Center),
         )
         .child(

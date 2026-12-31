@@ -13,7 +13,7 @@ use crate::menu::setup;
 use crate::menu::setup::model::{self, Requirements, Space};
 use crate::menu::setup::words::{self, bytes};
 use crate::settings::card::{self, PRESETS};
-use crate::ui::theme::{DIM, ERROR, GOOD, SIZE, WARN};
+use crate::ui::theme::{COLORS, SIZE};
 
 /// The page of the present step.
 pub fn page(tree: &mut Tree) -> Element<Column> {
@@ -37,7 +37,7 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
 
 pub fn frame(heading: &str, about: &str) -> Element<Column> {
     column()
-        .child(label(heading).uppercase().style("SettingHelp").name("step"))
+        .child(label(heading).style("SettingHelp").name("step"))
         .child(label(about).wrap(Wrap::WordSmart))
         .child(separator(Axis::X))
 }
@@ -126,12 +126,15 @@ fn welcome(tree: &mut Tree) -> Element<Column> {
         &card
     };
     let folder = |what: &str, folder: Option<String>| {
-        small(&format!("{what}: {}", folder.unwrap_or_default()), DIM)
+        small(
+            &format!("{what}: {}", folder.unwrap_or_default()),
+            COLORS.text_2,
+        )
     };
     let note = needs
         .identities_note
         .filter(|note| !note.is_empty())
-        .map(|note| small(&note, WARN));
+        .map(|note| small(&note, COLORS.worse));
     frame(
         "Welcome",
         "Cotoroid plays Star Wars: Knights of the Old Republic from your own copy. It reads your game and never changes \
@@ -163,12 +166,12 @@ fn files(tree: &mut Tree) -> Element<Column> {
             .style("Name")
             .wrap(Wrap::WordSmart),
     )
-    .child(small(&from, DIM));
+    .child(small(&from, COLORS.text_2));
     let mut all = row().gap(0.6 * SIZE).align_x(Align::End);
     let skipped = files.skipped();
     if skipped > 0 {
         let what = if skipped == 1 { "file is" } else { "files are" };
-        page = page.child(small(&format!("{skipped} {what} skipped."), WARN));
+        page = page.child(small(&format!("{skipped} {what} skipped."), COLORS.worse));
         if shows_skipped {
             let count =
                 |what: &str, count: u64| (count > 0).then(|| fact(what, "", &count.to_string()));
@@ -177,7 +180,7 @@ fn files(tree: &mut Tree) -> Element<Column> {
             page = page
                 .children(count("Types Cotoroid does not read", files.unsupported))
                 .children(count("In subfolders (not read)", files.in_subfolders))
-                .child(small(text, DIM));
+                .child(small(text, COLORS.text_2));
         } else {
             all = all.child(
                 button("Show what was skipped")
@@ -216,7 +219,7 @@ fn space(tree: &mut Tree) -> Element<Column> {
          play, into its own folder.",
     );
     page = match space {
-        Err(error) => page.child(small(&error, ERROR)),
+        Err(error) => page.child(small(&error, COLORS.worse)),
         Ok(space) => {
             let space: Space = model::read(space);
             let mut page = page.child(fact(
@@ -229,14 +232,17 @@ fn space(tree: &mut Tree) -> Element<Column> {
                 page = page.child(fact("Free on that drive", "", &free));
                 if !space.enough {
                     let text = "There may not be enough room. Free some space, or go on and risk that it stops.";
-                    page = page.child(small(text, WARN));
+                    page = page.child(small(text, COLORS.worse));
                 }
             }
-            page.child(small(&format!("Folder: {}", space.cache_root), DIM))
+            page.child(small(
+                &format!("Folder: {}", space.cache_root),
+                COLORS.text_2,
+            ))
         }
     };
     if !failure.is_empty() {
-        page = page.child(small(&failure, ERROR).name("note"));
+        page = page.child(small(&failure, COLORS.worse).name("note"));
     }
     let now = go_on("Prepare it now", prepare);
     // As long as one of the games can be played the other may wait.
@@ -280,12 +286,15 @@ fn graphics(tree: &mut Tree) -> Element<Column> {
             .on_press(move |tree, _| change(tree, |run| run.preset = Some(preset)))
     });
     let advice = if chosen == suggested {
-        small(&format!("{chosen} is recommended for this card."), GOOD)
+        small(
+            &format!("{chosen} is recommended for this card."),
+            COLORS.better,
+        )
     } else {
         let text = format!(
             "Recommended for this card: {suggested}. {chosen} may run slower or look plainer than it could."
         );
-        small(&text, WARN)
+        small(&text, COLORS.worse)
     };
     frame(
         "Graphics",
@@ -293,7 +302,7 @@ fn graphics(tree: &mut Tree) -> Element<Column> {
          later.",
     )
     .child(fact("Graphics card", kind, name))
-    .child(small(why, DIM))
+    .child(small(why, COLORS.text_2))
     .child(row().gap(0.4 * SIZE).children(presets))
     .child(advice)
     .child(buttons([go_on(&format!("Use {chosen}"), move |tree| {
@@ -366,16 +375,16 @@ fn done(tree: &mut Tree) -> Element<Column> {
     }
     if game.profile == "k1-vanilla" {
         let text = "K1CP is not installed. The main menu helps you install it later; the game data is prepared again then.";
-        page = page.child(small(text, WARN));
+        page = page.child(small(text, COLORS.worse));
     }
     if has_second && !run.is_second_built {
         let text = "KotOR II's game data is not prepared yet. Once you switch to KotOR II, the main menu offers to prepare \
                     it before you play.";
-        page = page.child(small(text, WARN));
+        page = page.child(small(text, COLORS.worse));
     }
     page.child(small(
             "Settings, then Game files, shows all of this again and can search again if the game moves.",
-            DIM,
+            COLORS.text_2,
         ))
         .child(buttons([go_on("Go to the main menu", finish)]))
         .gap(0.3 * SIZE)
@@ -390,7 +399,7 @@ fn added(tree: &mut Tree) -> Element<Column> {
         small(
             "Its game data is not prepared yet. Once you switch to KotOR II, the main menu offers to prepare it before you \
              play.",
-            WARN,
+            COLORS.worse,
         )
     });
     frame(

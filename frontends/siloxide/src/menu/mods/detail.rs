@@ -9,7 +9,7 @@ use siloxide::prelude::*;
 use super::model::{Choice, Mod};
 use super::page::small;
 use super::{Check, Mods, Tab, act};
-use crate::ui::theme::{DIM, ERROR, SIZE, TEXT, WARN};
+use crate::ui::theme::{COLORS, SIZE};
 
 const WIDTH: f32 = 24.0 * SIZE;
 /// How many conflicts are listed, and how much of a text is shown.
@@ -55,13 +55,16 @@ pub fn pane(mods: &Mods) -> Element<Panel> {
 }
 
 fn heading(text: &str) -> Element<Label> {
-    label(text).uppercase().style("SettingHelp")
+    label(text).style("SettingHelp")
 }
 
 fn about(mods: &Mods, content: Element<Column>) -> Element<Column> {
     let model = mods.model.as_ref();
     let Some(own) = model.and_then(|model| model.find(&mods.selected)) else {
-        return content.child(small("Select a mod to see its options and readme.", DIM));
+        return content.child(small(
+            "Select a mod to see its options and readme.",
+            COLORS.text_2,
+        ));
     };
     let mut parts = vec![own.kind.clone()];
     let badges = own.badges.iter().map(|badge| {
@@ -77,10 +80,10 @@ fn about(mods: &Mods, content: Element<Column>) -> Element<Column> {
     }
     let mut content = content
         .child(label(&own.name).style("Name").wrap(Wrap::WordSmart))
-        .child(small(&parts.join("  |  "), DIM));
+        .child(small(&parts.join("  |  "), COLORS.text_2));
     if own.needs_choice {
         let text = "Choose one of the exclusive options below, then enable the mod.";
-        content = content.child(small(text, WARN));
+        content = content.child(small(text, COLORS.worse));
     }
     if !own.options.is_empty() {
         let mut groups = BTreeMap::new();
@@ -102,7 +105,7 @@ fn about(mods: &Mods, content: Element<Column>) -> Element<Column> {
     if let Some((_, text)) = mods.readme.as_ref().filter(|(name, _)| *name == own.name) {
         content = content
             .child(separator(Axis::X))
-            .child(small(text, TEXT).name("readme"));
+            .child(small(text, COLORS.text).name("readme"));
     }
     content
 }
@@ -138,7 +141,7 @@ fn option(
                 }
             });
         });
-    let words = (!choice.description.is_empty()).then(|| small(&choice.description, DIM));
+    let words = (!choice.description.is_empty()).then(|| small(&choice.description, COLORS.text_2));
     column().child(tick).children(words)
 }
 
@@ -165,7 +168,7 @@ impl Mods {
 
 fn conflicts_of(mods: &Mods, mut content: Element<Column>) -> Element<Column> {
     if mods.model.as_ref().is_none_or(|model| model.enabled() == 0) {
-        return content.child(small("No mods are enabled.", DIM));
+        return content.child(small("No mods are enabled.", COLORS.text_2));
     }
     if mods.plan.is_none() || mods.check != Check::Done {
         let text = if mods.was_check_cancelled {
@@ -173,7 +176,7 @@ fn conflicts_of(mods: &Mods, mut content: Element<Column>) -> Element<Column> {
         } else {
             "Checking the mods against each other..."
         };
-        content = content.child(small(text, DIM));
+        content = content.child(small(text, COLORS.text_2));
     }
     let Some(plan) = &mods.plan else {
         return content;
@@ -186,8 +189,8 @@ fn conflicts_of(mods: &Mods, mut content: Element<Column>) -> Element<Column> {
     let shown = plan.conflicts.iter().take(CONFLICTS);
     let more = plan.conflict_count.saturating_sub(CONFLICTS);
     content
-        .children(refused.map(|one| small(&one.problem(), ERROR)))
+        .children(refused.map(|one| small(&one.problem(), COLORS.worse)))
         .child(label(&summary).wrap(Wrap::WordSmart))
-        .children(shown.map(|conflict| small(&conflict.text, DIM)))
-        .children((more > 0).then(|| small(&format!("... and {more} more."), DIM)))
+        .children(shown.map(|conflict| small(&conflict.text, COLORS.text_2)))
+        .children((more > 0).then(|| small(&format!("... and {more} more."), COLORS.text_2)))
 }

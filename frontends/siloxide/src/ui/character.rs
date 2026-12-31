@@ -11,7 +11,7 @@ use super::hud::commands::{Armed, Use};
 use super::hud::fight::with_fight;
 use super::hud::menu::COMPUTER_USE;
 use super::kit::{Ink, meter, stat, u};
-use super::theme::{CYAN, ERROR, FP, GOLD, GOOD, HP, TEXT};
+use super::theme::COLORS;
 use super::{Page, close_button, hud, icons, member, members, section_title, workspace};
 use crate::play::Play;
 
@@ -35,9 +35,7 @@ fn sheet(tree: &Tree) -> Option<CharacterSheetView> {
 }
 
 pub fn screen() -> Element<Plain> {
-    let who = framed(0.0, |tree| {
-        look_of(tree.resource::<Play>()?, member(tree)?, None)
-    });
+    let who = framed(|tree| look_of(tree.resource::<Play>()?, member(tree)?, None));
     let part = |build: fn(&mut Tree, &CharacterSheetView) -> Child| {
         follow(sheet, move |tree, sheet| match sheet {
             Some(sheet) => build(tree, sheet),
@@ -129,42 +127,42 @@ fn identity(tree: &mut Tree, sheet: &CharacterSheetView) -> Child {
             1.0,
         ),
     };
-    let experience =
-        column()
-            .gap(u(0.2))
-            .child(small(&experience))
-            .child(meter(share, GOLD, u(0.45)));
+    let experience = column().gap(u(0.2)).child(small(&experience)).child(meter(
+        share,
+        COLORS.highlight,
+        u(0.45),
+    ));
 
     let vitals = [
         stat(
             &format!("{} / {}", sheet.hit_points, sheet.max_hit_points),
             "Vitality",
-            HP,
+            COLORS.vitality,
         ),
         stat(
             &format!("{} / {}", sheet.force_points, sheet.max_force_points),
             "Force",
-            FP,
+            COLORS.force,
         ),
-        stat(&sheet.defence.to_string(), "Defence", TEXT),
-        stat(&signed(sheet.melee_attack_bonus), "Attack", TEXT),
+        stat(&sheet.defence.to_string(), "Defence", COLORS.text),
+        stat(&signed(sheet.melee_attack_bonus), "Attack", COLORS.text),
     ];
     let attack = [
         ("Base", sheet.base_attack_bonus),
         ("Melee", sheet.melee_attack_bonus),
         ("Ranged", sheet.ranged_attack_bonus),
     ];
-    let attack = attack.map(|(name, bonus)| stat(&signed(bonus), name, TEXT));
+    let attack = attack.map(|(name, bonus)| stat(&signed(bonus), name, COLORS.text));
     let saves = ["Fortitude", "Reflex", "Will"].into_iter().zip(sheet.saves);
-    let saves = saves.map(|(name, bonus)| stat(&signed(bonus), name, TEXT));
+    let saves = saves.map(|(name, bonus)| stat(&signed(bonus), name, COLORS.text));
 
     let mut abilities = grid(3).gap(u(1.0), u(0.6));
     for (name, ability) in ABILITIES.into_iter().zip(&sheet.abilities) {
         let (now, base) = (ability.effective, ability.base);
         let color = match now.cmp(&base) {
-            std::cmp::Ordering::Greater => GOOD,
-            std::cmp::Ordering::Less => ERROR,
-            std::cmp::Ordering::Equal => TEXT,
+            std::cmp::Ordering::Greater => COLORS.better,
+            std::cmp::Ordering::Less => COLORS.worse,
+            std::cmp::Ordering::Equal => COLORS.text,
         };
         let mut detail = format!("modifier {}", signed(ability.modifier));
         if now != base {
@@ -176,7 +174,7 @@ fn identity(tree: &mut Tree, sheet: &CharacterSheetView) -> Child {
     let alignment = format!("Alignment {} (0 dark, 100 light)", sheet.alignment);
     let mut alignment = column().gap(u(0.2)).child(small(&alignment)).child(meter(
         sheet.alignment as f32 / 100.0,
-        CYAN,
+        COLORS.label,
         u(0.45),
     ));
     let mastery = sheet.mastery.map(|mastery| mastery.word());
@@ -424,8 +422,8 @@ fn choice(
 
 fn power_line(tree: &Tree, power: &Power) -> Element<ButtonBox> {
     let side = match power.blocked {
-        Some(why) => label(why).ink(ERROR),
-        None if !power.is_affordable => label(&format!("Force {}", power.cost)).ink(ERROR),
+        Some(why) => label(why).ink(COLORS.worse),
+        None if !power.is_affordable => label(&format!("Force {}", power.cost)).ink(COLORS.worse),
         None => label(&format!("Force {}", power.cost)).style("Faint"),
     };
     let (spell, is_hostile, name) = (power.spell, power.is_hostile, power.name.clone());
@@ -455,7 +453,7 @@ pub fn abilities() -> Element<Plain> {
                 column()
                     .gap(u(0.2))
                     .child(label(&format!("Force {now} / {most}")).name("force"))
-                    .child(meter(share, FP, u(0.45))),
+                    .child(meter(share, COLORS.force, u(0.45))),
             );
         }
         let list = |title: &str| column().gap(3.0).expand_x().child(section_title(title));

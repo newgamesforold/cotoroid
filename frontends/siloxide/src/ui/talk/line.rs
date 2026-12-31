@@ -11,7 +11,7 @@ use siloxide::prelude::*;
 
 use crate::keys;
 use crate::play::Play;
-use crate::ui::theme::{CYAN, ERROR, GOLD, GOOD, STEEL};
+use crate::ui::theme::COLORS;
 
 /// What some lines name instead of a key.
 const KEY_MARK: &str = "<abutton>";
@@ -64,11 +64,11 @@ pub struct Line {
 fn split_tag(text: &str) -> (Option<Tag>, &str) {
     let known = |name: &str| {
         Some(match name {
-            "persuade" | "persuade/lie" => GOLD,
-            "force persuade" => CYAN,
-            "lie" | "failure" => ERROR,
-            "computer" | "computer skill" | "success" => GOOD,
-            "repair" | "repair droid" => STEEL,
+            "persuade" | "persuade/lie" => COLORS.highlight,
+            "force persuade" => COLORS.label,
+            "lie" | "failure" => COLORS.worse,
+            "computer" | "computer skill" | "success" => COLORS.better,
+            "repair" | "repair droid" => COLORS.label,
             _ => return None,
         })
     };
@@ -76,7 +76,7 @@ fn split_tag(text: &str) -> (Option<Tag>, &str) {
     let parts = inner.and_then(|inner| inner.split_once(']'));
     match parts.and_then(|(name, rest)| Some((name, rest, known(&name.to_lowercase())?))) {
         Some((name, rest, color)) => {
-            let name = name.to_uppercase();
+            let name = name.to_owned();
             (Some(Tag { name, color }), rest.trim())
         }
         None => (None, text),
@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn only_known_checks_become_tags() {
         let (tag, rest) = split_tag("[Persuade] Let me pass.");
-        assert_eq!(tag.map(|tag| tag.name).as_deref(), Some("PERSUADE"));
+        assert_eq!(tag.map(|tag| tag.name).as_deref(), Some("Persuade"));
         assert_eq!(rest, "Let me pass.");
         assert_eq!(split_tag("[Walk away]"), (None, "[Walk away]"));
         assert_eq!(split_tag("No brackets"), (None, "No brackets"));

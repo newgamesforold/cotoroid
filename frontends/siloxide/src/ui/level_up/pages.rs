@@ -12,7 +12,7 @@ use crate::play::Play;
 use crate::ui::character::well;
 use crate::ui::kit::{Ink, stat, u};
 use crate::ui::section_title;
-use crate::ui::theme::{GOLD, TEXT};
+use crate::ui::theme::COLORS;
 
 /// The side of the pictures in the lists.
 const WELL: f32 = 2.0;
@@ -72,7 +72,11 @@ fn sheet(
         .child(small(about));
     let mut head = row().gap(u(1.0)).expand_x().child(words);
     if let Some((number, name, is_open)) = number {
-        let color = if is_open { GOLD } else { TEXT };
+        let color = if is_open {
+            COLORS.highlight
+        } else {
+            COLORS.text
+        };
         let count = center().child(stat(&number, &name, color));
         head = head.child(count.name("count"));
     }
@@ -184,7 +188,11 @@ fn plus(base: &str, added: u32) -> String {
 fn number(text: &str, added: u32, style: &str) -> Element<Label> {
     label(text)
         .style(style)
-        .ink(if added > 0 { GOLD } else { TEXT })
+        .ink(if added > 0 {
+            COLORS.highlight
+        } else {
+            COLORS.text
+        })
         .min_width(u(5.0))
         .text_align(Align::End)
         .align_y(Align::Center)

@@ -7,7 +7,7 @@ use cotoroid_frontend::stepper::ItemNoticeKind;
 use siloxide::prelude::*;
 
 use crate::ui::kit::Ink;
-use crate::ui::theme::TEXT;
+use crate::ui::theme::COLORS;
 use crate::ui::{Shown, shown, with_play};
 
 /// How long each line stays, the last part of which it fades.
@@ -68,7 +68,7 @@ fn color_of(kind: ItemNoticeKind) -> Color {
 /// Tell the player something in passing.
 pub fn tell(tree: &mut Tree, text: &str) {
     if let Some(news) = tree.resource_mut::<News>() {
-        news.add(text, TEXT);
+        news.add(text, COLORS.text);
     }
 }
 
@@ -95,7 +95,7 @@ pub fn update(tree: &mut Tree, delta: f32) {
         news.add(&text, color);
     }
     for text in others {
-        news.add(&text, TEXT);
+        news.add(&text, COLORS.text);
     }
     news.pass_time(delta);
 }

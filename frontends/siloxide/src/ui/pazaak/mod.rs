@@ -14,7 +14,7 @@ mod cards;
 mod game;
 
 use super::kit::u;
-use super::theme::{GOLD, TEXT};
+use super::theme::COLORS;
 use super::{Screens, ask, hud, modal, with_play, workspace};
 use crate::play::Play;
 
@@ -234,13 +234,13 @@ pub fn screen() -> Element<Plain> {
         }
         head.children(
             [
-                ("Set", view.set.to_string(), TEXT),
-                ("Stake", view.wager.to_string(), GOLD),
-                ("Credits", view.credits.to_string(), GOLD),
-                ("Opponent deck", view.opponent_deck.to_string(), TEXT),
+                ("Set", view.set.to_string(), COLORS.text),
+                ("Stake", view.wager.to_string(), COLORS.highlight),
+                ("Credits", view.credits.to_string(), COLORS.highlight),
+                ("Opponent deck", view.opponent_deck.to_string(), COLORS.text),
             ]
             .map(|(name, value, color)| {
-                let name_label = label(name).uppercase().style("Caption");
+                let name_label = label(name).style("Caption");
                 row()
                     .gap(u(0.4))
                     .name(name)

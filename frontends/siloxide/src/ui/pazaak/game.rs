@@ -12,7 +12,7 @@ use super::{Deed, TARGET, want};
 use crate::ui::kit::Ink;
 use crate::ui::kit::u;
 use crate::ui::section_title;
-use crate::ui::theme::{CYAN, ERROR, FP, TEXT, WARN};
+use crate::ui::theme::COLORS;
 
 const PLACES: usize = 9;
 const SETS: u8 = 3;
@@ -78,7 +78,7 @@ fn middle(view: &PazaakView, log: &[String]) -> Element<Column> {
     let lines = last.iter().enumerate().map(|(place, text)| {
         let line = line(text);
         if place == newest {
-            line.style("Faint").ink(TEXT)
+            line.style("Faint").ink(COLORS.text)
         } else {
             line.style("Faint")
         }
@@ -87,9 +87,9 @@ fn middle(view: &PazaakView, log: &[String]) -> Element<Column> {
         .gap(u(0.6))
         .min_size(u(9.0), 0.0)
         .align_y(Align::Center)
-        .child(line(&state(view)).style("Name").ink(CYAN))
+        .child(line(&state(view)).style("Name").ink(COLORS.label))
         .child(center().child(deck(ON_TABLE)))
-        .child(line("Main deck").uppercase().style("Caption"))
+        .child(line("Main deck").style("Caption"))
         .children(lines)
 }
 
@@ -106,17 +106,16 @@ fn table(
         .child(label(whose).style("Name").align_y(Align::Center))
         .child(wins(table.sets_won, SETS));
     if table.standing {
-        head = head.child(section_title("Stands").ink(WARN).align_y(Align::Center));
+        head = head.child(
+            section_title("Stands")
+                .ink(COLORS.worse)
+                .align_y(Align::Center),
+        );
     }
     head = head.child(spacer());
     if let Some(count) = hand {
         head = head
-            .child(
-                label("Hand")
-                    .uppercase()
-                    .style("Caption")
-                    .align_y(Align::Center),
-            )
+            .child(label("Hand").style("Caption").align_y(Align::Center))
             .children((0..count).map(|_| Face::back().show(BACK)));
     }
     let newest = table.cards.len().saturating_sub(1);
@@ -249,9 +248,9 @@ fn in_hand(held: PazaakCard, place: u8, can: bool) -> Element<Column> {
         row().gap(u(0.15)).children(ways.into_iter().map(|way| {
             let (value, minus, two) = way;
             let color = if minus {
-                ERROR.mix(TEXT, 0.4)
+                COLORS.worse.mix(COLORS.text, 0.4)
             } else {
-                FP.mix(TEXT, 0.45)
+                COLORS.force.mix(COLORS.text, 0.45)
             };
             button(&sign_text(&format!("{value:+}")))
                 .style("SmallButton")

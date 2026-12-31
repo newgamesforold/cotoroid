@@ -9,7 +9,7 @@ use super::{effects, fight::with_fight, portrait};
 use crate::play::Play;
 use crate::ui::choices::Choices;
 use crate::ui::kit::Ink;
-use crate::ui::theme::{self, DEEP, FP, GOLD, HP, LINE, SIZE, draw_box};
+use crate::ui::theme::{self, COLORS, SIZE, draw_box};
 use crate::ui::{Page, Screens, icons, kit, open, with_play};
 
 /// How wide a frame is without and with a picture.
@@ -129,12 +129,12 @@ fn build(tree: &Tree, frame: &Frame) -> Element<Column> {
             .child(label(&format!("{}/{}", frame.health[0], frame.health[1])).style("HudNumber")),
     );
     let share = kit::share(frame.health[0], frame.health[1]);
-    words = words.child(kit::meter(share, HP, SIZE * 0.28));
+    words = words.child(kit::meter(share, COLORS.vitality, SIZE * 0.28));
     if frame.force[1] > 0 {
         let text = format!("Force {}/{}", frame.force[0], frame.force[1]);
-        words = words.child(label(&text).style("HudTiny").ink(FP));
+        words = words.child(label(&text).style("HudTiny").ink(COLORS.force));
         let share = kit::share(frame.force[0], frame.force[1]);
-        words = words.child(kit::meter(share, FP, SIZE * 0.28));
+        words = words.child(kit::meter(share, COLORS.force, SIZE * 0.28));
     }
     if !frame.doing.is_empty() {
         words = words.child(label(&frame.doing).style("HudSmall").ellipsis());
@@ -154,7 +154,11 @@ fn build(tree: &Tree, frame: &Frame) -> Element<Column> {
     if let Some(face) = icons::icon(tree, frame.portrait.as_deref(), FACE) {
         line = line.child(face.align_y(Align::Start));
     }
-    let color = if frame.is_leader { GOLD } else { LINE };
+    let color = if frame.is_leader {
+        COLORS.highlight
+    } else {
+        COLORS.line
+    };
     let width = if frame.is_leader { 1.5 } else { 1.0 };
     let index = frame.index;
     let is_leader = frame.is_leader;
@@ -167,11 +171,11 @@ fn build(tree: &Tree, frame: &Frame) -> Element<Column> {
         .max_width(WIDE + FACE)
         .draw(move |_, _, painter| {
             let line = if painter.is_hovered() && !is_leader {
-                theme::CYAN
+                theme::COLORS.label
             } else {
                 color
             };
-            let mut style = theme::box_style(SIZE * 0.45, DEEP, line);
+            let mut style = theme::box_style(SIZE * 0.45, COLORS.cell, line);
             style = style.with_border(width, line);
             painter.canvas.styled_box(painter.rect(), &style);
         })
@@ -237,13 +241,13 @@ fn order_chip(
         .mouse(MouseFilter::Pass)
         .draw(move |_, _, painter| {
             let room = painter.rect();
-            draw_box(painter.canvas, room, 3.0, DEEP, LINE);
+            draw_box(painter.canvas, room, 3.0, COLORS.cell, COLORS.line);
             let mut style = kit::letters(painter, "HudKey");
             if !has_picture {
                 painter.text_in(room, &letter, style, Align::Center);
             }
             style.size = SIZE * 0.5;
-            style.color = theme::CYAN;
+            style.color = theme::COLORS.label;
             let corner = Rect {
                 min: room.max - Vec2::splat(SIZE * 0.55),
                 max: room.max,

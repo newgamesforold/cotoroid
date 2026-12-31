@@ -31,7 +31,7 @@ impl Tip {
             .gap(3.0)
             .child(label(&self.title).style("TipTitle"));
         if !self.kind.is_empty() {
-            words = words.child(label(&self.kind).uppercase().style("TipKind"));
+            words = words.child(label(&self.kind).style("TipKind"));
         }
         // Text that is wrapped asks for no width, so that of its longest line is worked out here.
         for (text, style) in [(&self.text, "TipText"), (&self.note, "TipNote")] {

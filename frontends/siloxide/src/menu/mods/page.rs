@@ -10,7 +10,7 @@ use super::{
     suggested_folder, use_suggested,
 };
 use crate::settings;
-use crate::ui::theme::{CYAN, DIM, GOOD, SIZE, WARN};
+use crate::ui::theme::{COLORS, SIZE};
 use crate::ui::workspace;
 
 /// Whether the notes on how mods work are open.
@@ -71,15 +71,15 @@ fn folder(tree: &Tree) -> Element<Row> {
     let shown = folder.unwrap_or("not chosen");
     let is_looking = matches!(mods.doing, Some(Doing::Looking | Doing::Choosing));
     let (state, color) = if mods.needs_folder() {
-        ("", DIM)
+        ("", COLORS.text_2)
     } else if is_looking {
-        ("Looking at the folder", GOOD)
+        ("Looking at the folder", COLORS.better)
     } else if model.stale {
-        ("Apply needed", WARN)
+        ("Apply needed", COLORS.worse)
     } else if model.applied.is_some() {
-        ("Applied", GOOD)
+        ("Applied", COLORS.better)
     } else {
-        ("Nothing to apply", GOOD)
+        ("Nothing to apply", COLORS.better)
     };
     let is_locked = mods.is_locked();
     let does = |text: &str, is_off: bool, act: fn(&mut Tree)| {
@@ -122,7 +122,7 @@ fn notes(is_open: bool) -> Element<Panel> {
     let lines = HOW_TO
         .iter()
         .filter(|_| is_open)
-        .map(|line| small(&format!("- {line}"), crate::ui::theme::TEXT));
+        .map(|line| small(&format!("- {line}"), crate::ui::theme::COLORS.text));
     panel()
         .style("Card")
         .child(column().gap(0.3 * SIZE).child(head).children(lines))
@@ -147,7 +147,7 @@ fn choose_folder(mods: &Mods) -> Element<Panel> {
         };
         column()
             .gap(0.6 * SIZE)
-            .child(small(&text, crate::ui::theme::GOLD).name("suggested folder"))
+            .child(small(&text, crate::ui::theme::COLORS.highlight).name("suggested folder"))
             .child(
                 button(take)
                     .style("Primary")
@@ -158,7 +158,7 @@ fn choose_folder(mods: &Mods) -> Element<Panel> {
     panel().style("Card").child(
         column()
             .gap(0.6 * SIZE)
-            .child(label("Choose your mods folder").uppercase().style("SettingHelp"))
+            .child(label("Choose your mods folder").style("SettingHelp"))
             .child(
                 label(
                     "Mods are kept in one folder that you choose. Put each mod there as the archive you downloaded (.zip, \
@@ -213,7 +213,12 @@ fn bar(tree: &Tree) -> Element<Column> {
             };
             row()
                 .gap(0.8 * SIZE)
-                .child(small(step, CYAN).ellipsis().expand_x().name("mods step"))
+                .child(
+                    small(step, COLORS.label)
+                        .ellipsis()
+                        .expand_x()
+                        .name("mods step"),
+                )
                 .child(label(&detail).style("Faint"))
         },
     );
@@ -271,10 +276,10 @@ fn foot(tree: &Tree) -> Element<Column> {
             "Play with mods is on, but no applied set has its assets built: the game uses the configured content until you \
              apply."
                 .to_owned(),
-            WARN,
+            COLORS.worse,
         ),
-        (true, true) => ("New games and loads use the applied set.".to_owned(), DIM),
-        (false, _) => (String::new(), DIM),
+        (true, true) => ("New games and loads use the applied set.".to_owned(), COLORS.text_2),
+        (false, _) => (String::new(), COLORS.text_2),
     };
     if mods.check == Check::Running && !mods.needs_folder() {
         text = format!("Checking the mods against each other. {text}");
@@ -289,7 +294,7 @@ fn foot(tree: &Tree) -> Element<Column> {
         .align_y(Align::Center)
         .on_press(move |tree, _| {
             tree.set_setting(USE, !is_used);
-            act(tree, |mods| mods.say("Saved.", GOOD));
+            act(tree, |mods| mods.say("Saved.", COLORS.better));
         });
     let note = mods.note.as_ref();
     let note = note.map(|line| small(&line.0, line.1).name("note"));

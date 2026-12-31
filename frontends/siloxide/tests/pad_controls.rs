@@ -72,8 +72,12 @@ fn hints(robot: &mut Robot) -> Result<String, BoxError> {
     robot.wait(0.2)?;
     let tree = robot.tree();
     let node = tree.find_anywhere(tree.root(), "key hints");
-    let label = node.and_then(|node| tree.get::<Label>(node));
-    Ok(label.map(|label| label.text.clone()).unwrap_or_default())
+    // The keys and what they do, in turn.
+    let parts = node.map(|node| tree.descendants(node)).unwrap_or_default();
+    let parts = parts.into_iter().filter_map(|node| tree.get::<Label>(node));
+    let parts: Vec<&str> = parts.map(|label| label.text.as_str()).collect();
+    let hints: Vec<String> = parts.chunks(2).map(|hint| hint.join("  ")).collect();
+    Ok(hints.join("    "))
 }
 
 /// How many of the things that heal are left.
@@ -710,7 +714,7 @@ fn a_long_message_does_not_make_a_page_wider_than_the_window() -> Checked {
     robot.wait(0.3)?;
     let tree = robot.tree();
     let window = tree.ui_size();
-    for name in ["sheet", "key hints"] {
+    for name in ["top strip", "foot strip", "key hints"] {
         let node = tree.find_anywhere(tree.root(), name).ok_or(name)?;
         let rect = tree.rect(node).ok_or("not placed")?;
         assert!(rect.min.cmpge(Vec2::ZERO).all(), "{name}: {rect:?}");

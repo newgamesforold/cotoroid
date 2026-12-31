@@ -7,10 +7,9 @@ use siloxide::prelude::*;
 use siloxide::ui::{Cue, FocusEntered, FocusExited, MouseEntered, Piece, State, Style, StyleBox};
 
 use super::{Item, Page, Title, What, cards, choose, items};
-use crate::menu::games::Game;
 use crate::menu::{creation, first_run, mods, noise, patch_page, settings_page};
 use crate::ui::saves;
-use crate::ui::theme::{ERROR, GOOD, SIZE, box_style};
+use crate::ui::theme::{COLORS, SIZE, box_style};
 
 /// How high a bar is, how far they are apart, and how much room the small line under one takes.
 const BAR: f32 = 3.1 * SIZE;
@@ -183,12 +182,11 @@ fn menu(tree: &mut Tree) -> Element<Plain> {
             )
             .into(),
         None => label(game.title)
-            .uppercase()
             .wrap(Wrap::WordSmart)
             .text_align(Align::Center)
             .with(|label| label.align_y = Align::End)
             .style("TitleLogo")
-            .look(Style::new().text(game.accent))
+            .look(Style::new().text(COLORS.highlight))
             .at(
                 layout.left,
                 layout.logo_top,
@@ -221,19 +219,18 @@ fn menu(tree: &mut Tree) -> Element<Plain> {
     for item in &seen.items {
         let bar = BAR * layout.scale;
         let height = bar + if item.below.is_empty() { 0.0 } else { BELOW };
-        rows = rows.child(line(item, game, layout.width, bar).at(
-            layout.left,
-            top,
-            layout.width,
-            height,
-        ));
+        rows = rows.child(line(item, layout.width, bar).at(layout.left, top, layout.width, height));
         top += height + GAP * layout.scale;
     }
     // The first and the last line are next to each other, and what was chosen last has the focus.
     let rows = rows.then(move |tree, rows| tree.defer(move |tree| join(tree, rows, chosen)));
 
     let message_top = (size.y * 0.8).max(top + 0.5 * SIZE);
-    let color = if seen.is_good { GOOD } else { ERROR };
+    let color = if seen.is_good {
+        COLORS.better
+    } else {
+        COLORS.worse
+    };
     let message = label(&seen.message)
         .wrap(Wrap::WordSmart)
         .text_align(Align::Center)
@@ -281,11 +278,11 @@ fn hints() -> Element<Follow> {
 }
 
 /// A bar with its text, and the small line under it.
-fn line(item: &Item, game: &Game, width: f32, height: f32) -> Element<Plain> {
+fn line(item: &Item, width: f32, height: f32) -> Element<Plain> {
     let what = item.what;
-    let bar = button(&item.text.to_uppercase())
+    let bar = button(item.text)
         .style("TitleItem")
-        .look(look(game))
+        .look(look())
         .name(item.text)
         .label(item.text)
         .disabled(!item.is_enabled)
@@ -300,7 +297,9 @@ fn line(item: &Item, game: &Game, width: f32, height: f32) -> Element<Plain> {
             slide(tree, node, true);
         })
         .on(|tree, node, _: &FocusExited| slide(tree, node, false));
-    let faint = game.text.with_alpha(if item.is_enabled { 178 } else { 89 });
+    let faint = COLORS
+        .label
+        .with_alpha(if item.is_enabled { 178 } else { 89 });
     let below = label(&item.below)
         .style("Faint")
         .look(Style::new().text(faint))
@@ -326,8 +325,8 @@ fn slide(tree: &mut Tree, bar: NodeId, is_out: bool) {
     );
 }
 
-fn look(game: &Game) -> Style {
-    let accent = game.accent;
+fn look() -> Style {
+    let accent = COLORS.highlight;
     let bar = |fill: Color, line: Color, thick: f32| {
         let mut style = box_style(CUT, fill, line);
         style = style.with_border(thick, line);
@@ -342,11 +341,11 @@ fn look(game: &Game) -> Style {
     let lit = bar(accent.with_alpha(87), accent.with_alpha(242), 1.5)
         .with_glow(accent.with_alpha(77), 0.5 * SIZE);
     Style::new()
-        .text(game.text)
-        .color(Piece::Text, State::Focus, game.accent)
-        .color(Piece::Text, State::Hover, game.accent)
-        .color(Piece::Text, State::Pressed, game.accent)
-        .color(Piece::Text, State::Disabled, game.text.with_alpha(82))
+        .text(COLORS.text)
+        .color(Piece::Text, State::Focus, accent)
+        .color(Piece::Text, State::Hover, accent)
+        .color(Piece::Text, State::Pressed, accent)
+        .color(Piece::Text, State::Disabled, COLORS.label.with_alpha(82))
         .body(State::Normal, calm(1.0))
         .body(State::Hover, calm(1.0))
         .body(State::Pressed, calm(1.0))

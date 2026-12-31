@@ -19,7 +19,6 @@ use crate::area::models::{AreaModel, Asked, AskedPicture, Models};
 use crate::area::sprites;
 use crate::fx::blades;
 use crate::play::Play;
-use crate::ui::kit::u;
 
 /// The clips in which someone only stands. The first that the model has is used.
 const IDLE: [&str; 4] = ["pause1", "cpause1", "stand", "pause"];
@@ -217,31 +216,26 @@ pub fn figure(watch: impl Fn(&Tree) -> Option<Look> + Clone + 'static) -> Elemen
     })
 }
 
-/// The same with a frame, and what one can do with it below. `above` is kept free for words over the head.
+/// The same in a panel of its own.
 #[must_use]
-pub fn framed(
-    above: f32,
-    watch: impl Fn(&Tree) -> Option<Look> + Clone + 'static,
-) -> Element<Plain> {
-    let free = Sides {
-        top: above,
-        bottom: u(1.6),
-        ..Sides::default()
-    };
-    plain()
-        .child(panel().style("Card").fill())
-        .child(
-            Element::new(Margin(free))
-                .mouse(MouseFilter::Ignore)
-                .child(figure(watch).name("figure").expand())
-                .fill(),
-        )
-        .child(
-            label("Drag to turn  -  wheel to zoom")
-                .style("Faint")
-                .place(Place::Bottom, 8.0)
-                .untouchable(),
-        )
+pub fn framed(watch: impl Fn(&Tree) -> Option<Look> + Clone + 'static) -> Element<Panel> {
+    let who = figure(watch).name("figure").expand();
+    panel().style("Bay").child(who)
+}
+
+/// Put a model that is read already into the world of a view, with its blade lit if it has one.
+pub fn hang(tree: &mut Tree, holder: NodeId, model: &Arc<AreaModel>) -> NodeId {
+    let node = tree.spawn_model(holder, &model.model, Transform::default());
+    model.tell_looks(tree, node);
+    sprites::attach(tree, node, model, ACTORS);
+    play_rest(tree, node, model);
+    let materials = blades::show_lit(tree, node, model);
+    if !materials.is_empty()
+        && let Some(wardrobe) = tree.resource_mut::<Wardrobe>()
+    {
+        wardrobe.blades.push((node, materials));
+    }
+    node
 }
 
 impl<W: Fn(&Tree) -> Option<Look> + 'static> Behavior for Figure<W> {

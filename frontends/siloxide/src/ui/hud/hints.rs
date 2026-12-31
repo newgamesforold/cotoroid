@@ -9,7 +9,7 @@ use super::slots::key_text;
 use crate::menu::aim;
 use crate::play::Play;
 use crate::ui::kit::Ink;
-use crate::ui::theme::TEXT;
+use crate::ui::theme::COLORS;
 
 /// How long it stays, in seconds, and how much of it goes in a second after that.
 const SECONDS: f32 = 5.0;
@@ -124,7 +124,7 @@ pub fn line() -> Element<Follow> {
             };
             label(text)
                 .style("HudSmall")
-                .ink(TEXT)
+                .ink(COLORS.text)
                 .name("control hint")
                 .tint(Color::WHITE.with_alpha(*alpha))
                 .untouchable()

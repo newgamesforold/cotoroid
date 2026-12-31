@@ -27,7 +27,7 @@ use crate::area::cast::Cast;
 use crate::area::orbit::{DOOR, ROOM, SWINGING};
 use crate::menu::aim;
 use crate::play::{Play, metres};
-use crate::ui::theme::{self, CYAN, DEEP, ERROR, GOLD, PANEL, SIZE, STEEL};
+use crate::ui::theme::{self, COLORS, SIZE};
 use crate::ui::{icons, kit};
 
 /// How far above someone's head everything is, in metres.
@@ -69,13 +69,13 @@ enum Paint {
 impl Paint {
     fn material(self) -> StandardMaterial {
         let (color, alpha) = match self {
-            Self::Now => (GOLD, 1.0),
-            Self::Order => (CYAN, 1.0),
-            Self::Back => (STEEL, 0.5),
-            Self::Aim => (GOLD, 0.95),
-            Self::AimFill => (GOLD, 0.14),
-            Self::Struck => (ERROR, 1.0),
-            Self::StruckFill => (ERROR, 0.12),
+            Self::Now => (COLORS.highlight, 1.0),
+            Self::Order => (COLORS.label, 1.0),
+            Self::Back => (COLORS.label, 0.5),
+            Self::Aim => (COLORS.highlight, 0.95),
+            Self::AimFill => (COLORS.highlight, 0.14),
+            Self::Struck => (COLORS.worse, 1.0),
+            Self::StruckFill => (COLORS.worse, 0.12),
         };
         let linear = |part: u8| (f32::from(part) / 255.0).powf(2.2);
         let state = DrawState {
@@ -458,12 +458,12 @@ fn draw(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
             min,
             max: min + BAR,
         };
-        painter.canvas.fill_rect(back, DEEP);
+        painter.canvas.fill_rect(back, COLORS.cell);
         let inner = Rect {
             min: min + 1.0,
             max: Vec2::new(min.x + 1.0 + (BAR.x - 2.0) * share, min.y + BAR.y - 1.0),
         };
-        painter.canvas.fill_rect(inner, ERROR);
+        painter.canvas.fill_rect(inner, COLORS.worse);
     }
     let mut taken: Vec<Rect> = Vec::new();
     for badges in &drawn.badges {
@@ -525,11 +525,15 @@ fn apart(mut room: Rect, taken: &[Rect]) -> Rect {
 }
 
 fn draw_disc(painter: &mut Painter<'_>, at: Vec2, number: usize, icon: Option<&NamedPicture>) {
-    let color = if number == 1 { GOLD } else { CYAN };
+    let color = if number == 1 {
+        COLORS.highlight
+    } else {
+        COLORS.label
+    };
     let (middle, far) = (at + DISC / 2.0, DISC / 2.0 - 1.0);
     painter
         .canvas
-        .fill_circle(middle, far, PANEL.with_alpha(255));
+        .fill_circle(middle, far, COLORS.panel.with_alpha(255));
     if let Some(icon) = icon {
         let room = Rect::from_center(middle, Vec2::splat(DISC * 0.68));
         painter.canvas.image(icon.id(), room);
@@ -538,7 +542,7 @@ fn draw_disc(painter: &mut Painter<'_>, at: Vec2, number: usize, icon: Option<&N
     let badge = at + SIZE * 0.5;
     painter.canvas.fill_circle(badge, SIZE * 0.48, color);
     let mut style = kit::letters(painter, "HudKey");
-    style.color = theme::DEEP.with_alpha(255);
+    style.color = theme::COLORS.cell.with_alpha(255);
     let room = Rect::from_center(badge, Vec2::splat(SIZE));
     painter.text_in(room, &number.to_string(), style, Align::Center);
 }

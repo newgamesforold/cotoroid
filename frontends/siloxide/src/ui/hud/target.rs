@@ -7,7 +7,7 @@ use siloxide::prelude::*;
 use super::fight::{Fight, Odds, Target};
 use crate::ui::kit;
 use crate::ui::kit::Ink;
-use crate::ui::theme::{DIM, ERROR, GOLD, HP, SIZE, TEXT};
+use crate::ui::theme::{COLORS, SIZE};
 
 const WIDE: f32 = 17.0 * SIZE;
 
@@ -46,7 +46,11 @@ fn watch(tree: &Tree, node: NodeId) -> Option<(Target, Odds, bool)> {
 }
 
 fn build(target: &Target, odds: &Odds, shows_terms: bool) -> Element<Panel> {
-    let color = if target.is_enemy { ERROR } else { HP };
+    let color = if target.is_enemy {
+        COLORS.worse
+    } else {
+        COLORS.vitality
+    };
     let mut head = row().child(
         label(&target.name)
             .name("target")
@@ -69,10 +73,14 @@ fn build(target: &Target, odds: &Odds, shows_terms: bool) -> Element<Panel> {
         words = words.child(label(&odds_text(preview)).name("odds").style("HudOdds"));
     } else if !odds.refusal.is_empty() {
         let text = format!("Cannot attack: {}", odds.refusal);
-        words = words.child(label(&text).name("odds").style("HudOdds").ink(ERROR));
+        words = words.child(label(&text).name("odds").style("HudOdds").ink(COLORS.worse));
     }
     if !odds.hint.is_empty() {
-        let color = if odds.is_wasted { ERROR } else { GOLD };
+        let color = if odds.is_wasted {
+            COLORS.worse
+        } else {
+            COLORS.highlight
+        };
         words = words.child(
             label(&odds.hint)
                 .name("hint")
@@ -83,7 +91,7 @@ fn build(target: &Target, odds: &Odds, shows_terms: bool) -> Element<Panel> {
     }
     if shows_terms && let Some(preview) = &odds.preview {
         for (text, matters) in terms(preview) {
-            let color = if matters { TEXT } else { DIM };
+            let color = if matters { COLORS.text } else { COLORS.text_2 };
             words = words.child(label(&text).style("HudReason").ink(color));
         }
     }
@@ -99,11 +107,11 @@ fn build(target: &Target, odds: &Odds, shows_terms: bool) -> Element<Panel> {
 pub fn odds_text(preview: &PreviewRow) -> String {
     let view = &preview.view;
     let mut text = format!(
-        "{}% to hit   {}-{} damage",
+        "{}% to hit   {}–{} damage",
         view.hit_percent, view.damage.min, view.damage.max
     );
     if view.attacks > 1 {
-        text += &format!("   x{} attacks", view.attacks);
+        text += &format!("   ×{} attacks", view.attacks);
     }
     if view.critical_percent > 0 {
         text += &format!("   crit {}%", view.critical_percent);
@@ -186,12 +194,12 @@ mod tests {
                 term("defence", "Base", 10),
             ],
         };
-        assert_eq!(odds_text(&preview), "78% to hit   6-14 damage");
+        assert_eq!(odds_text(&preview), "78% to hit   6–14 damage");
         preview.view.attacks = 2;
         preview.view.critical_percent = 10;
         assert_eq!(
             odds_text(&preview),
-            "78% to hit   6-14 damage   x2 attacks   crit 10%"
+            "78% to hit   6–14 damage   ×2 attacks   crit 10%"
         );
         let lines: Vec<_> = terms(&preview).into_iter().map(|(line, _)| line).collect();
         assert_eq!(

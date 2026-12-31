@@ -28,6 +28,8 @@ pub enum Turn {
 pub struct Fact {
     pub name: &'static str,
     pub text: String,
+    /// Only the number that matters.
+    pub short: String,
     /// The difference to what is worn, in words. Empty if there is none.
     pub change: String,
     pub turn: Turn,
@@ -59,7 +61,8 @@ impl Figures {
     }
 
     /// The least and the most that a hit does by the weapon alone.
-    fn damage(&self) -> (i32, i32) {
+    #[must_use]
+    pub fn damage(&self) -> (i32, i32) {
         let dice = self.card.dice.iter().chain(&self.card.damage_dice);
         let whole = |number: u32| i32::try_from(number).unwrap_or(i32::MAX);
         let (least, most) = dice.fold((0, 0), |(least, most), (count, sides)| {
@@ -69,7 +72,8 @@ impl Figures {
         (least + more, most + more)
     }
 
-    fn defence(&self) -> i32 {
+    #[must_use]
+    pub fn defence(&self) -> i32 {
         self.card.base_defence.unwrap_or(0) + self.card.defence_bonus
     }
 }
@@ -92,11 +96,49 @@ pub fn signed(value: f64) -> String {
 }
 
 fn plain(name: &'static str, text: String) -> Fact {
+    // What follows after two spaces says how it comes about.
+    let short = text.split("  ").next().unwrap_or_default().to_owned();
     Fact {
         name,
+        short,
         text,
         ..Fact::default()
     }
+}
+
+impl Fact {
+    /// What it is called where there is no other damage beside it.
+    #[must_use]
+    pub fn brief(&self) -> &'static str {
+        if self.name == TOTAL {
+            "Damage"
+        } else {
+            self.name
+        }
+    }
+}
+
+/// The damage of a weapon with all that its wielder adds.
+const TOTAL: &str = "Total damage";
+
+/// The numbers for a table with little room. The dice of a weapon are left out if there is what they come to, and its type, which
+/// [`dice_text`] tells.
+pub fn brief(facts: &[Fact]) -> impl Iterator<Item = &Fact> {
+    let has_total = facts.iter().any(|fact| fact.name == TOTAL);
+    let is_told = move |fact: &&Fact| match fact.name {
+        "Damage" => !has_total,
+        "Type" => false,
+        _ => true,
+    };
+    facts.iter().filter(is_told)
+}
+
+/// The dice and the type of a weapon's damage, such as "2d6 +1, energy, melee".
+#[must_use]
+pub fn dice_text(facts: &[Fact]) -> Option<String> {
+    let of = |name| facts.iter().find(|fact| fact.name == name);
+    let (dice, kind) = (of("Damage")?, of("Type")?);
+    Some(format!("{}, {}", dice.short, kind.short.to_lowercase()))
 }
 
 /// A line whose number is compared; more of it is better.
@@ -106,10 +148,9 @@ fn compared(name: &'static str, text: String, value: f64, worn: Option<f64>) -> 
         return plain(name, text);
     }
     Fact {
-        name,
-        text,
         change: signed(by),
         turn: if by > 0.0 { Turn::Better } else { Turn::Worse },
+        ..plain(name, text)
     }
 }
 
@@ -168,14 +209,14 @@ fn weapon(thing: &Figures, worn: Option<&Figures>) -> Vec<Fact> {
     )];
     if let Some(total) = &thing.total {
         let (least, most) = total.damage;
-        let mut text = format!("{least}-{most}  (avg {})", number(middle(total.damage)));
+        let mut text = format!("{least}–{most}  (avg {})", number(middle(total.damage)));
         let who = wielder_text(total);
         if !who.is_empty() {
             text += &format!("  with {who}");
         }
         let before = worn.and_then(|worn| worn.total.as_ref());
         let before = before.map(|total| middle(total.damage));
-        facts.push(compared("Total damage", text, middle(total.damage), before));
+        facts.push(compared(TOTAL, text, middle(total.damage), before));
     }
     let reach = if card.ranged { "ranged" } else { "melee" };
     let kind = damage_type_text(card.damage_flags);
@@ -192,13 +233,13 @@ fn weapon(thing: &Figures, worn: Option<&Figures>) -> Vec<Fact> {
     facts.push(compared("Attack", signed(attack), attack, before));
     let from = card.crit_from.unwrap_or(20);
     let from = if from < 20 {
-        format!("{from}-20")
+        format!("{from}–20")
     } else {
         "20".to_owned()
     };
-    let mut critical = format!("{from} x{}", card.crit_multiplier.unwrap_or(2));
+    let mut critical = format!("{from} ×{}", card.crit_multiplier.unwrap_or(2));
     if let Some(total) = &thing.total {
-        critical += &format!("  ({}-{} damage)", total.critical.0, total.critical.1);
+        critical += &format!("  ({}–{} damage)", total.critical.0, total.critical.1);
     }
     facts.push(plain("Critical", critical));
     facts
@@ -212,16 +253,14 @@ fn cap(cap: Option<i32>, worn: Option<Option<i32>>) -> Fact {
             compared("Dexterity cap", text, f64::from(cap), Some(f64::from(worn)))
         }
         (None, Some(Some(_))) => Fact {
-            name: "Dexterity cap",
-            text,
             change: "no cap".to_owned(),
             turn: Turn::Better,
+            ..plain("Dexterity cap", text)
         },
         (Some(_), Some(None)) => Fact {
-            name: "Dexterity cap",
-            text,
             change: "capped".to_owned(),
             turn: Turn::Worse,
+            ..plain("Dexterity cap", text)
         },
         _ => plain("Dexterity cap", text),
     }

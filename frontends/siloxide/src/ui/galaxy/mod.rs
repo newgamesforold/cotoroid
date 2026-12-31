@@ -19,7 +19,7 @@ pub mod star_forge;
 pub use jump::{Jump, watch};
 
 use super::kit::u;
-use super::theme::{CYAN, DIM, GOLD, TEXT};
+use super::theme::COLORS;
 use super::{ask, icons, section_title, sheet, with_play};
 use crate::play::Play;
 use globe::{Body, globe};
@@ -212,23 +212,23 @@ fn tile(
     is_here: bool,
 ) -> Element<ButtonBox> {
     let color = if planet.is_locked {
-        DIM
+        COLORS.text_2
     } else if is_chosen {
-        GOLD
+        COLORS.highlight
     } else {
-        TEXT
+        COLORS.text
     };
     let mut words = column()
         .expand_x()
         .align_y(Align::Center)
         .child(label(&planet.name).ellipsis().ink(color).expand_x());
     let state = match (is_here, planet.is_locked) {
-        (true, _) => Some(("Current", GOLD)),
-        (_, true) => Some(("Locked", DIM)),
+        (true, _) => Some(("Current", COLORS.highlight)),
+        (_, true) => Some(("Locked", COLORS.text_2)),
         _ => None,
     };
     if let Some((state, color)) = state {
-        words = words.child(label(state).uppercase().style("Caption").ink(color));
+        words = words.child(label(state).style("Caption").ink(color));
     }
     let mut line = row().gap(u(0.5)).expand_x();
     if let Some(icon) = icons::icon(tree, icon, u(1.5)) {
@@ -294,9 +294,9 @@ fn card(_: &mut Tree, state: &Option<(Option<Planet>, String, bool)>) -> Element
     };
     if let Some(planet) = &planet {
         let (state, color) = if is_here {
-            ("Current location", GOLD)
+            ("Current location", COLORS.highlight)
         } else {
-            ("Available", CYAN)
+            ("Available", COLORS.label)
         };
         all = all
             .child(
@@ -317,12 +317,12 @@ fn card(_: &mut Tree, state: &Option<(Option<Planet>, String, bool)>) -> Element
     let course = row()
         .gap(u(0.5))
         .expand_x()
-        .child(label(&from).ink(GOLD))
-        .child(label("\u{2192}").ink(CYAN))
+        .child(label(&from).ink(COLORS.highlight))
+        .child(label("\u{2192}").ink(COLORS.label))
         .child(label(to).ellipsis().expand_x());
     all.child(scroll_down().expand().min_size(0.0, u(2.0)).child(about))
         .child(separator(Axis::X))
-        .child(label("Course").uppercase().style("Caption"))
+        .child(label("Course").style("Caption"))
         .child(course)
         .child(
             button(&order)

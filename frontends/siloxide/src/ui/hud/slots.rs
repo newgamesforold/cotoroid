@@ -12,7 +12,7 @@ use super::quick::{self, Kind, Thing};
 use crate::keys;
 use crate::menu::pad;
 use crate::play::Play;
-use crate::ui::theme::{self, CYAN, DEEP, ERROR, GOLD, LINE, SIZE, draw_box};
+use crate::ui::theme::{self, COLORS, SIZE, draw_box};
 use crate::ui::tips::Tip;
 use crate::ui::{icons, kit};
 
@@ -66,15 +66,15 @@ impl Face {
                 let room = painter.rect();
                 let is_hot = painter.is_hovered() && face.is_usable;
                 let (fill, line) = match (face.is_on, is_hot) {
-                    (true, _) => (theme::CHOSEN, GOLD),
-                    (false, true) => (theme::HOVER, CYAN),
-                    (false, false) => (DEEP, LINE),
+                    (true, _) => (theme::COLORS.chosen, COLORS.highlight),
+                    (false, true) => (theme::COLORS.over, COLORS.label),
+                    (false, false) => (COLORS.cell, COLORS.line),
                 };
                 draw_box(painter.canvas, room, SIZE * 0.35, fill, line);
                 let alpha = if face.is_usable { 255 } else { 102 };
                 if !initial.is_empty() {
                     let mut style = kit::letters(painter, "Name");
-                    style.color = CYAN.with_alpha(alpha);
+                    style.color = COLORS.label.with_alpha(alpha);
                     let mut place = room;
                     place.max.y -= SIZE * 1.2;
                     painter.text_in(place, &initial, style, Align::Center);
@@ -85,7 +85,7 @@ impl Face {
                 if face.is_hostile {
                     let from = Vec2::new(room.max.x - SIZE * 0.55, room.min.y + 1.0);
                     let to = Vec2::new(room.max.x - 1.0, room.min.y + SIZE * 0.55);
-                    let color = ERROR.with_alpha(alpha);
+                    let color = COLORS.worse.with_alpha(alpha);
                     painter.canvas.line(from, to, 2.0, color);
                 }
             })
@@ -395,9 +395,9 @@ fn is_armed(thing: &Thing, armed: Option<Use>) -> bool {
 
 fn face_of(kind: &Kind, thing: &Thing, key: &str, is_on: bool) -> Face {
     let count = if thing.count == kind.total {
-        format!("x{}", thing.count)
+        format!("×{}", thing.count)
     } else {
-        format!("x{} / {}", thing.count, kind.total)
+        format!("×{} / {}", thing.count, kind.total)
     };
     Face {
         name: thing.name.clone(),
@@ -462,7 +462,7 @@ fn kind_of(tree: &Tree, kind: &Kind, key: &str, armed: Option<Use>) -> Element<P
         let mut line = column().gap(3.0);
         for thing in kind.things.iter().rev() {
             let face = Face {
-                caption: format!("x{}", thing.count),
+                caption: format!("×{}", thing.count),
                 ..face_of(&kind, thing, "", thing.key == kind.thing.key)
             };
             let (word, chosen) = (kind.word, thing.clone());

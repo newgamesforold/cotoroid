@@ -13,7 +13,7 @@ use siloxide::prelude::*;
 
 use super::hud::name_at;
 use super::icons;
-use super::theme::{CYAN, DEEP, GOLD, LINE, SIZE, TEXT};
+use super::theme::{COLORS, SIZE};
 use crate::play::Play;
 
 /// The size of the pictures, of which the map only takes a part.
@@ -210,9 +210,9 @@ impl Chart {
         let size = (SIZE * 0.5 * scale).max(3.0);
         let notes = self.notes.iter().enumerate().map(|(place, note)| {
             let (color, radius) = if chosen == Some(place) {
-                (GOLD, size)
+                (COLORS.highlight, size)
             } else {
-                (TEXT, size * 0.7)
+                (COLORS.text, size * 0.7)
             };
             let corners = [Vec2::NEG_Y, Vec2::X, Vec2::Y, Vec2::NEG_X];
             let corners = corners.map(|corner| corner * radius);
@@ -230,12 +230,12 @@ impl Chart {
             };
             let look = if leads {
                 MarkLook::Arrow {
-                    color: GOLD,
+                    color: COLORS.highlight,
                     size: size * 2.6,
                 }
             } else {
                 MarkLook::Dot {
-                    color: CYAN,
+                    color: COLORS.label,
                     radius: size * 0.6,
                 }
             };
@@ -256,11 +256,11 @@ impl Chart {
             picture.uv.max = domain.min(PICTURE) / PICTURE;
         } else {
             // Not every area has one, but where one has been is known all the same.
-            picture.tint = LINE.with_alpha(255);
+            picture.tint = COLORS.line.with_alpha(255);
         }
         let view = map_view(picture).marks(marks);
         Some(match &self.fog {
-            Some((_, texture)) => view.fog(*texture, DEEP.with_alpha(255)),
+            Some((_, texture)) => view.fog(*texture, COLORS.cell.with_alpha(255)),
             None => view,
         })
     }

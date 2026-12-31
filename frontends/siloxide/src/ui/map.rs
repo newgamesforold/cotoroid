@@ -8,7 +8,7 @@ use siloxide::input::{Key, PadAxis};
 use siloxide::prelude::*;
 
 use super::chart::Chart;
-use super::theme::{DEEP, LINE, SIZE, draw_box};
+use super::theme::{COLORS, SIZE, draw_box};
 use super::{Page, close_button, hud, open, section_title, with_play, workspace};
 use crate::play::Play;
 
@@ -144,7 +144,13 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
         .expand()
         .draw(|_, _, painter| {
             let room = painter.rect();
-            draw_box(painter.canvas, room, 0.0, DEEP.with_alpha(255), LINE);
+            draw_box(
+                painter.canvas,
+                room,
+                0.0,
+                COLORS.cell.with_alpha(255),
+                COLORS.line,
+            );
         })
         .child(view.name("area map").expand().behavior(Marks));
     let content = row()

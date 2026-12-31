@@ -15,7 +15,7 @@ use self::help::Topic;
 use self::pages::{Form, first_topic};
 use super::figure::{framed, look_of};
 use super::kit::{Ink, stat, u};
-use super::theme::{DIM, GOLD, GOOD, TEXT};
+use super::theme::COLORS;
 use super::{
     Page, Screens, complain, hud, member, open, praise, section_title, with_play, workspace,
 };
@@ -119,9 +119,9 @@ fn way(offer: Option<&Offer>) -> Element<Row> {
     let now = place(choices, &steps);
     all.children(steps.iter().enumerate().map(|(at, step)| {
         let color = match at.cmp(&now) {
-            std::cmp::Ordering::Less => TEXT,
-            std::cmp::Ordering::Equal => GOLD,
-            std::cmp::Ordering::Greater => DIM,
+            std::cmp::Ordering::Less => COLORS.text,
+            std::cmp::Ordering::Equal => COLORS.highlight,
+            std::cmp::Ordering::Greater => COLORS.text_2,
         };
         let words = format!("{}  {}", at + 1, step.name());
         panel()
@@ -263,20 +263,24 @@ fn gains(form: Form<'_>, steps: &[Step], member: EntityId) -> Element<Panel> {
         .child(
             row()
                 .gap(u(1.0))
-                .children(got.map(|(number, name)| stat(&signed(number), name, GOOD))),
+                .children(got.map(|(number, name)| stat(&signed(number), name, COLORS.better))),
         )
         .child(
             row().gap(u(1.0)).children(
                 SAVES
                     .iter()
                     .zip(class.saves)
-                    .map(|(name, number)| stat(&signed(number), name, TEXT)),
+                    .map(|(name, number)| stat(&signed(number), name, COLORS.text)),
             ),
         )
         .child(separator(Axis::X))
         .child(section_title("Your picks"));
     let pick = |name: &str, value: String, is_open: bool| {
-        let color = if is_open { GOLD } else { TEXT };
+        let color = if is_open {
+            COLORS.highlight
+        } else {
+            COLORS.text
+        };
         row()
             .expand_x()
             .child(label(name).expand_x())
@@ -315,9 +319,7 @@ fn gains(form: Form<'_>, steps: &[Step], member: EntityId) -> Element<Panel> {
             .child(section_title("Granted by the class"))
             .children(feats.map(|feat| label(&feat).wrap(Wrap::WordSmart).expand_x()));
     }
-    let who = framed(0.0, move |tree| {
-        look_of(tree.resource::<Play>()?, member, None)
-    });
+    let who = framed(move |tree| look_of(tree.resource::<Play>()?, member, None));
     let content = row()
         .gap(u(1.0))
         .expand()

@@ -8,9 +8,7 @@ use siloxide::prelude::*;
 
 use super::figure::{figure, look_of};
 use super::kit::{fit, lay, letters, u};
-use super::theme::{
-    CHOSEN, CYAN, DEEP, DIM, FP, GOLD, HOVER, HP, LINE, REST, STEEL, TEXT, WARN, draw_box,
-};
+use super::theme::{COLORS, draw_box};
 use super::{Page, Screens, close_button, hud, icons, open, section_title, with_play, workspace};
 use crate::play::Play;
 use crate::ui::kit::Ink;
@@ -147,14 +145,9 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
                 .name("count");
             row()
                 .gap(u(0.5))
-                .child(
-                    label("Chosen")
-                        .uppercase()
-                        .style("Subheading")
-                        .align_y(Align::Center),
-                )
+                .child(label("Chosen").style("Subheading").align_y(Align::Center))
                 .child(if count > most {
-                    words.ink(super::theme::ERROR)
+                    words.ink(super::theme::COLORS.worse)
                 } else {
                     words
                 })
@@ -258,7 +251,7 @@ fn yours(_: &mut Tree, shown: &Yours) -> Element<Column> {
     all = all.children(shown.chosen.iter().map(|name| label(name).style("Gold")));
     let mut fighters = column().gap(u(0.4)).expand_x();
     if !shown.is_smart {
-        fighters = fighters.child(note(NOT_SMART).ink(WARN));
+        fighters = fighters.child(note(NOT_SMART).ink(COLORS.worse));
     }
     for fighter in &shown.fighters {
         fighters = fighters.child(label(&fighter.name)).child(stances(
@@ -368,18 +361,20 @@ fn back(painter: &mut Painter<'_>, frame: &Frame, well: Rect, is_empty: bool) {
     let is_hot = painter.is_hovered() || painter.is_focused();
     let room = painter.rect();
     let (fill, line) = match (frame.is_chosen, is_hot) {
-        (true, _) => (CHOSEN, GOLD),
-        (false, true) => (HOVER, CYAN),
-        _ => (REST, LINE),
+        (true, _) => (COLORS.chosen, COLORS.highlight),
+        (false, true) => (COLORS.over, COLORS.label),
+        _ => (COLORS.cell, COLORS.line),
     };
     draw_box(painter.canvas, room, u(0.9), fill, line);
-    painter.canvas.fill_rect(well, DEEP);
+    painter.canvas.fill_rect(well, COLORS.cell);
     if is_empty {
         let side = well.size().min_element() * 0.76;
         let place = Rect::from_center(well.center(), Vec2::splat(side));
-        super::glyphs::draw(painter.canvas, "head", place, STEEL.with_alpha(179));
+        super::glyphs::draw(painter.canvas, "head", place, COLORS.label.with_alpha(179));
     }
-    painter.canvas.stroke_rect(well, 1.0, LINE.with_alpha(204));
+    painter
+        .canvas
+        .stroke_rect(well, 1.0, COLORS.line.with_alpha(204));
     let line_of = |top: f32, high: f32| Rect {
         min: Vec2::new(well.min.x, top),
         max: Vec2::new(well.max.x, top + high),
@@ -387,38 +382,48 @@ fn back(painter: &mut Painter<'_>, frame: &Frame, well: Rect, is_empty: bool) {
     let mut small = letters(painter, "Caption");
     let mut style = letters(painter, "Name");
     style.size = u(1.15);
-    style.color = if frame.is_chosen { GOLD } else { TEXT };
+    style.color = if frame.is_chosen {
+        COLORS.highlight
+    } else {
+        COLORS.text
+    };
     let top = well.max.y + u(0.35);
     if frame.bars.is_empty() {
         let name = fit(painter, &frame.name, style, well.size().x);
         painter.text_in(line_of(top, u(1.4)), &name, style, Align::Center);
-        small.color = frame.word_color.unwrap_or(STEEL);
-        let word = frame.word.to_uppercase();
-        painter.text_in(line_of(top + u(1.6), u(1.0)), &word, small, Align::Center);
+        small.color = frame.word_color.unwrap_or(COLORS.label);
+        let word = frame.word;
+        painter.text_in(line_of(top + u(1.6), u(1.0)), word, small, Align::Center);
         return;
     }
     small.size = u(0.8);
-    small.color = if frame.is_new { GOLD } else { STEEL };
+    small.color = if frame.is_new {
+        COLORS.highlight
+    } else {
+        COLORS.label
+    };
     let wide = lay(painter, &frame.beside, small).size().x;
     painter.text_in(line_of(top, u(1.4)), &frame.beside, small, Align::End);
     let name = fit(painter, &frame.name, style, well.size().x - wide - u(0.5));
     painter.text_in(line_of(top, u(1.4)), &name, style, Align::Start);
     small.size = u(0.72);
-    small.color = STEEL;
-    let word = frame.word.to_uppercase();
-    painter.text_in(line_of(top + u(1.35), u(0.8)), &word, small, Align::Start);
+    small.color = COLORS.label;
+    let word = frame.word;
+    painter.text_in(line_of(top + u(1.35), u(0.8)), word, small, Align::Start);
     for (place, (name, now, most, color)) in frame.bars.iter().enumerate() {
         let line = line_of(top + u(2.3 + 1.2 * place as f32), u(1.0));
-        small.color = DIM;
+        small.color = COLORS.text_2;
         painter.text_in(line, name, small, Align::Start);
-        small.color = TEXT;
+        small.color = COLORS.text;
         painter.text_in(line, &format!("{now}/{most}"), small, Align::End);
         let mut bar = Rect {
             min: line.min + Vec2::new(u(1.6), u(0.25)),
             max: line.max - Vec2::new(u(4.2), u(0.25)),
         };
-        painter.canvas.fill_rect(bar, DEEP);
-        painter.canvas.stroke_rect(bar, 1.0, LINE.with_alpha(179));
+        painter.canvas.fill_rect(bar, COLORS.cell);
+        painter
+            .canvas
+            .stroke_rect(bar, 1.0, COLORS.line.with_alpha(179));
         bar.max.x = bar.min.x + bar.size().x * super::kit::share(*now, *most);
         painter.canvas.fill_rect(bar, *color);
     }
@@ -433,46 +438,48 @@ fn badges(painter: &mut Painter<'_>, frame: &Frame, well: Rect) {
     };
     if frame.is_chosen {
         let room = at(Vec2::new(well.max.x - side - u(0.25), well.min.y + u(0.25)));
-        painter.canvas.fill_rect(room, GOLD);
+        painter.canvas.fill_rect(room, COLORS.highlight);
         let point = |x: f32, y: f32| room.min + Vec2::new(x, y) * side;
         let points = [point(0.22, 0.52), point(0.43, 0.72), point(0.78, 0.28)];
-        painter.canvas.line(points[0], points[1], 2.0, DEEP);
-        painter.canvas.line(points[1], points[2], 2.0, DEEP);
+        painter.canvas.line(points[0], points[1], 2.0, COLORS.cell);
+        painter.canvas.line(points[1], points[2], 2.0, COLORS.cell);
     }
     if frame.is_forced {
         let room = at(well.min + Vec2::splat(u(0.25)));
-        painter.canvas.fill_rect(room, DEEP);
-        painter.canvas.stroke_rect(room, 1.0, GOLD);
+        painter.canvas.fill_rect(room, COLORS.cell);
+        painter.canvas.stroke_rect(room, 1.0, COLORS.highlight);
         let part = |x: f32, y: f32, width: f32, height: f32| Rect {
             min: room.min + Vec2::new(x, y) * side,
             max: room.min + Vec2::new(x + width, y + height) * side,
         };
-        painter.canvas.fill_rect(part(0.27, 0.46, 0.46, 0.34), GOLD);
         painter
             .canvas
-            .stroke_rect(part(0.36, 0.26, 0.28, 0.24), 1.5, GOLD);
+            .fill_rect(part(0.27, 0.46, 0.46, 0.34), COLORS.highlight);
+        painter
+            .canvas
+            .stroke_rect(part(0.36, 0.26, 0.28, 0.24), 1.5, COLORS.highlight);
     }
     if !frame.offer.is_empty() && painter.is_hovered() {
         let band = Rect {
             min: Vec2::new(well.min.x, well.max.y - u(2.0)),
             max: well.max,
         };
-        painter.canvas.fill_rect(band, DEEP.with_alpha(217));
+        painter.canvas.fill_rect(band, COLORS.cell.with_alpha(217));
         let mut style = letters(painter, "Strong");
-        style.color = CYAN;
+        style.color = COLORS.label;
         painter.text_in(band, frame.offer, style, Align::Center);
     }
 }
 
 fn companion(tree: &Tree, one: &Companion) -> Element<ButtonBox> {
     let (word, color) = if one.is_forced {
-        ("Required", GOLD)
+        ("Required", COLORS.highlight)
     } else if !one.is_selectable {
-        ("Unavailable", DIM)
+        ("Unavailable", COLORS.text_2)
     } else if one.is_chosen {
-        ("Chosen", GOLD)
+        ("Chosen", COLORS.highlight)
     } else {
-        ("Available", STEEL)
+        ("Available", COLORS.label)
     };
     let frame = Frame {
         name: one.name.clone(),
@@ -572,7 +579,7 @@ pub fn manage() -> Element<Plain> {
                 "Your party can be changed when the game offers a party selection, such as when leaving a base.",
             ));
         if !is_smart {
-            all = all.child(note(NOT_SMART).ink(WARN));
+            all = all.child(note(NOT_SMART).ink(COLORS.worse));
         }
         let cards = row().gap(u(0.9)).align_x(Align::Center).children(cards);
         all.child(scroll_down().expand().child(cards))
@@ -582,9 +589,9 @@ pub fn manage() -> Element<Plain> {
 }
 
 fn member_card(tree: &Tree, member: &Member) -> Element<ButtonBox> {
-    let mut bars = vec![("HP", member.health[0], member.health[1], HP)];
+    let mut bars = vec![("HP", member.health[0], member.health[1], COLORS.vitality)];
     if member.force[1] > 0 {
-        bars.push(("FP", member.force[0], member.force[1], FP));
+        bars.push(("FP", member.force[0], member.force[1], COLORS.force));
     }
     let frame = Frame {
         name: member.name.clone(),

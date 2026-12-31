@@ -7,7 +7,7 @@ use super::fight::Fight;
 use crate::play::Play;
 use crate::ui::chart::Chart;
 use crate::ui::choices::Choices;
-use crate::ui::theme::{DEEP, LINE, SIZE, draw_box};
+use crate::ui::theme::{COLORS, SIZE, draw_box};
 
 const SIDE: f32 = 10.0 * SIZE;
 /// How far below the top it is.
@@ -57,7 +57,7 @@ pub fn small_map() -> Element<Follow> {
                 .name("small map")
                 .draw(|_, _, painter| {
                     let room = painter.rect();
-                    draw_box(painter.canvas, room, SIZE * 0.45, DEEP, LINE);
+                    draw_box(painter.canvas, room, SIZE * 0.45, COLORS.cell, COLORS.line);
                 })
                 .child(view.fixed(Vec2::ZERO, 1.0).expand().behavior(Center))
                 .into()

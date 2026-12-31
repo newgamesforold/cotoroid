@@ -14,7 +14,7 @@ use super::{
     save_preset, sections, stage, step_back, use_code,
 };
 use crate::menu::pad::uses_pad;
-use crate::ui::theme::{SIZE, TEXT};
+use crate::ui::theme::{COLORS, SIZE};
 
 /// How close the view begins to a face: 1 would be as close as it gets.
 const CLOSE: f32 = 0.85;
@@ -385,7 +385,6 @@ fn choices(width: f32) -> Element<Column> {
         };
         let mut line = row().gap(0.5 * SIZE).child(
             label(section.title())
-                .uppercase()
                 .style("Heading")
                 .look(Style::new().size(1.4 * SIZE))
                 .expand_x(),
@@ -443,7 +442,7 @@ fn choices(width: f32) -> Element<Column> {
         .child(scrolled.expand())
         .child(note)
         .child(separator(Axis::X))
-        .child(label("Your character").uppercase().style("SettingHelp"))
+        .child(label("Your character").style("SettingHelp"))
         .child(numbers())
 }
 
@@ -465,7 +464,7 @@ fn numbers() -> Element<Grid> {
             .expand_x()
             .child(
                 label("")
-                    .look(Style::new().text(TEXT))
+                    .look(Style::new().text(COLORS.text))
                     .name(&format!("sheet {name}")),
             )
             .child(label("").style("Faint").name("difference"))

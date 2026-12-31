@@ -10,9 +10,13 @@ use cotoroid_core::items::slots;
 use cotoroid_protocol::{CommandId, CommandOutcome, EntityId, ItemId, ItemView};
 use siloxide::prelude::*;
 
-use super::figure::{Trial, framed, look_of};
-use super::goods::{Good, Sieve, Tab, destination, emptied, grouped, refusal};
-use super::{complain, hud, kit, member, praise, workspace};
+use super::backdrop::{self, Bay};
+use super::bay::{self, Around, Frame, Put, Side, Spot, around};
+use super::figure::{Trial, figure, look_of};
+use super::figures::Turn;
+use super::goods::{Class, Good, Sieve, Tab, destination, emptied, grouped, refusal};
+use super::item_tip::figures;
+use super::{complain, hud, kit, member, page, praise};
 use crate::play::Play;
 
 /// What can be worn, in the order of the page.
@@ -49,6 +53,35 @@ pub struct Thing {
     pub about: String,
     pub base: i32,
     pub takes_both_hands: bool,
+    /// The damage of a weapon or the defence of armour, and what a critical hit of a weapon needs and does.
+    pub worth: String,
+    pub critical: String,
+}
+
+/// What a weapon or armour does for someone in a slot, for the columns of the list.
+fn weigh(play: &Play, member: EntityId, thing: &mut Thing, slot: u8) {
+    let Some(own) = figures(play, Some(member), thing, slot) else {
+        return;
+    };
+    let card = &own.card;
+    if card.dice.is_some() {
+        let (least, most) = own
+            .total
+            .as_ref()
+            .map_or_else(|| own.damage(), |total| total.damage);
+        thing.worth = format!("{least}–{most}");
+        thing.good.worth = Some((least + most) * 5);
+        let from = card.crit_from.unwrap_or(20);
+        let from = if from < 20 {
+            format!("{from}–20")
+        } else {
+            "20".to_owned()
+        };
+        thing.critical = format!("{from} ×{}", card.crit_multiplier.unwrap_or(2));
+    } else if card.base_defence.is_some() {
+        thing.worth = own.defence().to_string();
+        thing.good.worth = Some(own.defence() * 10);
+    }
 }
 
 /// What a thing is called.
@@ -75,7 +108,11 @@ pub fn thing(play: &Play, item: &ItemView) -> Thing {
             count: item.stack,
             charges: stepper.item_charges(item.item),
             arrived: stepper.arrived(item.item),
+            worth: None,
+            gain: None,
         },
+        worth: String::new(),
+        critical: String::new(),
         icon: stepper.item_icon_resref(item.item),
         about: tidy(item.text.description.as_deref().unwrap_or_default()),
         base: item.base_item,
@@ -114,13 +151,14 @@ pub struct Shelf {
     selected: Option<ItemId>,
     /// The slot that was chosen for the thing among those where it may go.
     chosen: Option<u8>,
-    is_compact: bool,
     asked: Option<Asked>,
     /// What all of the following was made for.
     made_for: Option<(u64, u64, EntityId, bool)>,
     member: Option<EntityId>,
     is_leader: bool,
     pack: Vec<Thing>,
+    /// What came last.
+    newest: Vec<ItemId>,
     worn: Vec<(u8, Thing)>,
     /// What is listed: a thing of the pack by its place there, and whether it can be worn where one wants it.
     listed: Vec<(usize, bool)>,
@@ -157,13 +195,44 @@ impl Shelf {
         }
         self.made_for = made_for;
         (self.member, self.is_leader) = (Some(member), is_leader);
-        let pack = stepper.party_pack();
-        self.pack = pack.iter().map(|(_, item)| thing(play, item)).collect();
+        let weighed = |item: &ItemView, slot: Option<u8>| {
+            let mut thing = thing(play, item);
+            let usual = match thing.good.class() {
+                Class::Weapon => Some(slots::RIGHT_WEAPON),
+                Class::Armour => Some(slots::BODY),
+                _ => None,
+            };
+            if let Some(slot) = usual.map(|usual| slot.unwrap_or(usual)) {
+                weigh(play, member, &mut thing, slot);
+            }
+            thing
+        };
         let worn = stepper.equipment(member);
         self.worn = worn
             .iter()
-            .map(|worn| (worn.slot, thing(play, &worn.item)))
+            .map(|worn| (worn.slot, weighed(&worn.item, Some(worn.slot))))
             .collect();
+        let pack = stepper.party_pack();
+        self.pack = pack.iter().map(|(_, item)| weighed(item, None)).collect();
+        for place in 0..self.pack.len() {
+            let slot = match self.pack[place].good.class() {
+                Class::Weapon => slots::RIGHT_WEAPON,
+                _ => slots::BODY,
+            };
+            // Whoever wears no armour has a defence of 0 by it. Without a weapon there is nothing to compare with.
+            let nothing = (slot == slots::BODY).then_some(0);
+            let now = self.worn_in(slot).map_or(nothing, |thing| thing.good.worth);
+            let good = &mut self.pack[place].good;
+            good.gain = good.worth.zip(now).map(|(own, now)| own - now);
+        }
+        let mut last: Vec<_> = self.pack.iter().map(|thing| &thing.good).collect();
+        last.sort_by_key(|good| std::cmp::Reverse(good.arrived));
+        // Among a few things one sees that anyway.
+        let is_long = last.len() > 6;
+        self.newest = last.iter().take(3).map(|good| good.id).collect();
+        if !is_long {
+            self.newest.clear();
+        }
         // What is gone is no longer chosen. Nothing else is chosen in its place.
         self.selected = self
             .selected
@@ -212,6 +281,13 @@ impl Shelf {
             .or_else(|| destination(&fitting, self.sieve.slot, self.chosen));
     }
 
+    /// Where the selected thing is in the list.
+    fn row(&self) -> Option<usize> {
+        let id = self.selected?;
+        let is_it = |(place, _): &(usize, bool)| self.pack[*place].good.id == id;
+        self.listed.iter().position(is_it)
+    }
+
     /// What the selected thing would look like on whoever it is for.
     fn trial(&self) -> Option<Trial> {
         let thing = self.in_pack(self.selected.filter(|_| self.is_pack)?)?;
@@ -234,13 +310,21 @@ fn legal(play: &Play, member: EntityId, item: ItemId) -> Vec<u8> {
 /// Change what is chosen on the page.
 fn change(tree: &mut Tree, by: impl FnOnce(&mut Shelf)) {
     let Some(member) = member(tree) else { return };
-    tree.with_resource::<Shelf, _>(|shelf, tree| {
+    let row = tree.with_resource::<Shelf, _>(|shelf, tree| {
+        let before = (shelf.is_pack, shelf.sieve.clone());
         by(shelf);
         if let Some(play) = tree.resource::<Play>() {
             shelf.read(play, member);
             shelf.sift(play);
         }
+        // What is selected stays in sight when the list becomes another one.
+        (before != (shelf.is_pack, shelf.sieve.clone()))
+            .then(|| shelf.row())
+            .flatten()
     });
+    if let Some(row) = row.flatten() {
+        list::show(tree, row);
+    }
 }
 
 /// Keep up with the core while the page is open.
@@ -299,12 +383,7 @@ fn told(shelf: &Shelf, play: &Play, asked: &Asked) -> Option<Result<String, Stri
 
 /// The page is opened: what is worn comes first.
 pub fn begin(tree: &mut Tree) {
-    let old = tree.resource::<Shelf>();
-    let shelf = Shelf {
-        is_compact: old.is_some_and(|shelf| shelf.is_compact),
-        ..Shelf::default()
-    };
-    tree.insert_resource(shelf);
+    tree.insert_resource(Shelf::default());
     update(tree);
 }
 
@@ -335,15 +414,12 @@ fn look_for(shelf: &mut Shelf, slot: u8) {
     shelf.chosen = None;
     if is_same {
         shelf.sieve.slot = None;
-        shelf.sieve.tab = Tab::All;
+        shelf.sieve.turn_to(Tab::All);
         return;
     }
-    shelf.sieve = Sieve {
-        tab: Tab::of(slot),
-        slot: Some(slot),
-        words: String::new(),
-        ..shelf.sieve.clone()
-    };
+    shelf.sieve.turn_to(Tab::of(slot));
+    shelf.sieve.slot = Some(slot);
+    shelf.sieve.words.clear();
     let worn = shelf.worn_in(slot).map(|thing| thing.good.id);
     shelf.selected = worn.or(shelf.selected);
     shelf.is_pack = true;
@@ -415,110 +491,170 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
     if tree.resource::<Shelf>().is_none() {
         begin(tree);
     }
-    let credits = follow(
-        |tree| {
-            tree.resource::<Play>()
-                .map_or(0, |play| play.stepper.credits())
-        },
-        |_, credits| {
-            row()
-                .gap(kit::u(0.5))
-                .child(
-                    label("Credits")
-                        .uppercase()
-                        .style("Subheading")
-                        .align_y(Align::Center),
-                )
-                .child(label(&grouped(*credits)).style("Name").name("credits"))
-        },
+    let behind = backdrop::with_bay(|tree| {
+        let aside = Frame::of(tree.ui_size()).aside();
+        let shift = if is_pack(tree) { aside } else { 0.0 };
+        let vitals = tree.resource::<Play>().zip(member(tree));
+        let vitals = vitals.and_then(|(play, member)| play.stepper.character_sheet(member));
+        let share = |now, most| (most > 0).then(|| kit::share(now, most));
+        Bay {
+            shift,
+            vitality: vitals
+                .as_ref()
+                .and_then(|sheet| share(sheet.hit_points, sheet.max_hit_points)),
+            force: vitals.and_then(|sheet| share(sheet.force_points, sheet.max_force_points)),
+        }
+    });
+    let body = around().put(&whole(), figure_of()).put(
+        &whole(),
+        follow(
+            |tree| (is_pack(tree), Frame::of(tree.ui_size()).is_tight()),
+            |tree, (is_pack, _)| {
+                if *is_pack {
+                    Child::from(pack(tree))
+                } else {
+                    gear::gear().into()
+                }
+            },
+        ),
     );
     let beside = row()
-        .gap(12.0)
+        .gap(kit::u(1.2))
         .expand_x()
-        .child(super::members())
         .child(spacer())
-        .child(credits)
+        .child(credits())
         .child(super::close_button());
-    let side =
-        |in_gear: fn(&mut Tree) -> Child, in_pack: fn(&mut Tree) -> Child, shares: [f32; 2]| {
-            follow(is_pack, move |tree, is_pack| {
-                if *is_pack {
-                    in_pack(tree)
-                } else {
-                    in_gear(tree)
-                }
-            })
-            .expand()
-            // The pack needs more room than what is worn.
-            .behavior(Share(shares))
-        };
-    let content = row()
-        .gap(kit::u(0.8))
-        .expand()
-        .child(side(gear::left, list::pack, [1.0, 1.55]).min_size(kit::u(16.7), 0.0))
-        .child(middle())
-        .child(side(gear::right, card::card, [1.0, 1.15]).min_size(kit::u(16.7), 0.0));
-    workspace("Inventory", beside, content).name("inventory")
+    page::page("Inventory", beside, behind, body).name("inventory")
+}
+
+fn whole() -> Spot {
+    Spot::straight(|frame| Rect {
+        min: Vec2::ZERO,
+        max: frame.window,
+    })
+}
+
+/// How much money the party has.
+pub fn credits() -> Element<Follow> {
+    follow(
+        |tree| {
+            let credits = tree.resource::<Play>();
+            let credits = credits.map_or(0, |play| play.stepper.credits());
+            (credits, Frame::of(tree.ui_size()).is_tight())
+        },
+        |_, (credits, is_tight)| {
+            let words = if *is_tight { "cr" } else { "credits" };
+            row()
+                .gap(kit::u(0.5))
+                .align_y(Align::Center)
+                .child(label(&grouped(*credits)).style("Name").name("credits"))
+                .child(label(words).style("Faint").align_y(Align::Center))
+        },
+    )
 }
 
 pub(super) fn is_pack(tree: &Tree) -> bool {
     tree.resource::<Shelf>().is_some_and(|shelf| shelf.is_pack)
 }
 
-/// Gives a part of the page another share of its width when the pack is looked at.
-#[derive(Debug)]
-struct Share([f32; 2]);
-
-impl Behavior for Share {
-    fn process(&mut self, tree: &mut Tree, node: NodeId, _: f32) {
-        let share = self.0[usize::from(is_pack(tree))];
-        let is_same = tree
-            .get::<Control>(node)
-            .is_some_and(|control| control.stretch == share);
-        if !is_same && let Some(control) = tree.control(node) {
-            control.stretch = share;
-        }
-    }
+/// The list and what is chosen in it, beside the bay that has moved out of their way. Where there is little room, the list gets
+/// all of the height, and the card stands beside it.
+fn pack(tree: &mut Tree) -> Element<Around> {
+    const SHARES: [f32; 3] = [7.2, 25.0, 10.2];
+    const TIGHT: [f32; 2] = [6.8, 20.0];
+    let is_tight = Frame::of(tree.ui_size()).is_tight();
+    let spot = |at: usize, broad: [bool; 4]| {
+        Spot::beside(Side::Right, move |frame| {
+            let [mut left, mut right] = [0.0, frame.right - frame.margin()];
+            let [top, bottom] = if frame.is_tight() {
+                frame.part(&TIGHT, at.min(1))
+            } else {
+                frame.part(&SHARES, at)
+            };
+            let split = frame.left + (frame.right - frame.left) * 0.6;
+            match at {
+                1 if frame.is_tight() => right = split - kit::u(bay::GAP),
+                2 if frame.is_tight() => left = split,
+                _ => {}
+            }
+            Rect {
+                min: Vec2::new(left, top),
+                max: Vec2::new(right, bottom),
+            }
+        })
+        .radius(bay::CLOSE)
+        .aside()
+        .broad(broad)
+    };
+    let head = spot(0, [is_tight, true, false, false]);
+    let rows = spot(1, [false, false, false, is_tight]);
+    let foot = spot(2, [false, false, true, false]);
+    let card = card::card(is_tight);
+    around()
+        .put(&head, head.panel("Sheet", kit::u(0.7), list::head(tree)))
+        .put(&rows, rows.panel("Sheet", kit::u(0.5), list::rows()))
+        .put(&foot, foot.panel("Sheet", kit::u(0.7), card).name("card"))
 }
 
-/// Whoever it is about, with the thing that is looked at on them.
-fn middle() -> Element<Plain> {
-    let words = follow(
-        |tree| {
-            let play = tree.resource::<Play>()?;
-            let member = member(tree)?;
-            let level = play
-                .stepper
-                .character_sheet(member)
-                .map(|sheet| sheet.level);
-            Some((hud::name_of(play, member), level))
-        },
-        |_, who| {
-            let (name, level) = who.clone().unwrap_or_default();
-            let level = level.map(|level| format!("Level {level}"));
-            column()
-                .gap(kit::u(0.2))
-                .child(
-                    label(&name)
-                        .uppercase()
-                        .style("Heading")
-                        .align_x(Align::Center),
-                )
-                .child(
-                    label(&level.unwrap_or_default())
-                        .uppercase()
-                        .style("Subheading")
-                        .align_x(Align::Center),
-                )
-        },
-    );
-    let who = framed(kit::u(5.2), |tree| {
+/// Whoever it is about, with the thing that is looked at on them. They move with the bay.
+fn figure_of() -> Element<Around> {
+    let spot = {
+        Spot::straight(move |frame| {
+            let middle = frame.middle();
+            Rect {
+                min: Vec2::new(
+                    frame.left_at(bay::EDGE, 0.0, middle.y) + kit::u(1.0),
+                    frame.top() + kit::u(3.0),
+                ),
+                max: Vec2::new(
+                    frame.right_at(bay::EDGE, 0.0, middle.y) - kit::u(1.0),
+                    frame.foot() + kit::u(0.6),
+                ),
+            }
+        })
+    };
+    let who = figure(|tree| {
         let play = tree.resource::<Play>()?;
         let trial = tree.resource::<Shelf>().and_then(Shelf::trial);
         look_of(play, member(tree)?, trial)
     });
-    who.expand()
-        .min_size(kit::u(14.7), 0.0)
-        .behavior(Share([1.5, 1.0]))
-        .child(words.place(Place::Top, kit::u(0.9)).untouchable())
+    around().put(&spot, who.name("figure")).behavior(Follows {
+        now: 0.0,
+        window: Vec2::ZERO,
+    })
+}
+
+/// Keeps the figure in the middle of the bay while that moves.
+#[derive(Debug)]
+struct Follows {
+    now: f32,
+    window: Vec2,
+}
+
+impl Behavior for Follows {
+    fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
+        let aside = Frame::of(tree.ui_size()).aside();
+        let wanted = if is_pack(tree) { aside } else { 0.0 };
+        let is_there = self.now == wanted && self.window == tree.ui_size();
+        self.window = tree.ui_size();
+        if is_there {
+            return;
+        }
+        // As fast as the bay: at first much, and less and less.
+        let left = (self.now - wanted).abs() / aside.abs();
+        let time = 1.0 - left.cbrt() + delta / backdrop::SLIDE;
+        let share = if super::moves_less(tree) {
+            1.0
+        } else {
+            backdrop::ease(time)
+        };
+        let from = aside - wanted;
+        self.now = if share >= 0.999 {
+            wanted
+        } else {
+            wanted + from * (1.0 - share)
+        };
+        let by = self.now * tree.ui_size().y;
+        tree.shift(node, Vec2::new(by, 0.0), Color::WHITE);
+    }
 }

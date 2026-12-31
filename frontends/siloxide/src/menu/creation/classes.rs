@@ -8,7 +8,7 @@ use super::build::{FEMALE, MALE};
 use super::view::{Class, View};
 use super::{Creation, change, customise, get, parts, point_at, stage, start};
 use crate::menu::pad::uses_pad;
-use crate::ui::theme::{DIM, GOLD, SIZE, TEXT};
+use crate::ui::theme::{COLORS, SIZE};
 
 const HELP: &str = "Choose a class. Each one shows its own build.";
 /// On the way to a class only the cross is left for the classes, so the button to change one has a button of its own.
@@ -131,12 +131,11 @@ fn words(tree: &mut Tree, size: Vec2, layout: Layout, seen: Option<&Seen>) -> El
                 .on_press(move |tree, _| change(tree, |creation| creation.build.set_gender(own)))
         }));
     let mut all = all
-        .child(label("New character").uppercase().style("Heading").at(
-            side,
-            margin,
-            size.x * 0.5,
-            SIZE * 2.6,
-        ))
+        .child(
+            label("New character")
+                .style("Heading")
+                .at(side, margin, size.x * 0.5, SIZE * 2.6),
+        )
         .child(
             label(HELP)
                 .style("Faint")
@@ -245,7 +244,11 @@ fn beginning(tree: &Tree) -> (String, String) {
 
 /// The name of a class under the one who shows it, and its numbers. All of it can be pressed.
 fn card(class: &Class, at: usize, is_pointed: bool, under: f32, width: f32) -> Element<ButtonBox> {
-    let color = if is_pointed { GOLD } else { TEXT };
+    let color = if is_pointed {
+        COLORS.highlight
+    } else {
+        COLORS.text
+    };
     let feats = class.granted_feats;
     let numbers = format!(
         "Vitality {} per level  ·  {feats} starting {}\nSkill points {} to start, then {} per level",
@@ -255,12 +258,11 @@ fn card(class: &Class, at: usize, is_pointed: bool, under: f32, width: f32) -> E
         class.skill_points_per_level,
     );
     let faint = if is_pointed {
-        TEXT
+        COLORS.text
     } else {
-        DIM.with_alpha(178)
+        COLORS.text_2.with_alpha(178)
     };
     let name = label(&class.name)
-        .uppercase()
         .style("Heading")
         .look(Style::new().text(color).size(SIZE * 1.45))
         .text_align(Align::Center)
@@ -290,7 +292,7 @@ fn about(class: &Class) -> Element<Panel> {
         .expand_x();
     let foot = row()
         .child(label(LINE).style("Faint").ellipsis().expand_x())
-        .child(label(parts::PERMANENT).uppercase().style("SmallGold"));
+        .child(label(parts::PERMANENT).style("SmallGold"));
     let content = column()
         .gap(0.4 * SIZE)
         .child(scroll_down().child(text).name(&class.label).expand())

@@ -7,7 +7,7 @@ use siloxide::prelude::*;
 use siloxide::ui::{Painter, Style};
 
 use super::build::Section;
-use crate::ui::theme::{CYAN, DEEP, DIM, ERROR, GOLD, LINE, SIZE, STEEL, TEXT, WARN, box_style};
+use crate::ui::theme::{COLORS, SIZE, box_style};
 
 pub const PERMANENT: &str = "Cannot be changed later";
 
@@ -79,9 +79,12 @@ impl Marks {
 /// and a padlock that chance leaves it alone.
 pub fn entry(section: Section, marks: Marks) -> Element<ButtonBox> {
     let words = marks.words();
-    let color = if marks.is_open { Color::WHITE } else { DIM };
+    let color = if marks.is_open {
+        Color::WHITE
+    } else {
+        COLORS.text_2
+    };
     let name = label(section.title())
-        .uppercase()
         .look(Style::new().text(color))
         .align_y(Align::Center);
     // They are at the other end of the line.
@@ -104,14 +107,14 @@ pub fn entry(section: Section, marks: Marks) -> Element<ButtonBox> {
             let rect = painter.rect();
             let is_hot = painter.is_hovered() || painter.has_focus();
             let fill = if marks.is_open {
-                CYAN.shaded(0.4).with_alpha(191)
+                COLORS.label.shaded(0.4).with_alpha(191)
             } else if is_hot {
                 HOVER
             } else {
                 Color::TRANSPARENT
             };
             let line = if painter.has_focus() {
-                CYAN
+                COLORS.label
             } else {
                 Color::TRANSPARENT
             };
@@ -122,7 +125,7 @@ pub fn entry(section: Section, marks: Marks) -> Element<ButtonBox> {
                     min: rect.min,
                     max: Vec2::new(3.0, rect.max.y),
                 };
-                painter.canvas.fill_rect(bar, CYAN);
+                painter.canvas.fill_rect(bar, COLORS.label);
             }
         })
 }
@@ -137,10 +140,10 @@ fn draw_marks(painter: &mut Painter<'_>, marks: Marks) {
             min: at + Vec2::new(-side, -side * 0.1),
             max: at + Vec2::new(side, side * 1.2),
         };
-        canvas.fill_rect(body, DIM);
+        canvas.fill_rect(body, COLORS.text_2);
         let (from, to) = (std::f32::consts::PI, std::f32::consts::TAU);
         let bow = at - Vec2::new(0.0, side * 0.15);
-        canvas.arc(bow, side * 0.62, from, to, 1.6, DIM);
+        canvas.arc(bow, side * 0.62, from, to, 1.6, COLORS.text_2);
         at.x -= 1.3 * SIZE;
     }
     if marks.is_custom {
@@ -149,13 +152,23 @@ fn draw_marks(painter: &mut Painter<'_>, marks: Marks) {
             at + Vec2::new(-side, side),
             at + Vec2::new(side, -side) * 0.7,
         );
-        canvas.line(foot, neck, 2.2, GOLD);
-        canvas.line(neck, neck + Vec2::new(side, -side) * 0.3, 3.4, GOLD);
-        canvas.line(foot, foot + Vec2::new(-side, side) * 0.15, 1.4, GOLD);
+        canvas.line(foot, neck, 2.2, COLORS.highlight);
+        canvas.line(
+            neck,
+            neck + Vec2::new(side, -side) * 0.3,
+            3.4,
+            COLORS.highlight,
+        );
+        canvas.line(
+            foot,
+            foot + Vec2::new(-side, side) * 0.15,
+            1.4,
+            COLORS.highlight,
+        );
         at.x -= 1.3 * SIZE;
     }
     if marks.is_incomplete {
-        canvas.fill_circle(at, 0.24 * SIZE, WARN);
+        canvas.fill_circle(at, 0.24 * SIZE, COLORS.worse);
     }
 }
 
@@ -168,13 +181,13 @@ pub fn portrait(face: Option<TextureId>, is_chosen: bool, side: f32) -> Element<
             let rect = painter.rect().inset(1.0);
             let is_hot = painter.is_hovered() || painter.has_focus();
             let (line, thick) = match (is_chosen, is_hot) {
-                (true, _) => (GOLD, 2.2),
-                (false, true) => (CYAN, 1.8),
-                (false, false) => (LINE, 1.0),
+                (true, _) => (COLORS.highlight, 2.2),
+                (false, true) => (COLORS.label, 1.8),
+                (false, false) => (COLORS.line, 1.0),
             };
-            let mut frame = box_style(side * 0.1, DEEP, line).with_border(thick, line);
+            let mut frame = box_style(side * 0.1, COLORS.cell, line).with_border(thick, line);
             if painter.has_focus() {
-                frame = frame.with_glow(CYAN.with_alpha(77), 4.0);
+                frame = frame.with_glow(COLORS.label.with_alpha(77), 4.0);
             }
             painter.canvas.styled_box(rect, &frame);
             let inner = rect.inset(side * 0.05);
@@ -206,7 +219,9 @@ pub fn portrait(face: Option<TextureId>, is_chosen: bool, side: f32) -> Element<
                 ] {
                     let across = corner + Vec2::new(way.x * tick, 0.0);
                     let down = corner + Vec2::new(0.0, way.y * tick);
-                    painter.canvas.polyline(&[across, corner, down], 2.0, GOLD);
+                    painter
+                        .canvas
+                        .polyline(&[across, corner, down], 2.0, COLORS.highlight);
                 }
             }
         })
@@ -214,7 +229,7 @@ pub fn portrait(face: Option<TextureId>, is_chosen: bool, side: f32) -> Element<
 
 /// The outline of a head, where there is no picture.
 fn head(painter: &mut Painter<'_>, middle: Vec2, size: f32) {
-    let color = STEEL.with_alpha(128);
+    let color = COLORS.label.with_alpha(128);
     let canvas = &mut *painter.canvas;
     canvas.stroke_circle(middle - Vec2::new(0.0, size * 0.3), size * 0.5, 1.6, color);
     let (from, to) = (std::f32::consts::PI, std::f32::consts::TAU);
@@ -249,9 +264,9 @@ pub fn feat(
     let height = SIZE * if is_granted { 1.9 } else { 3.3 };
     let side = height - 0.5 * SIZE;
     let color = match standing {
-        Standing::Chosen => GOLD,
-        Standing::Open => TEXT,
-        Standing::Granted | Standing::Refused => DIM.with_alpha(178),
+        Standing::Chosen => COLORS.highlight,
+        Standing::Open => COLORS.text,
+        Standing::Granted | Standing::Refused => COLORS.text_2.with_alpha(178),
     };
     let picture = plain()
         .mouse(MouseFilter::Ignore)
@@ -272,8 +287,10 @@ pub fn feat(
                 let tint = Color::WHITE.with_alpha(alpha);
                 painter.canvas.image_region(sign, rect, whole, tint);
             } else {
-                painter.canvas.fill_rect(rect, DEEP);
-                painter.canvas.stroke_rect(rect, 1.0, LINE.with_alpha(204));
+                painter.canvas.fill_rect(rect, COLORS.cell);
+                painter
+                    .canvas
+                    .stroke_rect(rect, 1.0, COLORS.line.with_alpha(204));
             }
         });
     let mut words = column()
@@ -283,9 +300,9 @@ pub fn feat(
         .child(label(name).look(Style::new().text(color)).ellipsis());
     if !below.is_empty() {
         let color = if standing == Standing::Refused {
-            ERROR
+            COLORS.worse
         } else {
-            DIM
+            COLORS.text_2
         };
         let below = label(below)
             .style("Faint")
@@ -296,7 +313,13 @@ pub fn feat(
     let mut all = row().gap(0.65 * SIZE).child(picture).child(words);
     if is_granted {
         let granted = label("GRANTED").style("Faint").align_y(Align::Center);
-        all = all.child(granted.look(Style::new().size(0.7 * SIZE).text(DIM.with_alpha(178))));
+        all = all.child(
+            granted.look(
+                Style::new()
+                    .size(0.7 * SIZE)
+                    .text(COLORS.text_2.with_alpha(178)),
+            ),
+        );
     }
     let own = button_box(all)
         .style("Bare")
@@ -307,9 +330,9 @@ pub fn feat(
             let rect = painter.rect();
             let is_hot = !is_granted && (painter.is_hovered() || painter.has_focus());
             let (fill, bar) = match standing {
-                Standing::Chosen => (CHOSEN, Some(GOLD)),
-                _ if is_hot => (HOVER, Some(CYAN)),
-                _ => (DEEP.with_alpha(140), None),
+                Standing::Chosen => (CHOSEN, Some(COLORS.highlight)),
+                _ if is_hot => (HOVER, Some(COLORS.label)),
+                _ => (COLORS.cell.with_alpha(140), None),
             };
             painter.canvas.fill_rect(rect, fill);
             if let Some(color) = bar {
@@ -320,7 +343,9 @@ pub fn feat(
                 painter.canvas.fill_rect(bar, color);
             }
             if painter.has_focus() {
-                painter.canvas.stroke_rect(rect.inset(1.0), 1.4, CYAN);
+                painter
+                    .canvas
+                    .stroke_rect(rect.inset(1.0), 1.4, COLORS.label);
             }
         });
     if is_granted {

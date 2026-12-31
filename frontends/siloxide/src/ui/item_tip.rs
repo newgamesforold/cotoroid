@@ -9,7 +9,7 @@ use super::figures::{Fact, Figures, Property, Turn, facts, properties};
 use super::goods::destination;
 use super::inventory::Thing;
 use super::kit::u;
-use super::theme::{DIM, ERROR, GOOD, SIZE, TEXT};
+use super::theme::{COLORS, SIZE};
 use super::tips::wrapped;
 use crate::play::Play;
 use crate::ui::kit::Ink;
@@ -23,6 +23,8 @@ pub struct About {
     pub title: String,
     pub kind: String,
     pub facts: Vec<Fact>,
+    /// The same of what is worn, if it is of the same kind.
+    pub now: Vec<Fact>,
     /// What it is compared with, if it is of the same kind.
     pub worn: Option<String>,
     pub properties: Vec<Property>,
@@ -106,6 +108,7 @@ impl About {
                 && own.card.base_defence.is_some() == worn.card.base_defence.is_some()
         });
         self.worn = same.and(name).map(str::to_owned);
+        self.now = same.map(|worn| facts(worn, None)).unwrap_or_default();
         self.properties = match same {
             Some(worn) => properties(&own.card, &worn.card),
             None => {
@@ -126,8 +129,8 @@ impl About {
         for fact in &self.facts {
             let mut line = row()
                 .gap(u(0.6))
-                .child(label(fact.name).style("TipText").ink(DIM))
-                .child(label(&fact.text).style("TipText").ink(TEXT));
+                .child(label(fact.name).style("TipText").ink(COLORS.text_2))
+                .child(label(&fact.text).style("TipText").ink(COLORS.text));
             if !fact.change.is_empty() {
                 line = line.child(
                     label(&fact.change)
@@ -140,7 +143,7 @@ impl About {
         }
         if let Some(worn) = self.worn.as_ref().filter(|_| !self.facts.is_empty()) {
             let text = format!("compared with {worn} (worn)");
-            lines = lines.child(label(&text).style("TipText").ink(DIM));
+            lines = lines.child(label(&text).style("TipText").ink(COLORS.text_2));
         }
         for property in &self.properties {
             let text = format!("-  {}", property.text);
@@ -159,7 +162,7 @@ impl About {
         let mut words = column()
             .gap(u(0.5))
             .child(wrapped(&self.title, "TipTitle", WIDE))
-            .child(label(&self.kind).uppercase().style("TipKind"));
+            .child(label(&self.kind).style("TipKind"));
         if self.has_numbers() {
             words = words.child(self.numbers());
         }
@@ -178,9 +181,9 @@ impl About {
 
 fn color(turn: Turn) -> Color {
     match turn {
-        Turn::Better => GOOD,
-        Turn::Same => DIM,
-        Turn::Worse => ERROR,
+        Turn::Better => COLORS.better,
+        Turn::Same => COLORS.text_2,
+        Turn::Worse => COLORS.worse,
     }
 }
 

@@ -36,7 +36,7 @@ use crate::ui::kit::Ink;
 use siloxide::tree::NodeId as Node;
 
 use super::chart::Chart;
-use super::theme::{ERROR, GOLD, SIZE, TEXT, WARN};
+use super::theme::{COLORS, SIZE};
 use super::{Page, Shown, kit, open, shown};
 use crate::area::View;
 use crate::keys;
@@ -284,7 +284,7 @@ fn draw_cue(tree: &Tree, _: Node, painter: &mut Painter<'_>) {
     let alpha = (share * 255.0) as u8;
     let mut style = kit::letters(painter, "Name");
     style.size = SIZE * 1.2;
-    style.color = GOLD.with_alpha(alpha);
+    style.color = COLORS.highlight.with_alpha(alpha);
     let style = style.with_outline(2.0, Color::BLACK.with_alpha(alpha));
     let room = Rect::from_center(size * Vec2::new(0.5, 0.72), Vec2::new(size.x, SIZE * 2.0));
     painter.text_in(room, &cue.text, style, Align::Center);
@@ -534,13 +534,13 @@ fn sayings() -> Element<Follow> {
                 lines = std::mem::replace(&mut lines, column()).child(chip.align_x(Align::Center));
             };
             if let Some(text) = &armed {
-                add(text, TEXT);
+                add(text, COLORS.text);
             }
             if let Some((text, is_bad)) = &notice {
-                add(text, if *is_bad { ERROR } else { TEXT });
+                add(text, if *is_bad { COLORS.worse } else { COLORS.text });
             }
             if let Some((text, _)) = &toast {
-                add(text, TEXT);
+                add(text, COLORS.text);
             }
             lines
         },
@@ -566,9 +566,8 @@ fn paused() -> Element<Follow> {
             };
             let mut words = column().gap(2.0).child(
                 label(&format!("Paused  ({key})"))
-                    .uppercase()
                     .style("Subheading")
-                    .ink(WARN)
+                    .ink(COLORS.worse)
                     .name("paused")
                     .align_x(Align::Center),
             );

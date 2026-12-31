@@ -6,45 +6,31 @@ use siloxide::canvas::Sides;
 use siloxide::prelude::*;
 use siloxide::ui::{Metric, Piece, State, Style, StyleBox};
 
-use super::{CHOSEN, CYAN, DEEP, DIM, GOLD, HOVER, LINE, PANEL, PRIMARY, REST, STEEL, TEXT, boxed};
+use super::{Palette, ROUND, SIZE, THICK, boxed, pressable, primary, ring};
 
 /// Change styles that the theme has already, and keep what is not named here.
-pub fn dress(theme: &mut Theme) {
+pub fn dress(theme: &mut Theme, palette: &Palette) {
     let none = Color::TRANSPARENT;
     let zero = Sides::all(0.0);
     let mut change = |name: &str, by: &dyn Fn(Style) -> Style| {
         let style = theme.style_mut(name);
         *style = by(std::mem::take(style));
     };
-    let faint = DIM.with_alpha(150);
-    let pad = Sides::symmetric(12.0, 5.0);
-    let button = |style: Style, fill: Color, over: Color, line: Color| {
-        style
-            .text(TEXT)
-            .color(Piece::Text, State::Hover, Color::WHITE)
-            .color(Piece::Text, State::Pressed, GOLD)
-            .color(Piece::Text, State::Disabled, faint)
-            .body(State::Normal, boxed(fill, line, 6.0, pad))
-            .body(State::Hover, boxed(over, CYAN, 6.0, pad))
-            .body(State::Pressed, boxed(CHOSEN, GOLD, 6.0, pad))
-            .body(State::HoverPressed, boxed(CHOSEN, GOLD, 6.0, pad))
-            .body(
-                State::Disabled,
-                boxed(REST.with_alpha(120), LINE.with_alpha(90), 6.0, pad),
-            )
-            .body(State::Focus, boxed(none, CYAN, 6.0, pad))
-    };
-    change("Button", &|style| button(style, REST, HOVER, LINE));
-    change("Accent", &|style| {
-        button(style, PRIMARY, PRIMARY.shaded(1.4), CYAN)
+    let pad = Sides::symmetric(SIZE, SIZE * 0.4);
+    change("Button", &|style| {
+        pressable(style, palette, [palette.cell, palette.line], ROUND, pad)
     });
+    change("Accent", &|style| primary(style, palette, ROUND, pad));
 
-    let dark = boxed(DEEP, LINE, 3.0, zero);
-    let lit = boxed(PRIMARY, CYAN, 3.0, zero);
-    let dull = boxed(REST.with_alpha(120), LINE.with_alpha(90), 3.0, zero);
+    let faint = palette.line.with_alpha(100);
+    let dark = boxed(palette.key, palette.line, ROUND, zero);
+    let over = boxed(palette.over, palette.line, ROUND, zero);
+    let lit = boxed(palette.highlight, none, ROUND, zero);
+    let dull = boxed(palette.key, faint, ROUND, zero);
+    let focus = ring(palette.highlight, THICK, ROUND, zero);
     for name in ["CheckBox", "Radio", "Switch"] {
         change(name, &|style| {
-            let loose = StyleBox::empty(Sides::symmetric(2.0, 3.0));
+            let loose = StyleBox::empty(Sides::symmetric(SIZE * 0.2, SIZE * 0.2));
             let states = [
                 State::Normal,
                 State::Hover,
@@ -56,79 +42,102 @@ pub fn dress(theme: &mut Theme) {
                 .into_iter()
                 .fold(style, |style, state| style.body(state, loose.clone()));
             style
+                .body(State::Focus, focus.clone())
                 .with_box(Piece::Mark, State::Normal, dark.clone())
-                .with_box(Piece::Mark, State::Hover, boxed(HOVER, CYAN, 3.0, zero))
+                .with_box(Piece::Mark, State::Hover, over.clone())
+                .with_box(Piece::Mark, State::Disabled, dull.clone())
                 .with_box(Piece::MarkOn, State::Normal, lit.clone())
                 .with_box(Piece::MarkOn, State::Hover, lit.clone())
-                .color(Piece::MarkOn, State::Normal, CYAN)
+                .with_box(Piece::MarkOn, State::Disabled, dull.clone())
+                .color(Piece::MarkOn, State::Normal, palette.on_highlight)
         });
     }
-    let knob = |color| boxed(color, none, 0.0, zero);
+    let knob = |color| boxed(color, none, ROUND, zero);
     change("Switch", &|style| {
         style
             .with_box(Piece::Track, State::Normal, dark.clone())
-            .with_box(Piece::Track, State::Hover, boxed(HOVER, CYAN, 3.0, zero))
+            .with_box(Piece::Track, State::Hover, over.clone())
             .with_box(Piece::Track, State::Disabled, dull.clone())
             .with_box(Piece::Fill, State::Normal, lit.clone())
             .with_box(Piece::Fill, State::Hover, lit.clone())
             .with_box(Piece::Fill, State::Disabled, dull.clone())
-            .with_box(Piece::Grabber, State::Normal, knob(STEEL))
-            .with_box(Piece::Grabber, State::Hover, knob(TEXT))
-            .with_box(Piece::Grabber, State::Pressed, knob(CYAN))
-            .with_box(Piece::Grabber, State::Disabled, knob(faint))
+            .with_box(Piece::Grabber, State::Normal, knob(palette.text_2))
+            .with_box(Piece::Grabber, State::Hover, knob(palette.text))
+            .with_box(Piece::Grabber, State::Pressed, knob(palette.text))
+            .with_box(Piece::Grabber, State::Disabled, knob(palette.dimmed()))
     });
     change("Slider", &|style| {
         style
             .with_box(Piece::Track, State::Normal, dark.clone())
-            .with_box(Piece::Fill, State::Normal, lit.clone())
+            .with_box(Piece::Fill, State::Normal, knob(palette.label))
             .with_box(Piece::Fill, State::Disabled, dull.clone())
-            .with_box(Piece::Grabber, State::Normal, knob(STEEL))
-            .with_box(Piece::Grabber, State::Hover, knob(TEXT))
-            .with_box(Piece::Grabber, State::Pressed, knob(CYAN))
-            .with_box(Piece::Grabber, State::Disabled, knob(faint))
-            .with_box(Piece::Grabber, State::Focus, boxed(none, CYAN, 0.0, zero))
+            .with_box(Piece::Grabber, State::Normal, knob(palette.text_2))
+            .with_box(Piece::Grabber, State::Hover, knob(palette.text))
+            .with_box(Piece::Grabber, State::Pressed, knob(palette.text))
+            .with_box(Piece::Grabber, State::Disabled, knob(palette.dimmed()))
+            .with_box(Piece::Grabber, State::Focus, focus.clone())
     });
 
-    let field = Sides::symmetric(9.0, 5.0);
-    for name in ["LineEdit", "SpinBox"] {
+    let field = Sides::symmetric(SIZE * 0.8, SIZE * 0.4);
+    for name in ["LineEdit", "SpinBox", "TextEdit"] {
         change(name, &|style| {
             style
-                .body(State::Normal, boxed(DEEP, LINE, 4.0, field))
-                .body(State::Hover, boxed(DEEP, STEEL, 4.0, field))
-                .body(State::Focus, boxed(none, CYAN, 4.0, zero))
+                .body(
+                    State::Normal,
+                    boxed(palette.key, palette.line, ROUND, field),
+                )
+                .body(
+                    State::Hover,
+                    boxed(palette.over, palette.line, ROUND, field),
+                )
+                .body(State::Focus, focus.clone())
+                .color(Piece::Placeholder, State::Normal, palette.label)
         });
     }
-    let opaque = PANEL.with_alpha(250);
+    let opaque = palette.hud.with_alpha(250);
     change("Dialog", &|style| {
-        style.body(State::Normal, boxed(opaque, CYAN, 13.0, Sides::all(20.0)))
+        let margin = Sides::all(SIZE * 1.4);
+        style.body(State::Normal, boxed(opaque, palette.line, SIZE, margin))
     });
     change("Notice", &|style| {
+        let margin = Sides::symmetric(SIZE, SIZE * 0.5);
         style.body(
             State::Normal,
-            boxed(PANEL, LINE, 6.0, Sides::symmetric(14.0, 7.0)),
+            boxed(palette.hud, palette.line, ROUND, margin),
         )
     });
-    let row = Sides::symmetric(9.0, 4.0);
+    let row = Sides::symmetric(SIZE * 0.7, SIZE * 0.35);
     change("Menu", &|style| {
+        let margin = Sides::all(SIZE * 0.4);
         style
-            .body(State::Normal, boxed(opaque, LINE, 7.0, Sides::all(5.0)))
-            .with_box(Piece::Row, State::Hover, boxed(HOVER, CYAN, 4.0, row))
+            .body(State::Normal, boxed(opaque, palette.line, ROUND, margin))
+            .with_box(Piece::Row, State::Normal, StyleBox::empty(row))
+            .with_box(
+                Piece::Row,
+                State::Hover,
+                boxed(palette.chosen, palette.highlight, ROUND, row),
+            )
             .with_box(Piece::Mark, State::Normal, dark.clone())
             .with_box(Piece::MarkOn, State::Normal, lit.clone())
-            .color(Piece::MarkOn, State::Normal, CYAN)
+            .color(Piece::MarkOn, State::Normal, palette.on_highlight)
+            .color(Piece::Title, State::Normal, palette.label)
     });
     change("Separator", &|style| {
-        style.with_box(Piece::Separator, State::Normal, knob(LINE.with_alpha(120)))
+        style.with_box(Piece::Separator, State::Normal, knob(faint))
     });
     // The bars of what can be scrolled.
     let base = theme.base_mut();
     *base = std::mem::take(base)
-        .color(Piece::Hint, State::Normal, DIM)
-        .color(Piece::Selection, State::Normal, CYAN.with_alpha(80))
-        .color(Piece::Caret, State::Normal, CYAN)
-        .with_box(Piece::Track, State::Normal, knob(DEEP))
-        .with_box(Piece::Grabber, State::Normal, knob(LINE))
-        .with_box(Piece::Grabber, State::Hover, knob(STEEL))
-        .with_box(Piece::Grabber, State::Pressed, knob(CYAN))
-        .metric(Metric::Bar, 7.0);
+        .color(Piece::Hint, State::Normal, palette.text_2)
+        .color(
+            Piece::Selection,
+            State::Normal,
+            palette.line.with_alpha(110),
+        )
+        .color(Piece::Caret, State::Normal, palette.highlight)
+        .with_box(Piece::Track, State::Normal, knob(palette.key))
+        .with_box(Piece::Grabber, State::Normal, knob(palette.line))
+        .with_box(Piece::Grabber, State::Hover, knob(palette.label))
+        .with_box(Piece::Grabber, State::Pressed, knob(palette.text))
+        .metric(Metric::Bar, SIZE * 0.5);
 }

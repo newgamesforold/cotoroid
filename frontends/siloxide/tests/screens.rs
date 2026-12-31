@@ -400,26 +400,25 @@ fn a_page_is_no_wider_than_16_to_9_and_in_the_middle_of_a_wide_window() -> Check
     content.size = Vec2::new(2560.0, 720.0);
     let mut robot = content.robot()?;
     let check = |robot: &mut Robot, name: &str, is_wide: bool| -> Checked {
-        let node = robot.expect(name)?.node("#sheet")?;
+        let node = robot.expect(name)?.node("#top strip")?;
         let tree = robot.tree();
         let (page, window) = (tree.rect(node).ok_or("no page")?, tree.ui_size());
         let size = page.size();
         assert_eq!(is_wide, window.x > window.y * 3.0, "{name} in {window}");
-        assert!(size.x <= size.y * 16.0 / 9.0 + 1.0, "{name} is {size}");
+        assert!(size.x <= window.y * 16.0 / 9.0, "{name} is {size}");
         let sides = [page.min.x, window.x - page.max.x];
         assert!((sides[0] - sides[1]).abs() <= 1.0, "{name} has {sides:?}");
-        assert!(size.x > size.y * 1.7, "{name} is narrow: {size}");
-        assert!(size.y > window.y * 0.85, "{name} is low: {size}");
+        assert!(size.x > window.y * 1.6, "{name} is narrow: {size}");
         Ok(())
     };
     for (page, name) in pages {
         open(robot.tree(), Some(page));
         check(&mut robot, name, true)?;
-        // The grid is beside it, and not the world, which is brown here. A click there does nothing.
+        // The lit display is beside it, and not the world, which is brown here. A click there does nothing.
         let picture = robot.picture()?;
         for x in [100, picture.width - 100] {
             let [r, _, b, _] = picture.pixel(x, 360);
-            assert!(b > r && b < 60, "{name} has {r} {b} beside it");
+            assert!(b > 60 && b > 2 * r, "{name} has {r} {b} beside it");
         }
         robot.click_at(MouseButton::Left, Vec2::new(100.0, 360.0))?;
         assert_eq!(shown(robot.tree()), Shown::Page(page));

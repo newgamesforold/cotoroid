@@ -25,7 +25,7 @@ use crate::menu::aim;
 use crate::play::{Play, metres};
 use crate::story;
 use crate::ui::hud::fight::seen_floor_at;
-use crate::ui::theme::{ERROR, SIZE};
+use crate::ui::theme::{COLORS, SIZE};
 use crate::ui::{Shown, hud, shown};
 
 /// A mine that the party laid.
@@ -64,7 +64,7 @@ struct Mark {
 
 impl Mark {
     fn color(&self) -> Color {
-        if self.trap.laid { OWN } else { ERROR }
+        if self.trap.laid { OWN } else { COLORS.worse }
     }
 
     fn middle(&self) -> Vec3 {

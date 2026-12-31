@@ -7,9 +7,7 @@ use siloxide::prelude::*;
 
 use super::{CLOSE_AT, TARGET};
 use crate::ui::kit::{letters, u};
-use crate::ui::theme::{
-    CYAN, DEEP, ERROR, FP, GOLD, GOOD, LINE, STEEL, TEXT, WARN, box_style, draw_box,
-};
+use crate::ui::theme::{COLORS, box_style, draw_box};
 
 /// How much higher than wide a card is.
 pub const ASPECT: f32 = 1.39;
@@ -60,15 +58,40 @@ impl Kind {
     fn colors(self) -> Colors {
         let darker = |color: Color, by: f32| color.mix(Color::BLACK, by);
         match self {
-            Self::Plus => [FP, FP, darker(FP, 0.35), FP.mix(TEXT, 0.45)],
-            Self::Minus => [ERROR, ERROR, darker(ERROR, 0.3), ERROR.mix(TEXT, 0.4)],
-            Self::Flip => [FP, ERROR, darker(WARN, 0.4), TEXT],
-            Self::Either => [FP, ERROR, darker(GOLD, 0.2), TEXT],
-            Self::Special => [GOLD, GOLD, darker(GOLD, 0.35), GOLD.mix(TEXT, 0.45)],
-            Self::Back => [LINE, LINE, LINE, TEXT],
+            Self::Plus => [
+                COLORS.force,
+                COLORS.force,
+                darker(COLORS.force, 0.35),
+                COLORS.force.mix(COLORS.text, 0.45),
+            ],
+            Self::Minus => [
+                COLORS.worse,
+                COLORS.worse,
+                darker(COLORS.worse, 0.3),
+                COLORS.worse.mix(COLORS.text, 0.4),
+            ],
+            Self::Flip => [
+                COLORS.force,
+                COLORS.worse,
+                darker(COLORS.worse, 0.4),
+                COLORS.text,
+            ],
+            Self::Either => [
+                COLORS.force,
+                COLORS.worse,
+                darker(COLORS.highlight, 0.2),
+                COLORS.text,
+            ],
+            Self::Special => [
+                COLORS.highlight,
+                COLORS.highlight,
+                darker(COLORS.highlight, 0.35),
+                COLORS.highlight.mix(COLORS.text, 0.45),
+            ],
+            Self::Back => [COLORS.line, COLORS.line, COLORS.line, COLORS.text],
             Self::Main => {
-                let quiet = STEEL.with_alpha(128);
-                [quiet, quiet, quiet, TEXT]
+                let quiet = COLORS.label.with_alpha(128);
+                [quiet, quiet, quiet, COLORS.text]
             }
         }
     }
@@ -147,7 +170,7 @@ impl Face {
             .draw(move |_, _, painter| {
                 let room = painter.rect();
                 if self.is_new {
-                    glow(painter, room, CYAN.with_alpha(140));
+                    glow(painter, room, COLORS.label.with_alpha(140));
                 }
                 paint(painter, room, &self);
             })
@@ -174,9 +197,9 @@ impl Face {
                     room.min.y += u(LIFT);
                 }
                 if is_chosen {
-                    glow(painter, room, GOLD);
+                    glow(painter, room, COLORS.highlight);
                 } else if is_hot {
-                    glow(painter, room, CYAN);
+                    glow(painter, room, COLORS.label);
                 }
                 let mut face = self.clone();
                 face.is_faint |= painter.is_disabled() && !is_chosen;
@@ -212,11 +235,11 @@ fn tick(painter: &mut Painter<'_>, room: Rect) {
             min,
             max: min + Vec2::splat(side),
         },
-        GOLD,
+        COLORS.highlight,
     );
     let points =
         [(0.2, 0.52), (0.42, 0.74), (0.8, 0.28)].map(|(x, y)| min + Vec2::new(x, y) * side);
-    painter.canvas.polyline(&points, 1.8, DEEP);
+    painter.canvas.polyline(&points, 1.8, COLORS.cell);
 }
 
 fn paint(painter: &mut Painter<'_>, room: Rect, face: &Face) {
@@ -317,7 +340,7 @@ fn pattern(painter: &mut Painter<'_>, room: Rect, faded: &impl Fn(Color, f32) ->
     };
     let step = u(0.32).max(4.0);
     let size = inner.size();
-    let color = faded(LINE, 0.28);
+    let color = faded(COLORS.line, 0.28);
     let mut far = step;
     while far < size.x + size.y {
         // Both ends of a line that comes down from the right, and of its mirror image.
@@ -332,7 +355,11 @@ fn pattern(painter: &mut Painter<'_>, room: Rect, faded: &impl Fn(Color, f32) ->
     }
     painter.canvas.styled_box(
         inner,
-        &box_style(cut(room) * 0.7, faded(LINE, 0.0), faded(LINE, 0.75)),
+        &box_style(
+            cut(room) * 0.7,
+            faded(COLORS.line, 0.0),
+            faded(COLORS.line, 0.75),
+        ),
     );
     let diamond = |side: f32| {
         let at = room.center();
@@ -346,13 +373,13 @@ fn pattern(painter: &mut Painter<'_>, room: Rect, faded: &impl Fn(Color, f32) ->
     let side = room.size().x * 0.22;
     painter
         .canvas
-        .fill_polygon(&diamond(side), faded(DEEP, 0.95));
+        .fill_polygon(&diamond(side), faded(COLORS.cell, 0.95));
     painter
         .canvas
-        .stroke_polygon(&diamond(side), 1.4, faded(CYAN, 0.6));
+        .stroke_polygon(&diamond(side), 1.4, faded(COLORS.label, 0.6));
     painter
         .canvas
-        .fill_polygon(&diamond(side * 0.42), faded(LINE, 1.0));
+        .fill_polygon(&diamond(side * 0.42), faded(COLORS.line, 1.0));
 }
 
 /// A place where a card may come to lie.
@@ -365,7 +392,7 @@ pub fn place(width: f32) -> Element<Plain> {
             let room = painter.rect();
             let cut = cut(room);
             let (min, max) = (room.min + 1.0, room.max - 1.0);
-            let fill = DEEP.with_alpha(115);
+            let fill = COLORS.cell.with_alpha(115);
             draw_box(painter.canvas, room, cut, fill, fill);
             let around = [
                 Vec2::new(min.x + cut, min.y),
@@ -376,7 +403,7 @@ pub fn place(width: f32) -> Element<Plain> {
                 Vec2::new(min.x, min.y + cut),
                 Vec2::new(min.x + cut, min.y),
             ];
-            let color = LINE.with_alpha(115);
+            let color = COLORS.line.with_alpha(115);
             painter
                 .canvas
                 .dashed_polyline(&around, 1.0, u(0.25), u(0.25), color);
@@ -419,12 +446,12 @@ pub fn wins(won: u8, needed: u8) -> Element<Plain> {
                 let points = [(0.0, -side), (side, 0.0), (0.0, side), (-side, 0.0)]
                     .map(|(across, down)| Vec2::new(x + across, middle + down));
                 if place < won {
-                    painter.canvas.fill_polygon(&points, GOLD);
+                    painter.canvas.fill_polygon(&points, COLORS.highlight);
                     painter
                         .canvas
-                        .stroke_polygon(&points, 4.0, GOLD.with_alpha(77));
+                        .stroke_polygon(&points, 4.0, COLORS.highlight.with_alpha(77));
                 } else {
-                    painter.canvas.stroke_polygon(&points, 1.3, LINE);
+                    painter.canvas.stroke_polygon(&points, 1.3, COLORS.line);
                 }
             }
         })
@@ -440,10 +467,12 @@ pub fn lamp(is_on: bool) -> Element<Plain> {
         .draw(move |_, _, painter| {
             let at = painter.size() * 0.5;
             if is_on {
-                painter.canvas.fill_circle(at, u(0.5), CYAN.with_alpha(46));
-                painter.canvas.fill_circle(at, u(0.3), CYAN);
+                painter
+                    .canvas
+                    .fill_circle(at, u(0.5), COLORS.label.with_alpha(46));
+                painter.canvas.fill_circle(at, u(0.3), COLORS.label);
             } else {
-                painter.canvas.stroke_circle(at, u(0.3), 1.0, LINE);
+                painter.canvas.stroke_circle(at, u(0.3), 1.0, COLORS.line);
             }
         })
 }
@@ -451,13 +480,13 @@ pub fn lamp(is_on: bool) -> Element<Plain> {
 /// What a total means, in a colour and a word.
 fn meaning(total: i32) -> (Color, &'static str) {
     if total > TARGET {
-        (ERROR, "Over 20")
+        (COLORS.worse, "Over 20")
     } else if total == TARGET {
-        (GOOD, "Twenty")
+        (COLORS.better, "Twenty")
     } else if total >= CLOSE_AT {
-        (WARN, "Close to 20")
+        (COLORS.worse, "Close to 20")
     } else {
-        (TEXT, "")
+        (COLORS.text, "")
     }
 }
 
@@ -479,12 +508,12 @@ pub fn gauge(total: i32) -> Element<Plain> {
             let top = size.y * 0.5 - u(4.5);
             painter.text_in(line(top, u(4.8)), &total.to_string(), style, Align::Center);
             let mut small = letters(painter, "Name");
-            (small.size, small.color) = (u(1.0), STEEL);
+            (small.size, small.color) = (u(1.0), COLORS.label);
             let top = top + u(4.8);
             painter.text_in(line(top, u(1.3)), "of 20", small, Align::Center);
             let wide = (size.x * 0.8).min(u(16.0));
             let bar = Rect::new((size.x - wide) / 2.0, top + u(1.8), wide, u(0.4).max(3.0));
-            painter.canvas.fill_rect(bar, LINE.with_alpha(77));
+            painter.canvas.fill_rect(bar, COLORS.line.with_alpha(77));
             let mut full = bar;
             full.max.x = bar.min.x + wide * (total as f32 / TARGET as f32).clamp(0.0, 1.0);
             painter.canvas.fill_rect(full, color);
@@ -493,13 +522,13 @@ pub fn gauge(total: i32) -> Element<Plain> {
                 Vec2::new(mark, bar.min.y - u(0.2)),
                 Vec2::new(mark, bar.max.y + u(0.2)),
                 1.0,
-                WARN,
+                COLORS.worse,
             );
             if !word.is_empty() {
                 let mut style = letters(painter, "Caption");
                 style.color = color;
                 let room = line(bar.max.y + u(0.4), u(1.0));
-                painter.text_in(room, &word.to_uppercase(), style, Align::Center);
+                painter.text_in(room, word, style, Align::Center);
             }
         })
 }

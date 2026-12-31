@@ -230,7 +230,7 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
         .name("gamepad page")
         .gap(8.0)
         .expand()
-        .child(label("Gamepad").uppercase().style("Subheading"))
+        .child(label("Gamepad").style("Subheading"))
         .child(label(NOTE).style("Faint").wrap(Wrap::WordSmart).expand_x())
         .child(status)
         .child(separator(Axis::X))

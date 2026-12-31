@@ -22,7 +22,7 @@ use super::setup::model::{self, Installed, OriginalSaves, Override, Patches, Pro
 use super::setup::words::Line;
 use super::setup::{self, work};
 use super::title;
-use crate::ui::theme::{DIM, ERROR, SIZE};
+use crate::ui::theme::{COLORS, SIZE};
 use crate::ui::{backdrop, framed};
 
 /// A page of the setup.
@@ -404,7 +404,7 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
     } else {
         "Set up Cotoroid"
     };
-    let mut top = row().child(label(heading).uppercase().style("Heading").expand_x());
+    let mut top = row().child(label(heading).style("Heading").expand_x());
     if !only_second {
         top = top.child(
             button("Quit")
@@ -430,11 +430,11 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
         .name("setup")
         .hold_focus()
         .mouse(MouseFilter::Stop)
-        .draw(|tree, node, painter| {
+        .draw(|tree, _, painter| {
             // The title is not to shine through.
             let everything = painter.rect();
             painter.canvas.fill_rect(everything, Color::BLACK);
-            backdrop::draw(tree, node, painter);
+            backdrop::paint(tree, painter, None);
         })
         .child(
             framed(column(), 1.5 * SIZE)
@@ -462,7 +462,7 @@ fn copy(tree: &mut Tree, text: &str) {
     let system = tree.resource::<siloxide::app::System>();
     let copied = system.map(|system| system.clipboard().set_text(text));
     if let Some(Err(error)) = copied {
-        say(tree, format!("It cannot be copied: {error}"), ERROR);
+        say(tree, format!("It cannot be copied: {error}"), COLORS.worse);
     }
 }
 
@@ -472,6 +472,10 @@ pub fn browse_to(tree: &mut Tree, address: &str) {
         && let Err(error) = system.open_address(address)
     {
         log::warn!("the browser does not open: {error}");
-        say(tree, format!("Open {address} in your browser."), DIM);
+        say(
+            tree,
+            format!("Open {address} in your browser."),
+            COLORS.text_2,
+        );
     }
 }

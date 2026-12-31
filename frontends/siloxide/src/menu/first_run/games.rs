@@ -13,7 +13,7 @@ use super::{FirstRun, Step, change, finish, go, installed, say, second, small};
 use crate::menu::folder;
 use crate::menu::setup::model::{self, Candidate, Scan};
 use crate::menu::setup::{self, words};
-use crate::ui::theme::{CYAN, ERROR, GOOD, SIZE, WARN};
+use crate::ui::theme::{COLORS, SIZE};
 
 /// How high the list of games is.
 const LIST: f32 = 11.0 * SIZE;
@@ -47,7 +47,7 @@ pub fn look(tree: &mut Tree) {
                 suggested: -1,
                 ..Scan::default()
             },
-            Some((error, ERROR)),
+            Some((error, COLORS.worse)),
         ),
     };
     change(tree, |run| {
@@ -101,10 +101,10 @@ fn take_folder(tree: &mut Tree, path: &Path, is_second: bool) {
             change(tree, |run| {
                 let found = &mut run.found[usize::from(is_second)];
                 found.get_or_insert_default().add(candidate);
-                run.note = Some((text, GOOD));
+                run.note = Some((text, COLORS.better));
             });
         }
-        Err(error) => say(tree, error, ERROR),
+        Err(error) => say(tree, error, COLORS.worse),
     }
 }
 
@@ -118,7 +118,7 @@ fn choose(tree: &mut Tree, path: &str, is_second: bool) {
         }
     });
     if let Err(error) = chosen {
-        say(tree, error, ERROR);
+        say(tree, error, COLORS.worse);
         return;
     }
     change(tree, |run| {
@@ -153,10 +153,10 @@ fn game(candidate: &Candidate, is_suggested: bool, is_second: bool) -> Element<P
         )
         .child(small(
             &words::candidate(candidate, is_second),
-            crate::ui::theme::DIM,
+            crate::ui::theme::COLORS.text_2,
         ));
     if let Some(problem) = &candidate.patch_problem {
-        texts = texts.child(small(problem, WARN));
+        texts = texts.child(small(problem, COLORS.worse));
     } else if is_suggested {
         texts = texts.child(label("Suggested").style("SmallGold"));
     }
@@ -199,7 +199,7 @@ pub fn find(tree: &mut Tree) -> Element<Column> {
     );
     page = if scan.candidates.is_empty() {
         let text = "No copy was found automatically. Choose the folder that holds chitin.key (or swkotor.exe).";
-        page.child(small(text, WARN))
+        page.child(small(text, COLORS.worse))
     } else {
         page.child(list(&scan, false))
     };
@@ -211,7 +211,7 @@ pub fn find(tree: &mut Tree) -> Element<Column> {
 }
 
 fn looking(heading: &str, about: &str) -> Element<Column> {
-    let text = label("Looking...").look(Style::new().text(CYAN));
+    let text = label("Looking...").look(Style::new().text(COLORS.label));
     frame(heading, about).child(text.name("looking"))
 }
 
@@ -233,14 +233,14 @@ fn turn_on(second: &model::SecondGame) -> Element<Column> {
             tree.defer(move |tree| {
                 go(tree, Step::Second);
                 if let Err(error) = turned {
-                    say(tree, error, ERROR);
+                    say(tree, error, COLORS.worse);
                 }
             });
         });
     let why = (!second.can_change)
         .then(|| second.why.clone())
         .flatten()
-        .map(|why| small(&why, crate::ui::theme::DIM));
+        .map(|why| small(&why, crate::ui::theme::COLORS.text_2));
     column().gap(0.3 * SIZE).child(tick).children(why)
 }
 
@@ -280,7 +280,7 @@ pub fn second_game(tree: &mut Tree) -> Element<Column> {
         .child(turn_on(&state))
         .child(small(
             "You can change this later in Settings, under Game files.",
-            crate::ui::theme::DIM,
+            crate::ui::theme::COLORS.text_2,
         ))
         .children(lines(tree))
         .child(buttons([
@@ -319,7 +319,7 @@ pub fn second_game(tree: &mut Tree) -> Element<Column> {
         let text = format!(
             "No copy was found automatically. Choose the folder that holds swkotor2.exe{or}."
         );
-        page.child(small(&text, WARN))
+        page.child(small(&text, COLORS.worse))
     } else {
         page.child(list(&scan, true))
     };

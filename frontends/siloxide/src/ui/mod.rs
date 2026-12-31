@@ -6,6 +6,7 @@
 //! again whenever what they show has changed (`follow`), so none of them has to be told.
 
 pub mod backdrop;
+pub mod bay;
 pub mod character;
 pub mod chart;
 pub mod choices;
@@ -24,6 +25,7 @@ pub mod journal;
 pub mod kit;
 pub mod level_up;
 pub mod map;
+pub mod page;
 pub mod party;
 pub mod pazaak;
 pub mod saves;
@@ -31,18 +33,19 @@ pub mod store;
 pub mod swoop;
 pub mod talk;
 pub mod theme;
+pub mod thing_model;
 pub mod tips;
 pub mod workbench;
 
 use cotoroid_frontend::stepper::Stepper;
 use cotoroid_protocol::{CommandId, EntityId};
 use siloxide::prelude::*;
-use siloxide::ui::{Control, Grow, Widget};
 
 use crate::area::View;
 use crate::menu::{report, settings_page};
 use crate::play::Play;
 use crate::saving::Reading;
+pub(crate) use page::{framed, message_line, workspace};
 use theme::HEIGHT;
 
 /// A page that the player opens and closes.
@@ -281,7 +284,7 @@ fn next_member(tree: &mut Tree, by: isize) {
 
 /// Give everything the looks of the game. Once is enough.
 pub fn look(tree: &mut Tree, fonts: &mut Fonts) -> Result<(), BoxError> {
-    tree.set_theme(theme::theme(fonts)?);
+    theme::install(tree, fonts)?;
     tree.set_design_height(Some(HEIGHT));
     backdrop::install(tree);
     Ok(())
@@ -309,6 +312,11 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) {
         .fill()
         .mouse(MouseFilter::Ignore),
     );
+}
+
+/// Whether the player wants nothing to move only for effect.
+fn moves_less(tree: &Tree) -> bool {
+    tree.comfort().less_motion
 }
 
 fn screen(tree: &mut Tree, shown: Shown) -> Child {
@@ -513,20 +521,7 @@ fn before(page: Page) -> Option<Page> {
     }
 }
 
-/// A page that covers the world: a [`sheet`] in front of the grid, which takes the clicks beside it.
-pub(crate) fn workspace(
-    title: &str,
-    beside: impl Into<Child>,
-    content: impl Into<Child>,
-) -> Element<Plain> {
-    plain()
-        .fill()
-        .mouse(MouseFilter::Stop)
-        .draw(backdrop::draw)
-        .child(sheet(title, beside, content))
-}
-
-/// The framed part of a page: a title, what belongs beside it, the content and a foot.
+/// The framed part of a page that has something of its own behind it: a title, what belongs beside it, the content and a foot.
 pub(crate) fn sheet(
     title: &str,
     beside: impl Into<Child>,
@@ -534,7 +529,7 @@ pub(crate) fn sheet(
 ) -> Element<Panel> {
     let head = row()
         .gap(16.0)
-        .child(label(title).uppercase().style("Heading"))
+        .child(label(title).style("Heading"))
         .child(row().expand_x().align_y(Align::Center).child(beside));
     let content = margin(0.0).expand().child(content);
     framed(panel().style("Frame").name("sheet"), 40.0)
@@ -550,67 +545,6 @@ pub(crate) fn sheet(
         )
 }
 
-/// Fill the window less a margin, but no wider than 16:9, in the middle: a wider window has room at the sides then, and no
-/// stretched page. The rule is that of `workspace_rect` in `ui_kit.gd`.
-pub(crate) fn framed<W: Widget>(page: Element<W>, margin: f32) -> Element<W> {
-    page.place(Place::Full, margin)
-        .grow(Grow::Both, Grow::End)
-        // At once as well: the behaviour first runs in the next frame, and the page would be seen wide until then.
-        .then(move |tree, node| Framed { margin }.keep(tree, node))
-        .behavior(Framed { margin })
-}
-
-/// The widest that a page gets in a window of this height.
-fn widest(height: f32, margin: f32) -> f32 {
-    (height - 2.0 * margin).max(0.0) * 16.0 / 9.0
-}
-
-/// Keeps a page to its shape, also when the window or the size of the interface changes.
-#[derive(Debug)]
-struct Framed {
-    margin: f32,
-}
-
-impl Framed {
-    fn keep(&self, tree: &mut Tree, node: NodeId) {
-        let most = widest(tree.ui_size().y, self.margin);
-        let has = tree.get::<Control>(node).map(|control| control.max_size.x);
-        // To change a control costs a new layout, even if it is as it was.
-        if has != Some(most)
-            && let Some(control) = tree.control(node)
-        {
-            control.max_size.x = most;
-        }
-    }
-}
-
-impl Behavior for Framed {
-    fn process(&mut self, tree: &mut Tree, node: NodeId, _: f32) {
-        self.keep(tree, node);
-    }
-}
-
-/// The last thing that did not work, for the foot of a page.
-pub(crate) fn message_line() -> Element<Follow> {
-    follow(
-        |tree| {
-            let screens = tree.resource::<Screens>();
-            screens.map(|screens| (screens.message.clone(), screens.is_praise))
-        },
-        |_, message| {
-            let (message, is_praise) = message.clone().unwrap_or_default();
-            if message.is_empty() {
-                return Child::from(plain().untouchable());
-            }
-            label(&message)
-                .style(if is_praise { "Good" } else { "Error" })
-                .wrap(Wrap::WordSmart)
-                .expand_x()
-                .into()
-        },
-    )
-}
-
 /// A framed box in the middle, in front of a darkened world.
 pub(crate) fn modal(style: &str, width: f32, content: Element<Column>) -> Element<Center> {
     center()
@@ -620,7 +554,7 @@ pub(crate) fn modal(style: &str, width: f32, content: Element<Column>) -> Elemen
             let everything = painter.rect();
             painter
                 .canvas
-                .fill_rect(everything, Color::rgba(0, 0, 0, 150));
+                .fill_rect(everything, Color::rgba(0, 0, 0, 153));
         })
         .child(
             panel()
@@ -675,5 +609,5 @@ fn members() -> Element<Follow> {
 
 /// A small heading over a part of a page.
 fn section_title(text: &str) -> Element<Label> {
-    label(text).uppercase().style("Subheading")
+    label(text).style("Subheading")
 }

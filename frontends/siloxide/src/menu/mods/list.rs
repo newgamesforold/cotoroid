@@ -11,7 +11,7 @@ use siloxide::ui::{Drag, Style};
 use super::model::{Badge, Mod, Unpacker};
 use super::page::small;
 use super::{Doing, Mods, act};
-use crate::ui::theme::{DIM, ERROR, GOLD, GOOD, SIZE, WARN};
+use crate::ui::theme::{COLORS, SIZE};
 
 /// The name of the mod that is dragged.
 #[derive(Debug)]
@@ -36,7 +36,7 @@ pub fn list(mods: &Mods) -> Element<Scroll> {
         all = all.child(
             label(&text)
                 .wrap(Wrap::WordSmart)
-                .look(Style::new().text(DIM)),
+                .look(Style::new().text(COLORS.text_2)),
         );
     }
     all = all.children(model.unpacker.as_ref().map(unpacker));
@@ -47,16 +47,16 @@ pub fn list(mods: &Mods) -> Element<Scroll> {
     let ignored = (!model.ignored.is_empty()).then(|| {
         small(
             &format!("Not mods, left alone: {}", model.ignored.join(", ")),
-            DIM,
+            COLORS.text_2,
         )
     });
     let changes = (!model.changes.is_empty()).then(|| {
         small(
             &format!("Since last time: {}", model.changes.join("  ")),
-            GOLD,
+            COLORS.highlight,
         )
     });
-    let problem = (!model.problem.is_empty()).then(|| small(&model.problem, WARN));
+    let problem = (!model.problem.is_empty()).then(|| small(&model.problem, COLORS.worse));
     let all = all
         .children(rows)
         .children(ignored)
@@ -83,8 +83,8 @@ fn unpacker(advice: &Unpacker) -> Element<Panel> {
                         let system = tree.resource::<siloxide::app::System>();
                         let copied = system.map(|system| system.clipboard().set_text(&command));
                         act(tree, |mods| match copied {
-                            Some(Err(error)) => mods.say(error.to_string(), ERROR),
-                            _ => mods.say("Copied.", GOOD),
+                            Some(Err(error)) => mods.say(error.to_string(), COLORS.worse),
+                            _ => mods.say("Copied.", COLORS.better),
                         });
                     }),
             )
@@ -92,20 +92,19 @@ fn unpacker(advice: &Unpacker) -> Element<Panel> {
     panel().style("Card").child(
         column()
             .gap(0.4 * SIZE)
-            .child(small(&advice.text, WARN))
+            .child(small(&advice.text, COLORS.worse))
             .children(command),
     )
 }
 
 fn badge(badge: &Badge) -> Element<Label> {
     let color = match badge.badge.as_str() {
-        "New" => GOOD,
-        "Updated" => GOLD,
-        "Needs choice" | "Other game?" => WARN,
-        _ => ERROR,
+        "New" => COLORS.better,
+        "Updated" => COLORS.highlight,
+        "Needs choice" | "Other game?" => COLORS.worse,
+        _ => COLORS.worse,
     };
     let own = label(&badge.badge)
-        .uppercase()
         .style("SettingHelp")
         .look(Style::new().text(color))
         .align_y(Align::Center);
@@ -120,7 +119,7 @@ fn line(own: &Mod, at: usize, count: usize, mods: &Mods, place: &Place) -> Eleme
     let is_locked = mods.is_locked();
     let name = &own.name;
     let grip = label("::")
-        .look(Style::new().text(DIM))
+        .look(Style::new().text(COLORS.text_2))
         .align_y(Align::Center)
         .mouse(MouseFilter::Pass)
         .tooltip("Drag to change the order");
@@ -182,7 +181,7 @@ fn line(own: &Mod, at: usize, count: usize, mods: &Mods, place: &Place) -> Eleme
             let is_free = tree
                 .resource::<Mods>()
                 .is_some_and(|mods| !mods.is_locked());
-            let preview = label(&dragged).look(Style::new().text(GOLD));
+            let preview = label(&dragged).look(Style::new().text(COLORS.highlight));
             is_free.then(|| Drag::new(Dragged(dragged.clone())).preview(preview))
         })
         .drop_target::<Dragged>(
@@ -247,7 +246,7 @@ impl Behavior for Hint {
                         _ => 1.0,
                     };
                     let (from, to) = (Vec2::new(0.0, y), Vec2::new(size.x, y));
-                    painter.canvas.line(from, to, 3.0, GOLD);
+                    painter.canvas.line(from, to, 3.0, COLORS.highlight);
                 })
                 .behavior(Redraw);
             self.line = Some(tree.add(node, line));

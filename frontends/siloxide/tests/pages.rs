@@ -155,7 +155,7 @@ fn things_are_taken_out_of_a_box_and_worn() -> Checked {
     robot
         .press("Escape")?
         .click("#Right hand")?
-        .click("Unequip")?
+        .click("#Unequip")?
         .expect("SYN_BLASTER is back in the pack.")?;
     assert_eq!(worn(&mut robot)?, []);
     Ok(())
@@ -184,7 +184,7 @@ fn one_of_two_of_a_kind_is_worn_and_joins_the_other_again() -> Checked {
     robot
         .press("Escape")?
         .click("#Right hand")?
-        .click("Unequip")?
+        .click("#Unequip")?
         .expect("SYN_BLASTER is back in the pack.")?;
     assert_eq!(worn(&mut robot)?, []);
     Ok(())

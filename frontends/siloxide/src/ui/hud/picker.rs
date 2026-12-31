@@ -11,7 +11,7 @@ use super::slots::key_text;
 use crate::keys;
 use crate::play::Play;
 use crate::ui::kit::Ink;
-use crate::ui::theme::{self, CYAN, DEEP, DIM, GOLD, LINE, SIZE, draw_box};
+use crate::ui::theme::{self, COLORS, SIZE, draw_box};
 use crate::ui::tips::Tip;
 use crate::ui::{Page, Screens, icons, kit, modal, open as open_page, section_title};
 
@@ -166,7 +166,7 @@ fn status(shown: &Shown) -> String {
 fn build(tree: &Tree, shown: &Shown) -> Element<Column> {
     let head = row()
         .gap(SIZE * 0.8)
-        .child(label("Action bar").uppercase().style("Heading"))
+        .child(label("Action bar").style("Heading"))
         .child(label(&shown.name).style("Name").align_y(Align::Center));
     let slots = shown
         .slots
@@ -213,7 +213,7 @@ fn build(tree: &Tree, shown: &Shown) -> Element<Column> {
         .child(
             label(&status(shown))
                 .style("Faint")
-                .ink(GOLD)
+                .ink(COLORS.highlight)
                 .name("status"),
         )
         .child(scroll().min_size(0.0, SIZE * 20.0).child(list))
@@ -245,9 +245,9 @@ fn slot_of(tree: &Tree, place: usize, slot: &Slot, shown: &Shown) -> Element<But
             let room = painter.rect();
             let is_hot = painter.is_hovered() || painter.is_focused();
             let (fill, line) = match (is_picked, is_hot) {
-                (true, _) => (theme::CHOSEN, GOLD),
-                (false, true) => (theme::HOVER, CYAN),
-                (false, false) => (DEEP, LINE),
+                (true, _) => (theme::COLORS.chosen, COLORS.highlight),
+                (false, true) => (theme::COLORS.over, COLORS.label),
+                (false, false) => (COLORS.cell, COLORS.line),
             };
             draw_box(painter.canvas, room, SIZE * 0.45, fill, line);
             let style = kit::letters(painter, "HudSmall");
@@ -257,7 +257,7 @@ fn slot_of(tree: &Tree, place: usize, slot: &Slot, shown: &Shown) -> Element<But
             };
             kit::write(painter, line, &caption, style, Align::Center);
             let mut style = kit::letters(painter, "HudKey");
-            style.color = GOLD;
+            style.color = COLORS.highlight;
             let corner = Rect {
                 min: room.min + 4.0,
                 max: room.min + Vec2::new(SIZE * 1.4, SIZE),
@@ -345,9 +345,9 @@ fn card_of(tree: &Tree, card: &Slot, shown: &Shown) -> Element<ButtonBox> {
             let room = painter.rect();
             let is_hot = painter.is_hovered() || painter.is_focused();
             let (fill, line) = match (is_picked, is_hot) {
-                (true, _) => (theme::CHOSEN, GOLD),
-                (false, true) => (theme::HOVER, CYAN),
-                (false, false) => (theme::REST, LINE),
+                (true, _) => (theme::COLORS.chosen, COLORS.highlight),
+                (false, true) => (theme::COLORS.over, COLORS.label),
+                (false, false) => (theme::COLORS.cell, COLORS.line),
             };
             draw_box(painter.canvas, room, SIZE * 0.45, fill, line);
             let left = room.min.x + SIZE * 3.2;
@@ -359,13 +359,13 @@ fn card_of(tree: &Tree, card: &Slot, shown: &Shown) -> Element<ButtonBox> {
             };
             kit::write(painter, upper, &name, style, Align::Start);
             let mut style = kit::letters(painter, "HudSmall");
-            style.color = DIM;
+            style.color = COLORS.text_2;
             let lower = Rect {
                 min: Vec2::new(left, middle + 2.0),
                 max: Vec2::new(room.max.x - 6.0, room.max.y - SIZE * 0.4),
             };
             kit::write(painter, lower, &sub, style, Align::Start);
-            style.color = GOLD;
+            style.color = COLORS.highlight;
             kit::write(painter, lower, &on_bar, style, Align::End);
         })
         .tooltip_with(move |tree, node| {

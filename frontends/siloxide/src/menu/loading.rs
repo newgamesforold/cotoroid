@@ -87,12 +87,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) {
         .min_size(24.0 * SIZE, 0.28 * SIZE);
     let box_ = column()
         .gap(1.5 * SIZE)
-        .child(
-            label("Loading")
-                .uppercase()
-                .style("Heading")
-                .align_x(Align::Center),
-        )
+        .child(label("Loading").style("Heading").align_x(Align::Center))
         .child(bar)
         .child(label("").style("Faint").name("note").align_x(Align::Center));
     let cover = center()

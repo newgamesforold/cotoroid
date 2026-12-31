@@ -8,7 +8,7 @@ use super::build::{Build, FEMALE, Section};
 use super::parts::{self, PERMANENT, Standing, list_name, signed, summary_of, tidy};
 use super::view::{Feat, Sheet, View};
 use super::{Creation, change, focus_section, get, go_to, icon};
-use crate::ui::theme::{CYAN, DIM, ERROR, SIZE, TEXT};
+use crate::ui::theme::{COLORS, SIZE};
 
 pub const ABILITIES: [&str; 6] = [
     "Strength",
@@ -83,7 +83,7 @@ pub fn content(tree: &mut Tree, width: f32) -> Element<Column> {
 }
 
 fn heading(text: &str) -> Element<Label> {
-    label(text).uppercase().style("SettingHelp")
+    label(text).style("SettingHelp")
 }
 
 /// The explanation of what the player has looked at last, below what there is to choose.
@@ -211,7 +211,7 @@ fn abilities(build: &Build) -> Element<Column> {
                 label(&ability.score.to_string())
                     .name(&format!("score {at}"))
                     .style("Gold")
-                    .look(Style::new().size(SIZE * 1.35).text(TEXT))
+                    .look(Style::new().size(SIZE * 1.35).text(COLORS.text))
                     .text_align(Align::End)
                     .min_width(2.0 * SIZE)
                     .align_y(Align::Center),
@@ -288,9 +288,9 @@ fn skills(build: &Build) -> Element<Column> {
     for skill in &view.skills {
         let row = skill.row;
         let (kind, color) = if skill.is_of_class {
-            ("class skill", CYAN)
+            ("class skill", COLORS.label)
         } else {
-            ("cross-class", DIM)
+            ("cross-class", COLORS.text_2)
         };
         let about = label(&format!("{kind} · {} per rank", skill.cost))
             .style("Faint")
@@ -341,11 +341,7 @@ fn skills(build: &Build) -> Element<Column> {
             let own = row.and_then(|row| view.skill(row));
             let skill = own.or_else(|| view.skills.first());
             skill.map_or_else(String::new, |skill| {
-                format!(
-                    "{}\n{}",
-                    skill.name.to_uppercase(),
-                    tidy(&skill.description)
-                )
+                format!("{}\n{}", skill.name, tidy(&skill.description))
             })
         }))
 }
@@ -400,7 +396,7 @@ fn feats(tree: &Tree, build: &Build) -> Element<Column> {
             let own = row.and_then(of);
             let chosen = || view.chosen_feats.first().and_then(|row| of(*row));
             own.or_else(chosen).map_or_else(String::new, |feat| {
-                let text = format!("{}\n{}", feat.name.to_uppercase(), tidy(&feat.description));
+                let text = format!("{}\n{}", feat.name, tidy(&feat.description));
                 format!("{text}\n{}", feat.refusal).trim().to_owned()
             })
         }))
@@ -550,8 +546,8 @@ fn summary(build: &Build) -> Element<Column> {
 #[must_use]
 pub fn color_of(difference: i32) -> Color {
     if difference > 0 {
-        crate::ui::theme::GOOD
+        crate::ui::theme::COLORS.better
     } else {
-        ERROR
+        COLORS.worse
     }
 }

@@ -10,7 +10,7 @@ use super::goods::grouped;
 use super::inventory::{Thing, thing};
 use super::item_tip::About;
 use super::kit::{Line, u};
-use super::theme::WARN;
+use super::theme::COLORS;
 use super::{complain, icons, section_title, with_play, workspace};
 use crate::play::Play;
 use crate::ui::kit::Ink;
@@ -143,12 +143,7 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
         |_, credits| {
             row()
                 .gap(u(0.5))
-                .child(
-                    label("Credits")
-                        .uppercase()
-                        .style("Subheading")
-                        .align_y(Align::Center),
-                )
+                .child(label("Credits").style("Subheading").align_y(Align::Center))
                 .child(
                     label(&grouped(credits.unwrap_or_default()))
                         .style("Name")
@@ -247,6 +242,7 @@ fn list(tree: &Tree, counter: &Counter, side: Side) -> Element<Column> {
     for offer in offers {
         let chosen = (side, offer.thing.good.id);
         let line = Line {
+            below: String::new(),
             name: offer.thing.good.text(),
             icon: offer.thing.icon.clone(),
             side: format!("{} cr", offer.price),
@@ -287,7 +283,7 @@ fn list(tree: &Tree, counter: &Counter, side: Side) -> Element<Column> {
 fn number(value: &str, name: &str, style: &str) -> Element<Column> {
     column()
         .child(label(value).style(style))
-        .child(label(name).uppercase().style("Caption"))
+        .child(label(name).style("Caption"))
 }
 
 fn card(tree: &Tree, counter: &Counter) -> Child {
@@ -328,7 +324,7 @@ fn card(tree: &Tree, counter: &Counter) -> Child {
     if offer.is_endless {
         numbers = numbers.child(number("Unlimited", place, "Strong"));
     } else if good.count > 1 {
-        numbers = numbers.child(number(&format!("x{}", good.count), place, "Strong"));
+        numbers = numbers.child(number(&format!("×{}", good.count), place, "Strong"));
     }
     let note = match (side, offer.refusal) {
         (Side::Buy, _) if !counter.sells => "This store sells nothing.".to_owned(),
@@ -364,7 +360,7 @@ fn card(tree: &Tree, counter: &Counter) -> Child {
         .child(scroll_down().expand().child(words))
         .child(numbers);
     if !note.is_empty() {
-        all = all.child(wrapped(&note).style("Faint").ink(WARN));
+        all = all.child(wrapped(&note).style("Faint").ink(COLORS.worse));
     }
     all.child(deeds).into()
 }

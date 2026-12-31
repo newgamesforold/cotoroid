@@ -16,7 +16,7 @@ use crate::area::orbit::stops;
 use crate::play::Play;
 use crate::settings;
 use crate::ui::hud::{self, soft};
-use crate::ui::theme::{GOLD, SIZE};
+use crate::ui::theme::{COLORS, SIZE};
 use crate::ui::{Shown, shown};
 
 const STYLE: &str = "controls.style";
@@ -204,7 +204,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId, is_allowed: bool) {
             let (size, color) = match aim.target {
                 None => (1.0, Color::WHITE.with_alpha(178)),
                 Some(target) if is_enemy(target) => (1.5, Color::rgb(255, 115, 102)),
-                Some(_) => (1.5, GOLD),
+                Some(_) => (1.5, COLORS.highlight),
             };
             let radius = (0.11 * SIZE).max(1.5) * size;
             let edge = Color::BLACK.with_alpha(115);

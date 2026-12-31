@@ -10,7 +10,7 @@ use super::fight::{Fight, clear_order};
 use super::{icon_of, line_of, plan};
 use crate::play::Play;
 use crate::ui::kit::Ink;
-use crate::ui::theme::{CYAN, DEEP, ERROR, GOLD, LINE, SIZE, STEEL};
+use crate::ui::theme::{COLORS, SIZE};
 use crate::ui::{icons, kit};
 
 const NOW: f32 = 3.4 * SIZE;
@@ -82,10 +82,10 @@ fn build(tree: &Tree, strip: &Strip) -> Element<Row> {
         line = line.child(idle.draw(|_, _, painter| {
             let room = painter.rect();
             let middle = room.center();
-            painter.canvas.fill_circle(middle, NOW / 2.0, DEEP);
+            painter.canvas.fill_circle(middle, NOW / 2.0, COLORS.cell);
             painter
                 .canvas
-                .stroke_circle(middle, NOW / 2.0 - 1.0, 1.0, LINE);
+                .stroke_circle(middle, NOW / 2.0 - 1.0, 1.0, COLORS.line);
             let style = kit::letters(painter, "HudSmall");
             painter.text_in(room, "Idle", style, Align::Center);
         }));
@@ -103,7 +103,7 @@ fn build(tree: &Tree, strip: &Strip) -> Element<Row> {
             .untouchable();
         line = line.child(empty.draw(|_, _, painter| {
             let middle = painter.rect().center();
-            let color = STEEL.with_alpha(110);
+            let color = COLORS.label.with_alpha(110);
             painter
                 .canvas
                 .stroke_circle(middle, NEXT / 2.0 - 1.0, 1.0, color);
@@ -116,7 +116,9 @@ fn build(tree: &Tree, strip: &Strip) -> Element<Row> {
             .child(disc_of(tree, then));
     }
     for reason in &strip.failures {
-        let words = label(&format!("x {reason}")).style("HudName").ink(ERROR);
+        let words = label(&format!("x {reason}"))
+            .style("HudName")
+            .ink(COLORS.worse);
         let chip = panel().style("Chip").untouchable().child(words);
         line = line.child(chip.align_y(Align::Center));
     }
@@ -132,7 +134,7 @@ fn round() -> Element<Plain> {
         .draw(|tree, _, painter| {
             painter.redraw_in(0.0);
             let (middle, far) = (painter.rect().center(), NEXT / 2.0 - 2.0);
-            painter.canvas.stroke_circle(middle, far, 2.0, LINE);
+            painter.canvas.stroke_circle(middle, far, 2.0, COLORS.line);
             let leader = tree
                 .resource::<Fight>()
                 .and_then(|fight| fight.leader.as_ref());
@@ -144,7 +146,7 @@ fn round() -> Element<Plain> {
             if let Some(share) = share {
                 let from = -FRAC_PI_2;
                 let to = from + share.clamp(0.0, 1.0) * TAU;
-                painter.canvas.arc(middle, far, from, to, 3.0, CYAN);
+                painter.canvas.arc(middle, far, from, to, 3.0, COLORS.label);
             }
         })
 }
@@ -152,9 +154,9 @@ fn round() -> Element<Plain> {
 fn disc_of(tree: &Tree, disc: &Disc) -> Element<ButtonBox> {
     let side = if disc.number == 1 { NOW } else { NEXT };
     let color = match disc.number {
-        0 => STEEL,
-        1 => GOLD,
-        _ => CYAN,
+        0 => COLORS.label,
+        1 => COLORS.highlight,
+        _ => COLORS.label,
     };
     let picture = icons::icon(tree, disc.icon.as_deref(), side * 0.62);
     let letter = disc.line.chars().next().filter(|_| picture.is_none());
@@ -180,8 +182,8 @@ fn disc_of(tree: &Tree, disc: &Disc) -> Element<ButtonBox> {
             let room = painter.rect();
             let (middle, far) = (room.center(), side / 2.0 - 1.0);
             let is_hot = is_order && painter.is_hovered();
-            let line = if is_hot { ERROR } else { color };
-            painter.canvas.fill_circle(middle, far, DEEP);
+            let line = if is_hot { COLORS.worse } else { color };
+            painter.canvas.fill_circle(middle, far, COLORS.cell);
             painter.canvas.stroke_circle(middle, far, 1.5, line);
             let mut style = kit::letters(painter, "HudKey");
             painter.text_in(room, &letter, style, Align::Center);
@@ -189,13 +191,17 @@ fn disc_of(tree: &Tree, disc: &Disc) -> Element<ButtonBox> {
             if number > 0 {
                 style.color = line;
                 let place = cap(middle + Vec2::new(-far, -far) * 0.72);
-                painter.canvas.fill_circle(place.center(), SIZE * 0.5, DEEP);
+                painter
+                    .canvas
+                    .fill_circle(place.center(), SIZE * 0.5, COLORS.cell);
                 painter.text_in(place, &number.to_string(), style, Align::Center);
             }
             if is_order {
-                style.color = ERROR;
+                style.color = COLORS.worse;
                 let place = cap(middle + Vec2::new(far, -far) * 0.72);
-                painter.canvas.fill_circle(place.center(), SIZE * 0.5, DEEP);
+                painter
+                    .canvas
+                    .fill_circle(place.center(), SIZE * 0.5, COLORS.cell);
                 painter.text_in(place, "x", style, Align::Center);
             }
         })

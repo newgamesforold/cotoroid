@@ -22,7 +22,7 @@ use super::setup::model::read;
 use super::setup::words::Line;
 use super::title::{self, Page, cards};
 use crate::settings;
-use crate::ui::theme::{ERROR, GOOD};
+use crate::ui::theme::COLORS;
 use model::{Job, Model, Plan};
 
 pub use page::screen;
@@ -176,7 +176,7 @@ impl Mods {
                 self.note = None;
                 self.begin(Doing::Choosing);
             }
-            Err(error) => self.say(error, ERROR),
+            Err(error) => self.say(error, COLORS.worse),
         }
     }
 
@@ -214,7 +214,7 @@ impl Mods {
                 self.note = None;
                 self.begin(Doing::Applying);
             }
-            Err(error) => self.say(error, ERROR),
+            Err(error) => self.say(error, COLORS.worse),
         }
     }
 
@@ -233,9 +233,9 @@ impl Mods {
                 self.model = Some(read(answer));
                 self.was_check_cancelled = false;
                 self.check = Check::In(CHECK_AFTER);
-                self.say("Saved.", GOOD);
+                self.say("Saved.", COLORS.better);
             }
-            Err(error) => self.say(error, ERROR),
+            Err(error) => self.say(error, COLORS.worse),
         }
     }
 
@@ -281,9 +281,9 @@ impl Mods {
         self.changes += 1;
         let is_done = job.state == "done";
         let color = if job.state == "cancelled" {
-            GOOD
+            COLORS.better
         } else {
-            ERROR
+            COLORS.worse
         };
         match doing {
             Doing::Looking | Doing::Choosing => {
@@ -317,7 +317,7 @@ impl Mods {
                         parts.push(format!("{} conflicts.", plan.conflict_count));
                     }
                     parts.extend(job.notes);
-                    self.say(parts.join(" "), GOOD);
+                    self.say(parts.join(" "), COLORS.better);
                 } else {
                     if plan.is_some() {
                         self.tab = Tab::Conflicts;
@@ -517,7 +517,7 @@ fn leave_applied(tree: &mut Tree) -> bool {
     let conflicts = mods.plan.as_ref().map_or(0, |plan| plan.conflict_count);
     if has_some && !settings::is_on(tree, USE) {
         let text = format!("{note} Turn on Play with mods to use them.");
-        act(tree, |mods| mods.say(text, GOOD));
+        act(tree, |mods| mods.say(text, COLORS.better));
         return false;
     }
     // The menu has room only for what matters most.
@@ -561,7 +561,7 @@ fn use_suggested(tree: &mut Tree) {
             Err(error) => {
                 let folder = folder.display();
                 let text = format!("Cannot create {folder} ({error}). Choose another folder.");
-                mods.say(text, ERROR);
+                mods.say(text, COLORS.worse);
             }
         }
     });
@@ -607,7 +607,7 @@ fn open_folder(tree: &mut Tree) {
         Err(format!("The mods folder is not there: {folder}"))
     };
     if let Err(error) = shown {
-        act(tree, |mods| mods.say(error, ERROR));
+        act(tree, |mods| mods.say(error, COLORS.worse));
     }
 }
 

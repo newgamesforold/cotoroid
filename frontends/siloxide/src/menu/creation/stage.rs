@@ -18,7 +18,7 @@ use super::{Creation, Step, Title, get, icon};
 use crate::area::actors::bone;
 use crate::area::light::turned;
 use crate::area::models::{AreaModel, Asked, AskedPicture, Models};
-use crate::ui::theme::{CYAN, SIZE};
+use crate::ui::theme::{COLORS, SIZE};
 
 /// The clips in which someone only stands. The first that a model has is used.
 const IDLE: [&str; 4] = ["pause1", "cpause1", "stand", "pause"];
@@ -66,7 +66,8 @@ pub fn backdrop() -> Element<Plain> {
                 painter.canvas.fill_rect(everything, Color::BLACK);
                 return;
             };
-            let [red, green, blue] = [CYAN.r, CYAN.g, CYAN.b].map(|part| f32::from(part) / 255.0);
+            let [red, green, blue] = [COLORS.label.r, COLORS.label.g, COLORS.label.b]
+                .map(|part| f32::from(part) / 255.0);
             let size = everything.size();
             let mut params = [[0.0; 4]; 6];
             // The time only moves the haze, and stays small enough to be exact.

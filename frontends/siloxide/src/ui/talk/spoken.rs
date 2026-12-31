@@ -8,9 +8,7 @@ use super::{Said, Talk, hint};
 use crate::ui::choices::Choices;
 use crate::ui::hud;
 use crate::ui::kit::{letters, u};
-use crate::ui::theme::{
-    CHOSEN, CYAN, DEEP, DIM, GOLD, HEIGHT, HOVER, PANEL, STEEL, TEXT, WIDTH, frame,
-};
+use crate::ui::theme::{COLORS, HEIGHT, WIDTH, frame};
 
 /// The size of the text, and how many times that the panel is wide at most.
 const LETTERS: f32 = 0.81;
@@ -62,7 +60,7 @@ pub fn spoken(talk: NodeId, line: &Line, reading: Reading, is_pad: bool) -> Elem
     if !line.speaker.is_empty() || line.tag.is_some() {
         let mut head = row().gap(u(0.5));
         if !line.speaker.is_empty() {
-            let who = reading.words(&line.speaker, "Subheading", 0.85).uppercase();
+            let who = reading.words(&line.speaker, "Subheading", 0.85);
             head = head.child(who.name("speaker"));
         }
         head = head.children(line.tag.iter().map(|tag| badge(tag, reading, false)));
@@ -94,7 +92,9 @@ pub fn spoken(talk: NodeId, line: &Line, reading: Reading, is_pad: bool) -> Elem
     let width = reading.width();
     siloxide::ui::panel()
         .style("Frame")
-        .look(frame(PANEL.with_alpha((reading.opacity * 255.0) as u8)))
+        .look(frame(
+            COLORS.panel.with_alpha((reading.opacity * 255.0) as u8),
+        ))
         .min_width(width)
         .max_width(width)
         // A click anywhere on it goes on, as the key does.
@@ -116,7 +116,7 @@ pub fn around([left, top, right, bottom]: [f32; 4]) -> Element<Margin> {
 
 /// The name of a check in a small frame.
 fn badge(tag: &Tag, reading: Reading, is_spent: bool) -> Element<Panel> {
-    let color = if is_spent { DIM } else { tag.color };
+    let color = if is_spent { COLORS.text_2 } else { tag.color };
     siloxide::ui::panel()
         .style("Bare")
         .untouchable()
@@ -153,11 +153,11 @@ fn reply(
     words = words.child(
         rich_text("")
             .runs(pieces(&own.text, Some(place)))
-            .look(
-                Style::default()
-                    .size(size)
-                    .text(if is_spent { DIM } else { TEXT }),
-            )
+            .look(Style::default().size(size).text(if is_spent {
+                COLORS.text_2
+            } else {
+                COLORS.text
+            }))
             .untouchable()
             .expand_x(),
     );
@@ -177,11 +177,15 @@ fn reply(
             let room = painter.rect();
             let is_down = painter.is_held();
             let is_hot = !painter.is_disabled() && (painter.is_hovered() || painter.is_focused());
-            let accent = if is_down { GOLD } else { CYAN };
+            let accent = if is_down {
+                COLORS.highlight
+            } else {
+                COLORS.label
+            };
             let fill = match (is_down, is_hot) {
-                (true, _) => CHOSEN,
-                (_, true) => faint(DEEP, 0.5).mix(HOVER, 0.7),
-                _ => faint(DEEP, 0.5),
+                (true, _) => COLORS.chosen,
+                (_, true) => faint(COLORS.cell, 0.5).mix(COLORS.over, 0.7),
+                _ => faint(COLORS.cell, 0.5),
             };
             painter.canvas.fill_rect(room, fill);
             if is_hot || is_down {
@@ -190,12 +194,12 @@ fn reply(
             }
             let badge = Rect::new(size * 0.9, size * 0.33, size * 1.7, size * 1.55);
             if !is_spent {
-                painter.canvas.fill_rect(badge, faint(STEEL, 0.14));
+                painter.canvas.fill_rect(badge, faint(COLORS.label, 0.14));
             }
-            let rim = faint(STEEL, if is_spent { 0.35 } else { 0.6 });
+            let rim = faint(COLORS.label, if is_spent { 0.35 } else { 0.6 });
             painter.canvas.stroke_rect(badge, 1.0, rim);
             let mut style = letters(painter, "Strong");
-            (style.size, style.color) = (size, if is_hot { accent } else { STEEL });
+            (style.size, style.color) = (size, if is_hot { accent } else { COLORS.label });
             painter.text_in(badge, &number, style, Align::Center);
         })
         .press_tells(talk, move |talk: &mut Talk, tree| talk.answer(tree, place));
@@ -212,7 +216,7 @@ pub fn history(said: &[Said], reading: Reading) -> Element<Panel> {
         let is_you = said.who.is_none();
         let mut all = column().gap(u(0.1)).expand_x();
         if let Some(who) = said.who.as_deref().filter(|who| !who.is_empty()) {
-            all = all.child(reading.words(who, "Subheading", 0.87).uppercase());
+            all = all.child(reading.words(who, "Subheading", 0.87));
         }
         let text = if is_you {
             format!("YOU \u{2014} {}", said.text)
@@ -225,20 +229,16 @@ pub fn history(said: &[Said], reading: Reading) -> Element<Panel> {
             .untouchable()
             .expand_x();
         words = words.look(Style::default().size(reading.size).text(if is_you {
-            GOLD.mix(TEXT, 0.3)
+            COLORS.highlight.mix(COLORS.text, 0.3)
         } else {
-            TEXT
+            COLORS.text
         }));
         all.child(words)
     });
     let lines = column()
         .gap(u(0.5))
         .expand_x()
-        .child(
-            reading
-                .words("Conversation so far", "Subheading", 0.87)
-                .uppercase(),
-        )
+        .child(reading.words("Conversation so far", "Subheading", 0.87))
         .children(lines);
     let width = reading.width();
     siloxide::ui::panel()

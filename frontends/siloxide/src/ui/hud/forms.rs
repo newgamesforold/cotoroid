@@ -92,6 +92,7 @@ pub fn screen() -> Element<Center> {
         }
         for row in rows {
             let line = kit::Line {
+                below: String::new(),
                 name: row.name.clone(),
                 icon: row.icon.clone(),
                 side: row.note.clone(),

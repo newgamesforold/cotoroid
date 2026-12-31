@@ -5,7 +5,7 @@
 use cotoroid_protocol::{MinigameKind, MinigameView};
 use siloxide::prelude::*;
 
-use crate::ui::theme::{HP, SIZE, STEEL};
+use crate::ui::theme::{COLORS, SIZE};
 
 const TICKS: u64 = 60;
 /// How long a notice stays, and how long the picture is red after a hit, in seconds.
@@ -156,7 +156,7 @@ fn plate(readout: &Readout) -> Element<Panel> {
             let mut bar = painter.rect();
             painter.canvas.fill_rect(bar, Color::rgba(0, 0, 0, 160));
             bar.max.x = bar.min.x + bar.size().x * share;
-            painter.canvas.fill_rect(bar, HP);
+            painter.canvas.fill_rect(bar, COLORS.vitality);
         });
     let lines = readout.lines.iter().map(|(line, is_bright)| {
         let line = label(line);
@@ -169,7 +169,7 @@ fn plate(readout: &Readout) -> Element<Panel> {
     panel().style("Frame").name("hull").child(
         column()
             .gap(3.0)
-            .child(label(&format!("Hull  {hull} / {most}{shield}")).tint(STEEL))
+            .child(label(&format!("Hull  {hull} / {most}{shield}")).tint(COLORS.label))
             .child(bar)
             .children(lines),
     )

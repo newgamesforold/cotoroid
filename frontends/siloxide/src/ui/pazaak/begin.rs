@@ -10,7 +10,7 @@ use super::{Choices, choices, send};
 use crate::ui::kit::Ink;
 use crate::ui::kit::u;
 use crate::ui::section_title;
-use crate::ui::theme::{ERROR, FP, GOLD, WARN};
+use crate::ui::theme::COLORS;
 
 /// The widths of the cards one holds, of those in the deck, and of those beside a count.
 const HELD: f32 = 3.4;
@@ -76,7 +76,7 @@ fn stake(view: &PazaakView, chosen: &Choices, held: &[PazaakCard]) -> Element<Co
         };
         let number = label(&stake.to_string())
             .style("Heading")
-            .ink(GOLD)
+            .ink(COLORS.highlight)
             .align_x(Align::Center)
             .name("stake");
         let steps = row()
@@ -164,11 +164,11 @@ fn mix(chosen: &Choices, held: &[PazaakCard]) -> Element<Flow> {
     let mut all = flow()
         .gap(u(0.9), u(0.4))
         .expand_x()
-        .child(entry(Kind::Plus, "+", "plus", FP))
-        .child(entry(Kind::Minus, "\u{2212}", "minus", ERROR))
-        .child(entry(Kind::Flip, "\u{b1}", "flip", WARN));
+        .child(entry(Kind::Plus, "+", "plus", COLORS.force))
+        .child(entry(Kind::Minus, "\u{2212}", "minus", COLORS.worse))
+        .child(entry(Kind::Flip, "\u{b1}", "flip", COLORS.worse));
     if has_special {
-        all = all.child(entry(Kind::Special, "x2", "special", GOLD));
+        all = all.child(entry(Kind::Special, "x2", "special", COLORS.highlight));
     }
     all
 }
