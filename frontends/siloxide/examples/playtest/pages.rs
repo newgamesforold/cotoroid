@@ -144,6 +144,8 @@ fn items(player: &mut Player, places: &Places) -> Result {
         Ok(own.map(|(_, one)| one.stack).sum())
     };
     let had = count(player)?;
+    // The list for a slot has no kinds to choose from. This leads to the whole pack.
+    player.press("#slot")?;
     player.press("#All")?;
     player.press_line("#pack", &medpac_name)?;
     player.press("Use")?;

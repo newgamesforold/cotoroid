@@ -15,13 +15,15 @@ use crate::ui::tips::Tip;
 use crate::ui::{Page, Screens, icons, kit, modal, open as open_page, section_title};
 
 const WIDE: f32 = 58.0 * SIZE;
-const SLOT: Vec2 = Vec2::new(4.6 * SIZE, 5.4 * SIZE);
+/// The slots stand in two rows, so that there is room for all of a name.
+const SLOT: Vec2 = Vec2::new(10.7 * SIZE, 3.6 * SIZE);
+const IN_A_ROW: usize = 5;
 const CARD: Vec2 = Vec2::new(18.0 * SIZE, 3.5 * SIZE);
 const HINT: &str = "Point at an action and press the key it should have, or drag it onto a slot. \
     Right-click a slot to clear it.";
 /// What is over and under the list, and the least and the most that is left for the list.
-const BESIDE: f32 = 24.0 * SIZE;
-const LIST: [f32; 2] = [6.0 * SIZE, 20.0 * SIZE];
+const BESIDE: f32 = 26.2 * SIZE;
+const LIST: [f32; 2] = [6.0 * SIZE, 23.0 * SIZE];
 const SECTIONS: [(Section, &str); 3] = [
     (Section::Attack, "Attacks"),
     (Section::Hostile, "Force: against enemies"),
@@ -177,8 +179,8 @@ fn build(tree: &Tree, shown: &Shown) -> Element<Column> {
         .iter()
         .enumerate()
         .map(|(place, slot)| slot_of(tree, place, slot, shown));
-    let slots = row()
-        .gap(SIZE * 0.3)
+    let slots = grid(IN_A_ROW)
+        .gap(SIZE * 0.35, SIZE * 0.35)
         .align_x(Align::Center)
         .children(slots.collect::<Vec<_>>());
     let mut list = column().gap(SIZE * 0.35).expand_x();
@@ -233,8 +235,20 @@ fn slot_of(tree: &Tree, place: usize, slot: &Slot, shown: &Shown) -> Element<But
     let mut content = plain().min_size(SLOT.x, SLOT.y).untouchable();
     if let Some(icon) = icon {
         let side = 2.6 * SIZE;
-        content = content.child(icon.at((SLOT.x - side) / 2.0, SIZE * 0.9, side, side));
+        content = content.child(icon.at(SIZE * 1.5, (SLOT.y - side) / 2.0, side, side));
     }
+    let from = SIZE * 4.3;
+    let words = label(&slot.label)
+        .style("HudNumber")
+        .balanced()
+        .shrink_to(0.8)
+        .max_lines(2)
+        .ellipsis();
+    let words = column()
+        .child(spacer())
+        .child(words.expand_x())
+        .child(spacer());
+    content = content.child(words.at(from, 0.0, SLOT.x - from - SIZE * 0.4, SLOT.y));
     let is_picked = shown.slot == Some(place);
     let key = shown.keys.get(place).cloned().unwrap_or_default();
     let (caption, deed) = (slot.label.clone(), slot.deed);
@@ -253,16 +267,10 @@ fn slot_of(tree: &Tree, place: usize, slot: &Slot, shown: &Shown) -> Element<But
                 (false, false) => (COLORS.cell, COLORS.line),
             };
             draw_box(painter.canvas, room, SIZE * 0.45, fill, line);
-            let style = kit::letters(painter, "HudSmall");
-            let line = Rect {
-                min: Vec2::new(room.min.x + 3.0, room.max.y - SIZE * 1.4),
-                max: room.max - Vec2::new(3.0, 3.0),
-            };
-            kit::write(painter, line, &caption, style, Align::Center);
             let style = kit::letters(painter, "HudKey");
             let corner = Rect {
-                min: room.min + 4.0,
-                max: room.min + Vec2::new(SIZE * 1.4, SIZE),
+                min: room.min + Vec2::new(SIZE * 0.45, 0.0),
+                max: Vec2::new(room.min.x + SIZE * 1.6, room.max.y),
             };
             painter.text_in(corner, &key, style, Align::Start);
         })

@@ -20,7 +20,10 @@ const BEYOND: f32 = 0.45;
 const NARROW: f32 = 0.3;
 const TIGHT: f32 = 0.1;
 /// Where the middle of the bay is when it has moved out of the way of a list, from the left of the page.
-const AWAY: [f32; 2] = [0.311, 0.17];
+const AWAY: [f32; 2] = [0.335, 0.235];
+/// How much further beyond the middle the circles are then: the bay is slimmer, so that both of its bars are still seen.
+const SLIM: f32 = 0.07;
+const MOST_BEYOND: f32 = 0.62;
 /// Below this height in units there is little room: at a large size of the interface, or in a small window.
 const LEAST: f32 = 44.0;
 /// The curved bars along the bay.
@@ -94,7 +97,7 @@ impl Frame {
         }
         let missing = (WIDTH / HEIGHT - (self.right - self.left) / self.height()).max(0.0);
         let tight = if self.is_tight() { TIGHT } else { 0.0 };
-        (BEYOND + NARROW * missing + tight).min(0.62)
+        (BEYOND + NARROW * missing + tight).min(MOST_BEYOND)
     }
 
     /// How far the bay moves out of the way of a list, as a share of the height. If there is little room, none of it is left.
@@ -102,10 +105,26 @@ impl Frame {
     pub fn aside(&self) -> f32 {
         let half = (self.right - self.left) / self.height() / 2.0;
         if self.is_tight() {
-            return -(self.window.x / self.height() / 2.0 + PANELS - self.beyond());
+            return self.gone();
         }
         let is_narrow = half < 0.85;
         AWAY[usize::from(is_narrow)] - half
+    }
+
+    /// How far it moves for a page that needs all of the room, so that none of it is left.
+    #[must_use]
+    pub fn gone(&self) -> f32 {
+        -(self.window.x / self.height() / 2.0 + PANELS - self.beyond())
+    }
+
+    /// The same with the circles as they are while the bay is moved by a share of the height.
+    #[must_use]
+    pub fn moved(self, shift: f32) -> Self {
+        if self.is_tight() || shift == 0.0 {
+            return self;
+        }
+        let share = (shift / self.aside()).clamp(0.0, 1.0);
+        self.with_beyond((self.beyond() + SLIM * share).min(MOST_BEYOND))
     }
 
     #[must_use]
@@ -256,6 +275,7 @@ impl Spot {
         let frame = Frame::of(window);
         match self.beyond {
             Some(beyond) => frame.with_beyond(beyond(&frame)),
+            None if self.is_aside => frame.moved(frame.aside()),
             None => frame,
         }
     }
@@ -566,6 +586,20 @@ mod tests {
         assert_eq!(spot.place(window).min.x, frame.margin());
         assert_eq!(spot.lost(window), [0.0; 2]);
         assert!(spot.place(WINDOW).min.x > 400.0);
+    }
+
+    #[test]
+    fn a_bay_that_moved_aside_is_whole() {
+        // 16:9, and a wide one, in which the page is in the middle.
+        for window in [WINDOW, Vec2::new(HEIGHT * 21.0 / 9.0, HEIGHT)] {
+            let frame = Frame::of(window);
+            let moved = frame.moved(frame.aside());
+            let left = moved.left_at(RAIL, frame.aside(), frame.middle().y);
+            assert!(left > frame.left + u(1.0), "{left}");
+        }
+        let frame = Frame::of(WINDOW);
+        let gone = frame.moved(frame.gone());
+        assert!(gone.right_at(PANELS, frame.gone(), frame.middle().y) <= 0.0);
     }
 
     #[test]

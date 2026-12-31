@@ -117,7 +117,10 @@ fn of(tree: &Tree) -> Hints {
             Page::Inventory => {
                 let mut hints = vec![(Member, "Member")];
                 if inventory::is_pack(tree) {
-                    hints.extend([(Tabs, "Tab"), (Accept, "Select")]);
+                    if inventory::is_whole(tree) {
+                        hints.push((Tabs, "Kind"));
+                    }
+                    hints.push((Accept, "Select"));
                     if inventory::can_clear_slot(tree) {
                         hints.push((Swap, "Take off"));
                     }

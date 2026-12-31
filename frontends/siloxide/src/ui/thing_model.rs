@@ -10,7 +10,8 @@ use siloxide::asset::Transform;
 use siloxide::prelude::*;
 use siloxide::{ModelView, ModelViewElement, model_view};
 
-use super::figure::{self, Look, look_of, with_models};
+use super::figure::{self, Look, Trial, look_of, with_models};
+use super::goods::Class;
 use super::inventory::Thing;
 use crate::area::models::{AreaModel, Asked};
 use crate::play::Play;
@@ -32,14 +33,7 @@ pub fn of(play: &Play, member: EntityId, slot: u8, thing: &Thing) -> Option<Mode
     let is_known = |name: &String| play.models.contains_key(name);
     if slot == slots::BODY {
         let look = look_of(play, member, None)?;
-        return Some(Model::Worn(Look {
-            head: None,
-            mask: None,
-            face: None,
-            right: None,
-            left: None,
-            ..look
-        }));
+        return Some(Model::Worn(bare(look)));
     }
     // The picture of a thing has the name of its model with an "i" before it.
     let own = thing.icon.as_deref()?.strip_prefix('i')?.to_owned();
@@ -49,6 +43,33 @@ pub fn of(play: &Play, member: EntityId, slot: u8, thing: &Thing) -> Option<Mode
         return held.or(Some(own)).filter(is_known).map(Model::Held);
     }
     Some(own).filter(is_known).map(Model::Loose)
+}
+
+/// What shows a thing that nobody wears yet. Armour is seen on whoever would wear it.
+#[must_use]
+pub fn tried(play: &Play, member: EntityId, thing: &Thing, trial: Option<Trial>) -> Option<Model> {
+    match trial.map(|trial| trial.slot) {
+        Some(slots::BODY) => {
+            let look = look_of(play, member, trial)?;
+            Some(Model::Worn(bare(look)))
+        }
+        Some(slot) => of(play, member, slot, thing),
+        // Armour by itself is only a box on the floor.
+        None if thing.good.class() == Class::Armour => None,
+        None => of(play, member, slots::BELT, thing),
+    }
+}
+
+/// Only the clothes, without what else is on someone.
+fn bare(look: Look) -> Look {
+    Look {
+        head: None,
+        mask: None,
+        face: None,
+        right: None,
+        left: None,
+        ..look
+    }
 }
 
 /// The model in a view of its own, which fills the room it gets.

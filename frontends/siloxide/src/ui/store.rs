@@ -15,12 +15,12 @@ use super::inventory::{Thing, credits, thing, weigh};
 use super::item_tip::About;
 use super::kit::{Ink, u};
 use super::theme::COLORS;
-use super::wares::{self, HIGH, cell, change_cell, comparison, main_button, told as told_words};
+use super::wares::{self, Fit, Told, cell, comparison, main_button, told as told_words};
 use super::{complain, icons, page, with_play};
 use crate::play::Play;
 
-/// How wide the columns after the name are.
-const WIDE: [f32; 3] = [6.0, 7.4, 5.6];
+/// How wide the column of the price is.
+const PRICE: f32 = 5.6;
 
 /// Which of the two lists something is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -273,7 +273,7 @@ fn whole() -> Spot {
 
 /// Whoever leads in the bay, with the chosen thing on them, and beside them the list and the card.
 fn body(is_tight: bool) -> Element<Around> {
-    let [head_spot, rows_spot, foot_spot] = wares::beside_the_bay(is_tight);
+    let [head_spot, rows_spot, foot_spot] = wares::beside_the_bay(is_tight, wares::HEAD);
     let mut all = around();
     if !is_tight {
         all = all.put(&dressed(), who());
@@ -292,6 +292,7 @@ fn body(is_tight: bool) -> Element<Around> {
 fn dressed() -> Spot {
     Spot::straight(|frame| {
         let (middle, moved) = (frame.middle(), frame.aside() * frame.height());
+        let frame = frame.moved(frame.aside());
         Rect {
             min: Vec2::new(
                 frame.left_at(bay::EDGE, 0.0, middle.y) + moved + u(1.0),
@@ -389,28 +390,17 @@ fn kinds() -> Element<Follow> {
     })
 }
 
-/// Which columns there are on a side, for a kind of things. Where there is little room, the card alone compares.
-fn columns(side: Side, tab: super::goods::Tab, is_tight: bool) -> Vec<(Order, &'static str, f32)> {
-    use super::goods::Tab;
-    let worth = match tab {
-        Tab::Weapons => Some("Damage"),
-        Tab::Armour => Some("Defence"),
-        _ => None,
-    };
-    let mut all = match worth {
-        Some(worth) => vec![
-            (Order::Worth, worth, WIDE[0]),
-            (Order::Gain, "Against now", WIDE[1]),
-        ],
-        None => vec![(Order::Type, "Kind", WIDE[0] + WIDE[1])],
-    };
-    let price = match side {
-        Side::Buy => "Price",
-        Side::Sell => "Pays",
-    };
-    all.push((Order::Price, price, WIDE[2]));
-    if is_tight {
-        all.retain(|(order, ..)| *order != Order::Gain);
+/// Which columns there are for a kind of things, before that of the price. Where there is little room, the card alone compares.
+fn columns(tab: super::goods::Tab, fit: Fit) -> Vec<Told> {
+    let mut all = wares::columns(tab, fit);
+    all.retain(|column| match column {
+        // The price has their room.
+        Told::Critical | Told::Hands => false,
+        Told::Gain => fit != Fit::Tight,
+        _ => true,
+    });
+    if all.contains(&Told::Kind) && all.contains(&Told::Does) {
+        all.retain(|column| *column != Told::Kind);
     }
     all
 }
@@ -422,10 +412,11 @@ fn rows() -> Element<Column> {
             let stall = tree.resource::<Stall>()?;
             let sieve = &stall.sieve;
             let shown = (stall.side, sieve.tab, sieve.order, sieve.is_reversed);
-            Some((shown, Frame::of(tree.ui_size()).is_tight()))
+            let has_bar = wares::has_bar(tree, stall.side.title());
+            Some((shown, Fit::of(&Frame::of(tree.ui_size())), has_bar))
         },
         |_, shown| {
-            let ((side, tab, order, is_reversed), is_tight) = shown.unwrap_or_default();
+            let ((side, tab, order, is_reversed), fit, has_bar) = shown.unwrap_or_default();
             let title = move |own: Order, name: &str| {
                 wares::column_title(name, own == order, is_reversed, move |tree| {
                     change(tree, |stall| {
@@ -435,21 +426,25 @@ fn rows() -> Element<Column> {
                     });
                 })
             };
-            let columns = columns(side, tab, is_tight)
-                .into_iter()
-                .map(|(own, name, wide)| (title(own, name), wide));
-            wares::titles(title(Order::Name, "Item"), columns)
+            let price = match side {
+                Side::Buy => "Price",
+                Side::Sell => "Pays",
+            };
+            let mut titles = wares::column_titles(&columns(tab, fit), title);
+            titles.push((title(Order::Price, price).into(), PRICE));
+            wares::titles(fit, has_bar, title(Order::Name, "Item"), titles)
         },
     );
     // A list of its own for each side, which begins at its top and has its name.
     let list = follow(
         |tree| {
             let stall = tree.resource::<Stall>()?;
-            Some((stall.side, stall.turned))
+            let fit = Fit::of(&Frame::of(tree.ui_size()));
+            Some((stall.side, stall.turned, fit))
         },
         |_, shown| {
-            let side = shown.unwrap_or_default().0;
-            scroll_down().name(side.title()).expand().child(lines())
+            let (side, _, fit) = shown.unwrap_or_default();
+            scroll_down().name(side.title()).expand().child(lines(fit))
         },
     );
     column()
@@ -496,10 +491,10 @@ struct Shown {
     tab: super::goods::Tab,
     is_selected: bool,
     is_first: bool,
-    is_tight: bool,
+    fit: Fit,
 }
 
-fn lines() -> Element<LongList> {
+fn lines(fit: Fit) -> Element<LongList> {
     let count = |tree: &Tree| {
         tree.resource::<Stall>()
             .map_or(0, |stall| stall.listed.len())
@@ -511,17 +506,18 @@ fn lines() -> Element<LongList> {
         Some(Shown {
             is_selected: stall.selected == Some(offer.thing.good.id),
             is_first: at == 0 && stall.wants_focus,
-            is_tight: Frame::of(tree.ui_size()).is_tight(),
+            fit: Fit::of(&Frame::of(tree.ui_size())),
             side: stall.side,
             tab: stall.sieve.tab,
             offer,
         })
     };
-    long_list(u(HIGH), count, watch, |tree, _, shown| match shown {
+    long_list(u(fit.high()), count, watch, |tree, _, shown| match shown {
         Some(shown) => Child::from(line(tree, shown)),
         None => plain().into(),
     })
-    .gap(0.0, u(0.25))
+    .gap(0.0, u(wares::BETWEEN))
+    .name(fit.name())
     .expand_x()
 }
 
@@ -529,44 +525,46 @@ fn line(tree: &Tree, shown: &Shown) -> Element<ButtonBox> {
     let offer = &shown.offer;
     let good = &offer.thing.good;
     let chosen = good.id;
-    let cells = columns(shown.side, shown.tab, shown.is_tight)
-        .into_iter()
-        .map(|(order, _, wide)| match order {
-            Order::Worth => cell(&offer.thing.worth, "Strong", wide),
-            Order::Gain => change_cell(good.gain, wide),
-            Order::Price => cell(&grouped(offer.price), "Strong", wide),
-            _ => cell(&good.kind(), "Second", wide),
-        })
-        .collect();
+    let columns = columns(shown.tab, shown.fit);
+    let mut cells: Vec<_> = columns.iter().map(|one| one.cell(&offer.thing)).collect();
+    cells.push(cell(&grouped(offer.price), "Strong", PRICE));
     let told = offer.thing.clone();
     let faint = Color::WHITE.with_alpha(if offer.refusal.is_some() { 140 } else { 255 });
     let icon = offer.thing.icon.as_deref();
     let is_first = shown.is_first;
-    let below = wares::below_name(&offer.thing, shown.tab);
-    wares::row_of(tree, icon, &good.text(), &below, cells, shown.is_selected)
-        .name(&good.name)
-        .tint(faint)
-        .on::<FocusEntered>(move |tree, _, _| choose(tree, chosen))
-        .on_press(move |tree, _| {
-            choose(tree, chosen);
-            wares::to_deeds(tree);
-        })
-        .tooltip_with(move |tree, tip| {
-            if let Some(play) = tree.resource::<Play>() {
-                let about = About::beside_worn(play, play.stepper.leader_id(), &told);
-                about.element().add(tree, tip);
-            }
-        })
-        .then(move |tree, node| {
-            if is_first {
-                tree.defer(move |tree| {
-                    tree.grab_focus(node);
-                    if let Some(stall) = tree.resource_mut::<Stall>() {
-                        stall.wants_focus = false;
-                    }
-                });
-            }
-        })
+    let below = wares::below_name(&offer.thing, shown.tab, shown.fit);
+    wares::row_of(
+        tree,
+        shown.fit,
+        icon,
+        &good.text(),
+        &below,
+        cells,
+        shown.is_selected,
+    )
+    .name(&good.name)
+    .tint(faint)
+    .on::<FocusEntered>(move |tree, _, _| choose(tree, chosen))
+    .on_press(move |tree, _| {
+        choose(tree, chosen);
+        wares::to_deeds(tree);
+    })
+    .tooltip_with(move |tree, tip| {
+        if let Some(play) = tree.resource::<Play>() {
+            let about = About::beside_worn(play, play.stepper.leader_id(), &told);
+            about.element().add(tree, tip);
+        }
+    })
+    .then(move |tree, node| {
+        if is_first {
+            tree.defer(move |tree| {
+                tree.grab_focus(node);
+                if let Some(stall) = tree.resource_mut::<Stall>() {
+                    stall.wants_focus = false;
+                }
+            });
+        }
+    })
 }
 
 fn choose(tree: &mut Tree, id: ItemId) {

@@ -31,7 +31,7 @@ pub enum Class {
 }
 
 /// A thing as far as its place in a list goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Good {
     pub id: ItemId,
     pub name: String,

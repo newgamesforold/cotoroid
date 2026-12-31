@@ -30,6 +30,8 @@ pub struct Fact {
     pub text: String,
     /// Only the number that matters.
     pub short: String,
+    /// What a hit does on average, for damage. The difference is that of this number.
+    pub average: Option<String>,
     /// The difference to what is worn, in words. Empty if there is none.
     pub change: String,
     pub turn: Turn,
@@ -201,12 +203,15 @@ fn weapon(thing: &Figures, worn: Option<&Figures>) -> Vec<Fact> {
         dice += &format!(" +{count}d{sides}");
     }
     let usual = middle(thing.damage());
-    let mut facts = vec![compared(
-        "Damage",
-        format!("{dice}  (avg {})", number(usual)),
-        usual,
-        worn.map(|worn| middle(worn.damage())),
-    )];
+    let mut facts = vec![Fact {
+        average: Some(number(usual)),
+        ..compared(
+            "Damage",
+            format!("{dice}  (avg {})", number(usual)),
+            usual,
+            worn.map(|worn| middle(worn.damage())),
+        )
+    }];
     if let Some(total) = &thing.total {
         let (least, most) = total.damage;
         let mut text = format!("{least}–{most}  (avg {})", number(middle(total.damage)));
@@ -216,7 +221,10 @@ fn weapon(thing: &Figures, worn: Option<&Figures>) -> Vec<Fact> {
         }
         let before = worn.and_then(|worn| worn.total.as_ref());
         let before = before.map(|total| middle(total.damage));
-        facts.push(compared(TOTAL, text, middle(total.damage), before));
+        facts.push(Fact {
+            average: Some(number(middle(total.damage))),
+            ..compared(TOTAL, text, middle(total.damage), before)
+        });
     }
     let reach = if card.ranged { "ranged" } else { "melee" };
     let kind = damage_type_text(card.damage_flags);

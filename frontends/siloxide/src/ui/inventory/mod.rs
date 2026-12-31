@@ -13,9 +13,11 @@ use siloxide::prelude::*;
 use super::backdrop::{self, Bay};
 use super::bay::{self, Around, Frame, Put, Spot, around};
 use super::figure::{Trial, figure, look_of};
+use super::figures::number;
 use super::goods::{Class, Good, Sieve, Tab, destination, emptied, grouped, refusal};
 use super::item_tip::figures;
-use super::{Page, Shown, complain, hud, kit, member, page, praise, shown, wares};
+use super::wares::{self, Fit};
+use super::{Page, Shown, complain, hud, kit, member, page, people, praise, shown};
 use crate::menu::pad::uses_pad;
 use crate::play::Play;
 
@@ -46,7 +48,7 @@ pub fn slot_title(slot: u8) -> &'static str {
 }
 
 /// A thing as the pages show it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Thing {
     pub good: Good,
     pub icon: Option<String>,
@@ -56,6 +58,11 @@ pub struct Thing {
     /// The damage of a weapon or the defence of armour, and what a critical hit of a weapon needs and does.
     pub worth: String,
     pub critical: String,
+    /// What a hit does on average, and how a weapon is held.
+    pub average: String,
+    pub hands: &'static str,
+    /// Its properties, in one line.
+    pub does: String,
 }
 
 /// What a weapon or armour does for someone in a slot, for the columns of the list.
@@ -71,6 +78,14 @@ pub(crate) fn weigh(play: &Play, member: EntityId, thing: &mut Thing, slot: u8) 
             .map_or_else(|| own.damage(), |total| total.damage);
         thing.worth = format!("{least}–{most}");
         thing.good.worth = Some((least + most) * 5);
+        thing.average = number(f64::from(least + most) / 2.0);
+        thing.hands = if thing.takes_both_hands {
+            "Both hands"
+        } else if play.stepper.light_off_hand(member, thing.good.id) == Some(true) {
+            "Off hand"
+        } else {
+            "One hand"
+        };
         let from = card.crit_from.unwrap_or(20);
         let from = if from < 20 {
             format!("{from}–20")
@@ -96,7 +111,11 @@ pub fn name_of(item: &ItemView) -> String {
 #[must_use]
 pub fn thing(play: &Play, item: &ItemView) -> Thing {
     let stepper = &play.stepper;
+    let card = stepper.item_card(item.item);
     Thing {
+        average: String::new(),
+        hands: "",
+        does: card.map_or_else(String::new, |card| card.properties.join("; ")),
         good: Good {
             id: item.item,
             name: name_of(item),
@@ -172,6 +191,11 @@ pub struct Shelf {
 }
 
 impl Shelf {
+    /// Everything that the party carries is looked at, and not only what goes into one slot.
+    fn is_whole(&self) -> bool {
+        self.is_pack && self.sieve.slot.is_none()
+    }
+
     fn in_pack(&self, id: ItemId) -> Option<&Thing> {
         self.pack.iter().find(|thing| thing.good.id == id)
     }
@@ -262,7 +286,11 @@ impl Shelf {
             listed.sort_by_key(|(_, can_wear)| !can_wear);
         }
         self.listed = listed;
-        if self.is_pack && self.selected.is_none() {
+        // What is chosen is one of those that are listed, unless it was just put on.
+        let is_unlisted = self.is_whole()
+            && self.row().is_none()
+            && self.selected.is_some_and(|id| self.in_pack(id).is_some());
+        if self.is_pack && (self.selected.is_none() || is_unlisted) {
             let first = self.listed.first();
             self.selected = first.map(|(place, _)| self.pack[*place].good.id);
         }
@@ -404,10 +432,10 @@ pub fn back(tree: &mut Tree) -> bool {
     is_pack
 }
 
-/// Look at the next part of the pack, or the one before.
+/// Look at the next part of the pack, or the one before. What is listed for a slot is of one kind only.
 pub fn step_tab(tree: &mut Tree, by: isize) {
     change(tree, |shelf| {
-        if shelf.is_pack {
+        if shelf.is_whole() {
             shelf.sieve.turn_to(shelf.sieve.tab.step(by));
         }
     });
@@ -519,8 +547,7 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
         begin(tree);
     }
     let behind = backdrop::with_bay(|tree| {
-        let aside = Frame::of(tree.ui_size()).aside();
-        let shift = if is_pack(tree) { aside } else { 0.0 };
+        let shift = shift(tree);
         let vitals = tree.resource::<Play>().zip(member(tree));
         let vitals = vitals.and_then(|(play, member)| play.stepper.character_sheet(member));
         let share = |now, most| (most > 0).then(|| kit::share(now, most));
@@ -535,13 +562,14 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
     let body = around().put(&whole(), figure_of()).put(
         &whole(),
         follow(
-            |tree| (is_pack(tree), Frame::of(tree.ui_size()).is_tight()),
-            |tree, (is_pack, _)| {
-                if *is_pack {
-                    Child::from(pack(tree))
-                } else {
-                    gear::gear().into()
-                }
+            |tree| {
+                let fit = Fit::of(&Frame::of(tree.ui_size()));
+                (is_pack(tree), is_whole(tree), fit)
+            },
+            |tree, (is_pack, is_whole, fit)| match (is_pack, is_whole) {
+                (true, true) if *fit == Fit::Wide => Child::from(whole_pack(tree)),
+                (true, _) => pack(tree, *fit).into(),
+                _ => gear::gear().into(),
             },
         ),
     );
@@ -584,6 +612,23 @@ pub(super) fn is_pack(tree: &Tree) -> bool {
     tree.resource::<Shelf>().is_some_and(|shelf| shelf.is_pack)
 }
 
+/// Whether all of the pack is shown.
+pub(super) fn is_whole(tree: &Tree) -> bool {
+    tree.resource::<Shelf>().is_some_and(Shelf::is_whole)
+}
+
+/// How far the bay is moved: out of the way of a list for one slot, and away for all of the pack.
+fn shift(tree: &Tree) -> f32 {
+    let frame = Frame::of(tree.ui_size());
+    if is_whole(tree) {
+        frame.gone()
+    } else if is_pack(tree) {
+        frame.aside()
+    } else {
+        0.0
+    }
+}
+
 /// Let the list of the pack take the focus: what is selected in it, or else its first line. Returns whether there is one.
 pub fn to_list(tree: &mut Tree) -> bool {
     let shelf = tree.resource_mut::<Shelf>();
@@ -594,77 +639,154 @@ pub fn to_list(tree: &mut Tree) -> bool {
     true
 }
 
+/// How high the panel over the list for one slot is.
+const SLIM_HEAD: f32 = 4.0;
+
 /// The list and what is chosen in it, beside the bay that has moved out of their way. Where there is little room, the list gets
 /// all of the height, and the card stands beside it.
-fn pack(tree: &mut Tree) -> Element<Around> {
-    let is_tight = Frame::of(tree.ui_size()).is_tight();
-    let [head, rows, foot] = wares::beside_the_bay(is_tight);
-    let card = card::card(is_tight);
+fn pack(tree: &mut Tree, fit: Fit) -> Element<Around> {
+    let frame = Frame::of(tree.ui_size());
+    let is_whole = is_whole(tree);
+    let is_beside = frame.is_tight() || is_whole;
+    let [head, rows, foot] = if is_whole && !frame.is_tight() {
+        wares::without_the_bay()
+    } else {
+        let high = if is_whole { wares::HEAD } else { SLIM_HEAD };
+        wares::beside_the_bay(frame.is_tight(), high)
+    };
+    let card = card::card(is_beside);
     around()
         .put(&head, head.panel("Sheet", kit::u(0.7), list::head(tree)))
-        .put(&rows, rows.panel("Sheet", kit::u(0.5), list::rows()))
+        .put(&rows, rows.panel("Sheet", kit::u(0.5), list::rows(fit)))
         .put(&foot, foot.panel("Sheet", kit::u(0.7), card).name("card"))
+}
+
+/// All of the pack: the kinds and the party on the left, the list from top to foot, and what is chosen on the right.
+fn whole_pack(tree: &mut Tree) -> Element<Around> {
+    /// How wide the outer two are, and how high the party is.
+    const SIDES: [f32; 2] = [15.0, 23.0];
+    const PARTY: f32 = 9.6;
+    let between = |left: fn(&Frame) -> f32, right: fn(&Frame) -> f32| {
+        move |frame: &Frame, top: f32, foot: f32| Rect {
+            min: Vec2::new(left(frame), top),
+            max: Vec2::new(right(frame), foot),
+        }
+    };
+    let gap = || kit::u(bay::GAP);
+    let on_left = between(
+        |frame| frame.left + frame.margin(),
+        |frame| frame.left + frame.margin() + kit::u(SIDES[0]),
+    );
+    let kinds = Spot::straight(move |frame| {
+        on_left(frame, frame.top(), frame.foot() - kit::u(PARTY) - gap())
+    })
+    .broad([true, false, false, false]);
+    let party =
+        Spot::straight(move |frame| on_left(frame, frame.foot() - kit::u(PARTY), frame.foot()))
+            .broad([false, false, false, true]);
+    let in_middle = between(
+        |frame| frame.left + frame.margin() + kit::u(SIDES[0] + bay::GAP),
+        |frame| frame.right - frame.margin() - kit::u(SIDES[1] + bay::GAP),
+    );
+    let rows = Spot::straight(move |frame| in_middle(frame, frame.top(), frame.foot()));
+    let on_right = between(
+        |frame| frame.right - frame.margin() - kit::u(SIDES[1]),
+        |frame| frame.right - frame.margin(),
+    );
+    let card = Spot::straight(move |frame| on_right(frame, frame.top(), frame.foot()))
+        .broad([false, true, true, false]);
+    around()
+        .put(
+            &kinds,
+            kinds.panel("Sheet", kit::u(1.0), list::beside(tree)),
+        )
+        .put(
+            &rows,
+            rows.panel("Sheet", kit::u(0.5), list::rows(Fit::Wide)),
+        )
+        .put(
+            &card,
+            card.panel("Sheet", kit::u(1.0), card::card(true))
+                .name("card"),
+        )
+        .put(
+            &party,
+            party.panel("Sheet", kit::u(0.7), people::party_in(4.2)),
+        )
 }
 
 /// Whoever it is about, with the thing that is looked at on them. They move with the bay.
 fn figure_of() -> Element<Around> {
-    let spot = {
-        Spot::straight(move |frame| {
-            let middle = frame.middle();
-            Rect {
-                min: Vec2::new(
-                    frame.left_at(bay::EDGE, 0.0, middle.y) + kit::u(1.0),
-                    frame.top() + kit::u(3.0),
-                ),
-                max: Vec2::new(
-                    frame.right_at(bay::EDGE, 0.0, middle.y) - kit::u(1.0),
-                    frame.foot() + kit::u(0.6),
-                ),
-            }
-        })
-    };
     let who = figure(|tree| {
         let play = tree.resource::<Play>()?;
         let trial = tree.resource::<Shelf>().and_then(Shelf::trial);
         look_of(play, member(tree)?, trial)
     });
-    around().put(&spot, who.name("figure")).behavior(Follows {
-        now: 0.0,
-        window: Vec2::ZERO,
-    })
+    // Beside a list there is no other place that says who it is.
+    let name = follow(
+        |tree| {
+            let play = tree.resource::<Play>()?;
+            is_pack(tree).then_some(hud::name_of(play, member(tree)?))
+        },
+        |_, name: &Option<String>| {
+            label(name.as_deref().unwrap_or_default())
+                .style("Heading")
+                .name("person beside")
+                .ellipsis()
+                .text_align(Align::Center)
+        },
+    );
+    around()
+        .put(&people::standing(), people::closer(who).name("figure"))
+        .put(&people::bars(), name.untouchable())
+        .behavior(Follows {
+            wanted: 0.0,
+            from: 0.0,
+            now: 0.0,
+            time: backdrop::SLIDE,
+            window: Vec2::ZERO,
+        })
 }
 
-/// Keeps the figure in the middle of the bay while that moves.
+/// Keeps the figure in the middle of the bay while that moves, in the same time and way.
 #[derive(Debug)]
 struct Follows {
+    wanted: f32,
+    from: f32,
     now: f32,
+    time: f32,
     window: Vec2,
 }
 
 impl Behavior for Follows {
     fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
-        let aside = Frame::of(tree.ui_size()).aside();
-        let wanted = if is_pack(tree) { aside } else { 0.0 };
-        let is_there = self.now == wanted && self.window == tree.ui_size();
-        self.window = tree.ui_size();
+        let (wanted, window) = (shift(tree), tree.ui_size());
+        let is_there = self.now == wanted && self.window == window;
+        self.window = window;
         if is_there {
             return;
         }
-        // As fast as the bay: at first much, and less and less.
-        let left = (self.now - wanted).abs() / aside.abs();
-        let time = 1.0 - left.cbrt() + delta / backdrop::SLIDE;
-        let share = if super::moves_less(tree) {
-            1.0
+        if self.wanted != wanted {
+            (self.wanted, self.from, self.time) = (wanted, self.now, 0.0);
+        }
+        self.time = if super::moves_less(tree) {
+            backdrop::SLIDE
         } else {
-            backdrop::ease(time)
+            (self.time + delta).min(backdrop::SLIDE)
         };
-        let from = aside - wanted;
-        self.now = if share >= 0.999 {
+        let share = backdrop::ease(self.time / backdrop::SLIDE);
+        self.now = if self.time >= backdrop::SLIDE {
             wanted
         } else {
-            wanted + from * (1.0 - share)
+            self.from + (wanted - self.from) * share
         };
-        let by = self.now * tree.ui_size().y;
-        tree.shift(node, Vec2::new(by, 0.0), Color::WHITE);
+        tree.shift(node, Vec2::new(self.now * window.y, 0.0), Color::WHITE);
+        // Nobody is drawn beside the window.
+        let is_seen = self.now > Frame::of(window).gone();
+        for child in tree.children(node).to_vec() {
+            if tree.visible(child) != is_seen {
+                tree.set_visible(child, is_seen);
+            }
+        }
     }
 }

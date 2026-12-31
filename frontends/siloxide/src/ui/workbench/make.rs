@@ -51,6 +51,7 @@ fn shown_in_the_bay() -> Spot {
         let middle = frame.middle();
         let moved = frame.aside() * frame.height();
         let centre = middle.x + moved;
+        let frame = frame.moved(frame.aside());
         let half = frame.right_at(bay::EDGE, 0.0, middle.y) - middle.x - u(3.0);
         let half = half.min(centre - frame.left - frame.margin());
         Rect {

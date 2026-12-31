@@ -31,7 +31,7 @@ pub fn add(list: SettingsList) -> SettingsList {
                     ("0.86", "Solid"),
                     ("1", "Opaque"),
                 ],
-                "0.86",
+                "1",
             )
             .help(
                 "How solid the panel behind conversation text is. More solid is easier to read over a bright scene.",

@@ -5,8 +5,10 @@ use siloxide::prelude::*;
 
 use super::{Shelf, change, emptied, slot_title, take_off, use_up, wear};
 use crate::play::Play;
+use crate::ui::bay::Frame;
 use crate::ui::item_tip::About;
 use crate::ui::kit::u;
+use crate::ui::thing_model::{self, Model};
 use crate::ui::wares;
 use crate::ui::wares::{comparison, main_button, told};
 use crate::ui::{hud, icons};
@@ -18,6 +20,8 @@ struct Shown {
     id: ItemId,
     about: About,
     icon: Option<String>,
+    /// Its model, where there is room for one.
+    model: Option<Model>,
     member: String,
     is_leader: bool,
     is_usable: bool,
@@ -53,6 +57,13 @@ fn shown(tree: &Tree) -> Option<Shown> {
         id,
         about: About::thing(play, Some(member), thing, slot, other),
         icon: thing.icon.clone(),
+        model: super::is_whole(tree)
+            .then(|| {
+                // What somebody cannot wear is not shown on them.
+                let trial = shelf.trial().filter(|_| shelf.goes_to.is_some());
+                thing_model::tried(play, member, thing, trial)
+            })
+            .flatten(),
         member: hud::name_of(play, member),
         is_leader: shelf.is_leader,
         is_usable: thing.good.is_usable,
@@ -74,7 +85,7 @@ fn shown(tree: &Tree) -> Option<Shown> {
 /// The card, with everything side by side, or below each other if it is `narrow`.
 pub fn card(narrow: bool) -> Element<Follow> {
     follow(shown, move |tree, shown| match shown {
-        Some(shown) if narrow => Child::from(narrowly(shown)),
+        Some(shown) if narrow => Child::from(narrowly(tree, shown)),
         Some(shown) => filled(tree, shown).into(),
         None => label("Choose something in the list to see it here.")
             .style("Second")
@@ -95,14 +106,46 @@ fn buttons(shown: &Shown) -> Element<Column> {
     wares::deeds_of(buttons)
 }
 
-fn narrowly(shown: &Shown) -> Element<Column> {
-    let mut all = column().gap(u(0.6)).child(
-        scroll_down()
-            .expand()
-            .child(told(&shown.about, &places(shown))),
-    );
-    if !shown.about.facts.is_empty() {
-        all = all.child(comparison(&shown.about));
+/// What the card is about: what is in use, or what was chosen in the list.
+fn caption(shown: &Shown) -> Element<Label> {
+    let words = if shown.worn.is_some() {
+        "In use now"
+    } else {
+        "Chosen"
+    };
+    label(words).style("Subheading").name("card is about")
+}
+
+fn narrowly(tree: &mut Tree, shown: &Shown) -> Element<Column> {
+    let mut all = column().gap(u(0.6)).child(caption(shown));
+    let is_tight = Frame::of(tree.ui_size()).is_tight();
+    if !is_tight {
+        let picture: Option<Child> = match &shown.model {
+            Some(model) => Some(thing_model::view(model).min_size(0.0, u(10.0)).into()),
+            None => icons::icon(tree, shown.icon.as_deref(), u(6.0))
+                .map(|icon| center().min_size(0.0, u(10.0)).child(icon).into()),
+        };
+        all = all.children(picture);
+    }
+    let has_facts = !shown.about.facts.is_empty();
+    // Where the words would have no room beside the numbers, all of it is scrolled.
+    if is_tight && has_facts {
+        let title = label(&shown.about.title).style("Item").name("title");
+        all = all.child(title.ellipsis());
+        let mut rest = shown.about.clone();
+        rest.title.clear();
+        let both = column()
+            .gap(u(0.6))
+            .expand_x()
+            .child(comparison(&shown.about))
+            .child(told(&rest, &places(shown)));
+        all = all.child(scroll_down().expand().child(both));
+    } else {
+        let words = told(&shown.about, &places(shown));
+        all = all.child(scroll_down().expand().child(words));
+        if has_facts {
+            all = all.child(comparison(&shown.about));
+        }
     }
     all.child(buttons(shown).align_y(Align::End))
 }
@@ -113,11 +156,12 @@ fn filled(tree: &mut Tree, shown: &Shown) -> Element<Row> {
         all = all.child(icon.align_y(Align::Center));
     }
     // A long text never pushes the buttons out of the page.
-    all = all.child(
+    let words = column().expand().child(caption(shown)).child(
         scroll_down()
             .expand()
             .child(told(&shown.about, &places(shown))),
     );
+    all = all.child(words);
     let about = &shown.about;
     if !about.facts.is_empty() {
         all = all.child(comparison(about).align_y(Align::Center));
@@ -128,10 +172,8 @@ fn filled(tree: &mut Tree, shown: &Shown) -> Element<Row> {
 /// Where the thing is worn or could be.
 fn places(shown: &Shown) -> String {
     let who = &shown.member;
-    if let Some(slot) = shown.worn {
-        return format!("Worn by {who}: {}", slot_title(slot).to_lowercase());
-    }
-    if !shown.is_gear {
+    // The title of the list says where it is worn, and the figure on whom.
+    if !shown.is_gear || shown.worn.is_some() {
         return String::new();
     }
     if shown.legal.is_empty() {

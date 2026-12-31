@@ -181,6 +181,16 @@ fn things_are_taken_out_of_a_box_and_worn() -> Checked {
             lists.next().is_some_and(|(_, list)| list.len() == count)
         }
     };
+    // The keys go from one end of a long list to the other.
+    robot
+        .wait_until("both are listed", listed(2))?
+        .press("ArrowDown")?
+        .press("End")?
+        .expect("#card > SYN_MEDPAC")?
+        .press("Home")?
+        .expect("#card > SYN_BLASTER")?
+        .press("PageDown")?
+        .expect("#card > SYN_MEDPAC")?;
     robot
         .wait_until("both are listed", listed(2))?
         .press("BracketRight")?

@@ -3,6 +3,7 @@
 //! party to choose from. Every such page puts these at the same spots, so that going from tab to tab is one place.
 
 use cotoroid_protocol::EntityId;
+use siloxide::ModelViewElement;
 use siloxide::prelude::*;
 
 use super::backdrop::{self, Bay};
@@ -103,7 +104,16 @@ pub fn standing() -> Spot {
 /// Whoever it is about, from head to toe.
 #[must_use]
 pub fn body(whose: Whose) -> Element<View> {
-    figure(move |tree| look_of(tree.resource::<Play>()?, whose(tree)?, None)).name("figure")
+    closer(figure(move |tree| {
+        look_of(tree.resource::<Play>()?, whose(tree)?, None)
+    }))
+    .name("figure")
+}
+
+/// Someone who stands in the bay, a little larger than the room that a view leaves around what it shows.
+#[must_use]
+pub fn closer(who: Element<View>) -> Element<View> {
+    who.margins(-0.08, -0.08, -0.08, -0.08)
 }
 
 /// The display behind the page, with the bars of whoever it is about along the bay.
@@ -244,6 +254,12 @@ pub fn vitals(whose: Whose) -> Element<Follow> {
 /// Everyone in the party, to look at another one.
 #[must_use]
 pub fn party() -> Element<Follow> {
+    party_in(6.6)
+}
+
+/// The same with faces of so many units, where there is room for them.
+#[must_use]
+pub fn party_in(side: f32) -> Element<Follow> {
     follow(
         |tree| {
             let play = tree.resource::<Play>()?;
@@ -266,7 +282,7 @@ pub fn party() -> Element<Follow> {
             let is_tight = Frame::of(tree.ui_size()).is_tight();
             Some((party.collect::<Vec<_>>(), is_tight))
         },
-        |tree, party| {
+        move |tree, party| {
             let is_tight = party.as_ref().is_some_and(|(_, is_tight)| *is_tight);
             let party = party.as_ref().map(|(party, _)| party);
             let faces = party
@@ -276,7 +292,7 @@ pub fn party() -> Element<Follow> {
                     let (id, is_on) = (*id, *is_on);
                     let first = name.split_whitespace().next().unwrap_or(name);
                     let style = if is_on { "GoldStrong" } else { "Strong" };
-                    let side = u(if is_tight { 4.0 } else { 6.6 });
+                    let side = u(if is_tight { 4.0 } else { side });
                     let content = column()
                         .untouchable()
                         .align_y(Align::Center)
@@ -291,6 +307,7 @@ pub fn party() -> Element<Follow> {
                         .child(
                             label(first)
                                 .style(style)
+                                .shrink_to(0.75)
                                 .ellipsis()
                                 .text_align(Align::Center),
                         );

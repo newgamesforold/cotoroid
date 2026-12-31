@@ -69,7 +69,7 @@ pub fn paint(tree: &Tree, painter: &mut Painter<'_>, bay: Option<Bay>) {
         about,
         [
             f32::from(u8::from(has_force)),
-            Frame::of(size).beyond(),
+            Frame::of(size).moved(shift).beyond(),
             0.0,
             0.0,
         ],
@@ -152,7 +152,7 @@ pub mod lens {
 
 /// The bars along both sides of the bay.
 fn rails(painter: &mut Painter<'_>, bay: &Bay) {
-    let frame = Frame::of(painter.size());
+    let frame = Frame::of(painter.size()).moved(bay.shift);
     let high = frame.height();
     let middle = frame.middle();
     // As far up and down as the panels beside it go.

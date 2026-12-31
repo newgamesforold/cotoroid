@@ -156,7 +156,12 @@ Character, level-up, inventory, journal, map, store, upgrade bench, party select
 | Left | Name and level; the two weapons as wide tiles with their damage; the party at the bottom |
 | Right | The seven worn items as tiles in two columns, and the button that opens the pack as the eighth |
 
-**Choosing an item** keeps the character on screen: the bay slides to the left, a list takes the right, and the character holds the item pointed at. The list has filters with counts, columns that sort, and a search. The card below it shows **Now** beside **With this**, line by line, and one main button that says what it replaces.
+**Choosing an item for a slot** keeps the character on screen. The bay slides to the left and gets slimmer, so that both of its bars stay whole, and the character's name stands over them. A list takes the right, and the character holds the item pointed at.
+
+- A row is one line, `2.5u` high, with a column for each thing worth comparing. For weapons: **Hands** (Both hands, One hand, or Off hand for what is light enough for the left), **Damage**, **Average**, **Critical** and **Against now**. For other gear: what it does, in words.
+- The card below the list says what it is about: **In use now** or **Chosen**. It shows **In use** beside **With this**, line by line, and one main button that says what it replaces.
+
+**The whole pack** is a list first, so nobody stands there. It has three columns: the kinds with their counts and the party on the left, the list from top to foot in the middle (15 rows at a time), and the chosen item on the right with its model, its numbers against those in use, and the main button. Page Up, Page Down, Home and End go through the list. Choosing a kind puts the arrow keys on the list.
 
 **A workspace whose subject is not a person** puts its subject in the bay instead: the map, the chart of the galaxy, the item on the bench. The journal and the message log have none, and are panels on the lit display. So are the settings, the mods and the setup.
 
@@ -177,6 +182,7 @@ Character creation, and later anything of the same kind. The dark bay widens to 
 - When it is the player's turn, one slim panel rises from the bottom edge, `54u` wide at most, just tall enough for its replies. The line moves up to sit above it.
 - Each reply is a full sentence with its number. What the game knows about it stands at the right: the skill and its value, the cost, **Ends the conversation**, **Asked before**.
 - Bottom left: **What was said**, which opens the record on the side away from the speaker. Bottom right: **Skip** or **Choose**.
+- The panel lets nothing through, so the edge of a black bar is not seen in it. A setting makes it lighter.
 - The panel never covers the speaker's face. In a wide scene it may lie on the lower black bar.
 - **What was said** takes the place of the replies while it is open.
 - What is said takes at most 17% of the height and the replies at most 24%, at any size of the letters; the rest is scrolled to. A line of more than 130 letters, and any line over replies, is set smaller.
@@ -216,7 +222,7 @@ All come from the kit, so a screen never draws its own.
 | Main button | Filled highlight. May carry a second, smaller line that says what it does |
 | Item tile | The slot's name at the top, the item's 3D model in the middle, its name at the bottom. The model fills about 85% of the space |
 | Empty slot | The same tile with a line icon of what goes there. Line icons are for empty slots only |
-| List row | Picture, name with its kind under it, then the columns. Chosen: `CHOSEN` fill and outline |
+| List row | Picture, name, then the columns, all in one line. In a tight window a second line under the name says what has no column. Chosen: `CHOSEN` fill and outline |
 | Column heading | Sorts when pressed; the sorted one is in the highlight colour with an arrow |
 | Filter | A word and a count. The one in use has a highlight outline |
 | Comparison | **Now** and **With this**, and the difference with an arrow and a word |
@@ -224,7 +230,7 @@ All come from the kit, so a screen never draws its own.
 | Action slot | Icon and key. Chosen: outline and fill |
 | Order | A disc with the action's icon and its number in the plan |
 | Wheel | A ring of `HUD` panels round the stick, with the name and cost in the middle. Chosen: a tint of the highlight and its outline |
-| Quick item | A capsule: icon, how many are left, key |
+| Quick item | A tile: the icon beside how many are left and the key, and below them what it is for in a word (Heal, Stim, Grenade). Up to four stand in a row, more in two rows |
 | Key hint | The key on a `KEY` cap, then the action. Names come from the key map |
 | Tooltip | A `HUD` panel over the control: name, cost, what it does, what choosing it replaces. Never the only place for needed information |
 | Empty list | One line in the list's place that says so |
