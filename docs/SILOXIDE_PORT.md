@@ -7,12 +7,12 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 30 December 2026, against Siloxide 0.4.8 (`7b8caed`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
+As of 31 December 2026, against Siloxide 0.5.0 (`3c75acf`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
 - The game can be played from the title to the credits: setup, character creation, areas, conversations, films, fights with their effects, all screens, races and turrets, saves, settings and gamepad.
-- **Nothing in the engine stops the port.** Six lists of wishes, W1 to W122, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. The new look of the interface brought a few more, which are [built for 0.5.0](#what-the-new-look-uses-of-siloxide-050).
+- **Nothing in the engine stops the port.** Six lists of wishes, W1 to W122, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. The new look of the interface brought a few more, which are [built since 0.5.0](#what-the-new-look-uses-of-siloxide-050).
 - With the real games every area shows, and recorded stretches of both stories play to their end. What is left in Cotoroid is mostly detail in the looks, and the updater. The largest unknowns are the sound by ear, a gamepad in the hand, and speed on other graphics cards.
 
 ## 1. State of the port
