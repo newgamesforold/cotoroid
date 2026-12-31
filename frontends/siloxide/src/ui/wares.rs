@@ -350,7 +350,7 @@ pub fn main_button(name: &str, below: &str) -> Element<ButtonBox> {
             label(below)
                 .style("Faint")
                 .look(ink())
-                .wrap(Wrap::Word)
+                .balanced()
                 .max_lines(2)
                 .text_align(Align::Center),
         );

@@ -131,9 +131,7 @@ fn short(words: Element<Label>, lines: usize) -> Element<Label> {
     if lines == 1 {
         words
     } else {
-        // Not balanced: Siloxide 0.5.0 breaks long words for that.
-        let words = words.wrap(Wrap::Word);
-        words.shrink_to(0.62).max_lines(lines)
+        words.balanced().shrink_to(0.62).max_lines(lines)
     }
 }
 
