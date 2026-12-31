@@ -4,18 +4,14 @@
 use siloxide::input::MouseButton;
 use siloxide::prelude::*;
 
-use super::{Shelf, Thing, Turn, change, look_for, slot_title, wear};
+use super::{Shelf, Thing, change, look_for, slot_title, wear};
 use crate::play::Play;
 use crate::ui::goods::{Order, Sieve, TABS, Tab};
-use crate::ui::icons;
 use crate::ui::item_tip::About;
-use crate::ui::kit::{Ink, row_box, u};
-use crate::ui::theme::COLORS;
+use crate::ui::kit::u;
+use crate::ui::wares::{self, HIGH, cell, change_cell};
 
-/// How high a row is.
-const HIGH: f32 = 3.9;
-/// How wide the picture and the columns after the name are.
-const PICTURE: f32 = 3.5;
+/// How wide the columns after the name are.
 const WIDE: [f32; 4] = [6.0, 7.4, 6.6, 5.4];
 
 /// Which columns there are for a kind of things. The others have no numbers to compare.
@@ -108,19 +104,9 @@ fn parts() -> Element<Follow> {
     };
     follow(watch, |_, shown| {
         let (chosen, counts) = shown.unwrap_or_default();
-        let kinds = TABS.into_iter().zip(counts);
-        // A kind of which there is nothing leads nowhere.
-        let kinds = kinds.filter(|((tab, _), count)| *count > 0 || *tab == chosen);
-        flow()
-            .gap(u(0.4), u(0.3))
-            .children(kinds.map(|((tab, name), count)| {
-                button(&format!("{name}  {count}"))
-                    .style("SmallButton")
-                    .toggle()
-                    .on_if(tab == chosen)
-                    .name(name)
-                    .on_press(move |tree, _| change(tree, |shelf| shelf.sieve.turn_to(tab)))
-            }))
+        wares::kinds(counts, chosen, |tree, tab| {
+            change(tree, |shelf| shelf.sieve.turn_to(tab));
+        })
     })
 }
 
@@ -143,34 +129,18 @@ fn titles() -> Element<Follow> {
     follow(watch, |_, shown| {
         let (tab, order, is_reversed) = shown.unwrap_or_default();
         let title = move |own: Order, name: &str| {
-            let is_on = own == order;
-            let arrow = match (is_on, is_reversed) {
-                (false, _) => "",
-                (true, false) => "  ▼",
-                (true, true) => "  ▲",
-            };
-            button(&format!("{name}{arrow}"))
-                .style("ColumnTitle")
-                .toggle()
-                .on_if(is_on)
-                .name(&format!("sort by {name}"))
-                .on_press(move |tree, _| {
-                    change(tree, |shelf| {
-                        let sieve = &mut shelf.sieve;
-                        sieve.is_reversed = sieve.order == own && !sieve.is_reversed;
-                        sieve.order = own;
-                    });
-                })
+            wares::column_title(name, own == order, is_reversed, move |tree| {
+                change(tree, |shelf| {
+                    let sieve = &mut shelf.sieve;
+                    sieve.is_reversed = sieve.order == own && !sieve.is_reversed;
+                    sieve.order = own;
+                });
+            })
         };
-        let mut line = row()
-            .gap(u(0.6))
-            .child(plain().min_size(u(PICTURE), 0.0))
-            .child(title(Order::Name, "Item").align_x(Align::Start).expand_x());
-        for (own, name, wide) in columns(tab) {
-            line = line.child(row().min_width(u(wide)).child(title(own, name)));
-        }
-        // The bar beside the rows.
-        line.child(plain().min_size(u(0.35), 0.0))
+        let columns = columns(tab)
+            .into_iter()
+            .map(|(own, name, wide)| (title(own, name), wide));
+        wares::titles(title(Order::Name, "Item"), columns)
     })
 }
 
@@ -240,95 +210,40 @@ pub(super) fn show(tree: &mut Tree, row: usize) {
     });
 }
 
-/// By how much something is better than what is worn, with an arrow and in words.
-pub(super) fn difference(gain: i32) -> (String, Turn) {
-    let by = super::super::figures::number(f64::from(gain.abs()) / 10.0);
-    match gain {
-        0 => ("Same".to_owned(), Turn::Same),
-        1.. => (format!("▲ {by} more"), Turn::Better),
-        _ => (format!("▼ {by} less"), Turn::Worse),
-    }
-}
-
 fn line(tree: &Tree, shown: &Shown) -> Element<ButtonBox> {
     let good = &shown.thing.good;
     let id = good.id;
-    let is_on = shown.is_selected;
-    let side = u(PICTURE - 0.3);
-    let picture: Child = match icons::icon(tree, shown.thing.icon.as_deref(), side) {
-        Some(picture) => center().min_size(u(PICTURE), 0.0).child(picture).into(),
-        None => plain().min_size(u(PICTURE), 0.0).untouchable().into(),
-    };
-    let mut names = column().expand_x().align_y(Align::Center).child(
-        label(&good.text())
-            .style(if is_on { "GoldStrong" } else { "Strong" })
-            .ellipsis(),
-    );
-    let about = about(shown);
-    if !about.is_empty() {
-        names = names.child(label(&about).style("Faint").ellipsis());
-    }
-    let mut content = row().gap(u(0.6)).child(picture).child(names);
-    for (order, _, wide) in columns(shown.tab) {
-        let cell = |text: &str, style: &str| {
-            label(text)
-                .style(style)
-                .ellipsis()
-                .min_width(u(wide))
-                .align_y(Align::Center)
-        };
-        content = content.child(match order {
-            Order::Worth => cell(&shown.thing.worth, "Strong"),
-            Order::Gain => {
-                let (text, turn) = good.gain.map(difference).unwrap_or_default();
-                cell(&text, "Ordinary").ink(match turn {
-                    Turn::Better => COLORS.better,
-                    Turn::Same => COLORS.text_2,
-                    Turn::Worse => COLORS.worse,
-                })
-            }
-            Order::Type => cell(&good.kind(), "Second"),
-            _ => cell(if shown.is_new { "New" } else { "" }, "Strong"),
-        });
-    }
+    let cells = columns(shown.tab)
+        .into_iter()
+        .map(|(order, _, wide)| match order {
+            Order::Worth => cell(&shown.thing.worth, "Strong", wide),
+            Order::Gain => change_cell(good.gain, wide),
+            Order::Type => cell(&good.kind(), "Second", wide),
+            _ => cell(if shown.is_new { "New" } else { "" }, "Strong", wide),
+        })
+        .collect();
     let (thing, can_wear) = (shown.thing.clone(), shown.can_wear);
     let faint = Color::WHITE.with_alpha(if can_wear { 255 } else { 150 });
-    row_box(margin(u(0.2)).child(content), is_on, false)
-        .min_height(u(HIGH))
-        .name(&good.name)
-        .label(&good.text())
-        .tint(faint)
-        .expand_x()
-        .on::<FocusEntered>(move |tree, _, _| select(tree, id))
-        .on_click(move |tree, _, click| {
-            select(tree, id);
-            if click.double && click.button == MouseButton::Left {
-                wear(tree);
-            }
-        })
-        .tooltip_with(move |tree, tip| tell(tree, tip, &thing, can_wear))
-}
-
-/// What is told under the name of a thing: what its column does not say already.
-fn about(shown: &Shown) -> String {
-    let good = &shown.thing.good;
-    if shown.tab == Tab::Weapons {
-        let hands = if shown.thing.takes_both_hands {
-            "Both hands"
-        } else {
-            "One hand"
-        };
-        return format!("{hands}, critical {}", shown.thing.critical);
-    }
-    if !shown.thing.worth.is_empty() {
-        let what = if good.class() == crate::ui::goods::Class::Weapon {
-            "damage"
-        } else {
-            "defence"
-        };
-        return format!("{} {what}", shown.thing.worth);
-    }
-    String::new()
+    let icon = shown.thing.icon.as_deref();
+    let text = good.text();
+    wares::row_of(
+        tree,
+        icon,
+        &text,
+        &wares::below_name(&shown.thing, shown.tab),
+        cells,
+        shown.is_selected,
+    )
+    .name(&good.name)
+    .tint(faint)
+    .on::<FocusEntered>(move |tree, _, _| select(tree, id))
+    .on_click(move |tree, _, click| {
+        select(tree, id);
+        if click.double && click.button == MouseButton::Left {
+            wear(tree);
+        }
+    })
+    .tooltip_with(move |tree, tip| tell(tree, tip, &thing, can_wear))
 }
 
 fn select(tree: &mut Tree, id: cotoroid_protocol::ItemId) {

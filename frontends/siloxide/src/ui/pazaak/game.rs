@@ -7,8 +7,9 @@ use cotoroid_protocol::{
 };
 use siloxide::prelude::*;
 
-use super::cards::{Face, deck, gauge, lamp, place, sign_text, wins};
-use super::{Deed, TARGET, want};
+use super::cards::{ASPECT, Face, deck, gauge, lamp, place, sign_text, wins};
+use super::{Deed, TARGET, middle, sides, want};
+use crate::ui::bay::{self, Around, Put, Spot, around};
 use crate::ui::kit::Ink;
 use crate::ui::kit::u;
 use crate::ui::section_title;
@@ -17,11 +18,13 @@ use crate::ui::theme::COLORS;
 const PLACES: usize = 9;
 const SETS: u8 = 3;
 /// The widths of the cards on the table, in the hand, and of the backs of the other side's.
-const ON_TABLE: f32 = 3.7;
-const IN_HAND: f32 = 4.6;
+const ON_TABLE: f32 = 3.4;
+const IN_HAND: f32 = 4.4;
 const BACK: f32 = 1.6;
 /// How many lines of what happened are shown.
 const LINES: usize = 4;
+/// How high the panel with the hand is, in units, with what is between it and the tables.
+const HAND: [f32; 2] = [13.0, 9.2];
 
 /// What is going on, in words.
 fn state(view: &PazaakView) -> String {
@@ -41,39 +44,49 @@ fn state(view: &PazaakView) -> String {
     }
 }
 
-pub fn game(view: &PazaakView, log: &[String]) -> Element<Column> {
-    let tables = row()
-        .gap(u(1.0))
-        .expand()
-        .child(table(
-            "You",
-            &view.player,
-            None,
-            view.stage == PazaakStage::PlayerTurn,
-        ))
-        .child(middle(view, log))
-        .child(table(
-            "Opponent",
-            &view.opponent_table,
-            Some(view.opponent_hand_left),
-            view.stage == PazaakStage::OpponentTurn,
-        ));
-    column()
-        .gap(u(0.8))
-        .expand()
-        .child(scroll_down().expand().child(tables))
-        .child(panel().style("Card").expand_x().child(hand(view)))
+/// Both tables, mirrored beside the bay, what goes on between them, and below one's hand.
+pub(super) fn game(view: &PazaakView, log: &[String], is_tight: bool) -> Element<Around> {
+    let high = HAND[usize::from(is_tight)];
+    let under = high + bay::GAP;
+    let [left, right] = sides(under, false);
+    let between = middle(under);
+    let below = Spot::straight(move |frame| Rect {
+        min: Vec2::new(frame.left + frame.margin(), frame.foot() - u(high)),
+        max: Vec2::new(frame.right - frame.margin(), frame.foot()),
+    })
+    .broad([false, false, true, true]);
+    let pad = u(if is_tight { 0.5 } else { 0.9 });
+    let mine = table(
+        "You",
+        &view.player,
+        None,
+        view.stage == PazaakStage::PlayerTurn,
+        is_tight,
+    );
+    let theirs = table(
+        "Opponent",
+        &view.opponent_table,
+        Some(view.opponent_hand_left),
+        view.stage == PazaakStage::OpponentTurn,
+        is_tight,
+    );
+    around()
+        .put(&left, left.panel("Sheet", pad, mine).name("You"))
+        .put(&between, centre(view, log, is_tight))
+        .put(&right, right.panel("Sheet", pad, theirs).name("Opponent"))
+        .put(&below, below.panel("Sheet", pad, hand(view, is_tight)))
 }
 
 /// Whose turn it is, the deck, and what happened last.
-fn middle(view: &PazaakView, log: &[String]) -> Element<Column> {
+fn centre(view: &PazaakView, log: &[String], is_tight: bool) -> Element<Column> {
     let line = |text: &str| {
         label(text)
             .wrap(Wrap::WordSmart)
             .text_align(Align::Center)
             .expand_x()
     };
-    let last = &log[log.len().saturating_sub(LINES)..];
+    let lines = if is_tight { 2 } else { LINES };
+    let last = &log[log.len().saturating_sub(lines)..];
     let newest = last.len().saturating_sub(1);
     let lines = last.iter().enumerate().map(|(place, text)| {
         let line = line(text);
@@ -83,67 +96,84 @@ fn middle(view: &PazaakView, log: &[String]) -> Element<Column> {
             line.style("Faint")
         }
     });
+    let width = if is_tight { 2.3 } else { ON_TABLE };
     column()
         .gap(u(0.6))
-        .min_size(u(9.0), 0.0)
-        .align_y(Align::Center)
-        .child(line(&state(view)).style("Name").ink(COLORS.label))
-        .child(center().child(deck(ON_TABLE)))
+        .child(spacer())
+        .child(line(&state(view)).style(if is_tight { "Name" } else { "Heading" }))
+        .child(center().child(deck(width)))
         .child(line("Main deck").style("Caption"))
         .children(lines)
+        .child(spacer())
 }
 
+/// One side: who, how near to 20, and the cards that lie there. The other side is its mirror image.
 fn table(
     whose: &str,
     table: &PazaakTableView,
     hand: Option<u8>,
     is_active: bool,
-) -> Element<Panel> {
-    let mut head = row()
-        .gap(u(0.6))
-        .expand_x()
-        .child(lamp(is_active))
-        .child(label(whose).style("Name").align_y(Align::Center))
-        .child(wins(table.sets_won, SETS));
+    is_tight: bool,
+) -> Element<Column> {
+    let mirrored = hand.is_some();
+    let mut parts: Vec<Child> = vec![
+        lamp(is_active).into(),
+        label(whose)
+            .style("Name")
+            .ink(if is_active {
+                COLORS.highlight
+            } else {
+                COLORS.text
+            })
+            .align_y(Align::Center)
+            .into(),
+        wins(table.sets_won, SETS).into(),
+    ];
     if table.standing {
-        head = head.child(
-            section_title("Stands")
-                .ink(COLORS.worse)
-                .align_y(Align::Center),
+        parts.push(
+            label("Stands")
+                .style("Warning")
+                .align_y(Align::Center)
+                .into(),
         );
     }
-    head = head.child(spacer());
-    if let Some(count) = hand {
-        head = head
-            .child(label("Hand").style("Caption").align_y(Align::Center))
-            .children((0..count).map(|_| Face::back().show(BACK)));
+    if mirrored {
+        parts.reverse();
     }
+    let side = if mirrored { Align::End } else { Align::Start };
+    let head = row().gap(u(0.6)).align_x(side).children(parts);
+    // The backs of the other side's cards. Their line is there on both sides, so that the tables are level.
+    let mut backs = row()
+        .gap(u(0.3))
+        .align_x(side)
+        .min_size(0.0, u(BACK * ASPECT));
+    if let Some(count) = hand {
+        let cards = label(&format!("Cards in hand: {count}")).style("Caption");
+        if is_tight {
+            backs = backs.child(cards);
+        } else {
+            backs = backs.children((0..count).map(|_| Face::back().show(BACK)));
+        }
+    }
+    let width = if is_tight { 2.3 } else { ON_TABLE };
     let newest = table.cards.len().saturating_sub(1);
     let mut cards: Vec<Child> = Vec::new();
     for (place, card) in table.cards.iter().enumerate() {
         let mut face = Face::on_table(card);
         face.is_new = is_active && place == newest && card.from_hand.is_none();
-        cards.push(face.show(ON_TABLE).into());
+        cards.push(face.show(width).into());
     }
     while cards.len() < PLACES {
-        cards.push(place(ON_TABLE).into());
+        cards.push(place(width).into());
     }
-    let board = grid(3)
-        .gap(u(0.45), u(0.45))
-        .align_y(Align::Center)
-        .children(cards);
-    let content = column().gap(u(0.6)).expand().child(head).child(
-        row()
-            .gap(u(1.0))
-            .expand()
-            .child(board)
-            .child(gauge(table.total)),
-    );
-    panel()
-        .style(if is_active { "TableOn" } else { "Table2" })
-        .name(whose)
-        .expand()
-        .child(content)
+    let board = center().child(grid(3).gap(u(0.4), u(0.4)).children(cards));
+    let gap = u(if is_tight { 0.2 } else { 0.4 });
+    let mut all = column().gap(gap).expand().child(head);
+    if !is_tight {
+        all = all.child(backs);
+    }
+    all.child(gauge(table.total, is_tight))
+        .child(scroll_down().expand().child(board.expand_x()))
 }
 
 /// Whether to stay is the better choice: at the target, or when it is won already.
@@ -154,18 +184,19 @@ fn stands_first(view: &PazaakView) -> bool {
             || (theirs.standing && mine.total > theirs.total && mine.total <= TARGET))
 }
 
-fn hand(view: &PazaakView) -> Element<Row> {
+fn hand(view: &PazaakView, is_tight: bool) -> Element<Row> {
+    let width = if is_tight { 2.7 } else { IN_HAND };
     let cards: Vec<_> = view
         .hand
         .iter()
         .zip(0_u8..)
-        .map(|(held, place)| in_hand(held.card, place, view.can_play_card && !held.used))
+        .map(|(held, place)| in_hand(held.card, place, view.can_play_card && !held.used, width))
         .collect();
     let mut own = column().gap(u(0.3)).child(section_title("Your hand"));
     own = if cards.is_empty() {
         own.child(label("No side-deck cards").style("Faint"))
     } else {
-        own.child(row().gap(u(0.6)).children(cards))
+        own.child(row().gap(u(0.8)).children(cards))
     };
     let (stand, end) = if stands_first(view) {
         ("Primary", "Choice")
@@ -174,33 +205,32 @@ fn hand(view: &PazaakView) -> Element<Row> {
     };
     let deeds = column()
         .gap(u(0.5))
-        .align_y(Align::End)
+        .align_y(Align::Center)
         .child(
             button("End turn")
                 .style(end)
-                .min_size(u(9.0), u(2.4))
+                .min_size(u(11.0), u(2.6))
                 .disabled(!view.can_end_turn)
                 .on_press(|tree, _| want(tree, Deed::EndTurn)),
         )
         .child(
             button("Stand")
                 .style(stand)
-                .min_size(u(9.0), u(2.4))
+                .min_size(u(11.0), u(2.6))
                 .disabled(!view.can_stand)
                 .on_press(|tree, _| want(tree, Deed::Stand)),
         );
     let quit = button("Forfeit...")
         .style("Choice")
-        .min_size(u(6.0), u(2.4))
         .align_y(Align::End)
         .on_press(|tree, _| want(tree, Deed::Quit));
     row()
         .gap(u(1.0))
-        .expand_x()
+        .expand()
         .child(own)
         .child(spacer())
-        .child(deeds)
         .child(quit)
+        .child(deeds)
 }
 
 /// The ways to play a card that can be played in more than one: minus or plus, and as two or as one.
@@ -218,7 +248,7 @@ fn ways(card: PazaakCard) -> Vec<Vec<(i8, bool, bool)>> {
     }
 }
 
-fn in_hand(held: PazaakCard, place: u8, can: bool) -> Element<Column> {
+fn in_hand(held: PazaakCard, place: u8, can: bool, width: f32) -> Element<Column> {
     let all = column()
         .gap(u(0.2))
         .align_y(Align::Start)
@@ -228,7 +258,7 @@ fn in_hand(held: PazaakCard, place: u8, can: bool) -> Element<Column> {
     if ways.is_empty() {
         let minus = held.kind == PazaakCardKind::Minus;
         let card = face
-            .button(IN_HAND)
+            .button(width)
             .disabled(!can)
             .tooltip(card_help(held))
             .on_press(move |tree, _| {
@@ -261,7 +291,7 @@ fn in_hand(held: PazaakCard, place: u8, can: bool) -> Element<Column> {
                 .on_press(move |tree, _| want(tree, Deed::Card { place, minus, two }))
         }))
     });
-    all.child(face.show(IN_HAND)).children(rows)
+    all.child(face.show(width)).children(rows)
 }
 
 #[cfg(test)]

@@ -328,7 +328,8 @@ fn shop(player: &mut Player, places: &Places) -> Result {
         return Err(format!("the page does not show that {after} credits are left").into());
     }
     player.whole("bought")?;
-    player.press(&format!("#Your pack > #{first}[1]"))?;
+    player.press("#show Your pack")?;
+    player.press_line("#Your pack", &first)?;
     player.press("Sell")?;
     player.until("it was sold again", 5.0, |player| {
         Ok(things(player)? == had && credits(player)? >= after)

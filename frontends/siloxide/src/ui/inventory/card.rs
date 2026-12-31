@@ -5,11 +5,9 @@ use siloxide::prelude::*;
 
 use super::{Shelf, change, emptied, slot_title, take_off, use_up, wear};
 use crate::play::Play;
-use crate::ui::figures::{Turn, brief, dice_text};
 use crate::ui::item_tip::About;
-use crate::ui::kit::Ink;
 use crate::ui::kit::u;
-use crate::ui::theme::COLORS;
+use crate::ui::wares::{comparison, main_button, told};
 use crate::ui::{hud, icons};
 use cotoroid_protocol::ItemId;
 
@@ -85,40 +83,6 @@ pub fn card(narrow: bool) -> Element<Follow> {
     })
 }
 
-fn text(words: &str) -> Element<Label> {
-    label(words).wrap(Wrap::WordSmart).expand_x()
-}
-
-/// What it is and does, in words.
-fn told(shown: &Shown) -> Element<Column> {
-    let about = &shown.about;
-    let mut words = column()
-        .gap(u(0.25))
-        .expand_x()
-        .child(text(&about.title).style("Item").name("title"));
-    let where_to = places(shown);
-    if let Some(dice) = dice_text(&about.facts) {
-        words = words.child(text(&dice).style("Second"));
-    }
-    if !where_to.is_empty() {
-        words = words.child(text(&where_to).style("Faint"));
-    }
-    for property in &about.properties {
-        words = words.child(text(&property.text).ink(match property.turn {
-            Turn::Better => COLORS.better,
-            Turn::Same => COLORS.text,
-            Turn::Worse => COLORS.worse,
-        }));
-    }
-    if !about.blocks.is_empty() {
-        words = words.child(text(&about.blocks).ink(COLORS.worse));
-    }
-    if !about.text.is_empty() {
-        words = words.child(text(&about.text).style("Second"));
-    }
-    words
-}
-
 fn buttons(shown: &Shown) -> Element<Column> {
     let mut buttons = column()
         .gap(u(0.4))
@@ -131,9 +95,11 @@ fn buttons(shown: &Shown) -> Element<Column> {
 }
 
 fn narrowly(shown: &Shown) -> Element<Column> {
-    let mut all = column()
-        .gap(u(0.6))
-        .child(scroll_down().expand().child(told(shown)));
+    let mut all = column().gap(u(0.6)).child(
+        scroll_down()
+            .expand()
+            .child(told(&shown.about, &places(shown))),
+    );
     if !shown.about.facts.is_empty() {
         all = all.child(comparison(&shown.about));
     }
@@ -146,49 +112,16 @@ fn filled(tree: &mut Tree, shown: &Shown) -> Element<Row> {
         all = all.child(icon.align_y(Align::Center));
     }
     // A long text never pushes the buttons out of the page.
-    all = all.child(scroll_down().expand().child(told(shown)));
+    all = all.child(
+        scroll_down()
+            .expand()
+            .child(told(&shown.about, &places(shown))),
+    );
     let about = &shown.about;
     if !about.facts.is_empty() {
         all = all.child(comparison(about).align_y(Align::Center));
     }
     all.child(buttons(shown))
-}
-
-/// The numbers of what is worn beside those with the thing, line by line.
-fn comparison(about: &About) -> Element<Grid> {
-    let has_worn = !about.now.is_empty();
-    let head = |words: &str| label(words).style("Caption");
-    let mut table = grid(if has_worn { 4 } else { 2 }).gap(u(1.0), u(0.15));
-    if has_worn {
-        table = table
-            .child(plain())
-            .child(head("Now"))
-            .child(head("With this"))
-            .child(plain());
-    }
-    for fact in brief(&about.facts) {
-        table = table.child(label(fact.brief()).style("Second"));
-        if has_worn {
-            let now = about.now.iter().find(|now| now.name == fact.name);
-            let now = now.map_or("", |now| now.short.as_str());
-            table = table.child(label(now).style("Ordinary"));
-        }
-        table = table.child(label(&fact.short).style("Strong"));
-        if has_worn {
-            let sign = match fact.turn {
-                Turn::Better => "▲ ",
-                Turn::Same => "",
-                Turn::Worse => "▼ ",
-            };
-            let change = label(&format!("{sign}{}", fact.change)).name("change");
-            table = table.child(change.ink(match fact.turn {
-                Turn::Better => COLORS.better,
-                Turn::Same => COLORS.text_2,
-                Turn::Worse => COLORS.worse,
-            }));
-        }
-    }
-    table
 }
 
 /// Where the thing is worn or could be.
@@ -213,28 +146,6 @@ fn places(shown: &Shown) -> String {
         None => {}
     }
     lines.join(" ")
-}
-
-/// The main button, with what it does under its name.
-fn main_button(name: &str, below: &str) -> Element<ButtonBox> {
-    let ink = || Style::default().text(COLORS.on_highlight);
-    let mut words = column().child(
-        label(name)
-            .style("Item")
-            .look(ink())
-            .text_align(Align::Center),
-    );
-    if !below.is_empty() {
-        words = words.child(
-            label(below)
-                .style("Faint")
-                .look(ink())
-                .balanced()
-                .max_lines(2)
-                .text_align(Align::Center),
-        );
-    }
-    button_box(words).style("Primary").name(name).label(name)
 }
 
 fn deeds(shown: &Shown) -> Vec<Child> {

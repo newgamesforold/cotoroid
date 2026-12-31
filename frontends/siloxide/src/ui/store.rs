@@ -1,25 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A store (`store_panel.gd`): what it sells, what it pays for the pack, and the chosen thing. All prices and refusals are
-//! the core's.
+//! A store (`store_panel.gd`): what it sells and what it pays for the pack, one side at a time as a list like that of the
+//! pack, and the chosen thing on whoever leads. All prices and refusals are the core's.
 
+use cotoroid_core::items::slots;
 use cotoroid_core::stores::commands::trade_refusal_name;
-use cotoroid_protocol::ItemId;
+use cotoroid_protocol::{EntityId, ItemId};
 use siloxide::prelude::*;
 
-use super::goods::grouped;
-use super::inventory::{Thing, thing};
+use super::backdrop::{self, Bay};
+use super::bay::{self, Around, Frame, Put, Spot, around};
+use super::figure::{Trial, figure, look_of};
+use super::goods::{Class, Good, Order, Sieve, TABS, destination, grouped};
+use super::inventory::{Thing, credits, thing, weigh};
 use super::item_tip::About;
-use super::kit::{Line, u};
+use super::kit::{Ink, u};
 use super::theme::COLORS;
-use super::{complain, icons, section_title, with_play, workspace};
+use super::wares::{self, HIGH, cell, change_cell, comparison, main_button, told as told_words};
+use super::{complain, icons, page, with_play};
 use crate::play::Play;
-use crate::ui::kit::Ink;
+
+/// How wide the columns after the name are.
+const WIDE: [f32; 3] = [6.0, 7.4, 5.6];
 
 /// Which of the two lists something is in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Side {
+    #[default]
     Buy,
     Sell,
+}
+
+impl Side {
+    /// What its list is called.
+    const fn title(self) -> &'static str {
+        match self {
+            Self::Buy => "For sale",
+            Self::Sell => "Your pack",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,83 +49,165 @@ struct Offer {
     refusal: Option<&'static str>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Counter {
+/// What the page shows and what was chosen on it. A resource of the tree while the store is open.
+#[derive(Debug, Default)]
+struct Stall {
+    /// What all that was read was read for.
+    made_for: Option<[u64; 5]>,
+    member: Option<EntityId>,
     sells: bool,
     buys: bool,
+    credits: u32,
     stock: Vec<Offer>,
     pack: Vec<Offer>,
-    chosen: Option<(Side, ItemId)>,
-}
-
-/// What was chosen. A resource of the tree while the store is open.
-#[derive(Debug, Default)]
-struct Chosen {
-    wanted: Option<(Side, ItemId)>,
+    side: Side,
+    sieve: Sieve,
+    selected: Option<ItemId>,
+    /// The offers of the side that are listed, by their place in it.
+    listed: Vec<usize>,
     /// What the core said last, so that it is told once.
     heard: u64,
+    /// The first row is to take the focus, and how often that was asked.
+    wants_focus: bool,
+    turned: u32,
 }
 
-impl Counter {
-    fn read(tree: &Tree) -> Option<Self> {
-        let play = tree.resource::<Play>()?;
-        let view = &play.stepper.store_shown()?.view;
-        let pack = play.stepper.party_pack();
-        let pack = view.pack.iter().filter_map(|offer| {
-            let (_, item) = pack.iter().find(|(_, item)| item.item == offer.item)?;
-            Some(Offer {
-                thing: thing(play, item),
-                price: offer.price,
-                is_endless: false,
-                refusal: offer.refusal.map(trade_refusal_name),
-            })
-        });
-        let stock = view.stock.iter().map(|row| Offer {
-            thing: thing(play, &row.item),
-            price: row.price,
-            is_endless: row.infinite,
-            refusal: None,
-        });
-        let mut counter = Self {
-            sells: view.sells,
-            buys: view.buys,
-            stock: stock.collect(),
-            pack: pack.collect(),
-            chosen: None,
-        };
-        let wanted = tree.resource::<Chosen>().and_then(|chosen| chosen.wanted);
-        counter.chosen = counter.keep(wanted);
-        Some(counter)
-    }
-
-    fn list(&self, side: Side) -> &[Offer] {
+impl Stall {
+    fn offers(&self, side: Side) -> &[Offer] {
         match side {
             Side::Buy => &self.stock,
             Side::Sell => &self.pack,
         }
     }
 
-    fn find(&self, (side, id): (Side, ItemId)) -> Option<&Offer> {
-        self.list(side)
-            .iter()
-            .find(|offer| offer.thing.good.id == id)
+    fn chosen(&self) -> Option<&Offer> {
+        let id = self.selected?;
+        let mut offers = self.offers(self.side).iter();
+        offers.find(|offer| offer.thing.good.id == id)
     }
 
-    /// What is chosen as long as it is there, then the first of its list, then that of the other.
-    fn keep(&self, wanted: Option<(Side, ItemId)>) -> Option<(Side, ItemId)> {
-        if let Some(found) = wanted.filter(|wanted| self.find(*wanted).is_some()) {
-            return Some(found);
-        }
-        let sides = match wanted {
-            Some((Side::Sell, _)) => [Side::Sell, Side::Buy],
-            _ => [Side::Buy, Side::Sell],
+    /// Read again what there is, if the core changed something.
+    fn read(&mut self, play: &Play) {
+        let stepper = &play.stepper;
+        let Some(view) = stepper.store_shown().map(|store| &store.view) else {
+            return;
         };
-        let first = |side: Side| Some((side, self.list(side).first()?.thing.good.id));
-        sides.into_iter().find_map(first)
+        let made_for = Some([
+            play.game,
+            stepper.item_serial(),
+            stepper.store_message_serial(),
+            u64::from(view.credits),
+            (view.stock.len() as u64) << 32 | view.pack.len() as u64,
+        ]);
+        if self.made_for == made_for {
+            return;
+        }
+        self.made_for = made_for;
+        (self.sells, self.buys, self.credits) = (view.sells, view.buys, view.credits);
+        self.member = stepper.leader_id();
+        let worn = self.member.map(|member| stepper.equipment(member));
+        let worn = worn.unwrap_or_default();
+        let weighed = |mut thing: Thing| {
+            let slot = match thing.good.class() {
+                Class::Weapon => slots::RIGHT_WEAPON,
+                Class::Armour => slots::BODY,
+                _ => return thing,
+            };
+            let Some(member) = self.member else {
+                return thing;
+            };
+            weigh(play, member, &mut thing, slot);
+            let now = worn.iter().find(|one| one.slot == slot).map(|one| {
+                let mut now = self::thing(play, &one.item);
+                weigh(play, member, &mut now, slot);
+                now.good.worth
+            });
+            // Whoever wears no armour has a defence of 0 by it. Without a weapon there is nothing to compare with.
+            let now = now.unwrap_or((slot == slots::BODY).then_some(0));
+            thing.good.gain = thing.good.worth.zip(now).map(|(own, now)| own - now);
+            thing
+        };
+        let stock = view.stock.iter().map(|row| Offer {
+            thing: weighed(thing(play, &row.item)),
+            price: row.price,
+            is_endless: row.infinite,
+            refusal: None,
+        });
+        self.stock = stock.collect();
+        let pack = stepper.party_pack();
+        let pack = view.pack.iter().filter_map(|offer| {
+            let (_, item) = pack.iter().find(|(_, item)| item.item == offer.item)?;
+            Some(Offer {
+                thing: weighed(thing(play, item)),
+                price: offer.price,
+                is_endless: false,
+                refusal: offer.refusal.map(trade_refusal_name),
+            })
+        });
+        self.pack = pack.collect();
+        self.sift();
+    }
+
+    /// Work out what is listed and what is chosen.
+    fn sift(&mut self) {
+        let offers = self.offers(self.side);
+        let goods: Vec<Good> = offers
+            .iter()
+            .map(|offer| offer.thing.good.clone())
+            .collect();
+        let kept = self.sieve.sift(&goods);
+        let place = |good: &Good| goods.iter().position(|one| one.id == good.id);
+        let mut listed: Vec<usize> = kept.iter().filter_map(place).collect();
+        if self.sieve.order == Order::Price {
+            listed.sort_by_key(|place| std::cmp::Reverse(offers[*place].price));
+            if self.sieve.is_reversed {
+                listed.reverse();
+            }
+        }
+        // What is chosen stays as long as it is there, then the first is chosen.
+        let is_there = |id: ItemId| listed.iter().any(|place| goods[*place].id == id);
+        let first = listed.first().map(|place| goods[*place].id);
+        self.selected = self.selected.filter(|id| is_there(*id)).or(first);
+        self.listed = listed;
+    }
+
+    /// Look at the other list.
+    fn turn_to(&mut self, side: Side) {
+        if self.side != side {
+            self.side = side;
+            self.selected = None;
+            self.sieve.words.clear();
+            self.sieve.turn_to(Default::default());
+        }
+        self.sift();
+    }
+
+    /// What the chosen thing would look like on whoever leads.
+    fn trial(&self, play: &Play) -> Option<Trial> {
+        let thing = &self.chosen()?.thing;
+        let options = play.stepper.item_options(self.member?, thing.good.id)?;
+        let legal: Vec<u8> = options
+            .equipment
+            .iter()
+            .filter(|fit| fit.legal)
+            .map(|fit| fit.slot)
+            .collect();
+        Some(Trial {
+            item: thing.good.id,
+            slot: destination(&legal, None, None)?,
+            takes_both_hands: thing.takes_both_hands,
+        })
     }
 }
 
-/// Say what the core has refused.
+fn change(tree: &mut Tree, by: impl FnOnce(&mut Stall)) {
+    if let Some(stall) = tree.resource_mut::<Stall>() {
+        by(stall);
+        stall.sift();
+    }
+}
+
+/// Keep up with the core, and say what it has refused.
 pub fn finish(tree: &mut Tree) {
     let Some(play) = tree.resource::<Play>() else {
         return;
@@ -119,71 +219,358 @@ pub fn finish(tree: &mut Tree) {
         play.stepper.store_message_serial(),
         play.stepper.store_message().to_owned(),
     );
-    let Some(chosen) = tree.resource_mut::<Chosen>() else {
-        return;
-    };
-    if std::mem::replace(&mut chosen.heard, serial) != serial {
+    let said = tree.with_resource::<Stall, _>(|stall, tree| {
+        let play = tree.resource::<Play>()?;
+        stall.read(play);
+        (std::mem::replace(&mut stall.heard, serial) != serial).then_some(())
+    });
+    if said.flatten().is_some() {
         complain(tree, told(&message));
     }
 }
 
 pub fn screen(tree: &mut Tree) -> Element<Plain> {
-    let heard = tree
-        .resource::<Play>()
-        .map_or(0, |play| play.stepper.store_message_serial());
-    tree.insert_resource(Chosen {
-        wanted: None,
-        heard,
+    let mut stall = Stall::default();
+    if let Some(play) = tree.resource::<Play>() {
+        stall.heard = play.stepper.store_message_serial();
+        stall.read(play);
+    }
+    // Where there is nothing to buy, one has come to sell.
+    if (stall.stock.is_empty() || !stall.sells) && stall.buys && !stall.pack.is_empty() {
+        stall.turn_to(Side::Sell);
+    }
+    tree.insert_resource(stall);
+    let behind = backdrop::with_bay(|tree| Bay {
+        shift: Frame::of(tree.ui_size()).aside(),
+        vitality: None,
+        force: None,
     });
-    let credits = follow(
-        |tree| {
-            let play = tree.resource::<Play>()?;
-            Some(play.stepper.store_shown()?.view.credits)
-        },
-        |_, credits| {
-            row()
-                .gap(u(0.5))
-                .child(label("Credits").style("Subheading").align_y(Align::Center))
-                .child(
-                    label(&grouped(credits.unwrap_or_default()))
-                        .style("Name")
-                        .name("credits"),
-                )
-        },
+    let body = around().put(
+        &whole(),
+        follow(
+            |tree| Frame::of(tree.ui_size()).is_tight(),
+            |_, is_tight| body(*is_tight),
+        ),
     );
     let close = button("Close")
         .style("Choice")
         .on_press(|tree, _| with_play(tree, |play| _ = play.stepper.close_store()));
-    let content = follow(Counter::read, |tree, counter| {
-        let Some(counter) = counter else {
-            return Child::from(plain());
-        };
-        row()
-            .gap(u(1.0))
-            .expand()
-            .child(list(tree, counter, Side::Buy).stretch(0.9))
-            .child(list(tree, counter, Side::Sell).stretch(0.9))
-            .child(
-                panel()
-                    .style("Card")
-                    .name("card")
-                    .expand()
-                    .stretch(1.1)
-                    .child(card(tree, counter)),
-            )
-            .into()
+    let beside = row()
+        .gap(u(1.2))
+        .expand_x()
+        .child(spacer())
+        .child(credits())
+        .child(close);
+    page::page("Store", beside, behind, body).name("store")
+}
+
+fn whole() -> Spot {
+    Spot::straight(|frame| Rect {
+        min: Vec2::ZERO,
+        max: frame.window,
+    })
+}
+
+/// Whoever leads in the bay, with the chosen thing on them, and beside them the list and the card.
+fn body(is_tight: bool) -> Element<Around> {
+    let [head_spot, rows_spot, foot_spot] = wares::beside_the_bay(is_tight);
+    let mut all = around();
+    if !is_tight {
+        all = all.put(&dressed(), who());
+    }
+    all.put(&head_spot, head_spot.panel("Sheet", u(0.7), head()))
+        .put(&rows_spot, rows_spot.panel("Sheet", u(0.5), rows()))
+        .put(
+            &foot_spot,
+            foot_spot
+                .panel("Sheet", u(0.7), card(is_tight))
+                .name("card"),
+        )
+}
+
+/// Where the figure stands: in the middle of the bay that has moved aside.
+fn dressed() -> Spot {
+    Spot::straight(|frame| {
+        let (middle, moved) = (frame.middle(), frame.aside() * frame.height());
+        Rect {
+            min: Vec2::new(
+                frame.left_at(bay::EDGE, 0.0, middle.y) + moved + u(1.0),
+                frame.top() + u(1.0),
+            ),
+            max: Vec2::new(
+                frame.right_at(bay::EDGE, 0.0, middle.y) + moved - u(1.0),
+                frame.foot() + u(0.6),
+            ),
+        }
+    })
+}
+
+fn who() -> Element<Column> {
+    let name = follow(
+        |tree| {
+            let play = tree.resource::<Play>()?;
+            let member = tree.resource::<Stall>()?.member?;
+            Some(super::hud::name_of(play, member))
+        },
+        |_, name| {
+            label(name.as_deref().unwrap_or_default())
+                .style("Subheading")
+                .text_align(Align::Center)
+        },
+    );
+    let looked = figure(|tree| {
+        let play = tree.resource::<Play>()?;
+        let stall = tree.resource::<Stall>()?;
+        look_of(play, stall.member?, stall.trial(play))
     });
-    workspace(
-        "Store",
-        row()
-            .gap(12.0)
-            .expand_x()
-            .child(spacer())
-            .child(credits)
-            .child(close),
-        content.expand(),
-    )
-    .name("store")
+    column()
+        .gap(u(0.3))
+        .child(name)
+        .child(looked.name("figure").expand())
+}
+
+/// The two sides, the search and the kinds of things.
+fn head() -> Element<Column> {
+    let sides = follow(
+        |tree| {
+            let stall = tree.resource::<Stall>()?;
+            Some((stall.side, stall.stock.len(), stall.pack.len()))
+        },
+        |_, shown| {
+            let (side, stock, pack) = shown.unwrap_or_default();
+            let sides = [(Side::Buy, stock), (Side::Sell, pack)];
+            row().gap(u(0.4)).children(sides.map(|(own, count)| {
+                button(&format!("{}  {count}", own.title()))
+                    .style("Choice")
+                    .toggle()
+                    .on_if(own == side)
+                    .name(&format!("show {}", own.title()))
+                    .on_press(move |tree, _| change(tree, |stall| stall.turn_to(own)))
+            }))
+        },
+    );
+    let search = line_edit()
+        .placeholder("Search by name")
+        .clear_button()
+        .name("search")
+        .min_width(u(14.0))
+        .align_y(Align::Center)
+        .on_change(|tree, _, words| {
+            let words = words.to_owned();
+            change(tree, |stall| stall.sieve.words = words);
+        });
+    let first = row().gap(u(0.9)).child(sides).child(spacer()).child(search);
+    column()
+        .align_y(Align::Center)
+        .gap(u(0.6))
+        .child(first)
+        .child(kinds().expand_x())
+}
+
+fn kinds() -> Element<Follow> {
+    let watch = |tree: &Tree| {
+        let stall = tree.resource::<Stall>()?;
+        let offers = stall.offers(stall.side);
+        let counts = TABS.map(|(tab, _)| {
+            let sieve = Sieve {
+                tab,
+                ..Sieve::default()
+            };
+            let goods = offers.iter().map(|offer| &offer.thing.good);
+            goods.filter(|good| sieve.keeps(good)).count()
+        });
+        Some((stall.sieve.tab, counts))
+    };
+    follow(watch, |_, shown| {
+        let (chosen, counts) = shown.unwrap_or_default();
+        wares::kinds(counts, chosen, |tree, tab| {
+            change(tree, |stall| stall.sieve.turn_to(tab));
+        })
+    })
+}
+
+/// Which columns there are on a side, for a kind of things. Where there is little room, the card alone compares.
+fn columns(side: Side, tab: super::goods::Tab, is_tight: bool) -> Vec<(Order, &'static str, f32)> {
+    use super::goods::Tab;
+    let worth = match tab {
+        Tab::Weapons => Some("Damage"),
+        Tab::Armour => Some("Defence"),
+        _ => None,
+    };
+    let mut all = match worth {
+        Some(worth) => vec![
+            (Order::Worth, worth, WIDE[0]),
+            (Order::Gain, "Against now", WIDE[1]),
+        ],
+        None => vec![(Order::Type, "Kind", WIDE[0] + WIDE[1])],
+    };
+    let price = match side {
+        Side::Buy => "Price",
+        Side::Sell => "Pays",
+    };
+    all.push((Order::Price, price, WIDE[2]));
+    if is_tight {
+        all.retain(|(order, ..)| *order != Order::Gain);
+    }
+    all
+}
+
+/// The names of the columns, and the rows under them.
+fn rows() -> Element<Column> {
+    let titles = follow(
+        |tree| {
+            let stall = tree.resource::<Stall>()?;
+            let sieve = &stall.sieve;
+            let shown = (stall.side, sieve.tab, sieve.order, sieve.is_reversed);
+            Some((shown, Frame::of(tree.ui_size()).is_tight()))
+        },
+        |_, shown| {
+            let ((side, tab, order, is_reversed), is_tight) = shown.unwrap_or_default();
+            let title = move |own: Order, name: &str| {
+                wares::column_title(name, own == order, is_reversed, move |tree| {
+                    change(tree, |stall| {
+                        let sieve = &mut stall.sieve;
+                        sieve.is_reversed = sieve.order == own && !sieve.is_reversed;
+                        sieve.order = own;
+                    });
+                })
+            };
+            let columns = columns(side, tab, is_tight)
+                .into_iter()
+                .map(|(own, name, wide)| (title(own, name), wide));
+            wares::titles(title(Order::Name, "Item"), columns)
+        },
+    );
+    // A list of its own for each side, which begins at its top and has its name.
+    let list = follow(
+        |tree| {
+            let stall = tree.resource::<Stall>()?;
+            Some((stall.side, stall.turned))
+        },
+        |_, shown| {
+            let side = shown.unwrap_or_default().0;
+            scroll_down().name(side.title()).expand().child(lines())
+        },
+    );
+    column()
+        .gap(u(0.3))
+        .child(titles)
+        .child(nothing())
+        .child(list.expand())
+}
+
+/// Why the list is empty.
+fn nothing() -> Element<Follow> {
+    let watch = |tree: &Tree| {
+        let stall = tree.resource::<Stall>()?;
+        let is_open = match stall.side {
+            Side::Buy => stall.sells,
+            Side::Sell => stall.buys,
+        };
+        let has_none = stall.offers(stall.side).is_empty();
+        Some(match (stall.side, is_open) {
+            (Side::Buy, false) => "This store sells nothing.",
+            (Side::Sell, false) => "This store buys nothing.",
+            (Side::Buy, _) if has_none => "Nothing for sale.",
+            (Side::Sell, _) if has_none => "Your pack is empty.",
+            _ if stall.listed.is_empty() => "Nothing matches. Clear the search or choose All.",
+            _ => "",
+        })
+    };
+    follow(watch, |_, shown| match shown {
+        Some(words) if !words.is_empty() => Child::from(
+            label(words)
+                .style("Second")
+                .wrap(Wrap::WordSmart)
+                .expand_x(),
+        ),
+        _ => plain().untouchable().into(),
+    })
+}
+
+/// A line as it is shown.
+#[derive(Debug, Clone, PartialEq)]
+struct Shown {
+    offer: Offer,
+    side: Side,
+    tab: super::goods::Tab,
+    is_selected: bool,
+    is_first: bool,
+    is_tight: bool,
+}
+
+fn lines() -> Element<LongList> {
+    let count = |tree: &Tree| {
+        tree.resource::<Stall>()
+            .map_or(0, |stall| stall.listed.len())
+    };
+    let watch = |tree: &Tree, at: usize| {
+        let stall = tree.resource::<Stall>()?;
+        let place = *stall.listed.get(at)?;
+        let offer = stall.offers(stall.side).get(place)?.clone();
+        Some(Shown {
+            is_selected: stall.selected == Some(offer.thing.good.id),
+            is_first: at == 0 && stall.wants_focus,
+            is_tight: Frame::of(tree.ui_size()).is_tight(),
+            side: stall.side,
+            tab: stall.sieve.tab,
+            offer,
+        })
+    };
+    long_list(u(HIGH), count, watch, |tree, _, shown| match shown {
+        Some(shown) => Child::from(line(tree, shown)),
+        None => plain().into(),
+    })
+    .gap(0.0, u(0.25))
+    .expand_x()
+}
+
+fn line(tree: &Tree, shown: &Shown) -> Element<ButtonBox> {
+    let offer = &shown.offer;
+    let good = &offer.thing.good;
+    let chosen = good.id;
+    let cells = columns(shown.side, shown.tab, shown.is_tight)
+        .into_iter()
+        .map(|(order, _, wide)| match order {
+            Order::Worth => cell(&offer.thing.worth, "Strong", wide),
+            Order::Gain => change_cell(good.gain, wide),
+            Order::Price => cell(&grouped(offer.price), "Strong", wide),
+            _ => cell(&good.kind(), "Second", wide),
+        })
+        .collect();
+    let told = offer.thing.clone();
+    let faint = Color::WHITE.with_alpha(if offer.refusal.is_some() { 140 } else { 255 });
+    let icon = offer.thing.icon.as_deref();
+    let is_first = shown.is_first;
+    let below = wares::below_name(&offer.thing, shown.tab);
+    wares::row_of(tree, icon, &good.text(), &below, cells, shown.is_selected)
+        .name(&good.name)
+        .tint(faint)
+        .on::<FocusEntered>(move |tree, _, _| choose(tree, chosen))
+        .on_press(move |tree, _| choose(tree, chosen))
+        .tooltip_with(move |tree, tip| {
+            if let Some(play) = tree.resource::<Play>() {
+                let about = About::beside_worn(play, play.stepper.leader_id(), &told);
+                about.element().add(tree, tip);
+            }
+        })
+        .then(move |tree, node| {
+            if is_first {
+                tree.defer(move |tree| {
+                    tree.grab_focus(node);
+                    if let Some(stall) = tree.resource_mut::<Stall>() {
+                        stall.wants_focus = false;
+                    }
+                });
+            }
+        })
+}
+
+fn choose(tree: &mut Tree, id: ItemId) {
+    let stall = tree.resource::<Stall>();
+    if stall.is_some_and(|stall| stall.selected != Some(id)) {
+        change(tree, |stall| stall.selected = Some(id));
+    }
 }
 
 /// Go to the list of what the store sells, or to that of the pack, whichever one is not in (`swap_list`).
@@ -192,179 +579,156 @@ pub fn other_list(tree: &mut Tree) {
     let Some(store) = tree.find_anywhere(root, "store") else {
         return;
     };
-    let [buys, sells] = ["For sale", "Your pack"].map(|name| tree.find_anywhere(store, name));
-    let focused = tree.focused();
-    let is_in_stock = focused.is_some_and(|node| tree.ancestors(node).any(|one| Some(one) == buys));
-    let other = if is_in_stock { sells } else { buys };
-    if let Some(first) = other.and_then(|list| first_line(tree, list)) {
-        tree.grab_focus(first);
-    }
-}
-
-fn first_line(tree: &Tree, node: NodeId) -> Option<NodeId> {
-    if tree.get::<ButtonBox>(node).is_some() {
-        return Some(node);
-    }
-    let mut parts = tree.children(node).iter();
-    parts.find_map(|part| first_line(tree, *part))
-}
-
-fn choose(tree: &mut Tree, chosen: (Side, ItemId)) {
-    if let Some(own) = tree.resource_mut::<Chosen>() {
-        own.wanted = Some(chosen);
-    }
-}
-
-fn list(tree: &Tree, counter: &Counter, side: Side) -> Element<Column> {
-    let (title, below, empty) = match side {
-        Side::Buy if counter.sells => ("For sale", "Price of one unit", "Nothing for sale"),
-        Side::Buy => ("For sale", "Price of one unit", "This store sells nothing"),
-        Side::Sell if counter.buys => (
-            "Your pack",
-            "What the store pays for one unit",
-            "Your pack is empty",
-        ),
-        Side::Sell => (
-            "Your pack",
-            "What the store pays for one unit",
-            "This store buys nothing",
-        ),
-    };
-    let offers = counter.list(side);
-    let is_open = match side {
-        Side::Buy => counter.sells,
-        Side::Sell => counter.buys,
-    };
-    let mut rows = column().gap(u(0.2)).expand_x();
-    if offers.is_empty() || !is_open {
-        rows = rows.child(label(empty).style("Faint"));
-    }
-    for offer in offers {
-        let chosen = (side, offer.thing.good.id);
-        let line = Line {
-            below: String::new(),
-            name: offer.thing.good.text(),
-            icon: offer.thing.icon.clone(),
-            side: format!("{} cr", offer.price),
-            is_on: counter.chosen == Some(chosen),
-            is_disabled: false,
-        };
-        let told = offer.thing.clone();
-        let faint = Color::WHITE.with_alpha(if offer.refusal.is_some() { 140 } else { 255 });
-        rows = rows.child(
-            line.element(tree, u(2.6))
-                .name(&offer.thing.good.name)
-                .tint(faint)
-                .expand_x()
-                .on::<FocusEntered>(move |tree, _, _| choose(tree, chosen))
-                .on_press(move |tree, _| choose(tree, chosen))
-                .tooltip_with(move |tree, tip| {
-                    if let Some(play) = tree.resource::<Play>() {
-                        let about = About::beside_worn(play, play.stepper.leader_id(), &told);
-                        about.element().add(tree, tip);
-                    }
-                }),
-        );
-    }
-    column()
-        .gap(u(0.25))
-        .expand()
-        .child(section_title(title))
-        .child(label(below).style("Faint"))
-        .child(
-            panel()
-                .style("Well")
-                .expand()
-                .child(scroll_down().name(title).expand().child(rows)),
-        )
-}
-
-/// A number with what it is below.
-fn number(value: &str, name: &str, style: &str) -> Element<Column> {
-    column()
-        .child(label(value).style(style))
-        .child(label(name).style("Caption"))
-}
-
-fn card(tree: &Tree, counter: &Counter) -> Child {
-    let found = counter.chosen.and_then(|chosen| {
-        let offer = counter.find(chosen)?;
-        Some((chosen.0, offer, tree.resource::<Play>()?))
+    let stock = tree.find_anywhere(store, Side::Buy.title());
+    let is_in_stock = tree
+        .focused()
+        .is_some_and(|node| tree.ancestors(node).any(|one| Some(one) == stock));
+    let other = if is_in_stock { Side::Sell } else { Side::Buy };
+    change(tree, |stall| {
+        stall.turn_to(other);
+        stall.wants_focus = true;
+        stall.turned += 1;
     });
-    let Some((side, offer, play)) = found else {
-        return label("Select an item to see it here").style("Faint").into();
-    };
-    let good = &offer.thing.good;
-    let about = About::beside_worn(play, play.stepper.leader_id(), &offer.thing);
-    let wrapped = |text: &str| label(text).wrap(Wrap::WordSmart).expand_x();
-    let mut head = row().gap(u(0.8));
-    if let Some(icon) = icons::icon(tree, offer.thing.icon.as_deref(), u(4.5)) {
-        head = head.child(icon);
-    }
-    let head = head.child(wrapped(&good.name).style("Name").align_y(Align::Center));
-    let what = if about.text.is_empty() {
-        "No description."
-    } else {
-        &about.text
-    };
-    let words = column()
-        .gap(u(0.6))
-        .expand_x()
-        .child(about.numbers())
-        .child(wrapped(what));
+}
 
-    let sells = side == Side::Sell;
-    let price = if sells { "Store pays" } else { "Price" };
-    let mut numbers = row().gap(u(2.0)).child(number(
-        &format!("{} cr", grouped(offer.price)),
-        price,
-        "Name",
-    ));
-    let place = if sells { "In your pack" } else { "In stock" };
-    if offer.is_endless {
-        numbers = numbers.child(number("Unlimited", place, "Strong"));
-    } else if good.count > 1 {
-        numbers = numbers.child(number(&format!("×{}", good.count), place, "Strong"));
-    }
-    let note = match (side, offer.refusal) {
-        (Side::Buy, _) if !counter.sells => "This store sells nothing.".to_owned(),
-        (Side::Sell, _) if !counter.buys => "This store buys nothing.".to_owned(),
+/// All that the card shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Picked {
+    side: Side,
+    offer: Offer,
+    about: About,
+    credits: u32,
+    /// Why it cannot be done.
+    note: String,
+}
+
+fn picked(tree: &Tree) -> Option<Picked> {
+    let (stall, play) = (tree.resource::<Stall>()?, tree.resource::<Play>()?);
+    let offer = stall.chosen()?.clone();
+    let note = match (stall.side, offer.refusal) {
+        (Side::Buy, _) if !stall.sells => "This store sells nothing.".to_owned(),
+        (Side::Sell, _) if !stall.buys => "This store buys nothing.".to_owned(),
         (Side::Sell, Some(why)) => format!(
             "The store will not buy this: {}.",
             why.replace('_', " ").replace(':', ", ")
         ),
         _ => String::new(),
     };
-    let (id, count, can) = (good.id, good.count, note.is_empty());
-    let deed = button(if sells { "Sell" } else { "Buy" })
-        .style("Primary")
-        .name("deed")
-        .min_size(u(8.0), u(2.4))
+    Some(Picked {
+        side: stall.side,
+        about: About::beside_worn(play, stall.member, &offer.thing),
+        credits: stall.credits,
+        offer,
+        note,
+    })
+}
+
+/// The card, with everything side by side, or below each other if it is `narrow`.
+fn card(narrow: bool) -> Element<Follow> {
+    follow(picked, move |tree, picked| {
+        let Some(picked) = picked else {
+            return Child::from(
+                label("Choose something in the list to see it here.")
+                    .style("Second")
+                    .align_y(Align::Center)
+                    .text_align(Align::Center),
+            );
+        };
+        let words = scroll_down().expand().child(words(picked));
+        if narrow {
+            let mut all = column().gap(u(0.6)).child(words);
+            if !picked.about.facts.is_empty() {
+                all = all.child(comparison(&picked.about));
+            }
+            return all.child(deeds(picked).align_y(Align::End)).into();
+        }
+        let mut all = row().gap(u(1.0));
+        // A narrow window has no room for the picture, which the list and the figure show already.
+        let frame = Frame::of(tree.ui_size());
+        let is_narrow = frame.right - frame.left < u(100.0);
+        let icon = picked.offer.thing.icon.as_deref().filter(|_| !is_narrow);
+        if let Some(icon) = icons::icon(tree, icon, u(4.6)) {
+            all = all.child(icon.align_y(Align::Center));
+        }
+        all = all.child(words);
+        if !picked.about.facts.is_empty() {
+            all = all.child(comparison(&picked.about).align_y(Align::Center));
+        }
+        all.child(deeds(picked)).into()
+    })
+}
+
+/// What it is, what it costs and what is left after.
+fn words(picked: &Picked) -> Element<Column> {
+    let offer = &picked.offer;
+    let good = &offer.thing.good;
+    let price = grouped(offer.price);
+    let (cost, has) = match picked.side {
+        Side::Buy => {
+            let stock = if offer.is_endless {
+                ", as many as you want".to_owned()
+            } else {
+                format!(", {} in stock", good.count)
+            };
+            let cost = format!("{}: {price} credits{stock}.", good.kind());
+            let has = match picked.credits.checked_sub(offer.price) {
+                Some(left) => format!("You would have {} credits left.", grouped(left)),
+                None => format!("You have {} credits: not enough.", grouped(picked.credits)),
+            };
+            (cost, has)
+        }
+        Side::Sell => {
+            let cost = format!("{}: the store pays {price} credits.", good.kind());
+            (cost, format!("{} in your pack.", good.count))
+        }
+    };
+    let can_pay = picked.side == Side::Sell || picked.credits >= offer.price;
+    let mut words = told_words(&picked.about, &cost);
+    words = words.child(wares::text(&has).style("Faint").ink(if can_pay {
+        COLORS.text_2
+    } else {
+        COLORS.worse
+    }));
+    if !picked.note.is_empty() {
+        words = words.child(wares::text(&picked.note).ink(COLORS.worse));
+    }
+    words
+}
+
+fn deeds(picked: &Picked) -> Element<Column> {
+    let (side, id, count) = (
+        picked.side,
+        picked.offer.thing.good.id,
+        picked.offer.thing.good.count,
+    );
+    let (name, below) = match side {
+        Side::Buy => (
+            "Buy",
+            format!("for {} credits", grouped(picked.offer.price)),
+        ),
+        Side::Sell => ("Sell", format!("one for {}", grouped(picked.offer.price))),
+    };
+    let can = picked.note.is_empty();
+    let deed = main_button(name, &below)
         .disabled(!can)
+        .tooltip(&picked.note)
         .on_press(move |tree, _| trade(tree, side, id, 1));
-    let mut deeds = row().gap(u(0.5)).child(deed);
-    if sells && count > 1 {
-        deeds = deeds.child(
+    let mut all = column()
+        .gap(u(0.4))
+        .min_width(u(11.5))
+        .align_y(Align::Center)
+        .child(deed);
+    if side == Side::Sell && count > 1 {
+        all = all.child(
             button("Sell all")
                 .style("Choice")
-                .min_size(u(6.0), u(2.4))
                 .disabled(!can)
+                .tooltip(&picked.note)
                 .on_press(move |tree, _| trade(tree, side, id, count)),
         );
     }
-    let mut all = column()
-        .gap(u(0.8))
-        .expand()
-        .child(head)
-        .child(section_title(&good.kind()))
-        .child(scroll_down().expand().child(words))
-        .child(numbers);
-    if !note.is_empty() {
-        all = all.child(wrapped(&note).style("Faint").ink(COLORS.worse));
-    }
-    all.child(deeds).into()
+    all
 }
-
 /// `not_enough_credits` as "Not enough credits."
 #[must_use]
 pub fn sentence(name: &str) -> String {

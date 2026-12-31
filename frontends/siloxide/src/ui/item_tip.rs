@@ -125,21 +125,31 @@ impl About {
     /// The numbers and the properties only.
     #[must_use]
     pub fn numbers(&self) -> Element<Column> {
+        self.lines(false)
+    }
+
+    /// The same for a panel: a long number goes on in the next line, so that the panel is never made wider.
+    #[must_use]
+    pub fn numbers_in_a_panel(&self) -> Element<Column> {
+        self.lines(true)
+    }
+
+    fn lines(&self, wraps: bool) -> Element<Column> {
         let mut lines = column().gap(2.0);
         for fact in &self.facts {
-            let mut line = row()
-                .gap(u(0.6))
-                .child(label(fact.name).style("TipText").ink(COLORS.text_2))
-                .child(label(&fact.text).style("TipText").ink(COLORS.text));
+            let mut parts: Vec<Child> = vec![
+                label(fact.name).style("TipText").ink(COLORS.text_2).into(),
+                label(&fact.text).style("TipText").ink(COLORS.text).into(),
+            ];
             if !fact.change.is_empty() {
-                line = line.child(
-                    label(&fact.change)
-                        .style("TipText")
-                        .ink(color(fact.turn))
-                        .name("change"),
-                );
+                let change = label(&fact.change).style("TipText").name("change");
+                parts.push(change.ink(color(fact.turn)).into());
             }
-            lines = lines.child(line);
+            lines = if wraps {
+                lines.child(flow().gap(u(0.6), 2.0).expand_x().children(parts))
+            } else {
+                lines.child(row().gap(u(0.6)).children(parts))
+            };
         }
         if let Some(worn) = self.worn.as_ref().filter(|_| !self.facts.is_empty()) {
             let text = format!("compared with {worn} (worn)");
@@ -147,7 +157,15 @@ impl About {
         }
         for property in &self.properties {
             let text = format!("-  {}", property.text);
-            lines = lines.child(wrapped(&text, "TipText", WIDE).ink(color(property.turn)));
+            let line = if wraps {
+                label(&text)
+                    .style("TipText")
+                    .wrap(Wrap::WordSmart)
+                    .expand_x()
+            } else {
+                wrapped(&text, "TipText", WIDE)
+            };
+            lines = lines.child(line.ink(color(property.turn)));
         }
         lines
     }
