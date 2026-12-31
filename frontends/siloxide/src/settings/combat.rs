@@ -67,24 +67,31 @@ const SWITCHES: [(&str, &str, bool, &str); 10] = [
     ),
 ];
 
-/// What the switches do, by the name of each.
-pub(super) fn help() -> impl Iterator<Item = (&'static str, &'static str)> {
-    SWITCHES.iter().map(|(name, _, _, help)| (*name, *help))
-}
-
 /// Add these settings to the list.
 pub fn add(list: SettingsList) -> SettingsList {
-    let switches = SWITCHES
-        .iter()
-        .map(|(name, title, is_on, _)| Setting::switch(name, title, *is_on));
+    let switches = SWITCHES.iter().map(|(name, title, is_on, help)| {
+        let switch = Setting::switch(name, title, *is_on);
+        if help.is_empty() {
+            switch
+        } else {
+            switch.help(help)
+        }
+    });
     let list = switches.fold(list.section("combat", "Combat"), SettingsList::add);
-    list.add(Setting::choice(
-        "combat.item_mode",
-        "Friendly items in combat",
-        &[
-            ("free", "One free per round"),
-            ("action", "Takes an action"),
-        ],
-        "free",
-    ))
+    list.add(
+        Setting::choice(
+            "combat.item_mode",
+            "Friendly items in combat",
+            &[
+                ("free", "One free per round"),
+                ("action", "Takes an action"),
+            ],
+            "free",
+        )
+        .help(
+            "Medpacs, stims and the like used in a fight. One free per round: at once, one for each character each round, and \
+             nothing queued is touched. Takes an action: the item joins the queue as an order, like a grenade, and uses up a \
+             round. Outside a fight an item is always used at once.",
+        ),
+    )
 }

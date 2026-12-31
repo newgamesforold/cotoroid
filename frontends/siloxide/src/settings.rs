@@ -11,7 +11,6 @@ mod combat;
 mod conversation;
 mod general;
 pub mod graphics;
-pub mod help;
 pub mod keys;
 mod rules;
 mod window;
@@ -38,7 +37,7 @@ pub fn install(tree: &mut Tree) -> Result<(), BoxError> {
         return Ok(());
     }
     let file = file(tree).ok_or("there is no folder for the settings")?;
-    let mut list = SettingsList::new(siloxide::app::Settings::load(file)?);
+    let mut list = SettingsList::new(siloxide::app::Settings::load(file)?).help_apart();
     list = general::add(list);
     list = keys::add(list);
     list = combat::add(list);

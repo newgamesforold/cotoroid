@@ -37,18 +37,20 @@ const VOLUMES: [(&str, &str, f32, &str); 5] = [
     ),
 ];
 
-/// What each volume is the volume of, by the name of its setting.
-pub(super) fn help() -> impl Iterator<Item = (&'static str, &'static str)> {
-    VOLUMES.iter().map(|(name, _, _, help)| (*name, *help))
-}
-
 /// Add these settings to the list.
 pub fn add(list: SettingsList) -> SettingsList {
-    let volumes = VOLUMES.iter().map(|(name, title, default, _)| -> Setting {
-        Setting::slider(name, title, 0.0..=100.0, 5.0, *default)
-            .shown(|percent| format!("{percent:.0} %"))
-            .on_change(|tree, _| connect(tree))
-    });
+    let volumes = VOLUMES
+        .iter()
+        .map(|(name, title, default, help)| -> Setting {
+            let slider = Setting::slider(name, title, 0.0..=100.0, 5.0, *default)
+                .shown(|percent| format!("{percent:.0} %"))
+                .on_change(|tree, _| connect(tree));
+            if help.is_empty() {
+                slider
+            } else {
+                slider.help(help)
+            }
+        });
     volumes.fold(list.section("audio", "Audio"), SettingsList::add)
 }
 

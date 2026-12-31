@@ -67,28 +67,15 @@ fn drop_buttons(tree: &mut Tree, action: &str) {
     }
 }
 
-/// The longest title of a key's line that is not broken: a line has its keys beside it.
-const TITLE: usize = 44;
-
-/// A long title in two lines of about the same length, so that the keys beside it have their room.
-fn balanced(title: &str) -> String {
-    if title.chars().count() <= TITLE {
-        return title.to_owned();
-    }
-    let middle = title.len() / 2;
-    let spaces = title.match_indices(' ').map(|(at, _)| at);
-    let Some(at) = spaces.min_by_key(|at| at.abs_diff(middle)) else {
-        return title.to_owned();
-    };
-    format!("{}\n{}", &title[..at], &title[at + 1..])
-}
-
 pub fn add(list: SettingsList) -> SettingsList {
     let layouts = Setting::choice(
         "controls.layout",
         "Key layout",
         &[("modern", "Modern"), ("classic", "Classic")],
         "modern",
+    )
+    .help(
+        "Classic: the keys of the original game. Another layout drops the keys you have changed on the Keys page.",
     )
     .on_change(|tree, value| {
         let layout = match value.choice() {
@@ -102,7 +89,7 @@ pub fn add(list: SettingsList) -> SettingsList {
         list = list.section(&format!("{PREFIX}{group}"), title);
     }
     all().fold(list, |list, (group, action, title)| {
-        let setting = Setting::keys(&name(group, &action), &balanced(&title), &action);
+        let setting = Setting::keys(&name(group, &action), &title, &action);
         // The buttons of a gamepad are chosen on the page of the gamepad. One that is given here as well would act beside
         // what that page says. Only races and turrets have their buttons here.
         list.add(if group == "minigame" {

@@ -5,7 +5,6 @@ use siloxide::prelude::*;
 use siloxide::settings::{SettingsList, SettingsTree, settings_page_of};
 
 use super::{back, game_files, pad, title};
-use crate::settings::help;
 use crate::settings::keys::PREFIX;
 use crate::ui::backdrop;
 use crate::ui::bay::{Frame, GAP, Put, Spot, around};
@@ -208,58 +207,6 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
     crate::ui::page::page("Settings", plain(), backdrop::plainly(), body).name("settings")
 }
 
-/// The least width of the panel in which a line of keys stands in one piece: the lines of the races and turrets have
-/// four places for keys each.
-const KEYS_NEED: f32 = 1180.0;
-
-/// Whether the panel of the settings is too narrow for that.
-fn breaks_keys(window: Vec2) -> bool {
-    let frame = Frame::of(window);
-    let panel = frame.right - frame.left - 2.0 * frame.margin() - u(LIST_WIDTH + GAP);
-    panel < KEYS_NEED
-}
-
-/// Where the panel is narrow, lets the titles and the keys of the lines go on in a second line, so that all of a line
-/// is in view. The lines are built anew when a key changes, so this looks again each frame.
-#[derive(Debug)]
-struct Snug;
-
-impl Behavior for Snug {
-    fn process(&mut self, tree: &mut Tree, node: NodeId, _: f32) {
-        let wrap = if breaks_keys(tree.ui_size()) {
-            Wrap::WordSmart
-        } else {
-            Wrap::None
-        };
-        let mut nodes = vec![(node, false)];
-        while let Some((node, in_line)) = nodes.pop() {
-            let name = tree.name(node);
-            let in_line = in_line || name.starts_with(PREFIX);
-            // The mark that takes a key away is one letter, and the warning below a title breaks as it is.
-            let is_left = name.ends_with("_clear") || name == "warning";
-            nodes.extend(tree.children(node).iter().map(|child| (*child, in_line)));
-            if !in_line || is_left {
-                continue;
-            }
-            // To change a widget costs a new layout, even if it is as it was.
-            if tree
-                .get::<Label>(node)
-                .is_some_and(|label| label.wrap != wrap)
-                && let Some(label) = tree.get_mut::<Label>(node)
-            {
-                label.wrap = wrap;
-            }
-            if tree
-                .get::<Button>(node)
-                .is_some_and(|button| button.wrap != wrap)
-                && let Some(button) = tree.get_mut::<Button>(node)
-            {
-                button.wrap = wrap;
-            }
-        }
-    }
-}
-
 /// The settings of the page that is open.
 fn settings_of(tree: &mut Tree, open: &Option<Open>) -> Element<Column> {
     let open = open.as_ref().map_or("", |open| open.0);
@@ -274,7 +221,6 @@ fn settings_of(tree: &mut Tree, open: &Option<Open>) -> Element<Column> {
     column()
         .gap(u(0.5))
         .expand()
-        .behavior(Snug)
         .child(label(title).style("Heading"))
         .child(separator(Axis::X))
         .child(
@@ -284,40 +230,19 @@ fn settings_of(tree: &mut Tree, open: &Option<Open>) -> Element<Column> {
         )
 }
 
-/// The setting that the node is in, if it is in the line of one.
-fn setting_at(tree: &Tree, node: Option<NodeId>) -> Option<NodeId> {
-    let mut node = node?;
-    loop {
-        let name = tree.name(node);
-        if name.contains('.') && tree.find_setting(name).is_some() {
-            return Some(node);
-        }
-        node = tree.parent(node)?;
-    }
-}
-
-/// What the line of a setting is called.
-fn title_of(tree: &Tree, line: NodeId) -> String {
-    let labels = tree.descendants(line).into_iter();
-    let mut texts = labels.filter_map(|node| tree.get::<Label>(node));
-    texts
-        .next()
-        .map_or_else(String::new, |label| label.text.to_string())
-}
-
 /// What is looked at, under the mouse or else with the focus: its title and what it does. With nothing, the page.
 fn looked_at(tree: &Tree) -> (String, String) {
-    let line = setting_at(tree, tree.hovered()).or_else(|| setting_at(tree, tree.focused()));
-    if let Some(line) = line
-        && let Some(help) = help::of(tree.name(line))
-    {
-        return (title_of(tree, line), help.to_owned());
-    }
+    let nodes = [tree.hovered(), tree.focused()].into_iter().flatten();
+    let name = nodes.filter_map(|node| tree.setting_at(node)).next();
+    let texts = name.and_then(|name| tree.setting_texts(&name));
     let open = tree.resource::<Open>().map_or(PAGES[0].0, |open| open.0);
     let page = PAGES.iter().find(|(name, ..)| *name == open);
-    let title = line.map(|line| title_of(tree, line));
-    let title = title.unwrap_or_else(|| page.map_or("", |page| page.1).to_owned());
-    (title, intro(open).to_owned())
+    let page = page.map_or("", |page| page.1);
+    match texts {
+        Some((title, Some(help))) => (title, help),
+        Some((title, None)) => (title, intro(open).to_owned()),
+        None => (page.to_owned(), intro(open).to_owned()),
+    }
 }
 
 /// The one place where a setting is explained.

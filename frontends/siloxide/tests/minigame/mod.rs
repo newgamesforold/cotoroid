@@ -222,7 +222,8 @@ fn a_turret_is_aimed_and_fired_until_the_target_is_gone() -> Checked {
     play(&mut robot)?.replace(session);
     robot.wait(0.5)?.expect_gone("#hull")?;
     assert!(!play(&mut robot)?.stepper.minigame_open());
-    assert_eq!(find(&mut robot, BLUE, [0.0, 0.5], [1.0, 1.0])?, None);
+    // Below that are the panels of the main screen, which are blue.
+    assert_eq!(find(&mut robot, BLUE, [0.0, 0.5], [1.0, 0.7])?, None);
     let tree = robot.tree();
     let cast = tree.resource::<Cast>().ok_or("nobody is there")?;
     let camera = tree
