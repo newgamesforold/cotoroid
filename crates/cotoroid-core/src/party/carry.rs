@@ -302,7 +302,11 @@ impl World {
         kept: impl Fn(&MemberCarry) -> Option<T>,
     ) -> Option<T> {
         let slot = self.party.slots.get(&npc)?;
+        // A companion switched to (`SwitchPlayerCharacter`) may stand without
+        // its slot pointing at it.
+        let switched = self.party.switched.as_ref().filter(|s| s.npc == npc);
         slot.entity
+            .or_else(|| switched.map(|s| s.entity))
             .filter(|e| self.entities.contains_key(e))
             .and_then(standing)
             .or_else(|| kept(self.party.benched.get(&npc)?))

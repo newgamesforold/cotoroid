@@ -7,16 +7,13 @@ use siloxide::prelude::*;
 
 use super::{Shelf, Thing, change, look_for, slot_title};
 use crate::play::Play;
-use crate::ui::bay::{Around, Frame, GAP, Put, RAIL, Side, Spot, around};
+use crate::ui::bay::{Around, Frame, GAP, Put, Side, Spot, around};
 use crate::ui::item_tip::About;
-use crate::ui::kit::{Curves, face, share, u};
-use crate::ui::theme::{COLORS, THICK, THIN};
+use crate::ui::kit::u;
+use crate::ui::theme::COLORS;
 use crate::ui::thing_model::{self, Model};
-use crate::ui::{Screens, glyphs, hud, icons, member};
+use crate::ui::{glyphs, icons, member, people};
 
-/// How the left side is shared out: who it is, the two weapons and the party.
-const LEFT: [f32; 4] = [7.4, 12.2, 12.2, 10.4];
-const LEFT_TIGHT: [f32; 4] = [9.6, 9.6, 9.6, 12.0];
 /// What is on the right, row by row.
 const RIGHT: [[Option<u8>; 2]; 4] = [
     [Some(slots::HEAD), Some(slots::IMPLANT)],
@@ -42,18 +39,6 @@ fn glyph(slot: u8) -> &'static str {
         slots::LEFT_WEAPON => "leftweapon",
         _ => "rightweapon",
     }
-}
-
-fn left(at: usize) -> Spot {
-    let last = LEFT.len() - 1;
-    Spot::beside(Side::Left, move |frame| {
-        let [top, bottom] = frame.part(if frame.is_tight() { &LEFT_TIGHT } else { &LEFT }, at);
-        Rect {
-            min: Vec2::new(frame.left + frame.margin(), top),
-            max: Vec2::new(0.0, bottom),
-        }
-    })
-    .broad([at == 0, false, false, at == last])
 }
 
 fn outer_share(frame: &Frame) -> f32 {
@@ -118,11 +103,17 @@ fn worn(tree: &Tree, slot: u8) -> Option<Worn> {
 }
 
 pub fn gear() -> Element<Around> {
+    let (who, right_hand, left_hand, party) = (
+        people::left(0, 0),
+        people::left(1, 1),
+        people::left(2, 2),
+        people::left(3, 3),
+    );
     let mut all = around()
-        .put(&left(0), left(0).panel("Sheet", u(0.7), who()))
-        .put(&bars(), vitals())
-        .put(&left(1), slot_at(&left(1), slots::RIGHT_WEAPON))
-        .put(&left(2), slot_at(&left(2), slots::LEFT_WEAPON));
+        .put(&who, who.panel("Sheet", people::pad(), people::who(member)))
+        .put(&people::bars(), people::vitals(member))
+        .put(&right_hand, slot_at(&right_hand, slots::RIGHT_WEAPON))
+        .put(&left_hand, slot_at(&left_hand, slots::LEFT_WEAPON));
     for (row, own) in RIGHT.iter().enumerate() {
         for (column, slot) in own.iter().enumerate() {
             let spot = right(row, column == 1);
@@ -132,88 +123,7 @@ pub fn gear() -> Element<Around> {
             };
         }
     }
-    all.put(&left(3), left(3).panel("Sheet", u(0.5), party()))
-}
-
-/// Who it is.
-fn who() -> Element<Follow> {
-    follow(
-        |tree| {
-            let play = tree.resource::<Play>()?;
-            let member = member(tree)?;
-            let sheet = play.stepper.character_sheet(member);
-            let level = sheet.map(|sheet| {
-                let class = sheet
-                    .classes
-                    .last()
-                    .map(|class| cotoroid_frontend::stepper::row_display(&class.class));
-                format!("Level {}, {}", sheet.level, class.unwrap_or_default())
-            });
-            Some((hud::name_of(play, member), level.unwrap_or_default()))
-        },
-        |_, who| {
-            let (name, level) = who.clone().unwrap_or_default();
-            column()
-                .gap(u(0.1))
-                .align_y(Align::Center)
-                .child(label(&name).style("Person").ellipsis().name("person"))
-                .child(label(&level).style("Second").ellipsis())
-        },
-    )
-}
-
-/// Over the shoulders of whoever stands in the bay.
-fn bars() -> Spot {
-    Spot::straight(|frame| {
-        let top = frame.top() + u(1.0);
-        let middle = frame.middle().x;
-        // Inside the bars, which come together towards the top.
-        let half = frame.right_at(RAIL, 0.0, top + u(0.6)) - middle - u(1.1);
-        Rect {
-            min: Vec2::new(middle - half, top),
-            max: Vec2::new(middle + half, top + u(4.0)),
-        }
-    })
-}
-
-/// How much vitality and Force they have, in figures. The curves beside them show the same.
-fn vitals() -> Element<Follow> {
-    follow(
-        |tree| {
-            let play = tree.resource::<Play>()?;
-            let sheet = play.stepper.character_sheet(member(tree)?)?;
-            Some([
-                (sheet.hit_points, sheet.max_hit_points),
-                (sheet.force_points, sheet.max_force_points),
-            ])
-        },
-        |_, vitals| {
-            let [vitality, force] = vitals.unwrap_or_default();
-            let part = |name: &str, (now, most): (i32, i32), align: Align| {
-                column()
-                    .child(label(name).style("Caption").align_x(align))
-                    .child(
-                        row()
-                            .gap(u(0.35))
-                            .align_x(align)
-                            .child(label(&now.to_string()).style("Value"))
-                            .child(
-                                label(&format!("/ {most}"))
-                                    .style("Second")
-                                    .align_y(Align::End),
-                            ),
-                    )
-            };
-            let mut line = row()
-                .untouchable()
-                .child(part("Vitality", vitality, Align::Start))
-                .child(spacer());
-            if force.1 > 0 {
-                line = line.child(part("Force", force, Align::End));
-            }
-            line
-        },
-    )
+    all.put(&party, party.panel("Sheet", people::pad(), people::party()))
 }
 
 /// Words of no more lines than these.
@@ -353,77 +263,4 @@ fn to_pack(spot: &Spot) -> Element<ButtonBox> {
         .label("Open the pack")
         .on_press(|tree, _| change(tree, |shelf| shelf.is_pack = true));
     spot.shape(tile)
-}
-
-/// Everyone in the party, to look at the things of another one.
-fn party() -> Element<Follow> {
-    follow(
-        |tree| {
-            let play = tree.resource::<Play>()?;
-            let chosen = member(tree);
-            let party = play.stepper.party_members().into_iter().map(|one| {
-                let sheet = play.stepper.character_sheet(one.actor);
-                let curves = sheet.map(|sheet| Curves {
-                    vitality: share(sheet.hit_points, sheet.max_hit_points),
-                    force: (sheet.max_force_points > 0)
-                        .then(|| share(sheet.force_points, sheet.max_force_points)),
-                });
-                (
-                    one.actor,
-                    hud::name_of(play, one.actor),
-                    one.index.and_then(|index| hud::portrait(play, index)),
-                    curves.unwrap_or_default(),
-                    chosen == Some(one.actor),
-                )
-            });
-            Some((party.collect::<Vec<_>>(), is_tight(tree)))
-        },
-        |tree, party| {
-            let party = party.as_ref().map(|(party, _)| party);
-            let faces = party
-                .into_iter()
-                .flatten()
-                .map(|(id, name, portrait, curves, is_on)| {
-                    let (id, is_on) = (*id, *is_on);
-                    let first = name.split_whitespace().next().unwrap_or(name);
-                    let style = if is_on { "GoldStrong" } else { "Strong" };
-                    let content = column()
-                        .untouchable()
-                        .align_y(Align::Center)
-                        .child(center().expand_y().child(face(
-                            tree,
-                            name,
-                            portrait.as_deref(),
-                            u(if is_tight(tree) { 5.0 } else { 6.6 }),
-                            Some(*curves),
-                            is_on,
-                        )))
-                        .child(
-                            label(first)
-                                .style(style)
-                                .ellipsis()
-                                .text_align(Align::Center),
-                        );
-                    button_box(content)
-                        .style("Bare")
-                        .name(name)
-                        .label(name)
-                        .expand_x()
-                        .draw(|_, _, painter| {
-                            let room = painter.rect();
-                            if painter.is_hovered() {
-                                painter.canvas.fill_rect(room, COLORS.over);
-                            }
-                            let _ = (THICK, THIN);
-                            crate::ui::kit::Looks::focus(painter, room);
-                        })
-                        .on_press(move |tree, _| {
-                            if let Some(screens) = tree.resource_mut::<Screens>() {
-                                screens.member = Some(id);
-                            }
-                        })
-                });
-            row().gap(u(0.2)).children(faces)
-        },
-    )
 }

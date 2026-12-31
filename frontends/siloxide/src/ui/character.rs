@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The character sheet and the list of powers, as the core works them out.
+//! The character sheet, as the core works it out: who it is and what they are like at the left of the bay, what they can do
+//! at the right, and they themselves in it.
 
 use cotoroid_frontend::stepper::row_display;
-use cotoroid_protocol::{AttackMode, CharacterSheetView};
+use cotoroid_protocol::CharacterSheetView;
 use siloxide::prelude::*;
 
-use super::figure::{framed, look_of};
-use super::hud::bar::{blocked_text, mode_label};
-use super::hud::commands::{Armed, Use};
-use super::hud::fight::with_fight;
-use super::hud::menu::COMPUTER_USE;
+use super::bay::{Around, Frame, Put, Spot, around};
 use super::kit::{Ink, meter, stat, u};
 use super::theme::COLORS;
-use super::{Page, close_button, hud, icons, member, members, section_title, workspace};
+use super::{Page, close_button, hud, icons, member, page, people, section_title};
 use crate::play::Play;
 
 const ABILITIES: [&str; 6] = [
@@ -25,8 +22,10 @@ const ABILITIES: [&str; 6] = [
 ];
 
 /// How large the picture of a class is, and that beside something in a list.
-const BADGE: f32 = 3.2;
+const BADGE: f32 = 3.0;
 const WELL: f32 = 2.0;
+/// How high the panel with the figures of a fight is.
+const COMBAT: f32 = 14.0;
 
 fn sheet(tree: &Tree) -> Option<CharacterSheetView> {
     tree.resource::<Play>()?
@@ -35,27 +34,88 @@ fn sheet(tree: &Tree) -> Option<CharacterSheetView> {
 }
 
 pub fn screen() -> Element<Plain> {
-    let who = framed(|tree| look_of(tree.resource::<Play>()?, member(tree)?, None));
-    let part = |build: fn(&mut Tree, &CharacterSheetView) -> Child| {
-        follow(sheet, move |tree, sheet| match sheet {
-            Some(sheet) => build(tree, sheet),
-            None => label("This character has no sheet.").style("Faint").into(),
-        })
-        .expand()
-    };
-    let content = row()
-        .gap(u(1.0))
-        .expand()
-        .child(part(identity).stretch(1.15))
-        .child(who.expand().stretch(0.8).min_size(u(8.0), 0.0))
-        .child(part(lists));
-    let beside = row()
-        .gap(12.0)
-        .expand_x()
-        .child(members())
-        .child(spacer())
-        .child(close_button());
-    workspace("Character", beside, content).name("character")
+    let body = around().put(&people::whole(), people::by_room(parts));
+    let beside = row().expand_x().child(spacer()).child(close_button());
+    page::page("Character", beside, people::behind(member), body).name("character")
+}
+
+/// Something of the sheet, or that there is none.
+fn part(build: fn(&Tree, &CharacterSheetView) -> Child) -> Element<Follow> {
+    follow(sheet, move |tree, sheet| match sheet {
+        Some(sheet) => build(tree, sheet),
+        None => label("This character has no sheet.").style("Faint").into(),
+    })
+    .expand()
+}
+
+/// The figures of a fight at the top of the right side.
+fn combat_spot() -> Spot {
+    people::right(
+        |frame| [frame.top(), frame.top() + u(COMBAT)],
+        [true, false],
+    )
+}
+
+/// What is below those, down to the foot panel. Where there is little room it begins at the top and has them too.
+fn lists_spot(is_tight: bool) -> Spot {
+    people::right(
+        move |frame| {
+            let shares = if is_tight {
+                &people::LEFT_TIGHT
+            } else {
+                &people::LEFT
+            };
+            let [foot, _] = frame.part(shares, shares.len() - 1);
+            let top = if is_tight {
+                frame.top()
+            } else {
+                frame.top() + u(COMBAT + super::bay::GAP)
+            };
+            [top, foot - u(super::bay::GAP)]
+        },
+        [is_tight, false],
+    )
+}
+
+/// Effects and the level that is waiting, across from the party.
+fn foot_spot() -> Spot {
+    people::right(
+        |frame| {
+            let shares = if frame.is_tight() {
+                &people::LEFT_TIGHT
+            } else {
+                &people::LEFT
+            };
+            frame.part(shares, shares.len() - 1)
+        },
+        [false, true],
+    )
+}
+
+fn parts(_: &mut Tree, is_tight: bool) -> Element<Around> {
+    let (who, about, party) = (people::left(0, 0), people::left(1, 2), people::left(3, 3));
+    let (lists_at, foot) = (lists_spot(is_tight), foot_spot());
+    let lists_part = part(if is_tight { all_lists } else { lists });
+    let mut all = around()
+        .put(&people::standing(), people::body(member))
+        .put(&who, who.panel("Sheet", people::pad(), people::who(member)))
+        .put(&people::bars(), people::vitals(member))
+        .put(&about, about.panel("Sheet", people::pad(), part(identity)))
+        .put(&party, party.panel("Sheet", people::pad(), people::party()))
+        .put(
+            &lists_at,
+            lists_at.panel("Sheet", people::pad(), lists_part),
+        )
+        .put(&foot, foot.panel("Sheet", people::pad(), part(standing)));
+    if !is_tight {
+        let at = combat_spot();
+        let figures = part(|_, sheet| combat(sheet, false).into());
+        all = all.put(
+            &at,
+            at.panel("Sheet", people::pad(), figures).name("combat"),
+        );
+    }
+    all
 }
 
 /// A picture in a small frame. The frame alone if there is none.
@@ -71,29 +131,14 @@ pub fn well(tree: &Tree, icon: Option<&str>, side: f32) -> Element<Panel> {
     }
 }
 
-fn group(title: &str, stats: impl IntoIterator<Item = Element<Column>>) -> Element<Column> {
-    column()
-        .gap(u(0.4))
-        .expand_x()
-        .child(section_title(title))
-        .child(row().gap(u(1.0)).children(stats))
-}
-
-/// Who it is, and all of their numbers.
-fn identity(tree: &mut Tree, sheet: &CharacterSheetView) -> Child {
-    let tree = &*tree;
+/// Who they are like: experience, the six abilities and which way they lean.
+fn identity(tree: &Tree, sheet: &CharacterSheetView) -> Child {
     let play = tree.resource::<Play>();
+    let is_narrow = Frame::of(tree.ui_size()).is_narrow();
     let signed = |number: i32| format!("{number:+}");
     let small = |text: &str| label(text).style("Faint").wrap(Wrap::WordSmart).expand_x();
 
-    let classes: Vec<String> = sheet
-        .classes
-        .iter()
-        .map(|class| format!("{} {}", row_display(&class.class), class.level))
-        .collect();
-    let name = sheet.name.as_deref().filter(|name| !name.trim().is_empty());
-    let name = name.unwrap_or("Unnamed");
-    let mut head = row().gap(u(0.8));
+    let mut head = row().gap(u(0.6)).expand_x();
     for class in &sheet.classes {
         let icon = play.and_then(|play| play.stepper.class_icon_resref(class.class.row));
         // The content names pictures that it does not have.
@@ -101,25 +146,9 @@ fn identity(tree: &mut Tree, sheet: &CharacterSheetView) -> Child {
             head = head.child(well(tree, Some(&icon), u(BADGE)).name("class picture"));
         }
     }
-    let class_line = label(&classes.join(" / ")).wrap(Wrap::WordSmart).expand_x();
-    let head = head.child(
-        column()
-            .expand_x()
-            .child(label(name).style("Name").name("name"))
-            .child(
-                row()
-                    .gap(u(0.8))
-                    .child(class_line)
-                    .child(label(&format!("Level {}", sheet.level)).style("Faint")),
-            ),
-    );
-
     let (experience, share) = match sheet.next_level_experience {
         Some(next) => (
-            format!(
-                "Experience {} of {next} for the next level",
-                sheet.experience
-            ),
+            format!("Experience {} of {next}", sheet.experience),
             sheet.experience as f32 / next.max(1) as f32,
         ),
         None => (
@@ -127,36 +156,34 @@ fn identity(tree: &mut Tree, sheet: &CharacterSheetView) -> Child {
             1.0,
         ),
     };
-    let experience = column().gap(u(0.2)).child(small(&experience)).child(meter(
-        share,
-        COLORS.highlight,
-        u(0.45),
-    ));
+    let head = head.child(
+        column()
+            .gap(u(0.3))
+            .expand_x()
+            .align_y(Align::Center)
+            .child(small(&experience))
+            .child(meter(share, COLORS.label, u(0.4))),
+    );
 
-    let vitals = [
-        stat(
-            &format!("{} / {}", sheet.hit_points, sheet.max_hit_points),
-            "Vitality",
-            COLORS.vitality,
-        ),
-        stat(
-            &format!("{} / {}", sheet.force_points, sheet.max_force_points),
-            "Force",
-            COLORS.force,
-        ),
-        stat(&sheet.defence.to_string(), "Defence", COLORS.text),
-        stat(&signed(sheet.melee_attack_bonus), "Attack", COLORS.text),
-    ];
-    let attack = [
-        ("Base", sheet.base_attack_bonus),
-        ("Melee", sheet.melee_attack_bonus),
-        ("Ranged", sheet.ranged_attack_bonus),
-    ];
-    let attack = attack.map(|(name, bonus)| stat(&signed(bonus), name, COLORS.text));
-    let saves = ["Fortitude", "Reflex", "Will"].into_iter().zip(sheet.saves);
-    let saves = saves.map(|(name, bonus)| stat(&signed(bonus), name, COLORS.text));
-
-    let mut abilities = grid(3).gap(u(1.0), u(0.6));
+    let mut abilities = column().gap(u(0.25)).expand_x().child(
+        row()
+            .expand_x()
+            .child(section_title("Abilities").expand_x())
+            .child(
+                label("Modifier")
+                    .style("Caption")
+                    .align_y(Align::End)
+                    .min_width(u(4.0))
+                    .text_align(Align::End),
+            )
+            .child(
+                label("Score")
+                    .style("Caption")
+                    .align_y(Align::End)
+                    .min_width(u(3.6))
+                    .text_align(Align::End),
+            ),
+    );
     for (name, ability) in ABILITIES.into_iter().zip(&sheet.abilities) {
         let (now, base) = (ability.effective, ability.base);
         let color = match now.cmp(&base) {
@@ -164,75 +191,121 @@ fn identity(tree: &mut Tree, sheet: &CharacterSheetView) -> Child {
             std::cmp::Ordering::Less => COLORS.worse,
             std::cmp::Ordering::Equal => COLORS.text,
         };
-        let mut detail = format!("modifier {}", signed(ability.modifier));
-        if now != base {
-            detail += &format!("  ·  base {base}");
-        }
-        abilities = abilities.child(stat(&now.to_string(), name, color).child(small(&detail)));
+        // What equipment and effects change is told in words as well. Where the panel is narrow, those go below.
+        let title = label(name).ellipsis().expand_x();
+        let base = (now != base).then(|| label(&format!("base {base}")).style("Caption"));
+        let words: Child = if is_narrow {
+            let words = column().expand_x().align_y(Align::Center).child(title);
+            words.children(base).into()
+        } else {
+            let words = row().gap(u(0.6)).expand_x().align_y(Align::Center);
+            let base = base.map(|base| base.align_y(Align::Center));
+            words
+                .child(title.align_y(Align::Center))
+                .children(base)
+                .into()
+        };
+        let number = |text: &str, style: &str, width: f32| {
+            label(text)
+                .style(style)
+                .min_width(u(width))
+                .text_align(Align::End)
+                .align_y(Align::Center)
+        };
+        let line = row()
+            .gap(u(0.5))
+            .expand_x()
+            .child(words)
+            .child(number(&signed(ability.modifier), "Second", 4.0))
+            .child(number(&now.to_string(), "Item", 3.6).ink(color));
+        abilities = abilities.child(line);
     }
 
-    let alignment = format!("Alignment {} (0 dark, 100 light)", sheet.alignment);
-    let mut alignment = column().gap(u(0.2)).child(small(&alignment)).child(meter(
-        sheet.alignment as f32 / 100.0,
-        COLORS.label,
-        u(0.45),
-    ));
+    let mut alignment = column()
+        .gap(u(0.3))
+        .expand_x()
+        .child(
+            row()
+                .expand_x()
+                .child(section_title("Alignment").expand_x())
+                .child(label(&sheet.alignment.to_string()).style("Item")),
+        )
+        .child(meter(sheet.alignment as f32 / 100.0, COLORS.label, u(0.4)))
+        .child(
+            row()
+                .expand_x()
+                .child(label("Dark side, 0").style("Caption").expand_x())
+                .child(label("100, light side").style("Caption")),
+        );
     let mastery = sheet.mastery.map(|mastery| mastery.word());
     if let Some(text) = mastery.and_then(hud::alignment::mastery) {
         alignment = alignment.child(small(text));
     }
-
-    let mut words = column()
+    if let Some(form) = sheet.forms.as_ref().map(hud::forms::sheet_line) {
+        alignment = alignment.child(small(&form).name("form"));
+    }
+    let words = column()
         .gap(u(0.9))
         .expand_x()
         .child(head)
-        .child(experience);
-    if let Some(level) = sheet.pending_level {
-        let text = format!("Level up available: level {level} is waiting");
-        words = words.child(label(&text).style("Good").wrap(Wrap::WordSmart).expand_x());
-    }
-    words = words
-        .child(group("Vitals", vitals))
-        .child(
-            row()
-                .gap(u(1.5))
-                .child(group("Attack bonus", attack))
-                .child(group("Saves", saves)),
-        )
-        .child(
-            column()
-                .gap(u(0.4))
-                .child(section_title("Abilities"))
-                .child(abilities),
-        )
+        .child(abilities)
         .child(alignment);
-    if let Some(form) = sheet.forms.as_ref().map(hud::forms::sheet_line) {
-        words = words.child(small(&form).name("form"));
-    }
-    let index = play.and_then(|play| play.stepper.index_of(sheet.actor));
-    words = words.child(
-        column()
-            .gap(u(0.4))
-            .child(section_title("Effects"))
-            .child(effects_of(index)),
-    );
+    scroll_down()
+        .expand()
+        .child(people::beside_bar(words))
+        .into()
+}
+
+/// Defence, attack and saving throws. Where there is little room the figures of an attack are two by two.
+fn combat(sheet: &CharacterSheetView, is_tight: bool) -> Element<Column> {
+    let signed = |number: i32| format!("{number:+}");
+    let one = |value: String, name: &str| stat(&value, name, COLORS.text);
+    let attack = grid(if is_tight { 2 } else { 4 })
+        .gap(u(0.6), u(0.3))
+        .expand_x()
+        .child(one(sheet.defence.to_string(), "Defence"))
+        .child(one(signed(sheet.base_attack_bonus), "Base attack"))
+        .child(one(signed(sheet.melee_attack_bonus), "Melee"))
+        .child(one(signed(sheet.ranged_attack_bonus), "Ranged"));
+    let saves = ["Fortitude", "Reflex", "Will"].into_iter().zip(sheet.saves);
+    let saves = saves.map(|(name, bonus)| one(signed(bonus), name));
+    column()
+        .gap(u(0.5))
+        .expand_x()
+        .child(section_title("Defence and attack"))
+        .child(attack)
+        .child(section_title("Saving throws"))
+        .child(row().gap(u(0.6)).expand_x().children(saves))
+}
+
+/// The effects that are on them.
+fn effects(tree: &Tree, sheet: &CharacterSheetView) -> Element<Follow> {
+    let play = tree.resource::<Play>();
+    effects_of(play.and_then(|play| play.stepper.index_of(sheet.actor)))
+}
+
+/// The effects and the way to a level that is waiting. Where there is little room the effects are in the lists.
+fn standing(tree: &Tree, sheet: &CharacterSheetView) -> Child {
     let level_up = match sheet.pending_level {
-        Some(level) => hud::page_button(&format!("Level up (to level {level})"), Page::LevelUp)
-            .style("Primary"),
+        Some(level) => {
+            hud::page_button(&format!("Level up to level {level}"), Page::LevelUp).style("Primary")
+        }
         None => button("Level up (no level waiting)")
             .style("Choice")
             .disabled(true),
     };
-    panel()
-        .style("Card")
-        .expand()
+    let level_up = level_up.name("Level up").expand_x();
+    let all = column().gap(u(0.4)).expand();
+    if Frame::of(tree.ui_size()).is_tight() {
+        return all.align_y(Align::Center).child(level_up).into();
+    }
+    all.child(section_title("Effects"))
         .child(
-            column()
-                .gap(u(0.6))
+            scroll_down()
                 .expand()
-                .child(scroll_down().expand().child(words))
-                .child(level_up.name("Level up").expand_x()),
+                .child(people::beside_bar(effects(tree, sheet))),
         )
+        .child(level_up)
         .into()
 }
 
@@ -277,26 +350,34 @@ fn entry(
 }
 
 /// What they have learnt.
-fn lists(tree: &mut Tree, sheet: &CharacterSheetView) -> Child {
-    let tree = &*tree;
+fn learnt(tree: &Tree, sheet: &CharacterSheetView, columns: usize) -> Element<Column> {
     let Some(play) = tree.resource::<Play>() else {
-        return plain().into();
+        return column();
     };
     let stepper = &play.stepper;
-    let list = |title: &str, none: &str, lines: Vec<Element<Panel>>| {
-        let list = column()
-            .gap(u(0.25))
+    let list = |title: &str, none: &str, columns: usize, lines: Vec<Element<Panel>>| {
+        let mut head = row()
             .expand_x()
-            .child(section_title(&format!("{title} ({})", lines.len())));
+            .child(section_title(&format!("{title} ({})", lines.len())).expand_x());
+        // The number of a skill is what one rolls with.
+        if title == "Skills" {
+            head = head.child(label("Total").style("Caption").align_y(Align::End));
+        }
+        let list = column().gap(u(0.25)).expand_x().child(head);
         if lines.is_empty() {
             list.child(label(none).style("Faint"))
         } else {
-            list.children(lines)
+            list.child(
+                grid(columns)
+                    .gap(u(0.25), u(0.25))
+                    .expand_x()
+                    .children(lines),
+            )
         }
     };
     let skills = sheet.skills.iter().map(|skill| {
         let icon = stepper.skill_icon_resref(skill.skill.row);
-        let ranks = format!("ranks {}  ·  total", skill.ranks);
+        let ranks = format!("ranks {}", skill.ranks);
         let name = row_display(&skill.skill);
         entry(
             tree,
@@ -315,178 +396,34 @@ fn lists(tree: &mut Tree, sheet: &CharacterSheetView) -> Child {
         let cost = format!("Cost {}", power.cost);
         entry(tree, icon.as_deref(), &row_display(&power.spell), &cost, "")
     });
+    column()
+        .gap(u(0.9))
+        .expand_x()
+        .child(list("Skills", "No skills", 1, skills.collect()))
+        .child(list("Feats", "No feats", columns, feats.collect()))
+        .child(list(
+            "Force powers",
+            "No Force powers",
+            columns,
+            powers.collect(),
+        ))
+}
+
+fn lists(tree: &Tree, sheet: &CharacterSheetView) -> Child {
+    scroll_down()
+        .expand()
+        .child(people::beside_bar(learnt(tree, sheet, 2)))
+        .into()
+}
+
+/// The same with the figures of a fight before it, in one column.
+fn all_lists(tree: &Tree, sheet: &CharacterSheetView) -> Child {
     let all = column()
-        .gap(u(1.0))
+        .gap(u(0.9))
         .expand_x()
-        .child(list("Skills", "No skills", skills.collect()))
-        .child(list("Feats", "No feats", feats.collect()))
-        .child(list("Force powers", "No Force powers", powers.collect()));
-    scroll_down().expand().child(all).into()
-}
-
-/// A power of whoever leads, on their page.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Power {
-    spell: i32,
-    name: String,
-    icon: Option<String>,
-    cost: i32,
-    is_hostile: bool,
-    is_affordable: bool,
-    /// Why what they wear or hold does not let them.
-    blocked: Option<&'static str>,
-    about: String,
-}
-
-/// A way to attack that fits the weapon in hand.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Way {
-    mode: AttackMode,
-    rank: u8,
-    icon: Option<String>,
-    about: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Abilities {
-    force: Option<(i32, i32)>,
-    powers: Vec<Power>,
-    ways: Vec<Way>,
-}
-
-fn known(tree: &Tree) -> Abilities {
-    let Some(play) = tree.resource::<Play>() else {
-        return Abilities::default();
-    };
-    let stepper = &play.stepper;
-    let powers = stepper.leader_id().map(|leader| stepper.powers(leader));
-    let powers = powers.into_iter().flatten().map(|power| Power {
-        spell: power.spell,
-        name: stepper.power_name(power.spell).unwrap_or(power.label),
-        icon: stepper.power_icon_resref(power.spell),
-        cost: power.cost,
-        is_hostile: power.hostile,
-        is_affordable: power.affordable,
-        blocked: power.blocked.as_ref().map(blocked_text),
-        about: stepper.power_description(power.spell).unwrap_or_default(),
-    });
-    let ways = stepper.attack_modes().into_iter().filter(|way| way.fits);
-    let ways = ways.map(|way| Way {
-        mode: way.mode,
-        rank: way.rank,
-        icon: stepper.mode_icon_resref(way.mode),
-        about: stepper.feat_description(way.feat).unwrap_or_default(),
-    });
-    Abilities {
-        force: stepper.leader_force_points(),
-        powers: powers.collect(),
-        ways: ways.collect(),
-    }
-}
-
-/// Close the page and wait for a click that says on whom.
-fn aim(tree: &mut Tree, what: Use, label: &str) {
-    let label = label.to_owned();
-    with_fight(tree, |fight, _, _| {
-        fight.wake();
-        fight.armed = Some(Armed {
-            what,
-            label,
-            is_order: false,
-        });
-    });
-    super::open(tree, None);
-}
-
-/// A line that does something when it is pressed.
-fn choice(
-    tree: &Tree,
-    icon: Option<&str>,
-    name: &str,
-    side: Option<Element<Label>>,
-) -> Element<ButtonBox> {
-    let mut line = row().gap(8.0).expand_x();
-    if let Some(icon) = icons::icon(tree, icon, 30.0) {
-        line = line.child(icon);
-    }
-    let mut line = line.child(label(name).expand_x());
-    if let Some(side) = side {
-        line = line.child(side);
-    }
-    button_box(line)
-        .style("Line")
-        .name(name)
-        .label(name)
-        .expand_x()
-}
-
-fn power_line(tree: &Tree, power: &Power) -> Element<ButtonBox> {
-    let side = match power.blocked {
-        Some(why) => label(why).ink(COLORS.worse),
-        None if !power.is_affordable => label(&format!("Force {}", power.cost)).ink(COLORS.worse),
-        None => label(&format!("Force {}", power.cost)).style("Faint"),
-    };
-    let (spell, is_hostile, name) = (power.spell, power.is_hostile, power.name.clone());
-    choice(tree, power.icon.as_deref(), &power.name, Some(side))
-        .tooltip(&power.about)
-        .disabled(!power.is_affordable || power.blocked.is_some())
-        .on_press(move |tree, _| {
-            if is_hostile {
-                aim(tree, Use::Power(spell), &name);
-                return;
-            }
-            with_fight(tree, |fight, play, _| {
-                fight.wake();
-                fight.send(&mut play.stepper, Use::Power(spell), None, false);
-            });
-            super::open(tree, None);
-        })
-}
-
-/// The powers that whoever leads can use, the ways to attack with what they hold, and their skills.
-pub fn abilities() -> Element<Plain> {
-    let content = follow(known, |tree, known| {
-        let mut all = column().gap(u(1.0)).expand_x();
-        if let Some((now, most)) = known.force {
-            let share = now as f32 / most.max(1) as f32;
-            all = all.child(
-                column()
-                    .gap(u(0.2))
-                    .child(label(&format!("Force {now} / {most}")).name("force"))
-                    .child(meter(share, COLORS.force, u(0.45))),
-            );
-        }
-        let list = |title: &str| column().gap(3.0).expand_x().child(section_title(title));
-        let mut powers = list("Force powers");
-        if known.powers.is_empty() {
-            powers = powers.child(label("No powers known").style("Faint"));
-        }
-        powers = powers.children(known.powers.iter().map(|power| power_line(tree, power)));
-        all = all.child(powers);
-        if !known.ways.is_empty() {
-            let ways = known.ways.iter().map(|way| {
-                let mode = way.mode;
-                let name = format!("{} (rank {})", mode_label(mode), way.rank);
-                let said = name.clone();
-                choice(tree, way.icon.as_deref(), &name, None)
-                    .tooltip(&way.about)
-                    .on_press(move |tree, _| aim(tree, Use::Mode(mode), &said))
-            });
-            all = all.child(list("Attack modes").children(ways));
-        }
-        let play = tree.resource::<Play>();
-        let icon = play.and_then(|play| play.stepper.skill_icon_resref(COMPUTER_USE));
-        let about = play.and_then(|play| play.stepper.skill_description(COMPUTER_USE));
-        let skill = choice(tree, icon.as_deref(), "Computer Use", None)
-            .tooltip(&about.unwrap_or_default())
-            .on_press(|tree, _| aim(tree, Use::Skill(COMPUTER_USE), "Computer Use"));
-        all = all.child(list("Skills").child(skill));
-        Child::from(scroll_down().expand().child(all))
-    });
-    workspace(
-        "Powers",
-        row().expand_x().child(spacer()).child(close_button()),
-        content.expand(),
-    )
-    .name("abilities")
+        .child(combat(sheet, true))
+        .child(section_title("Effects"))
+        .child(effects(tree, sheet))
+        .child(learnt(tree, sheet, 1));
+    scroll_down().expand().child(people::beside_bar(all)).into()
 }

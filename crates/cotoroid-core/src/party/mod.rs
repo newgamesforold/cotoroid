@@ -363,6 +363,17 @@ impl PartyState {
             .map(|(npc, _)| *npc)
     }
 
+    /// The NPC id that `entity` is: the one whose creature it is, or the one a
+    /// script switched to, whose slot no longer points at it where it became
+    /// the player creature (ADR-0027 amendment 23). For what is shown of it.
+    #[must_use]
+    pub fn table_npc(&self, entity: EntityId) -> Option<i32> {
+        self.npc_of(entity).or_else(|| {
+            let switched = self.switched.as_ref()?;
+            (switched.entity == entity).then_some(switched.npc)
+        })
+    }
+
     /// The party selection screen a script asked for, open or waiting.
     #[must_use]
     pub fn screen(&self) -> Option<&selection::PartyScreen> {

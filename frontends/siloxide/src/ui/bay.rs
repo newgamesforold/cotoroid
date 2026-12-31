@@ -80,6 +80,12 @@ impl Frame {
         u(if self.is_tight() { 1.0 } else { 1.7 })
     }
 
+    /// Whether the page is narrower than 16:9, or the letters are large, so that the bay has little width.
+    #[must_use]
+    pub fn is_narrow(&self) -> bool {
+        self.is_tight() || (self.right - self.left) / self.height() < 1.7
+    }
+
     /// How far the middles of the circles are beyond the middle of the window, as a share of its height.
     #[must_use]
     pub fn beyond(&self) -> f32 {
