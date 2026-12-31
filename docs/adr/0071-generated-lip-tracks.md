@@ -161,3 +161,11 @@ The times that count as right are those of our own aligner, which favours the la
 - **In the games:** in conversations played in both games and frontends, every voice was in the file. A thread was needed once for each head that was not measured yet, and for the few whose voice has to be listened to after all, such as droids.
 - **In Siloxide,** a line is prepared only once the model of its speaker is there. Before, it was listened to for nobody, and again when it was spoken.
 - **Tests.** `speech::mouths::tests`; `mouth_smoke.gd` `_test_enhanced_known`; `lipdemo check` compares the file with what is made on the spot.
+
+## Amendment 3: the corners of the lips go inward less (2026-12-31)
+
+- **Why.** In play, rounded lips looked silly. A sound such as "oo" or W asks each corner to go 12 mm inward, and the corners of these heads did all of it, so a mouth 54 mm wide lost 44 % of its width. People lose about a fifth.
+- **What.** The corners go 45 % of the way inward that a sound asks for (`INWARD` in `speech/head.rs`), and the lower lip follows them as before. Outward, as for "ee", they go the whole way.
+- **How the number was found:** the same moments of a line in each game, on five heads each, at 100, 60, 45 and 30 %. At 60 % some mouths still looked pinched, and at 30 % the rounding could hardly be seen.
+- **The file of mouths is the same.** It holds what the sounds ask for; how far a head follows is worked out in play. So `METHOD` did not rise.
+- **Test.** `rounded_lips_narrow_the_mouth_by_a_fifth_and_a_smile_widens_it_in_full`.
