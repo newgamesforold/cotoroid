@@ -5,6 +5,7 @@
 use cotoroid_protocol::{MinigameKind, MinigameView};
 use siloxide::prelude::*;
 
+use crate::ui::kit::{meter, u};
 use crate::ui::theme::{COLORS, SIZE};
 
 const TICKS: u64 = 60;
@@ -130,9 +131,10 @@ pub fn screen() -> Element<Follow> {
                 })
                 .child(plate(readout).place(Place::TopLeft, 1.2 * SIZE))
                 .children(readout.notice.as_ref().map(|notice| {
-                    label(notice)
-                        .name("notice")
-                        .style("Warning")
+                    let text = label(notice).name("notice").style("Warning");
+                    panel()
+                        .style("Hud")
+                        .child(padded(1.0, 0.3, text))
                         .place(Place::Top, 3.5 * SIZE)
                 }))
                 .into()
@@ -142,6 +144,7 @@ pub fn screen() -> Element<Follow> {
     .untouchable()
 }
 
+/// The hull and what else there is to read, in a corner.
 fn plate(readout: &Readout) -> Element<Panel> {
     let [hull, most] = readout.hull;
     let shield = if readout.is_shielded {
@@ -149,30 +152,31 @@ fn plate(readout: &Readout) -> Element<Panel> {
     } else {
         ""
     };
-    let share = (hull as f32 / most as f32).clamp(0.0, 1.0);
-    let bar = plain()
-        .min_size(11.0 * SIZE, 0.5 * SIZE)
-        .draw(move |_, _, painter| {
-            let mut bar = painter.rect();
-            painter.canvas.fill_rect(bar, Color::rgba(0, 0, 0, 160));
-            bar.max.x = bar.min.x + bar.size().x * share;
-            painter.canvas.fill_rect(bar, COLORS.vitality);
-        });
-    let lines = readout.lines.iter().map(|(line, is_bright)| {
-        let line = label(line);
-        if *is_bright {
-            line
-        } else {
-            line.style("Faint")
-        }
+    let share = hull as f32 / most as f32;
+    let lines = readout
+        .lines
+        .iter()
+        .map(|(line, is_bright)| label(line).style(if *is_bright { "Strong" } else { "Second" }));
+    let content = column()
+        .gap(u(0.25))
+        .min_width(u(12.0))
+        .child(label(&format!("Hull  {hull} / {most}{shield}")).style("Strong"))
+        .child(meter(share, COLORS.vitality, u(0.5)))
+        .children(lines);
+    panel()
+        .style("Hud")
+        .name("hull")
+        .child(padded(0.8, 0.5, content))
+}
+
+/// Something with room round it, in units of the text.
+fn padded(across: f32, down: f32, content: impl Into<Child>) -> Element<Margin> {
+    let mut sides = margin(0.0);
+    sides = sides.with(|margin| {
+        (margin.0.left, margin.0.right) = (u(across), u(across));
+        (margin.0.top, margin.0.bottom) = (u(down), u(down));
     });
-    panel().style("Frame").name("hull").child(
-        column()
-            .gap(3.0)
-            .child(label(&format!("Hull  {hull} / {most}{shield}")).tint(COLORS.label))
-            .child(bar)
-            .children(lines),
-    )
+    sides.child(content)
 }
 
 #[cfg(test)]

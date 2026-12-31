@@ -7,13 +7,10 @@ use siloxide::prelude::*;
 use siloxide::ui::{Painter, Style};
 
 use super::build::Section;
-use crate::ui::theme::{COLORS, SIZE, box_style};
+use crate::ui::kit::{Looks, row_box, u};
+use crate::ui::theme::{COLORS, SIZE};
 
 pub const PERMANENT: &str = "Cannot be changed later";
-
-/// What is behind something that is chosen, and behind what the mouse is on.
-const CHOSEN: Color = Color::rgba(58, 45, 16, 215);
-const HOVER: Color = Color::rgba(26, 61, 89, 190);
 
 #[must_use]
 pub fn signed(number: i32) -> String {
@@ -80,11 +77,12 @@ impl Marks {
 pub fn entry(section: Section, marks: Marks) -> Element<ButtonBox> {
     let words = marks.words();
     let color = if marks.is_open {
-        Color::WHITE
+        COLORS.highlight
     } else {
-        COLORS.text_2
+        COLORS.text
     };
     let name = label(section.title())
+        .style("Strong")
         .look(Style::new().text(color))
         .align_y(Align::Center);
     // They are at the other end of the line.
@@ -92,42 +90,17 @@ pub fn entry(section: Section, marks: Marks) -> Element<ButtonBox> {
         .expand()
         .mouse(MouseFilter::Ignore)
         .draw(move |_, _, painter| draw_marks(painter, marks));
-    let gap = plain().min_size(0.7 * SIZE, 0.0);
-    let own = button_box(row().child(gap).child(name).child(signs));
+    let gap = plain().min_size(u(0.7), 0.0);
+    let content = row().child(gap).child(name).child(signs);
+    let own = row_box(content, marks.is_open, false);
     // The marks are small, so there are words for them too.
     let own = if words.is_empty() {
         own
     } else {
         own.tooltip(&format!("{} ({words})", section.title()))
     };
-    own.style("Bare")
-        .name(&format!("section {}", section.title()))
+    own.name(&format!("section {}", section.title()))
         .label(section.title())
-        .draw(move |_, _, painter| {
-            let rect = painter.rect();
-            let is_hot = painter.is_hovered() || painter.has_focus();
-            let fill = if marks.is_open {
-                COLORS.label.shaded(0.4).with_alpha(191)
-            } else if is_hot {
-                HOVER
-            } else {
-                Color::TRANSPARENT
-            };
-            let line = if painter.has_focus() {
-                COLORS.label
-            } else {
-                Color::TRANSPARENT
-            };
-            let shape = box_style(0.45 * SIZE, fill, line);
-            painter.canvas.styled_box(rect.inset(1.0), &shape);
-            if marks.is_open {
-                let bar = Rect {
-                    min: rect.min,
-                    max: Vec2::new(3.0, rect.max.y),
-                };
-                painter.canvas.fill_rect(bar, COLORS.label);
-            }
-        })
 }
 
 fn draw_marks(painter: &mut Painter<'_>, marks: Marks) {
@@ -152,18 +125,13 @@ fn draw_marks(painter: &mut Painter<'_>, marks: Marks) {
             at + Vec2::new(-side, side),
             at + Vec2::new(side, -side) * 0.7,
         );
-        canvas.line(foot, neck, 2.2, COLORS.highlight);
-        canvas.line(
-            neck,
-            neck + Vec2::new(side, -side) * 0.3,
-            3.4,
-            COLORS.highlight,
-        );
+        canvas.line(foot, neck, 2.2, COLORS.label);
+        canvas.line(neck, neck + Vec2::new(side, -side) * 0.3, 3.4, COLORS.label);
         canvas.line(
             foot,
             foot + Vec2::new(-side, side) * 0.15,
             1.4,
-            COLORS.highlight,
+            COLORS.label,
         );
         at.x -= 1.3 * SIZE;
     }
@@ -172,58 +140,31 @@ fn draw_marks(painter: &mut Painter<'_>, marks: Marks) {
     }
 }
 
-/// A face in a frame with cut corners.
+/// A face in a tile.
 pub fn portrait(face: Option<TextureId>, is_chosen: bool, side: f32) -> Element<ButtonBox> {
     button_box(plain())
         .style("Bare")
         .min_size(side, side)
         .draw(move |_, _, painter| {
             let rect = painter.rect().inset(1.0);
-            let is_hot = painter.is_hovered() || painter.has_focus();
-            let (line, thick) = match (is_chosen, is_hot) {
-                (true, _) => (COLORS.highlight, 2.2),
-                (false, true) => (COLORS.label, 1.8),
-                (false, false) => (COLORS.line, 1.0),
+            let looks = Looks {
+                is_on: is_chosen,
+                is_disabled: false,
             };
-            let mut frame = box_style(side * 0.1, COLORS.cell, line).with_border(thick, line);
-            if painter.has_focus() {
-                frame = frame.with_glow(COLORS.label.with_alpha(77), 4.0);
-            }
-            painter.canvas.styled_box(rect, &frame);
+            looks.draw(painter, rect);
             let inner = rect.inset(side * 0.05);
             if let Some(face) = face {
-                let tint = if is_chosen || is_hot {
-                    Color::WHITE
-                } else {
-                    Color::rgb(199, 209, 224)
-                };
                 let whole = Rect {
                     min: Vec2::ZERO,
                     max: Vec2::ONE,
                 };
-                painter.canvas.image_region(face, inner, whole, tint);
+                painter
+                    .canvas
+                    .image_region(face, inner, whole, Color::WHITE);
             } else {
                 head(painter, rect.center(), side * 0.3);
             }
-            if is_chosen {
-                let tick = side * 0.14;
-                for (corner, way) in [
-                    (
-                        Vec2::new(rect.max.x - 2.0, rect.min.y + 2.0),
-                        Vec2::new(-1.0, 1.0),
-                    ),
-                    (
-                        Vec2::new(rect.min.x + 2.0, rect.max.y - 2.0),
-                        Vec2::new(1.0, -1.0),
-                    ),
-                ] {
-                    let across = corner + Vec2::new(way.x * tick, 0.0);
-                    let down = corner + Vec2::new(0.0, way.y * tick);
-                    painter
-                        .canvas
-                        .polyline(&[across, corner, down], 2.0, COLORS.highlight);
-                }
-            }
+            Looks::focus(painter, rect);
         })
 }
 
@@ -261,12 +202,12 @@ pub fn feat(
     standing: Standing,
 ) -> Element<ButtonBox> {
     let is_granted = standing == Standing::Granted;
-    let height = SIZE * if is_granted { 1.9 } else { 3.3 };
-    let side = height - 0.5 * SIZE;
+    let height = u(if is_granted { 2.2 } else { 3.3 });
+    let side = height - u(0.6);
     let color = match standing {
         Standing::Chosen => COLORS.highlight,
-        Standing::Open => COLORS.text,
-        Standing::Granted | Standing::Refused => COLORS.text_2.with_alpha(178),
+        Standing::Open | Standing::Granted => COLORS.text,
+        Standing::Refused => COLORS.dimmed(),
     };
     let picture = plain()
         .mouse(MouseFilter::Ignore)
@@ -286,11 +227,6 @@ pub fn feat(
                 };
                 let tint = Color::WHITE.with_alpha(alpha);
                 painter.canvas.image_region(sign, rect, whole, tint);
-            } else {
-                painter.canvas.fill_rect(rect, COLORS.cell);
-                painter
-                    .canvas
-                    .stroke_rect(rect, 1.0, COLORS.line.with_alpha(204));
             }
         });
     let mut words = column()
@@ -310,44 +246,16 @@ pub fn feat(
             .ellipsis();
         words = words.child(below);
     }
-    let mut all = row().gap(0.65 * SIZE).child(picture).child(words);
+    let gap = plain().min_size(u(0.1), 0.0);
+    let mut all = row().gap(u(0.6)).child(gap).child(picture).child(words);
     if is_granted {
-        let granted = label("GRANTED").style("Faint").align_y(Align::Center);
-        all = all.child(
-            granted.look(
-                Style::new()
-                    .size(0.7 * SIZE)
-                    .text(COLORS.text_2.with_alpha(178)),
-            ),
-        );
+        let granted = label("Granted").style("Caption").align_y(Align::Center);
+        all = all.child(granted).child(plain().min_size(u(0.1), 0.0));
     }
-    let own = button_box(all)
-        .style("Bare")
+    let own = row_box(all, standing == Standing::Chosen, false)
         .label(name)
         .min_height(height)
-        .expand_x()
-        .draw(move |_, _, painter| {
-            let rect = painter.rect();
-            let is_hot = !is_granted && (painter.is_hovered() || painter.has_focus());
-            let (fill, bar) = match standing {
-                Standing::Chosen => (CHOSEN, Some(COLORS.highlight)),
-                _ if is_hot => (HOVER, Some(COLORS.label)),
-                _ => (COLORS.cell.with_alpha(140), None),
-            };
-            painter.canvas.fill_rect(rect, fill);
-            if let Some(color) = bar {
-                let bar = Rect {
-                    min: rect.min,
-                    max: Vec2::new(0.2 * SIZE, rect.max.y),
-                };
-                painter.canvas.fill_rect(bar, color);
-            }
-            if painter.has_focus() {
-                painter
-                    .canvas
-                    .stroke_rect(rect.inset(1.0), 1.4, COLORS.label);
-            }
-        });
+        .expand_x();
     if is_granted {
         own.focus(FocusMode::None)
     } else {

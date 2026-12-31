@@ -6,13 +6,11 @@ use std::path::PathBuf;
 use siloxide::prelude::*;
 
 use super::pages::{first, frame, item, lines};
+use super::sheet::Sheet;
 use super::{FirstRun, Step, change, go, next, say, small};
 use crate::menu::setup::model::{self, OriginalSave, Progress};
 use crate::menu::setup::{self, words, work};
 use crate::ui::theme::{COLORS, SIZE};
-
-/// How high the list is at the most.
-const LIST: f32 = 16.0 * SIZE;
 
 /// Look which saves there are, unless that is known.
 pub fn look(tree: &mut Tree) {
@@ -66,9 +64,9 @@ fn line(save: &OriginalSave, is_ticked: bool) -> Element<Panel> {
     item(row().gap(0.8 * SIZE).child(texts).children(tick), is_ticked)
 }
 
-pub fn page(tree: &mut Tree) -> Element<Column> {
+pub fn page(tree: &mut Tree) -> Sheet {
     let Some(run) = tree.resource::<FirstRun>() else {
-        return column();
+        return Sheet::new("", "");
     };
     let mut page = frame(
         "Your saved games",
@@ -86,15 +84,14 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
             }
             let rows = found.saves.iter();
             let rows = rows.map(|save| line(save, run.ticked.contains(&save.path)));
-            let height = LIST.min(4.4 * SIZE * found.saves.len() as f32);
             page = page
                 .child(small(&words::saves_found(&found.saves), COLORS.text_2))
                 .child(
-                    scroll_down()
+                    column()
                         .name("original saves")
-                        .min_height(height)
+                        .gap(0.3 * SIZE)
                         .expand_x()
-                        .child(column().gap(0.3 * SIZE).expand_x().children(rows)),
+                        .children(rows),
                 )
                 .children(found.notes.iter().map(|note| small(note, COLORS.text_2)));
         }
@@ -122,7 +119,7 @@ pub fn page(tree: &mut Tree) -> Element<Column> {
     };
     let foot = row().gap(0.6 * SIZE).align_x(Align::End);
     let (count, most) = (ticked.len(), all.len());
-    page.child(if most == 0 {
+    page.foot(if most == 0 {
         foot.child(first(skip("Continue", "Primary")))
     } else if count > 0 {
         let every = (most > count).then(|| import(format!("Import all {most}"), &all, "Choice"));

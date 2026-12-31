@@ -48,13 +48,46 @@ pub struct Other {
     pub title: String,
 }
 
-/// The other game, if it is installed as well.
+/// The other game, if it is installed as well: the one that is not being shown.
 pub fn other_game(tree: &mut Tree) -> Option<Other> {
+    let shown = game_of(&super::options(tree).profile);
     let found = with(tree, |setup| setup.game_switch());
-    let text = |key: &str| found.get(key)?.as_str().map(str::to_owned);
-    found.get("available")?.as_bool()?.then_some(())?;
+    not_shown(|key| found.get(key)?.as_str(), shown)
+        .filter(|_| found.get("available").and_then(|one| one.as_bool()) == Some(true))
+}
+
+/// Which of the two games that the setup names is not the one shown. The setup goes by the configuration file, and a
+/// profile that was asked for may be of the other game.
+fn not_shown<'a>(text: impl Fn(&str) -> Option<&'a str>, shown: &str) -> Option<Other> {
+    let (game, title) = if text("other") == Some(shown) {
+        ("current", "current_title")
+    } else {
+        ("other", "other_title")
+    };
     Some(Other {
-        game: text("other")?,
-        title: text("other_title")?,
+        game: text(game)?.to_owned(),
+        title: text(title)?.to_owned(),
     })
+}
+
+#[cfg(test)]
+mod other_game_tests {
+    use super::*;
+
+    #[test]
+    fn switching_names_the_game_that_is_not_shown() {
+        // The configuration file says KotOR I.
+        let text = |key: &str| match key {
+            "current" => Some("k1"),
+            "current_title" => Some("KotOR"),
+            "other" => Some("k2"),
+            "other_title" => Some("KotOR II"),
+            _ => None,
+        };
+        let named = |shown| not_shown(text, shown).map(|other| other.title);
+        assert_eq!(named("k1").as_deref(), Some("KotOR II"));
+        assert_eq!(named("k2").as_deref(), Some("KotOR"));
+        // Nothing was asked for.
+        assert_eq!(named("").as_deref(), Some("KotOR II"));
+    }
 }

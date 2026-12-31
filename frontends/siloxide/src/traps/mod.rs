@@ -26,7 +26,7 @@ use crate::play::{Play, metres};
 use crate::story;
 use crate::ui::hud::fight::seen_floor_at;
 use crate::ui::theme::{COLORS, SIZE};
-use crate::ui::{Shown, hud, shown};
+use crate::ui::{Shown, hud, kit, shown};
 
 /// A mine that the party laid.
 const OWN: Color = Color::rgb(77, 217, 199);
@@ -325,19 +325,18 @@ fn draw_name(tree: &Tree, painter: &mut Painter<'_>) {
     let Some(at) = view.camera.project(named.place, painter.size()) else {
         return;
     };
-    let mut style = painter
-        .named_style("Label", None)
-        .text_style(Piece::Text, State::Normal);
+    // The letters that names over the world have, dark round their edges.
+    let mut style = kit::letters(painter, "Strong")
+        .with_outline((SIZE * 0.2).max(2.0), Color::rgba(0, 0, 0, 242));
     style.color = named.color;
-    let size = Vec2::new(12.0 * SIZE, 1.4 * SIZE);
-    let mut line = Rect::from_center(at - Vec2::Y * size.y * 0.5, size);
-    let (least, most) = (window.min.y + 0.2 * SIZE, window.max.y - 0.2 * SIZE);
-    let push = Vec2::new(
-        0.0,
-        (least - line.min.y).max(0.0) - (line.max.y - most).max(0.0),
-    );
-    line.min += push;
-    line.max += push;
+    let room = kit::lay(painter, &named.name, style).size();
+    let edge = Vec2::splat(0.2 * SIZE);
+    let most = (window.size() - room - edge).max(edge);
+    let min = (at - Vec2::new(room.x / 2.0, room.y)).clamp(edge, most);
+    let line = Rect {
+        min,
+        max: min + room + Vec2::X,
+    };
     painter.text_in(line, &named.name, style, Align::Center);
 }
 

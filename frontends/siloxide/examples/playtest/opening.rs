@@ -257,7 +257,7 @@ fn character(player: &mut Player) -> Result {
     } else {
         player.press("Customise")?;
     }
-    player.robot.expect("RECOMMENDED BUILD")?.wait(0.3)?;
+    player.robot.expect("Recommended build")?.wait(0.3)?;
     for section in ["Appearance", "Abilities", "Skills", "Feats", "Name"] {
         player.press(&format!("#section {section}"))?;
         player.robot.wait(0.5)?;
@@ -265,7 +265,7 @@ fn character(player: &mut Player) -> Result {
         player.whole(&section.to_lowercase())?;
         if section == "Abilities" {
             player.press("lower Charisma")?;
-            player.robot.expect("CUSTOM BUILD")?;
+            player.robot.expect("Custom build")?;
             player.press("raise Charisma")?;
         }
     }

@@ -29,7 +29,10 @@ use siloxide::prelude::*;
 use super::title::{self, Title};
 use super::{new_game, options};
 use crate::area::models::Models;
+use crate::ui::backdrop::{self, Bay};
+use crate::ui::bay::{EDGE, Side, Spot};
 use crate::ui::icons;
+use crate::ui::kit::{key_hint, u};
 use build::{Build, Section};
 
 /// How long the whole takes to come, in seconds.
@@ -102,7 +105,13 @@ impl Creation {
     }
 
     fn shows_head(&self) -> bool {
-        matches!(self.section, Section::Appearance | Section::Name)
+        self.step == Step::Editor && matches!(self.section, Section::Appearance | Section::Name)
+    }
+
+    /// The class of whoever stands there: on the way to one that which is pointed at.
+    fn shown_class(&self) -> i32 {
+        let pointed = self.pointed().filter(|_| self.step == Step::Classes);
+        pointed.map_or_else(|| self.build.class(), |class| class.row)
     }
 }
 
@@ -156,7 +165,7 @@ pub fn open(tree: &mut Tree) -> bool {
         looked_at: BTreeMap::new(),
         is_neutral: None,
         pictures: RefCell::default(),
-        stage: stage::Stage::new(tree, models),
+        stage: stage::Stage::new(models),
     };
     creation.point_at_own_class();
     tree.insert_resource(creation);
@@ -383,23 +392,65 @@ fn point_at(tree: &mut Tree, class: usize) {
     });
 }
 
+/// Where the character stands: in the middle of the bay, as far up and down as the panels beside it.
+fn standing(room_below: f32) -> Spot {
+    Spot::straight(move |frame| {
+        let middle = frame.middle().x;
+        let half = ((EDGE - frame.beyond()).max(0.2) * frame.height()).min(0.32 * frame.height());
+        Rect {
+            min: Vec2::new(middle - half, frame.top()),
+            max: Vec2::new(middle + half, frame.foot() - u(room_below)),
+        }
+    })
+}
+
+/// A panel from under the strip at the top to the one at the foot, or a part of that.
+fn beside(side: Side, shares: &'static [f32], at: usize) -> Spot {
+    let is_left = side == Side::Left;
+    let (first, last) = (at == 0, at + 1 == shares.len());
+    Spot::beside(side, move |frame| {
+        let [top, bottom] = frame.part(shares, at);
+        let (from, to) = (frame.left + frame.margin(), frame.right - frame.margin());
+        Rect {
+            min: Vec2::new(if is_left { from } else { 0.0 }, top),
+            max: Vec2::new(if is_left { 0.0 } else { to }, bottom),
+        }
+    })
+    .broad([
+        is_left && first,
+        !is_left && first,
+        !is_left && last,
+        is_left && last,
+    ])
+}
+
+/// The keys at the foot, each with what it does.
+fn keys(hints: &[(&str, &str)]) -> Element<Row> {
+    row()
+        .gap(u(1.2))
+        .name("keys")
+        .untouchable()
+        .align_y(Align::Center)
+        .children(hints.iter().map(|(key, what)| key_hint(key, what)))
+}
+
 /// Everything, over the title.
 pub fn screen(tree: &mut Tree) -> Element<Plain> {
     let root = plain()
         .name("creation")
         .mouse(MouseFilter::Stop)
         .hold_focus()
-        .child(stage::backdrop())
+        .child(backdrop::with_bay(|_| Bay::EMPTY))
         .child(
             follow(
                 |tree| {
                     let step = tree.resource::<Creation>().map(|creation| creation.step);
                     (step, tree.ui_size())
                 },
-                |tree, (step, size)| -> Child {
+                |_, (step, size)| -> Child {
                     match step {
-                        Some(Step::Classes) => classes::page(tree, *size).into(),
-                        Some(Step::Editor) => editor::page(tree, *size).into(),
+                        Some(Step::Classes) => classes::page().into(),
+                        Some(Step::Editor) => editor::page(*size).into(),
                         None => plain().into(),
                     }
                 },
@@ -454,8 +505,8 @@ impl Wish {
             } => match key {
                 Key::Tab if is_editor && modifiers.shift => Some(Self::Previous),
                 Key::Tab if is_editor => Some(Self::Next),
-                Key::ArrowLeft if !is_editor && !repeat => Some(Self::Previous),
-                Key::ArrowRight if !is_editor && !repeat => Some(Self::Next),
+                Key::ArrowLeft | Key::ArrowUp if !is_editor && !repeat => Some(Self::Previous),
+                Key::ArrowRight | Key::ArrowDown if !is_editor && !repeat => Some(Self::Next),
                 _ => None,
             },
             InputEvent::PadButton {
@@ -467,8 +518,8 @@ impl Wish {
                 PadButton::RightShoulder if is_editor => Some(Self::Next),
                 PadButton::West if is_editor => Some(Self::Recommend),
                 PadButton::North if !is_editor => Some(Self::Customise),
-                PadButton::DpadLeft if !is_editor => Some(Self::Previous),
-                PadButton::DpadRight if !is_editor => Some(Self::Next),
+                PadButton::DpadLeft | PadButton::DpadUp if !is_editor => Some(Self::Previous),
+                PadButton::DpadRight | PadButton::DpadDown if !is_editor => Some(Self::Next),
                 PadButton::Start => Some(Self::Start),
                 _ => None,
             },

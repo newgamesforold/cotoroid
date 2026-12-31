@@ -14,7 +14,7 @@ use siloxide::ui::Canceled;
 use super::{Part, Telling, tells};
 use crate::play::Play;
 use crate::ui::icons;
-use crate::ui::theme::{HEIGHT, SIZE};
+use crate::ui::theme::SIZE;
 
 const WIDTH: f32 = 28.0 * SIZE;
 /// The side of the picture beside a message.
@@ -248,7 +248,7 @@ fn window(tree: &Tree, windows: NodeId, message: &Message) -> Element<Panel> {
             .name("text")
     });
     let pages = column().gap(6.0).expand_x().children(pages);
-    let most = HEIGHT * 0.92 - AROUND;
+    let most = tree.ui_size().y * 0.92 - AROUND;
     let pages = scroll_down().fit().max_height(most).expand_x().child(pages);
     let picture = icons::icon(tree, message.icon.as_deref(), PICTURE);
     content = match picture {

@@ -566,6 +566,32 @@ fn the_map_is_zoomed_with_keys_and_the_triggers() -> Checked {
     Ok(())
 }
 
+#[test]
+fn a_trigger_that_is_held_goes_on_zooming_when_the_map_gets_the_focus() -> Checked {
+    let (_content, mut robot) = mapped()?;
+    robot.wait(0.5)?.press("KeyM")?.wait(0.3)?;
+    connect(&mut robot)?;
+    robot.tree().release_focus();
+    let (pad, axis) = (PadId(0), PadAxis::RightTrigger);
+    robot.game().event(InputEvent::PadAxis {
+        pad,
+        axis,
+        value: 1.0,
+    });
+    robot.frame()?;
+    // Whoever holds a gamepad is given the focus on a page within a moment, at no set frame.
+    let tree = robot.tree();
+    let map = tree
+        .find_anywhere(tree.root(), "area map")
+        .ok_or("no map")?;
+    tree.grab_focus(map);
+    let before = closeness(&mut robot)?;
+    robot.wait(0.2)?;
+    let after = closeness(&mut robot)?;
+    assert!(after > before, "{after} {before}");
+    Ok(())
+}
+
 /// Whether what has the focus is within the node of this name.
 fn focus_is_in(robot: &mut Robot, name: &str) -> bool {
     let tree = robot.tree();

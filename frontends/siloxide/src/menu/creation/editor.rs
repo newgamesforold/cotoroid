@@ -9,11 +9,15 @@ use siloxide::ui::{MenuChosen, MenuItem, Style, TextSubmitted};
 
 use super::build::{FEMALE, Section};
 use super::parts::{self, Marks, signed};
+use super::sections::NARROW;
 use super::{
-    Creation, change, code, copy_code, focus_section, get, go_to, play, randomise, recommend,
-    save_preset, sections, stage, step_back, use_code,
+    Creation, beside, change, code, copy_code, focus_section, get, go_to, keys, play, randomise,
+    recommend, save_preset, sections, stage, standing, step_back, use_code,
 };
 use crate::menu::pad::uses_pad;
+use crate::ui::bay::{EDGE, Frame, Put, Side, Spot, around};
+use crate::ui::kit::u;
+use crate::ui::page::between_strips;
 use crate::ui::theme::{COLORS, SIZE};
 
 /// How close the view begins to a face: 1 would be as close as it gets.
@@ -21,55 +25,80 @@ const CLOSE: f32 = 0.85;
 /// How long the difference of a number stays, and how long it takes to go, in seconds.
 const STAY: f32 = 1.1;
 const GO: f32 = 0.6;
-/// How far the panel comes from the right, as a share of the window's width, and how fast.
-const SLIDE: f32 = 0.22;
 /// The first of the numbers in the menu of the codes that stand for one that was kept.
 const PRESETS: i32 = 100;
+/// The list of the sections and the numbers below it, and the same where there is little room.
+const LEFT: [f32; 2] = [1.0, 1.0];
+const LEFT_TIGHT: [f32; 2] = [15.0, 10.0];
+/// Under the character there is the light's button and how to turn them.
+const UNDER: f32 = 4.6;
 
-pub fn page(tree: &mut Tree, size: Vec2) -> Element<Plain> {
-    let margin = size.y * 0.03;
-    let side = (size.x * 0.025).max(margin);
-    let bar = SIZE * 2.5;
-    let top = margin * 0.8;
-    let body_top = top + bar + margin * 0.6;
-    let foot = size.y - margin - bar;
-    let body_bottom = foot - margin * 0.5;
-    let rail = (size.x * 0.15)
-        .clamp(SIZE * 6.5, SIZE * 11.0)
-        .max(SIZE * 13.5);
-    let width = (size.x * 0.34).clamp(SIZE * 15.0, SIZE * 27.0);
-    let left = size.x - side - width;
+/// The part of the left side, which has other shares where there is little room.
+fn left(at: usize, window: Vec2) -> Spot {
+    let is_tight = Frame::of(window).is_tight();
+    beside(Side::Left, if is_tight { &LEFT_TIGHT } else { &LEFT }, at)
+}
 
-    let seen_left = side + rail + margin * 0.5;
-    let seen = Rect {
-        min: Vec2::new(seen_left, body_top - margin * 0.3),
-        max: Vec2::new(left - margin * 0.5, body_bottom),
-    };
-    let room = seen.size();
-    if let Some(creation) = tree.resource_mut::<Creation>() {
-        let lamp = [
-            seen.center().x,
-            seen.max.y - room.y * 0.075,
-            (room.x * 0.3).min(room.y * 0.32),
-            0.8,
-        ];
-        creation.stage.lamps = [lamp, [0.0; 4], [0.0; 4], [0.0; 4]];
-    }
-    let figure = stage::figure(None)
-        .at(seen.min.x, seen.min.y, room.x, room.y)
-        .then(|tree, node| {
-            let view = tree.children(node).first().copied();
-            if let Some(view) = view {
-                tree.attach(view, Framing(None));
-            }
-        });
+pub fn page(window: Vec2) -> Element<Plain> {
+    let right = beside(Side::Right, &[1.0], 0);
+    let pad = u(0.7);
+    // What the panel has room for, for the portraits.
+    let width = right.place(window).size().x - right.lost(window)[0] - 2.0 * pad - u(1.0);
+    let (list_at, numbers_at) = (left(0, window), left(1, window));
+    let figure = stage::figure().then(|tree, node| {
+        let view = tree.children(node).first().copied();
+        if let Some(view) = view {
+            tree.attach(view, Framing(None));
+        }
+    });
+    let numbers = column()
+        .gap(u(0.5))
+        .child(label("Your character").style("Caption"))
+        .child(numbers());
+    let body = around()
+        .put(&standing(UNDER), figure)
+        .put(
+            &list_at,
+            list_at.panel("Sheet", u(0.7), follow(state, |tree, _| list(tree))),
+        )
+        .put(&numbers_at, numbers_at.panel("Sheet", u(0.7), numbers))
+        .put(&under(), turning())
+        .put(
+            &right,
+            right.panel("Sheet", pad, choices(width)).name("choices"),
+        );
+    let head = row().align_y(Align::Center).child(
+        follow(state, |tree, _| head(tree))
+            .expand_x()
+            .align_y(Align::Center),
+    );
+    plain()
+        .mouse(MouseFilter::Ignore)
+        .child(between_strips(head, foot(), plain(), body))
+}
 
+/// The place under the character.
+fn under() -> Spot {
+    Spot::straight(|frame| {
+        let middle = frame.middle().x;
+        // As wide as the bay is down there.
+        let bay = middle - frame.left_at(EDGE, 0.0, frame.foot());
+        let half = bay.min(0.155 * frame.height());
+        Rect {
+            min: Vec2::new(middle - half, frame.foot() - u(UNDER - 0.2)),
+            max: Vec2::new(middle + half, frame.foot()),
+        }
+    })
+}
+
+/// The light on the figure, and how it is turned.
+fn turning() -> Element<Column> {
     let light = follow(
         |tree| get(tree, Creation::is_neutral),
         |_, is_neutral| {
             let name = if *is_neutral { "neutral" } else { "stage" };
             button(&format!("Lighting: {name}"))
-                .style("Choice")
+                .style("SmallButton")
                 .name("light")
                 .on_press(|tree, _| {
                     if let Some(creation) = tree.resource_mut::<Creation>() {
@@ -78,97 +107,71 @@ pub fn page(tree: &mut Tree, size: Vec2) -> Element<Plain> {
                 })
         },
     );
-    let light_width = SIZE * 11.0;
-    let play_width = width.min(SIZE * 22.0);
-    let play_left = size.x - side - play_width;
-    plain()
-        .mouse(MouseFilter::Ignore)
-        .child(figure)
-        .child(
-            follow(state, |tree, _| head(tree))
-                .at(side, top, size.x - side * 2.0, bar)
-                .mouse(MouseFilter::Ignore),
-        )
-        .child(follow(state, |tree, _| list(tree)).at(side, body_top, rail, body_bottom - body_top))
-        .child(light.at(
-            seen.center().x - light_width * 0.5,
-            seen.max.y - SIZE * 2.0,
-            light_width,
-            SIZE * 2.1,
-        ))
-        .child(
-            follow(uses_pad, |_, is_pad| {
-                label(if *is_pad {
-                    "Right stick to turn and zoom"
-                } else {
-                    "Drag or Q / E to turn  ·  Wheel to zoom"
-                })
-                .style("Faint")
-                .text_align(Align::Center)
-            })
-            .at(seen.min.x, foot + bar * 0.25, room.x, bar),
-        )
-        .child(
-            panel()
-                .child(choices(width - SIZE * 2.6))
-                .style("Frame")
-                .name("choices")
-                .at(left, body_top, width, body_bottom - body_top)
-                .then(move |tree, node| slide(tree, node, size.x * 0.04)),
-        )
-        .child(
-            follow(uses_pad, |_, is_pad| {
-                label(if *is_pad {
-                    "B  Back    LB / RB  Section    X  Recommended    Start  Play"
-                } else {
-                    "Esc  Back    Tab  Next section    R  Recommended"
-                })
-                .style("Faint")
-                .name("keys")
-            })
-            .at(side, foot + bar * 0.25, size.x * 0.3, bar),
-        )
-        .child(
-            follow(issue, |_, issue| {
-                label(issue)
-                    .name("issue")
-                    .style("SmallError")
-                    .wrap(Wrap::WordSmart)
-                    .text_align(Align::End)
-            })
-            .at(size.x * 0.32, foot, play_left - size.x * 0.32 - SIZE, bar),
-        )
-        .child(
-            follow(
-                |tree| (play_text(tree), issue(tree).is_empty()),
-                |_, (text, is_ready)| {
-                    button(text)
-                        .name("play")
-                        .style("Primary")
-                        .disabled(!is_ready)
-                        .on_press(|tree, _| play(tree))
-                },
-            )
-            .at(play_left, foot, play_width, bar),
-        )
+    let how = follow(uses_pad, |_, is_pad| {
+        label(if *is_pad {
+            "Right stick to turn and zoom"
+        } else {
+            "Drag or Q / E to turn, wheel to zoom"
+        })
+        .style("Faint")
+        .wrap(Wrap::WordSmart)
+        .text_align(Align::Center)
+    });
+    column()
+        .gap(u(0.3))
+        .child(row().align_x(Align::Center).child(light))
+        .child(how.expand_x())
+}
+
+/// The keys, why the character cannot be played, and the button that begins.
+fn foot() -> Element<Row> {
+    let hints = follow(uses_pad, |_, is_pad| {
+        if *is_pad {
+            keys(&[
+                ("B", "Back"),
+                ("LB / RB", "Section"),
+                ("X", "Recommended"),
+                ("Start", "Play"),
+            ])
+        } else {
+            keys(&[
+                ("Esc", "Back"),
+                ("Tab", "Next section"),
+                ("R", "Recommended"),
+            ])
+        }
+    });
+    let why = follow(issue, |_, issue| {
+        label(issue)
+            .name("issue")
+            .style("SmallError")
+            .wrap(Wrap::WordSmart)
+            .max_lines(2)
+            .text_align(Align::End)
+            .align_y(Align::Center)
+    });
+    let play = follow(
+        |tree| (play_text(tree), issue(tree).is_empty()),
+        |_, (text, is_ready)| {
+            button(text)
+                .name("play")
+                .style("Primary")
+                .disabled(!is_ready)
+                .min_width(u(15.0))
+                .on_press(|tree, _| play(tree))
+        },
+    );
+    row()
+        .gap(u(0.8))
+        .align_y(Align::Center)
+        .child(hints)
+        .child(why.expand_x())
+        .child(play)
 }
 
 /// What most of the page depends on.
 fn state(tree: &Tree) -> (u64, u64) {
     get(tree, |creation| (creation.changes, creation.typed))
-}
-
-/// Let the panel come in from the side.
-fn slide(tree: &mut Tree, panel: NodeId, from: f32) {
-    tree.tween(
-        panel,
-        Tween::new()
-            .then(SLIDE, Ease::CubicOut, move |tree, panel, share| {
-                let tint = Color::WHITE.with_alpha((share * 255.0) as u8);
-                tree.shift(panel, Vec2::new(from * (1.0 - share), 0.0), tint);
-            })
-            .decorative(),
-    );
 }
 
 fn play_text(tree: &Tree) -> String {
@@ -205,9 +208,9 @@ fn head(tree: &mut Tree) -> Element<Row> {
         (who, build.is_any_custom())
     });
     let (state, style) = if is_custom {
-        ("CUSTOM BUILD", "SmallGold")
+        ("Custom build", "Strong")
     } else {
-        ("RECOMMENDED BUILD", "Faint")
+        ("Recommended build", "Faint")
     };
     let chance = [
         MenuItem::new("Everything", 0),
@@ -343,7 +346,7 @@ fn take_code(tree: &mut Tree, field: NodeId) {
 }
 
 /// The sections, one below the other.
-fn list(tree: &mut Tree) -> Element<Column> {
+fn list(tree: &mut Tree) -> Element<Scroll> {
     let marks = get(tree, |creation| {
         let build = &creation.build;
         let marks = Section::ALL.map(|section| {
@@ -357,17 +360,21 @@ fn list(tree: &mut Tree) -> Element<Column> {
         });
         marks.to_vec()
     });
-    column()
-        .gap(0.25 * SIZE)
-        .children(marks.into_iter().map(|(section, marks)| {
-            parts::entry(section, marks)
-                .min_height(2.7 * SIZE)
-                .expand_x()
-                .on_press(move |tree, _| {
-                    go_to(tree, section);
-                    focus_section(tree);
-                })
-        }))
+    let is_tight = Frame::of(tree.ui_size()).is_tight();
+    let (height, gap) = if is_tight { (2.1, 0.2) } else { (2.3, 0.3) };
+    let entries = marks.into_iter().map(|(section, marks)| {
+        parts::entry(section, marks)
+            .min_height(u(height))
+            .expand_x()
+            .on_press(move |tree, _| {
+                go_to(tree, section);
+                focus_section(tree);
+            })
+    });
+    scroll_down()
+        .name("sections")
+        .expand()
+        .child(column().gap(u(gap)).expand_x().children(entries))
 }
 
 /// The panel with what the open section has to choose from.
@@ -383,17 +390,17 @@ fn choices(width: f32) -> Element<Column> {
         let Some((section, help, is_custom, is_locked)) = known else {
             return column();
         };
-        let mut line = row().gap(0.5 * SIZE).child(
-            label(section.title())
-                .style("Heading")
-                .look(Style::new().size(1.4 * SIZE))
-                .expand_x(),
-        );
+        let title = label(section.title())
+            .style("Item")
+            .ellipsis()
+            .align_y(Align::Center)
+            .expand_x();
+        let mut buttons = row().gap(u(0.4)).align_x(Align::End);
         if section != Section::Summary {
-            line = line
+            buttons = buttons
                 .child(
                     button("Recommended")
-                        .style("Choice")
+                        .style("SmallButton")
                         .name("recommended")
                         .tooltip("Put this section back to the recommended build (R).")
                         .disabled(!is_custom)
@@ -401,7 +408,7 @@ fn choices(width: f32) -> Element<Column> {
                 )
                 .child(
                     button("Lock")
-                        .style("Choice")
+                        .style("SmallButton")
                         .name("lock")
                         .tooltip("A locked section is never changed by Randomise.")
                         .toggle()
@@ -412,7 +419,13 @@ fn choices(width: f32) -> Element<Column> {
                 );
         }
         let help = label(&help).style("SettingHelp").wrap(Wrap::WordSmart);
-        column().gap(0.5 * SIZE).child(line).child(help)
+        // Where there is little room the buttons have a line of their own, under the title.
+        let head: Child = if width < NARROW {
+            column().gap(u(0.3)).child(title).child(buttons).into()
+        } else {
+            row().gap(u(0.4)).child(title).child(buttons).into()
+        };
+        column().gap(u(0.5)).child(head).child(help)
     });
     let note = follow(
         |tree| get(tree, |creation| creation.note.clone()),
@@ -422,7 +435,7 @@ fn choices(width: f32) -> Element<Column> {
             }
             label(note)
                 .name("note")
-                .style("SettingWarning")
+                .style("Faint")
                 .wrap(Wrap::WordSmart)
                 .into()
         },
@@ -436,14 +449,11 @@ fn choices(width: f32) -> Element<Column> {
             .expand()
     });
     column()
-        .gap(0.5 * SIZE)
+        .gap(u(0.6))
         .child(top)
         .child(separator(Axis::X))
         .child(scrolled.expand())
         .child(note)
-        .child(separator(Axis::X))
-        .child(label("Your character").style("SettingHelp"))
-        .child(numbers())
 }
 
 /// What the open section has to choose from.
@@ -460,7 +470,7 @@ fn numbers() -> Element<Grid> {
     let cells = names.into_iter().enumerate().flat_map(|(at, (name, ..))| {
         let title: Child = label(name).style("SettingHelp").into();
         let value: Child = row()
-            .gap(0.25 * SIZE)
+            .gap(u(0.25))
             .expand_x()
             .child(
                 label("")
@@ -472,8 +482,8 @@ fn numbers() -> Element<Grid> {
             .into();
         [title, value]
     });
-    grid(6)
-        .with(|grid| grid.gap = [Some(0.5 * SIZE), Some(0.15 * SIZE)])
+    grid(4)
+        .with(|grid| grid.gap = [Some(u(0.5)), Some(u(0.15))])
         .expand_x()
         .children(cells.collect::<Vec<_>>())
 }
