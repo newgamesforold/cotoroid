@@ -323,7 +323,7 @@ impl Stepper {
         let appearance = self.world.sheet(id)?.appearance;
         let party = self.world.party();
         let template = party
-            .npc_of(id)
+            .table_npc(id)
             .and_then(|npc| party.slot(npc))
             .and_then(|slot| slot.template.clone());
         Some((template, appearance, self.player_id() == Some(id)))

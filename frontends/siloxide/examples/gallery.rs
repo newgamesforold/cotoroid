@@ -17,6 +17,9 @@
 //! talk               speak with whoever stands nearest and has something to say
 //! fight              go for the nearest enemy, until there is a fight
 //! go module          the story takes the party to another area
+//! experience 9000    the player's character gets this much, for a level that waits
+//! script name        run a script of the area, such as one that asks who comes along
+//! available 0 p_name someone of this template can come along, in this place of the party
 //! shown              print what is on the screen
 //! ```
 //!
@@ -311,6 +314,46 @@ fn commands(robot: &mut Robot) {
             robot.pass(0.5)?;
         }
         Err(wrong("there is no fight"))
+    });
+    robot.command("experience", |robot, amount| {
+        let amount: i32 = amount.parse().map_err(wrong)?;
+        with_game(robot, |play| {
+            let tick = play.stepper.tick().0 + 1;
+            let rows = play.stepper.combat_status();
+            let player = rows.into_iter().find(|row| row.player)?.entity?;
+            let player = play.stepper.entity_id(player)?;
+            let leader = play.stepper.leader_id()?;
+            for one in [player, leader] {
+                play.stepper.world.force_experience(tick, one, amount);
+            }
+            Some(())
+        })?;
+        robot.pass(0.3)?;
+        Ok(())
+    });
+    robot.command("script", |robot, name| {
+        with_game(robot, |play| {
+            let tick = play.stepper.tick().0 + 1;
+            let leader = play.stepper.leader_index();
+            play.stepper.force_script(tick, name, leader).then_some(())
+        })?;
+        robot.pass(1.0)?;
+        Ok(())
+    });
+    robot.command("available", |robot, rest| {
+        let (npc, template) = rest
+            .split_once(' ')
+            .ok_or_else(|| wrong("available npc template"))?;
+        let npc: i32 = npc.parse().map_err(wrong)?;
+        let template = template.to_owned();
+        with_game(robot, |play| {
+            let world = &mut play.stepper.world;
+            world.party_add_available(npc, Some(template), None);
+            world.party_set_selectable(npc, true);
+            Some(())
+        })?;
+        robot.pass(0.2)?;
+        Ok(())
     });
     robot.command("go", |robot, module| {
         with_game(robot, |play| {

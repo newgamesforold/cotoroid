@@ -5,6 +5,7 @@
 //! searched. Only which page of their own things the player looks at is decided here ([`Screens`]). The widgets are built
 //! again whenever what they show has changed (`follow`), so none of them has to be told.
 
+pub mod abilities;
 pub mod backdrop;
 pub mod bay;
 pub mod character;
@@ -28,6 +29,7 @@ pub mod map;
 pub mod page;
 pub mod party;
 pub mod pazaak;
+pub mod people;
 pub mod saves;
 pub mod store;
 pub mod swoop;
@@ -340,7 +342,7 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
             Page::Inventory => inventory::screen(tree).into(),
             Page::Character => character::screen().into(),
             Page::LevelUp => level_up::screen(tree).into(),
-            Page::Abilities => character::abilities().into(),
+            Page::Abilities => abilities::screen(tree).into(),
             Page::Journal => journal::screen().into(),
             Page::Log => journal::log().into(),
             Page::Map => map::screen(tree).into(),
@@ -569,42 +571,6 @@ fn close_button() -> Element<Button> {
     button("Close")
         .style("Choice")
         .on_press(|tree, _| open(tree, None))
-}
-
-/// The party, to choose whose things are shown.
-fn members() -> Element<Follow> {
-    follow(
-        |tree| {
-            let play = tree.resource::<Play>()?;
-            let chosen = member(tree);
-            let party = play.stepper.party_members().into_iter();
-            let names = party.map(|member| {
-                (
-                    member.actor,
-                    hud::name_of(play, member.actor),
-                    chosen == Some(member.actor),
-                )
-            });
-            Some(names.collect::<Vec<_>>())
-        },
-        |_, party| {
-            row()
-                .gap(6.0)
-                .children(party.iter().flatten().map(|(id, name, is_chosen)| {
-                    let id = *id;
-                    button(name)
-                        .style("Line")
-                        .toggle()
-                        .on_if(*is_chosen)
-                        .name(name)
-                        .on_press(move |tree, _| {
-                            if let Some(screens) = tree.resource_mut::<Screens>() {
-                                screens.member = Some(id);
-                            }
-                        })
-                }))
-        },
-    )
 }
 
 /// A small heading over a part of a page.

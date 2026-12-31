@@ -17,7 +17,7 @@ use cotoroid_core::World;
 use cotoroid_core::items::slots;
 use cotoroid_core::script::ScriptMode;
 use cotoroid_core::world_save::{RestoreContext, SaveInfo, restore_world, save_world};
-use cotoroid_formats::gff::Value;
+use cotoroid_formats::gff::{LocString, LocSubstring, Value};
 use cotoroid_formats::twoda::TwoDa;
 use cotoroid_protocol::{CoreEvent, EntityId};
 use cotoroid_resources::GameId;
@@ -582,4 +582,28 @@ fn companions_added_after_the_switch_was_asked_for_stay_in_the_party() {
     assert_eq!(faction(back), faction(pc), "not the played one's (am. 44)");
     assert!(!exists(&w, follower), "the follower waits at the table");
     assert!(!saved_holds(&w, "joined_for_switch"));
+}
+
+#[test]
+fn a_companion_switched_to_is_still_known_by_name_and_table_slot() {
+    let mut a = module_a();
+    a.set(
+        &format!("{TMPL}.utc"),
+        "FirstName",
+        Value::LocString(LocString {
+            strref: None,
+            substrings: vec![LocSubstring {
+                id: 0,
+                text: "Synthetic".to_owned(),
+            }],
+        }),
+    );
+    let (mut w, _) = world_of(&a, GameId::K2);
+    assert!(w.party_switch_character(2));
+    run(&mut w, 2);
+    let player = w.player().expect("a player");
+    assert_eq!(w.party().npc_of(player), None);
+    assert_eq!(w.party().table_npc(player), Some(2));
+    assert_eq!(w.companion_first_name(2).as_deref(), Some("Synthetic"));
+    assert!(w.companion_body(2).is_some());
 }
