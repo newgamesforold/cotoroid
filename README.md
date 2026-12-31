@@ -165,7 +165,7 @@ The repository holds nothing that ships with the games. Test fixtures are synthe
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): what Cotoroid supports, by subsystem; [CHANGELOG.md](CHANGELOG.md): changes by release.
 - [docs/kb/](docs/kb/README.md): the knowledge base.
 - [docs/adr/](docs/adr/) and [specs/](specs/): decisions and specifications.
-- [docs/UI_PRINCIPLES.md](docs/UI_PRINCIPLES.md): proposed interface principles, with the research behind them in [docs/UI_RESEARCH.md](docs/UI_RESEARCH.md).
+- [docs/UI_PRINCIPLES.md](docs/UI_PRINCIPLES.md): what a good screen must achieve, with the research behind them in [docs/UI_RESEARCH.md](docs/UI_RESEARCH.md).
 - [docs/PLAYTEST.md](docs/PLAYTEST.md): running and playtesting.
 - [docs/RELEASING.md](docs/RELEASING.md): building the packages.
 - [docs/UPSTREAM.md](docs/UPSTREAM.md) and [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md): reference projects and ported code.

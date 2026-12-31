@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Interface principles
 
-**Status: proposed, 2026-12-30.** These say what a good Cotoroid screen must achieve, in either frontend. They do not say how: shapes, colours, layouts and components belong to the design language, [specs/ui-design-language.md](../specs/ui-design-language.md), which can change while these stay. The evidence is in [UI_RESEARCH.md](UI_RESEARCH.md), with a comparison of our screens today.
+**Status: accepted, 2026-12-30.** These say what a good Cotoroid screen must achieve, in either frontend. They do not say how: shapes, colours, layouts and components belong to the design language, [specs/ui-design-language.md](../specs/ui-design-language.md), which can change while these stay. The evidence is in [UI_RESEARCH.md](UI_RESEARCH.md), with a comparison of our screens today.
 
 ## How to use them
 
