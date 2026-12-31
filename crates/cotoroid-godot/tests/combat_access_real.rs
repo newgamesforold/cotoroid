@@ -95,56 +95,91 @@ fn assert_loaded(text: &str, save: &str) {
     );
 }
 
-/// The Ruins of `danm15`: attack a guardian droid, click a terminal in the
-/// middle of the window. The leader walks up under fire, the computer
-/// conversation opens and the droid stands down, the HUD steps aside and
-/// comes back when the conversation is aborted. Each guard and terminal pair is a
-/// test of its own, so the two Godot runs go side by side.
+/// The Ruins of `danm15`, three checks of one save. Loading the module is most of
+/// the time, so one Godot run makes all three and restores the save before
+/// the second and the third (`--case`).
 #[test]
-fn godot_headless_k1cp_a_terminal_is_clicked_and_used_in_a_fight() {
-    terminal_in_a_fight("2", "14");
-}
-
-/// The same with the other guardian droid and terminal of the room.
-#[test]
-fn godot_headless_k1cp_a_second_terminal_is_clicked_and_used_in_a_fight() {
-    terminal_in_a_fight("3", "15");
-}
-
-fn terminal_in_a_fight(guard: &str, terminal: &str) {
-    let Some((godot, lab)) = prepared("ca-m15-droid") else {
+fn godot_headless_k1cp_terminals_and_party_members_are_clicked_in_a_fight() {
+    let save = "ca-m15-droid";
+    let Some((godot, lab)) = prepared(save) else {
         return;
     };
-    {
-        let out = smoke(
-            &godot,
-            &lab,
-            "ca-m15-droid",
-            &[
-                &format!("--guard={guard}"),
-                &format!("--terminal={terminal}"),
-            ],
-        );
-        assert_loaded(&out.text, "ca-m15-droid");
-        for (name, want) in [
-            ("fight_on", "true"),
-            ("terminal_picked", "true"),
-            ("conversation", "true"),
-            ("foe_stands_down", "true"),
-            ("hud_hidden", "true"),
-            ("panel_open", "true"),
-            ("leader_alive", "true"),
-            ("closed", "true"),
-            ("hud_back", "true"),
-        ] {
-            assert_eq!(
-                value(&out.text, name).as_deref(),
-                Some(want),
-                "guard {guard}, terminal {terminal}: {name}\n{}",
-                out.text
-            );
+    let out = smoke(
+        &godot,
+        &lab,
+        save,
+        &[
+            "--case=guard=2,members",
+            "--case=guard=2,terminal=14",
+            "--case=guard=3,terminal=15",
+        ],
+    );
+    assert_loaded(&out.text, save);
+    let mut wrong = Vec::new();
+    party_members_are_looked_through(&out.text, 0, &mut wrong);
+    a_terminal_is_used(&out.text, 1, &mut wrong);
+    a_terminal_is_used(&out.text, 2, &mut wrong);
+    assert!(wrong.is_empty(), "{}\n{}", wrong.join("\n"), out.text);
+}
+
+/// The lines of case `n`: from its `case=` line to the next one's.
+fn case(text: &str, n: usize) -> &str {
+    text.split("combat_access: case=")
+        .find_map(|part| {
+            let (number, lines) = part.split_once('\n')?;
+            (number.trim() == n.to_string()).then_some(lines)
+        })
+        .unwrap_or("")
+}
+
+/// Adds to `wrong` each line of case `n` that is not as wanted.
+fn check(text: &str, n: usize, wanted: &[(&str, &str)], wrong: &mut Vec<String>) {
+    for (name, want) in wanted {
+        let got = value(case(text, n), name);
+        if got.as_deref() != Some(*want) {
+            wrong.push(format!("case {n}: {name} is {got:?}, not {want}"));
         }
     }
+}
+
+/// Attack a guardian droid, click a terminal in the middle of the window. The
+/// leader walks up under fire, the computer conversation opens and the droid
+/// stands down, the HUD steps aside and comes back when the conversation is
+/// aborted. The two cases are the two droids and terminals of the room.
+fn a_terminal_is_used(text: &str, n: usize, wrong: &mut Vec<String>) {
+    let wanted = [
+        ("restored", "true"),
+        ("fight_on", "true"),
+        ("terminal_picked", "true"),
+        ("conversation", "true"),
+        ("foe_stands_down", "true"),
+        ("hud_hidden", "true"),
+        ("panel_open", "true"),
+        ("leader_alive", "true"),
+        ("closed", "true"),
+        ("hud_back", "true"),
+    ];
+    check(text, n, &wanted, wrong);
+}
+
+/// Before the fight a click on a party member picks the member; in the fight no
+/// click on a member's body does (the ray goes on to what is behind), from any
+/// view round the leader; with a friendly item armed for a member it does
+/// again (`specs/interaction.md`).
+fn party_members_are_looked_through(text: &str, n: usize, wrong: &mut Vec<String>) {
+    let members: usize = value(case(text, n), "members")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    if members == 0 {
+        wrong.push(format!("case {n}: the save has no party members"));
+    }
+    let wanted = [
+        ("member_picked_calm", "true"),
+        ("fight_on", "true"),
+        ("member_looked_through", "true"),
+        ("member_picked_armed", "true"),
+    ];
+    check(text, n, &wanted, wrong);
 }
 
 /// The hangar of `tar_m08aa`: in the fight, a click on the hangar's locked door
@@ -167,36 +202,6 @@ fn godot_headless_k1cp_a_locked_door_is_clicked_in_a_fight() {
         ("door_done", "true"),
         ("door_locked_panel", "true"),
         ("door_fight_on", "true"),
-    ] {
-        assert_eq!(
-            value(&out.text, name).as_deref(),
-            Some(want),
-            "{name}\n{}",
-            out.text
-        );
-    }
-}
-
-/// The Ruins of `danm15` with the party: before the fight a click on a member
-/// picks the member; in the fight no click on a member's body does (the ray goes
-/// on to what is behind), from any view round the leader; with a friendly item
-/// armed for a member it does again (`specs/interaction.md`).
-#[test]
-fn godot_headless_k1cp_party_members_are_looked_through_in_a_fight() {
-    let Some((godot, lab)) = prepared("ca-m15-droid") else {
-        return;
-    };
-    let out = smoke(&godot, &lab, "ca-m15-droid", &["--guard=2", "--members"]);
-    assert_loaded(&out.text, "ca-m15-droid");
-    let members: usize = value(&out.text, "members")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
-    assert!(members > 0, "the save has no party members\n{}", out.text);
-    for (name, want) in [
-        ("member_picked_calm", "true"),
-        ("fight_on", "true"),
-        ("member_looked_through", "true"),
-        ("member_picked_armed", "true"),
     ] {
         assert_eq!(
             value(&out.text, name).as_deref(),

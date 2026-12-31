@@ -27,7 +27,7 @@ path = "junit.xml"
 default-filter = 'not (test(/(^|::)godot_\w*$/) | test(/^effects_gallery::/) | binary(godot_glb) | binary(mouth_deformation) | binary(t1_local))'
 
 # Start the long tests first. Started last (nextest's default order), the two
-# longest (ui_scaling, combat_access_real: 140-160 s each) set the end of the
+# longest (140-160 s each then) set the end of the
 # whole run: 297 s where 16 threads need about 170 s. nextest takes each setting
 # from the first override that matches, so the narrower one comes first.
 [[profile.default.overrides]]
