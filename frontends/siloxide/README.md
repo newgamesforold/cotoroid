@@ -48,7 +48,7 @@ The folder has to exist. Many other files in `tests` write pictures in one of th
 
 ## With an installed game
 
-Four tools play the real games without a window, and write down what went wrong. They need a configuration with an installed
+Five tools play the real games without a window, and write down what went wrong. They need a configuration with an installed
 game (`--config`, see `config/local.paths.example.toml`). What they write comes from the game's
 content, so their folder has to be outside the repository.
 
@@ -57,7 +57,11 @@ uv run ../../tooling/siloxide-tour.py --config <file> --profile k1-patched --out
 cargo run --example tour -- --config <file> --profile k1-patched --module danm13 --pictures --out <folder>   # one area
 cargo run --example tour -- --config <file> --profile k1-patched --replay <run> --out <folder>   # a run of `cotoroid-cli playtest run`
 cargo run --example scenes -- --config <file> --profile k1-patched --scene begin --out <folder>  # one feature, with real keys
+cargo run --example gallery -- --config <file> --profile k1-patched --save <file> --out <folder> --do "open inventory; save bag.png"
 ```
+
+`gallery` takes pictures of the interface as a script says: any page, window size, interface scale, a fight, a conversation, or the
+buttons of a gamepad. The start of `examples/gallery.rs` lists what it understands.
 
 The scenes are `begin` (making a character and walking off), `pages`, `fight`, `minigame`, `save` and `travel`. Add
 `--shaders <file>` to keep prepared shaders between runs, which saves a minute each time. A run recorded with seed 0 can also

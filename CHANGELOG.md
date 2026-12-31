@@ -17,6 +17,15 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ### For contributors
 
+- In the Siloxide frontend, both games have a new look on every screen ([specs/ui-design-language.md](specs/ui-design-language.md)):
+  - A lit display lies behind the panels, blue and gold in KotOR I, green and bone white in KotOR II, and whoever or whatever a page is about stands in a dark bay in the middle. Worn items are shown as they are, faces are in circles with vitality and Force round them, and one colour marks what is chosen.
+  - Conversations are subtitles with a slim panel of answers below, which together take less than half of the picture, however long the texts are.
+  - In a fight, your plan stands over the enemies as icons with numbers. While the game is paused the display closes in, with what happened in the last round, what your target is doing, and lines from your companions to whom they attack.
+  - The pack and the stores can be searched and sorted, and say what each thing changes against what you wear. The messages are in plain words. Each setting is explained in one place.
+  - With a gamepad, the shoulder buttons turn through one strip of pages, pressing a thing leads to its button and back, X takes off what a slot holds, and powers that cannot be used now can be read about.
+  - Pages keep to the middle of wide screens, and fit 16:10 and 4:3 screens and an interface scale of 150%.
+- In KotOR II, a companion you play as during a scene keeps their name and portrait in the interface. They were "Companion" with a number.
+- The notice for a save from an older version no longer names save schemas.
 - The Linux package no longer names whoever built it: its archive had the user name beside every file. `tooling/check-release.py` looks through the finished files of a release for names, home folders, notes in pictures and game files, and compares their checksums, versions and tag ([Releasing](docs/RELEASING.md)).
 - Both packages have a `BUILD.txt` with the commit they were built from. `tooling/package-linux.sh` packs only a clean checkout of the release's tag, unless `--trial` is given.
 - In the Siloxide frontend, the settings, the inventory and the other full pages are no wider than 16:9 and stay in the middle, as in the Godot frontend. On an ultrawide screen they were stretched over the whole window. The drifting grid of the Godot frontend is behind them, where the world showed.

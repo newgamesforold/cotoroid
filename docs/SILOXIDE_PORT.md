@@ -12,7 +12,7 @@ As of 30 December 2026, against Siloxide 0.4.8 (`7b8caed`). Its own tests play s
 ## In short
 
 - The game can be played from the title to the credits: setup, character creation, areas, conversations, films, fights with their effects, all screens, races and turrets, saves, settings and gamepad.
-- **Nothing in the engine stops the port.** Six lists of wishes, W1 to W122, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. There is no new wish at the moment.
+- **Nothing in the engine stops the port.** Six lists of wishes, W1 to W122, are built, apart from two that wait for hardware. The port uses them wherever they fit, and has lost much of its own code to them. The new look of the interface brought a few more, which are [built for 0.5.0](#what-the-new-look-uses-of-siloxide-050).
 - With the real games every area shows, and recorded stretches of both stories play to their end. What is left in Cotoroid is mostly detail in the looks, and the updater. The largest unknowns are the sound by ear, a gamepad in the hand, and speed on other graphics cards.
 
 ## 1. State of the port
@@ -53,6 +53,8 @@ As of 30 December 2026, against Siloxide 0.4.8 (`7b8caed`). Its own tests play s
 | Races and turrets | `minigame_*.gd` | yes | not aimed by a real captured mouse yet; they can still be won at once by a setting |
 
 ### Screens
+
+All of them have the look of [the design language](../specs/ui-design-language.md), which the Godot frontend does not have yet. What they do is the same.
 
 | Part | Godot | Siloxide | Still to do, or different |
 |---|---|---|---|
@@ -339,6 +341,20 @@ Both are warnings now, so the port has no less code for them. All tests that pla
 |---|---|---|
 | W118 | A material that is gone does not end the program | what is drawn with it is left out, and a warning names the node. `fx/blades.rs` still keeps the materials of a blade until its body is gone, or the blade would vanish before the body |
 | W119 | A `Transform` that is put on a node by itself is told of | it was there twice, and is not any more. It had kept the ring below a target from following it, and planets with a model of their own on the galaxy map from having the size of the others: `ui/galaxy/globe.rs` |
+
+### What the new look uses of Siloxide 0.5.0
+
+The look needed more than boxes with round corners, so the engine got it rather than the port working round it.
+
+| What | In the port |
+|---|---|
+| Closed shapes of lines and arcs (`Outline`), and widgets that have one (`Element::shape`): drawn, focused and hit in that shape | `ui/bay.rs`: every panel beside the bay follows the same circles |
+| Pictures in a circle, and still model views that fill their picture | the faces, and the models on the tiles of what is worn |
+| Balanced lines, a number of lines at most, and letters that get smaller before a word is broken | names on tiles, headings, answers |
+| Rich text with a plate behind each line | subtitles |
+| Fonts with other line heights and features | figures of one width in Saira |
+| Settings: the help of a setting in a place of its own, and lines of keys that go on below their title | `menu/settings_page.rs` |
+| Room between a bar and what it scrolls; whether the focus came without the mouse | all lists; `ui/wares.rs`, which leads from a thing to its buttons |
 
 **Stays in Cotoroid:** everything that reads KotOR's files or follows its rules, the looks of its effects, the cameras its conversations ask for, setup, mods and saves.
 

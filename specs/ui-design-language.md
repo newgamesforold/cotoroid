@@ -5,7 +5,7 @@ How Cotoroid's interface looks, in both games. What a screen must achieve is in 
 
 **Decision (2026-12-31).** This replaces the design language of 2026-11-02. It is taken from three screens drawn and chosen as the reference: the **inventory**, the **conversation** and **combat**. Cotoroid still has one modern GUI, drawn by us. Content supplies the words, icons, portraits, models and sounds, not the layouts.
 
-**Status: not built yet.** The game still draws the earlier look, from the values in `frontends/godot/scripts/ui_kit.gd`, and the tests hold screens to it. Section 11 says how the change is made. Rules marked *proposed* have not been drawn yet, and section 13 lists what is still open.
+**Status: built in the Siloxide frontend, for every screen of both games (2026-12-31).** The Godot frontend still draws the earlier look, from the values in `frontends/godot/scripts/ui_kit.gd`, and its tests hold screens to that. Section 11 says how a frontend is changed over. Section 13 lists what is still open.
 
 Presentation only: nothing here changes who decides an outcome. Screens show what the core's queries answer, and send commands the core can refuse.
 
@@ -88,9 +88,10 @@ So 720p at 150% is 20 (the same as 1080p at 100%) and 4K at 75% is 30. Width nev
 
 `mark` is 18 px at 1080p, which is the smallest the principles allow at a desk.
 
-- Reading text is at most 80 characters a line. A subtitle is at most 40, two lines at a time.
+- Reading text is at most 80 characters a line. A subtitle is about 60, and two or three lines high.
 - Wrapped lines are balanced, so that no line holds one word.
-- Long names wrap to two lines on a tile and shorten with an ellipsis in a row. They never clip mid-word.
+- Long names wrap to two lines on a tile and shorten with an ellipsis in a row. Before a word is broken or cut, the letters get smaller, down to about two thirds.
+- A scroll bar keeps `0.6u` away from what it scrolls.
 
 ## 4. Shape
 
@@ -112,7 +113,13 @@ So 720p at 150% is 20 (the same as 1080p at 100%) and 4K at 75% is 30. Width nev
 - **People are circles.** A face is centred in its circle and fills most of it.
 - No drop shadows, no glow, no scan lines, and no ornament that looks like a control.
 
-**Wide screens** (*proposed*)**.** The controls keep to a 16:9 area in the middle, and the lit display or the game world fills the rest.
+**Wide screens.** The controls keep to a 16:9 area in the middle, and the lit display or the game world fills the rest.
+
+**Small and narrow windows.** A window is *tight* when it is less than `44u` high, such as 1080p at an interface scale of 150%, and *narrow* when it is less than 1.7 times as wide as high.
+
+- In a tight window the bay gives way first: a list covers it, with its card beside the list in place of below. Lists drop the columns that matter least, and tiles have one line for a name.
+- In a narrow window the vitality and Force figures stand one below the other, and the explanation of a setting goes below the settings.
+- Where the top strip has no room for all of its tabs, it names the open page between the two arrows, or shoulder buttons, that turn to the next.
 
 ## 5. Control states
 
@@ -136,7 +143,7 @@ Focus and chosen are different things and can be on different controls: focus is
 Character, level-up, inventory, journal, map, store, upgrade bench, party selection, galaxy map, Pazaak and the bar picker.
 
 - **Background:** the lit display covers the window. Thin rings and lines cross it faintly, all round the same centre.
-- **Top strip:** the tabs of the main screens on the left, credits on the right.
+- **Top strip:** the tabs of the main screens on the left, credits on the right. With a controller the shoulder buttons stand at both ends of the tabs, and Settings is one of them.
 - **Bottom strip:** key hints on the left, messages and refusals on the right.
 - **Between them:** a dark bay for the subject and panels in the spaces round it.
 - Opening holds the clock. Esc goes back one level, then closes.
@@ -151,15 +158,17 @@ Character, level-up, inventory, journal, map, store, upgrade bench, party select
 
 **Choosing an item** keeps the character on screen: the bay slides to the left, a list takes the right, and the character holds the item pointed at. The list has filters with counts, columns that sort, and a search. The card below it shows **Now** beside **With this**, line by line, and one main button that says what it replaces.
 
-**A workspace whose subject is not a person** (*proposed*) puts its subject in the bay instead: the map, the chart of the galaxy, the item on the bench. The journal and the message log have none, and are panels on the lit display.
+**A workspace whose subject is not a person** puts its subject in the bay instead: the map, the chart of the galaxy, the item on the bench. The journal and the message log have none, and are panels on the lit display. So are the settings, the mods and the setup.
+
+**From a list to what can be done.** The buttons of the card stand apart from the list, so the focus needs a way between them. Pressing a row, or going right from it, leads to the card's main button; left or up leads back to the same row.
 
 ### B. Stage: the character is the subject
 
-Character creation, and later anything of the same kind (*proposed*). The dark bay widens to most of the window, and the controls sit in panels at its sides, following the same circles. Title at top left, main action at bottom right, hints at bottom left.
+Character creation, and later anything of the same kind. The dark bay widens to most of the window, and the controls sit in panels at its sides, following the same circles. Title at top left, main action at bottom right, hints at bottom left.
 
 ### C. Modal and overlay
 
-- **Modal** (*proposed*)**:** pause menu, save and load, settings, confirmation, death, locks. The world dimmed by 60%, one `HUD` panel in the middle, focus on the first safe action.
+- **Modal:** pause menu, save and load, settings, confirmation, death, locks. The world dimmed by 60%, one `HUD` panel in the middle, focus on the first safe action.
 - **Overlay:** the display while playing, conversations, combat, toasts, loading. Panels keep to the edges, never the middle of the view, and hide when a screen opens.
 
 **Conversation.** The scene matters more than the interface, and shots were not framed to leave space for it.
@@ -168,7 +177,8 @@ Character creation, and later anything of the same kind (*proposed*). The dark b
 - When it is the player's turn, one slim panel rises from the bottom edge, `54u` wide at most, just tall enough for its replies. The line moves up to sit above it.
 - Each reply is a full sentence with its number. What the game knows about it stands at the right: the skill and its value, the cost, **Ends the conversation**, **Asked before**.
 - Bottom left: **What was said**, which opens the record on the side away from the speaker. Bottom right: **Skip** or **Choose**.
-- The panel never covers the speaker's face.
+- The panel never covers the speaker's face. In a wide scene it may lie on the lower black bar.
+- **What was said** takes the place of the replies while it is open.
 - What is said takes at most 17% of the height and the replies at most 24%, at any size of the letters; the rest is scrolled to. A line of more than 130 letters, and any line over replies, is set smaller.
 
 **Combat.** Two states, and the difference between them is plain at a glance.
@@ -189,6 +199,7 @@ Character creation, and later anything of the same kind (*proposed*). The dark b
   - A companion's action stands on their line. When the companion is off screen, it stands over their target with their face on it.
   - Everyone else has a short, thin health arch and nothing more.
   - Pointing at an action in the plan lights up whom it is aimed at.
+- The small map gives way to the fight. Any pause closes the display, also without an enemy.
 - **What it is doing** has three lines: whom the enemy is attacking, with their face; the effects on it; and the sum behind the chance to hit. Passing effects come first with the time they have left. Permanent ones, which mostly come from equipment, follow as **Always: …**. The player can open the full sum with one key.
 - **The party** is always at the bottom left: a circle each, with the two arcs, their vitality in figures and what they are doing.
 - **The plan** shows the current action with the round running round it, then up to four orders ([ADR-0047](../docs/adr/0047-combat-orders.md)). Every action keeps its place and its key.
@@ -212,6 +223,7 @@ All come from the kit, so a screen never draws its own.
 | Portrait | A circle with the two arcs, the name below. The current person has a highlight ring |
 | Action slot | Icon and key. Chosen: outline and fill |
 | Order | A disc with the action's icon and its number in the plan |
+| Wheel | A ring of `HUD` panels round the stick, with the name and cost in the middle. Chosen: a tint of the highlight and its outline |
 | Quick item | A capsule: icon, how many are left, key |
 | Key hint | The key on a `KEY` cap, then the action. Names come from the key map |
 | Tooltip | A `HUD` panel over the control: name, cost, what it does, what choosing it replaces. Never the only place for needed information |
@@ -254,7 +266,7 @@ Where a thing has no picture, leave an empty space of the same size, so that nam
 
 ## 10. Input
 
-- Everything works with the mouse, with the keyboard and with a controller. Focus is always visible, and a screen opening focuses something sensible.
+- Everything works with the mouse, with the keyboard and with a controller. Focus is always visible, and a screen opening focuses something sensible: never the button that closes it.
 - Esc always goes back one level, then closes.
 - Key names shown anywhere come from the key map, so they follow rebinding, and they change to controller buttons when a controller is in use.
 - What a pointer shows on hover, focus shows too.
@@ -263,15 +275,17 @@ Where a thing has no picture, leave an empty space of the same size, so that nam
 
 `crates/cotoroid-godot/tests/ui_conformance.rs` reads the scripts and fails when a screen breaks a checkable rule: its own `StyleBoxFlat`, a raw colour outside a named-constant allowance, or a screen script that does not use the kit. `smoke/ui_gallery.tscn` opens every screen against a stand-in world at each window size (by default 1280x720, 1920x1080, 2560x1440, 3840x2160, 2560x1080, 1920x1200 and 5120x1440) and Interface scale (`--scales=`, by default 100%, plus 720p at 150% and 2160p at 75%) for screenshots, and checks no control runs outside the window. `smoke/ui_unit.tscn` checks `unit_for` headlessly.
 
-Neither checks the look described here yet. The change goes in this order:
+Neither checks the look described here yet. In the Siloxide frontend, its `gallery` example takes pictures of the screens with the real games behind them, and `playtest` plays all of them with the mouse, a gamepad and the cursor (its [README](../frontends/siloxide/README.md)). Its tests open the pages at several window sizes and scales and look for what leaves the window.
+
+A frontend is changed over in this order:
 
 1. **The kit:** tokens for both games, type roles, panels with circular edges, bars, portraits, the lit display. Tests check the tokens' contrast against the figures in section 2.
 2. **The three reference screens:** inventory, conversation, combat.
-3. **Every other workspace, then modals and character creation.** Each screen is drawn and agreed before it is built where this spec says *proposed*.
+3. **Every other workspace, then modals and character creation.**
 
 Until a screen is converted it keeps the earlier look whole. No screen mixes the two. Both frontends follow this spec.
 
-**What combat needs from the core.** Its effects and its chance to be hit already reach the interface for any creature (`active_effects`, `attack_preview`). Whom an enemy is attacking is in `Query::CharacterStatus`, which the Godot adapter does not pass on yet. Which power an enemy is using is in no view: until a protocol change adds it (AGENTS.md rule 9), the panel says that it is using a power, and on whom.
+**What combat needs from the core.** Its effects and its chance to be hit already reach the interface for any creature (`active_effects`, `attack_preview`). Whom an enemy is attacking is in `Query::CharacterStatus`, which the Siloxide frontend shows and the Godot adapter does not pass on yet. That a reply ends the conversation is not known to the interface, so nothing says it yet. Which power an enemy is using is in no view: until a protocol change adds it (AGENTS.md rule 9), the panel says that it is using a power, and on whom.
 
 ## 12. Not in this spec
 
@@ -280,10 +294,8 @@ Until a screen is converted it keeps the earlier look whole. No screen mixes the
 
 ## 13. Open questions
 
-1. **Controller layouts.** No reference screen has been drawn for a controller, and all of them need full play on one.
-2. **Action icons.** The game's own icons stay for now. A redraw comes later and has to keep their character; plain line art was tried and rejected.
-3. **Large fights.** The labels were tried with five enemies. If more get crowded, the thin arches of unhurt enemies go first.
-4. **Who needs help.** Red arcs always look red. A person in danger needs to stand out at a glance (principle 14) without words.
-5. **Larger text.** The principles ask for text at twice the desk size with nothing cut off; Interface scale stops at 150%.
-6. **Wide screens and small windows.** Only 16:9 has been drawn.
-7. **The screens marked *proposed*.**
+1. **Action icons.** The game's own icons stay for now. A redraw comes later and has to keep their character; plain line art was tried and rejected.
+2. **Large fights.** The labels were tried with six enemies. If more get crowded, the thin arches of unhurt enemies go first.
+3. **Who needs help.** Red arcs always look red. A person in danger needs to stand out at a glance (principle 14) without words.
+4. **Larger text.** The principles ask for text at twice the desk size with nothing cut off; Interface scale stops at 150%. At 150% on a 4:3 screen, names on the tiles are cut short.
+5. **The Godot frontend** has none of this yet.
