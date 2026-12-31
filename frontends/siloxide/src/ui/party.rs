@@ -332,11 +332,11 @@ fn yours_panel(tree: &mut Tree, shown: &Yours) -> Element<Column> {
     if !shown.is_smart {
         head = head.child(label(NOT_SMART).style("SmallError"));
     }
-    column().gap(u(0.4)).expand().child(head).child(
-        scroll_down()
-            .expand()
-            .child(people::beside_bar(places.expand_x())),
-    )
+    column()
+        .gap(u(0.4))
+        .expand()
+        .child(head)
+        .child(scroll_down().expand().child(places.expand_x()))
 }
 
 /// The faces of those whom one can choose from.
@@ -396,10 +396,7 @@ fn others_panel() -> Element<Follow> {
         |tree| Frame::of(tree.ui_size()).is_tight(),
         |_, is_tight| {
             let head = section_title("Companions");
-            let list = scroll_down()
-                .name("companions")
-                .expand()
-                .child(people::beside_bar(tiles()));
+            let list = scroll_down().name("companions").expand().child(tiles());
             let all = column().gap(u(0.5)).expand();
             // Where there is little room, the buttons stand beside the heading.
             if *is_tight {

@@ -258,7 +258,7 @@ fn every_page_names_its_keys_at_its_foot() -> Checked {
             "KeyC",
             "Up / Down  Move    Enter  Select    Tab  Next member    C / Escape  Close",
         ),
-        ("KeyK", "Enter  Cast    K / Escape  Close"),
+        ("KeyK", "Tab  Move    Enter  Use    K / Escape  Close"),
         ("KeyJ", "Up / Down  Quests    J / Escape  Close"),
         ("KeyL", "Up / Down  Scroll    L / Escape  Close"),
         (
@@ -746,5 +746,48 @@ fn a_long_message_does_not_make_a_page_wider_than_the_window() -> Checked {
         assert!(rect.min.cmpge(Vec2::ZERO).all(), "{name}: {rect:?}");
         assert!(rect.max.cmple(window).all(), "{name}: {rect:?} in {window}");
     }
+    Ok(())
+}
+
+/// The name of what has the focus.
+fn marked(robot: &mut Robot) -> String {
+    let tree = robot.tree();
+    let focused = tree.focused();
+    focused.map_or_else(String::new, |node| tree.name(node).to_owned())
+}
+
+#[test]
+fn a_gamepad_goes_from_a_thing_to_what_can_be_done_with_it_and_back() -> Checked {
+    let content = Content::of(items_common::items_module().files(), None)?;
+    let mut robot = content.robot()?;
+    let stepper = &mut play(&mut robot)?.stepper;
+    let leader = stepper.leader_id().ok_or("nobody leads")?;
+    let given = stepper.world.create_item_on("syn_blaster", leader, 1);
+    given.map_err(|error| format!("{error:?}"))?;
+    connect(&mut robot)?;
+    tap(&mut robot, PadButton::Start)?;
+    robot.wait(0.4)?;
+    assert_eq!(marked(&mut robot), "Right hand");
+    tap(&mut robot, PadButton::South)?;
+    robot.wait(0.3)?;
+    assert_eq!(marked(&mut robot), "SYN_BLASTER");
+    // To what can be done with it, and back to the same row.
+    tap(&mut robot, PadButton::DpadRight)?;
+    assert_eq!(marked(&mut robot), "Equip");
+    tap(&mut robot, PadButton::DpadLeft)?;
+    assert_eq!(marked(&mut robot), "SYN_BLASTER");
+    tap(&mut robot, PadButton::South)?;
+    assert_eq!(marked(&mut robot), "Equip");
+    tap(&mut robot, PadButton::South)?;
+    robot.expect("Equipped SYN_BLASTER.")?.wait(0.3)?;
+    // What a hand holds is taken off with a button of its own.
+    robot.wait_until("the slots", |robot| robot.sees("#Right hand"))?;
+    robot.tree().release_focus();
+    robot.wait(0.3)?;
+    assert_eq!(marked(&mut robot), "Right hand");
+    tap(&mut robot, PadButton::South)?;
+    robot.wait(0.2)?.expect("Take off")?;
+    tap(&mut robot, PadButton::West)?;
+    robot.expect("SYN_BLASTER is back in the pack.")?;
     Ok(())
 }

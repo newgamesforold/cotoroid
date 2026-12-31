@@ -6,6 +6,7 @@ use siloxide::prelude::*;
 
 use super::{Shelf, Thing, change, look_for, slot_title, wear};
 use crate::play::Play;
+use crate::ui::bay::Frame;
 use crate::ui::goods::{Order, Sieve, TABS, Tab};
 use crate::ui::item_tip::About;
 use crate::ui::kit::u;
@@ -15,7 +16,7 @@ use crate::ui::wares::{self, HIGH, cell, change_cell};
 const WIDE: [f32; 4] = [6.0, 7.4, 6.6, 5.4];
 
 /// Which columns there are for a kind of things. The others have no numbers to compare.
-fn columns(tab: Tab) -> Vec<(Order, &'static str, f32)> {
+fn columns(tab: Tab, is_tight: bool) -> Vec<(Order, &'static str, f32)> {
     let worth = match tab {
         Tab::Weapons => Some("Damage"),
         Tab::Armour => Some("Defence"),
@@ -28,7 +29,10 @@ fn columns(tab: Tab) -> Vec<(Order, &'static str, f32)> {
     } else {
         all.push((Order::Type, "Kind", WIDE[0] + WIDE[1]));
     }
-    all.push((Order::Recent, "Newest", WIDE[3]));
+    // Where there is little room, names are worth more.
+    if !is_tight {
+        all.push((Order::Recent, "Newest", WIDE[3]));
+    }
     all
 }
 
@@ -124,10 +128,11 @@ pub fn rows() -> Element<Column> {
 fn titles() -> Element<Follow> {
     let watch = |tree: &Tree| {
         let sieve = &tree.resource::<Shelf>()?.sieve;
-        Some((sieve.tab, sieve.order, sieve.is_reversed))
+        let shown = (sieve.tab, sieve.order, sieve.is_reversed);
+        Some((shown, Frame::of(tree.ui_size()).is_tight()))
     };
     follow(watch, |_, shown| {
-        let (tab, order, is_reversed) = shown.unwrap_or_default();
+        let ((tab, order, is_reversed), is_tight) = shown.unwrap_or_default();
         let title = move |own: Order, name: &str| {
             wares::column_title(name, own == order, is_reversed, move |tree| {
                 change(tree, |shelf| {
@@ -137,7 +142,7 @@ fn titles() -> Element<Follow> {
                 });
             })
         };
-        let columns = columns(tab)
+        let columns = columns(tab, is_tight)
             .into_iter()
             .map(|(own, name, wide)| (title(own, name), wide));
         wares::titles(title(Order::Name, "Item"), columns)
@@ -166,6 +171,8 @@ struct Shown {
     thing: Thing,
     can_wear: bool,
     is_selected: bool,
+    takes_focus: bool,
+    is_tight: bool,
     tab: Tab,
     is_new: bool,
 }
@@ -175,14 +182,16 @@ fn lines() -> Element<LongList> {
         tree.resource::<Shelf>()
             .map_or(0, |shelf| shelf.listed.len())
     };
-    let watch = |tree: &Tree, place: usize| {
+    let watch = |tree: &Tree, at: usize| {
         let shelf = tree.resource::<Shelf>()?;
-        let (place, can_wear) = *shelf.listed.get(place)?;
+        let (place, can_wear) = *shelf.listed.get(at)?;
         let thing = shelf.pack.get(place)?.clone();
         Some(Shown {
             is_selected: shelf.selected == Some(thing.good.id),
+            takes_focus: shelf.wants_focus && shelf.row().unwrap_or(0) == at,
             is_new: shelf.newest.contains(&thing.good.id),
             tab: shelf.sieve.tab,
+            is_tight: Frame::of(tree.ui_size()).is_tight(),
             thing,
             can_wear,
         })
@@ -213,7 +222,7 @@ pub(super) fn show(tree: &mut Tree, row: usize) {
 fn line(tree: &Tree, shown: &Shown) -> Element<ButtonBox> {
     let good = &shown.thing.good;
     let id = good.id;
-    let cells = columns(shown.tab)
+    let cells = columns(shown.tab, shown.is_tight)
         .into_iter()
         .map(|(order, _, wide)| match order {
             Order::Worth => cell(&shown.thing.worth, "Strong", wide),
@@ -226,6 +235,7 @@ fn line(tree: &Tree, shown: &Shown) -> Element<ButtonBox> {
     let faint = Color::WHITE.with_alpha(if can_wear { 255 } else { 150 });
     let icon = shown.thing.icon.as_deref();
     let text = good.text();
+    let takes_focus = shown.takes_focus;
     wares::row_of(
         tree,
         icon,
@@ -243,7 +253,18 @@ fn line(tree: &Tree, shown: &Shown) -> Element<ButtonBox> {
             wear(tree);
         }
     })
+    .on_press(|tree, _| wares::to_deeds(tree))
     .tooltip_with(move |tree, tip| tell(tree, tip, &thing, can_wear))
+    .then(move |tree, node| {
+        if takes_focus {
+            tree.defer(move |tree| {
+                tree.grab_focus(node);
+                if let Some(shelf) = tree.resource_mut::<Shelf>() {
+                    shelf.wants_focus = false;
+                }
+            });
+        }
+    })
 }
 
 fn select(tree: &mut Tree, id: cotoroid_protocol::ItemId) {

@@ -846,7 +846,9 @@ impl Player {
                 if self.style == Style::Gamepad {
                     if !self.is_in(list)? {
                         let first = self.first_in(list)?;
-                        self.press(&format!("{list} > #{first}[1]"))?;
+                        let first = format!("{list} > #{first}[1]");
+                        // Pressed, it would lead on to what can be done with it.
+                        self.cross_to(&first, |player| Ok(player.robot.node(&first)?))?;
                     }
                     let (down, up) = (PadButton::DpadDown, PadButton::DpadUp);
                     self.tap(if is_down { down } else { up })?;
@@ -979,8 +981,18 @@ impl Player {
         Ok(true)
     }
 
-    /// Go somewhere with the cross, and press it. A page may be built anew on the way, so what is wanted is looked for each time.
+    /// Go somewhere with the cross, and press it.
     fn go_and_press(
+        &mut self,
+        wanted: &str,
+        find: impl FnMut(&mut Self) -> Result<NodeId>,
+    ) -> Result {
+        self.cross_to(wanted, find)?;
+        self.tap(PadButton::South)
+    }
+
+    /// Go somewhere with the cross. A page may be built anew on the way, so what is wanted is looked for each time.
+    fn cross_to(
         &mut self,
         wanted: &str,
         mut find: impl FnMut(&mut Self) -> Result<NodeId>,
@@ -996,7 +1008,7 @@ impl Player {
                 if tree.visible_rect(node).is_none() {
                     return Err(format!("{wanted} is out of sight").into());
                 }
-                return self.tap(PadButton::South);
+                return Ok(());
             }
             let to = tree.window_rect(node).ok_or("it is not shown")?.center();
             let from = focused.and_then(|focused| tree.window_rect(focused));

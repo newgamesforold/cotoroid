@@ -1,73 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The way through all pages with a gamepad: Start opens the last one, the shoulder buttons go from one to the next, and a
-//! strip above them says which there are. The rules of `pad_hub.gd`.
+//! The way through all pages with a gamepad: Start opens the last one, the shoulder buttons go from one to the next, and the
+//! strip at the top of each says which there are. The rules of `pad_hub.gd`.
 
 use siloxide::input::PadButton;
 use siloxide::prelude::*;
 
-use super::{Pad, uses_pad};
-use crate::ui::theme::SIZE;
+use super::Pad;
+use crate::ui::page::TABS;
 use crate::ui::{self, Page, Shown, shown};
-
-/// The pages in their order, with their names on the strip.
-const TABS: [(Page, &str); 8] = [
-    (Page::Inventory, "Inventory"),
-    (Page::Character, "Character"),
-    (Page::Abilities, "Abilities"),
-    (Page::Journal, "Journal"),
-    (Page::Map, "Map"),
-    (Page::Party, "Party"),
-    (Page::Log, "Log"),
-    (Page::Settings, "Options"),
-];
-/// Where the strip is from the top, and how high.
-const TOP: f32 = 0.2 * SIZE;
-const HEIGHT: f32 = 2.3 * SIZE;
 
 /// Whether the pages are gone through, and where it was left. It is over as soon as no page is open.
 #[derive(Debug, Default)]
 pub struct Hub {
     is_open: bool,
     last: usize,
-}
-
-/// The strip above the pages.
-pub fn spawn(tree: &mut Tree, parent: NodeId) {
-    let strip = follow(
-        |tree| {
-            let hub = &tree.resource::<Pad>()?.hub;
-            hub.is_open.then(|| (hub.last, uses_pad(tree)))
-        },
-        |_, open| {
-            let Some((at, is_pad)) = *open else {
-                return Child::from(plain().untouchable());
-            };
-            let side =
-                |text: &str| is_pad.then(|| label(text).style("SmallGold").align_y(Align::Center));
-            let tabs = TABS.iter().enumerate().map(|(place, (_, name))| {
-                button(name)
-                    .style("Choice")
-                    .name(&format!("tab {name}"))
-                    .focus(FocusMode::None)
-                    .toggle()
-                    .on_if(place == at)
-                    .on_press(move |tree, _| show(tree, place))
-            });
-            let tabs = row()
-                .gap(0.4 * SIZE)
-                .children(side("LB"))
-                .children(tabs)
-                .children(side("RB"));
-            panel().style("Small").child(tabs).name("hub").into()
-        },
-    );
-    let place = column()
-        .fill()
-        .mouse(MouseFilter::Ignore)
-        .child(plain().min_height(TOP).untouchable())
-        .child(strip.align_x(Align::Center).min_height(HEIGHT))
-        .control(|control| control.z = 1);
-    tree.add(parent, place);
 }
 
 fn show(tree: &mut Tree, place: usize) {

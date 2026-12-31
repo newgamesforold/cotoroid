@@ -3,6 +3,7 @@
 //! columns, a row, and the card with what is worn beside what would be.
 
 use siloxide::prelude::*;
+use siloxide::ui::{Control, Direction, LongList};
 
 use super::bay::{self, Side, Spot};
 use super::figures::{Turn, brief, dice_text, number};
@@ -175,6 +176,76 @@ pub fn row_of(
         .min_height(u(HIGH))
         .label(title)
         .expand_x()
+}
+
+/// What can be done with the thing that is chosen in the list above. With the arrows and a gamepad one gets here from the row
+/// with the right one, or by pressing the row, and back to that row with the left one or up.
+#[must_use]
+pub fn deeds_of(deeds: Element<Column>) -> Element<Column> {
+    deeds.name(DEEDS).behavior(Bridge { row: None })
+}
+
+const DEEDS: &str = "deeds";
+
+/// The row was pressed: on to what can be done with it.
+pub fn to_deeds(tree: &mut Tree) {
+    let deeds = tree.find_anywhere(tree.root(), DEEDS);
+    // Whoever clicks on it sees the buttons, and has no use for the focus.
+    if tree.is_focus_shown()
+        && let Some(first) = deeds.and_then(|deeds| first_open(tree, deeds))
+    {
+        tree.grab_focus(first);
+    }
+}
+
+fn first_open(tree: &Tree, deeds: NodeId) -> Option<NodeId> {
+    let takes = |node: &NodeId| {
+        let control = tree.get::<Control>(*node);
+        control.is_some_and(|control| control.focus == FocusMode::All && !control.disabled)
+    };
+    let mut all = tree.descendants(deeds).into_iter();
+    all.find(|node| takes(node) && tree.is_shown(*node))
+}
+
+/// Leads the focus from a row to the deeds and back, wherever the two stand.
+#[derive(Debug)]
+struct Bridge {
+    /// The row that the focus was on last.
+    row: Option<NodeId>,
+}
+
+impl Behavior for Bridge {
+    fn process(&mut self, tree: &mut Tree, deeds: NodeId, _: f32) {
+        let Some(focused) = tree.focused() else {
+            return;
+        };
+        let is_in = |tree: &Tree, wanted: &dyn Fn(NodeId) -> bool| {
+            std::iter::successors(Some(focused), |node| tree.parent(*node)).any(wanted)
+        };
+        if is_in(tree, &|node| node == deeds) {
+            let row = self.row.filter(|row| tree.is_shown(*row));
+            lead(tree, focused, Direction::Left, row);
+            if first_open(tree, deeds) == Some(focused) {
+                lead(tree, focused, Direction::Up, row);
+            }
+        } else if is_in(tree, &|node| tree.get::<LongList>(node).is_some()) {
+            self.row = Some(focused);
+            let first = first_open(tree, deeds);
+            lead(tree, focused, Direction::Right, first);
+        }
+    }
+}
+
+fn lead(tree: &mut Tree, from: NodeId, way: Direction, to: Option<NodeId>) {
+    let has = tree
+        .get::<Control>(from)
+        .and_then(|control| control.neighbors[way as usize]);
+    // To change a control costs a new layout, even if it is as it was.
+    if has != to
+        && let Some(control) = tree.control(from)
+    {
+        control.neighbors[way as usize] = to;
+    }
 }
 
 /// What is told under the name of a thing: what its column does not say already.

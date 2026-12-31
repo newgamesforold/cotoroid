@@ -144,9 +144,19 @@ fn power_line(tree: &Tree, power: &Power) -> Element<ButtonBox> {
     };
     let (spell, is_hostile, name) = (power.spell, power.is_hostile, power.name.clone());
     let icon = power.icon.as_deref();
+    let why_not = match power.blocked {
+        Some(why) => Some(why.to_owned()),
+        None => (!power.is_affordable).then(|| "There is too little Force for that".to_owned()),
+    };
+    // One that cannot be cast now can still be read about, also without a mouse.
+    let faint = Color::WHITE.with_alpha(if why_not.is_some() { 150 } else { 255 });
     choice(tree, icon, &power.name, &power.about, Some(side))
-        .disabled(!power.is_affordable || power.blocked.is_some())
+        .tint(faint)
         .on_press(move |tree, _| {
+            if let Some(why) = &why_not {
+                super::complain(tree, format!("{why}."));
+                return;
+            }
             if is_hostile {
                 aim(tree, Use::Power(spell), &name);
                 return;
@@ -179,7 +189,7 @@ fn powers() -> Element<Follow> {
             list = list.child(label("No powers known").style("Faint"));
         }
         list = list.children(known.powers.iter().map(|power| power_line(tree, power)));
-        let list = scroll_down().expand().child(people::beside_bar(list));
+        let list = scroll_down().expand().child(list);
         Child::from(all.child(list))
     })
     .expand()
@@ -207,7 +217,7 @@ fn deeds() -> Element<Follow> {
         let skill = choice(tree, icon.as_deref(), "Computer Use", &about, None)
             .on_press(|tree, _| aim(tree, Use::Skill(COMPUTER_USE), "Computer Use"));
         all = all.child(list("Skills").child(skill));
-        Child::from(scroll_down().expand().child(people::beside_bar(all)))
+        Child::from(scroll_down().expand().child(all))
     })
     .expand()
 }
@@ -235,7 +245,7 @@ fn told() -> Element<Follow> {
                 .gap(u(0.4))
                 .expand()
                 .child(label(&name).style("Item").ellipsis())
-                .child(scroll_down().expand().child(people::beside_bar(about)))
+                .child(scroll_down().expand().child(about))
         },
     )
     .expand()

@@ -108,7 +108,10 @@ fn of(tree: &Tree) -> Hints {
             Page::Inventory => {
                 let mut hints = vec![(Member, "Member")];
                 if inventory::is_pack(tree) {
-                    hints.extend([(Tabs, "Tab"), (Accept, "Equip")]);
+                    hints.extend([(Tabs, "Tab"), (Accept, "Select")]);
+                    if inventory::can_clear_slot(tree) {
+                        hints.push((Swap, "Take off"));
+                    }
                 } else {
                     hints.push((Accept, "Open slot"));
                 }
@@ -121,7 +124,11 @@ fn of(tree: &Tree) -> Hints {
                 (Member, "Next member"),
                 (Close("open_character"), "Close"),
             ],
-            Page::Abilities => vec![(Accept, "Cast"), (Close("open_abilities"), "Close")],
+            Page::Abilities => vec![
+                (Move, "Move"),
+                (Accept, "Use"),
+                (Close("open_abilities"), "Close"),
+            ],
             Page::Journal => vec![(UpDown, "Quests"), (Close("open_journal"), "Close")],
             Page::Log => vec![(UpDown, "Scroll"), (Close("open_log"), "Close")],
             Page::Map => vec![

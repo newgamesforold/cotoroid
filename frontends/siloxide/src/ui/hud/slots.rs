@@ -115,6 +115,9 @@ impl Face {
                         min: Vec2::new(room.min.x + 2.0, foot - line),
                         max: Vec2::new(room.max.x - 2.0, foot),
                     };
+                    // Two buttons at once are more than a narrow one has room for.
+                    let need = kit::lay(painter, text, style).size().x;
+                    style.size *= (place.size().x / need.max(1.0)).clamp(0.7, 1.0);
                     kit::write(painter, place, text, style, Align::Center);
                     foot -= line;
                 };
@@ -405,7 +408,9 @@ fn stealth(
     let face = Face {
         name: "Stealth".to_owned(),
         caption: if is_on { "On" } else { "Off" }.to_owned(),
-        icon: None,
+        icon: tree
+            .resource::<Play>()
+            .and_then(|play| play.stepper.skill_icon_resref(fight::STEALTH)),
         key: key.to_owned(),
         is_usable: why.is_empty(),
         is_on,

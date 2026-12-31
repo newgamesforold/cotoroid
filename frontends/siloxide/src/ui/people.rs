@@ -22,13 +22,6 @@ pub fn pad() -> f32 {
     u(1.1)
 }
 
-/// Keeps what scrolls clear of the bar beside it.
-#[must_use]
-pub fn beside_bar(content: impl Into<Child>) -> Element<Margin> {
-    let clear = margin(0.0).with(|margin| margin.0.right = u(1.0));
-    clear.expand_x().child(content)
-}
-
 /// How the left side is shared out: who it is, two parts of the page's own and the party.
 pub const LEFT: [f32; 4] = [8.0, 11.9, 11.9, 10.4];
 pub const LEFT_TIGHT: [f32; 4] = [10.2, 9.4, 9.4, 12.0];
@@ -210,6 +203,9 @@ pub fn vitals(whose: Whose) -> Element<Follow> {
                 let line = |name: &str, (now, most): (i32, i32)| {
                     label(&format!("{name} {now} / {most}"))
                         .style("Strong")
+                        .wrap(Wrap::Word)
+                        .max_lines(1)
+                        .shrink_to(0.6)
                         .text_align(Align::Center)
                 };
                 let mut lines = column().untouchable().child(line("Vitality", vitality));

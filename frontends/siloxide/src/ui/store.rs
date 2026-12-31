@@ -547,7 +547,10 @@ fn line(tree: &Tree, shown: &Shown) -> Element<ButtonBox> {
         .name(&good.name)
         .tint(faint)
         .on::<FocusEntered>(move |tree, _, _| choose(tree, chosen))
-        .on_press(move |tree, _| choose(tree, chosen))
+        .on_press(move |tree, _| {
+            choose(tree, chosen);
+            wares::to_deeds(tree);
+        })
         .tooltip_with(move |tree, tip| {
             if let Some(play) = tree.resource::<Play>() {
                 let about = About::beside_worn(play, play.stepper.leader_id(), &told);
@@ -640,7 +643,9 @@ fn card(narrow: bool) -> Element<Follow> {
             if !picked.about.facts.is_empty() {
                 all = all.child(comparison(&picked.about));
             }
-            return all.child(deeds(picked).align_y(Align::End)).into();
+            return all
+                .child(wares::deeds_of(deeds(picked)).align_y(Align::End))
+                .into();
         }
         let mut all = row().gap(u(1.0));
         // A narrow window has no room for the picture, which the list and the figure show already.
@@ -654,7 +659,7 @@ fn card(narrow: bool) -> Element<Follow> {
         if !picked.about.facts.is_empty() {
             all = all.child(comparison(&picked.about).align_y(Align::Center));
         }
-        all.child(deeds(picked)).into()
+        all.child(wares::deeds_of(deeds(picked))).into()
     })
 }
 

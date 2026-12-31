@@ -292,7 +292,7 @@ fn form(tree: &mut Tree, offer: &Offer, options: &LevelUpOptionsView, room: Room
             }
         }
     }
-    let gained = scroll_down().expand().child(people::beside_bar(got));
+    let gained = scroll_down().expand().child(got);
     all = all.put(
         &spots.gains,
         spots.gains.panel("Sheet", people::pad(), gained),
@@ -390,10 +390,7 @@ fn told(first: Topic, step: Step, scrolls: bool) -> Element<Follow> {
         }
         let words = words.child(wrapped(&help.lines.join("\n")).style("Faint"));
         let words: Child = if scrolls {
-            scroll_down()
-                .expand()
-                .child(people::beside_bar(words))
-                .into()
+            scroll_down().expand().child(words).into()
         } else {
             words.into()
         };

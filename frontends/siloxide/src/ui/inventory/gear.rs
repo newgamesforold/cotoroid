@@ -131,7 +131,7 @@ fn short(words: Element<Label>, lines: usize) -> Element<Label> {
     if lines == 1 {
         words
     } else {
-        words.balanced().shrink_to(0.7).max_lines(lines)
+        words.balanced().shrink_to(0.62).max_lines(lines)
     }
 }
 
@@ -190,10 +190,20 @@ fn slot_at(spot: &Spot, slot: u8) -> Element<Follow> {
                     .into(),
                 _ => words.into(),
             };
+            // The picture has the room beside the small words as well, and only that where there is little height.
+            let frame = Frame::of(tree.ui_size());
+            let clear = match frame.is_tight() {
+                true if frame.right - frame.left < u(56.0) => u(2.4),
+                true => u(4.0),
+                false => 0.0,
+            };
+            let picture = margin(0.0)
+                .with(|margin| margin.0.left = clear)
+                .expand()
+                .child(picture);
             let content = column()
                 .gap(u(0.2))
                 .child(
-                    // The picture has the room beside the small words as well.
                     margin(0.0).expand().child(picture).child(
                         label(slot_title(slot))
                             .style("Caption")

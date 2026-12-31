@@ -11,7 +11,6 @@ use super::{ABILITIES, change, explain};
 use crate::play::Play;
 use crate::ui::character::well;
 use crate::ui::kit::{Ink, stat, u};
-use crate::ui::people;
 use crate::ui::section_title;
 use crate::ui::theme::COLORS;
 
@@ -88,11 +87,7 @@ fn sheet(
         .expand()
         .child(head)
         .child(separator(Axis::X))
-        .child(
-            scroll_down()
-                .expand()
-                .child(people::beside_bar(list.gap(u(0.25)).expand_x())),
-        )
+        .child(scroll_down().expand().child(list.gap(u(0.25)).expand_x()))
 }
 
 /// Tell about something while the mouse or the keyboard is on it.

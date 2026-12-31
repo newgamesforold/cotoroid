@@ -185,6 +185,10 @@ pub fn page(tree: &Tree) -> Option<Page> {
 
 /// Look at a page, or at none.
 pub fn open(tree: &mut Tree, page: Option<Page>) {
+    // The focus would go on to whatever stands where it was, such as the button that closes the page.
+    if page.is_some() && shown(tree) != page.map_or(Shown::World, Shown::Page) {
+        tree.release_focus();
+    }
     if let Some(screens) = tree.resource_mut::<Screens>() {
         screens.page = page;
         screens.message.clear();

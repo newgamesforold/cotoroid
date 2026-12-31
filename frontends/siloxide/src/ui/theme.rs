@@ -256,6 +256,7 @@ fn theme(fonts: &mut Fonts, own: &Letters, palette: &Palette) -> Theme {
         .text(palette.text)
         .bold_font(own.bold)
         .italic_font(own.italic)
+        .metric(Metric::BarGap, SIZE * 0.6)
         .color(Piece::Text, State::Disabled, palette.dimmed());
 
     // The game's own sounds, under the names that `sound::interface` gives them.
@@ -387,6 +388,31 @@ fn theme(fonts: &mut Fonts, own: &Letters, palette: &Palette) -> Theme {
     write(&mut theme, own, palette);
     theme.set("HealthBar", bar(palette, palette.vitality));
     theme.set("ForceBar", bar(palette, palette.force));
+    // The powers round the stick: panels, with the one it points at as every other choice.
+    let field = |fill, line| boxed(fill, line, 0.0, Sides::all(0.0));
+    let chosen = palette.hud.mix(palette.highlight, 0.3);
+    theme.set(
+        "Wheel",
+        Style::new()
+            .size(SIZE)
+            .text(palette.text)
+            .font(own.medium)
+            .metric(Metric::Gap, SIZE * 0.3)
+            .color(Piece::Text, State::Hover, palette.text)
+            .color(Piece::Hint, State::Normal, palette.text_2)
+            .with_box(Piece::Row, State::Normal, field(palette.hud, palette.line))
+            .with_box(Piece::Row, State::Pressed, field(chosen, palette.highlight))
+            .with_box(
+                Piece::Row,
+                State::Disabled,
+                field(palette.hud, palette.line),
+            )
+            .with_box(
+                Piece::Body,
+                State::Normal,
+                field(palette.cell, palette.line),
+            ),
+    );
     theme.set("LoadBar", bar(palette, palette.highlight));
     standard::dress(&mut theme, palette);
     theme

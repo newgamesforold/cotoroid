@@ -5,11 +5,13 @@
 use siloxide::prelude::*;
 
 use super::bay::{Around, Frame, Put, Spot, around};
-use super::kit::u;
+use super::kit::{self, u};
 use super::{Page, Screens, Shown, backdrop, hints, map, open, shown};
+use crate::menu::pad;
 
-/// The pages that lead to each other, in the order of the strip.
-const TABS: [(Page, &str); 7] = [
+/// The pages that lead to each other, in the order of the strip. The last one is there only for the gamepad, which has no other
+/// button for it.
+pub(crate) const TABS: [(Page, &str); 8] = [
     (Page::Inventory, "Inventory"),
     (Page::Character, "Character"),
     (Page::Abilities, "Powers"),
@@ -17,7 +19,11 @@ const TABS: [(Page, &str); 7] = [
     (Page::Journal, "Journal"),
     (Page::Map, "Map"),
     (Page::Log, "Messages"),
+    (Page::Settings, "Settings"),
 ];
+/// A strip narrower than this names only the page that is open, and the second is for the gamepad.
+const ALL_FIT: f32 = 50.0;
+const ALL_FIT_PAD: f32 = 78.0;
 
 /// A strip along the top or the foot of the page.
 fn strip(from: fn(&Frame) -> [f32; 2], broad: [bool; 4]) -> Spot {
@@ -57,41 +63,87 @@ pub fn between() -> Spot {
     })
 }
 
+/// What the way to the other pages depends on.
+#[derive(Debug, Clone, PartialEq)]
+struct Way {
+    page: Option<Page>,
+    /// The shoulder buttons turn the pages.
+    is_pad: bool,
+    is_tight: bool,
+    has_room: bool,
+}
+
+impl Way {
+    fn of(tree: &Tree) -> Self {
+        let frame = Frame::of(tree.ui_size());
+        let goes_through = pad::goes_through_pages(tree);
+        let is_there = |page: &Page| {
+            let tabs = TABS.iter().any(|(tab, _)| tab == page);
+            tabs && (goes_through || *page != Page::Settings)
+        };
+        let page = match shown(tree) {
+            Shown::Page(page) => Some(page).filter(is_there),
+            _ => None,
+        };
+        let is_pad = goes_through && pad::uses_pad(tree);
+        let need = if is_pad { ALL_FIT_PAD } else { ALL_FIT };
+        Self {
+            page,
+            is_pad,
+            is_tight: frame.is_tight(),
+            has_room: frame.right - frame.left >= u(need),
+        }
+    }
+}
+
 /// The way to the other pages. Nothing for what is no page of the party, such as a store.
 fn tabs(title: &str) -> Element<Follow> {
     let title = title.to_owned();
-    follow(
-        |tree| {
-            let page = match shown(tree) {
-                Shown::Page(page) => Some(page),
-                _ => None,
-            };
-            (page, Frame::of(tree.ui_size()).is_tight())
-        },
-        move |_, (page, is_tight)| {
-            let is_tab = |one: &Page| TABS.iter().any(|(tab, _)| tab == one);
-            let Some(now) = page.filter(is_tab) else {
-                return Child::from(
-                    label(&title)
-                        .style("Heading")
-                        .name("title")
-                        .align_y(Align::Center),
-                );
-            };
-            row()
-                .gap(u(if *is_tight { 0.0 } else { 0.3 }))
-                .align_y(Align::Center)
-                .children(TABS.map(|(tab, name)| {
-                    button(name)
-                        .style("Tab")
-                        .toggle()
-                        .on_if(tab == now)
-                        .name(&format!("tab {name}"))
-                        .on_press(move |tree, _| turn_to(tree, tab))
-                }))
-                .into()
-        },
-    )
+    follow(Way::of, move |_, way| {
+        let Some(now) = way.page else {
+            return Child::from(
+                label(&title)
+                    .style("Heading")
+                    .name("title")
+                    .align_y(Align::Center),
+            );
+        };
+        let shown = TABS
+            .iter()
+            .filter(|(tab, _)| way.is_pad || now == Page::Settings || *tab != Page::Settings);
+        let shown: Vec<_> = shown.collect();
+        let at = shown.iter().position(|(tab, _)| *tab == now);
+        let beside = |step: usize| shown[(at.unwrap_or(0) + step) % shown.len()].0;
+        // The page before this and the one after it: buttons of the gamepad, or arrows where the names have no room.
+        let turn = |button_name: &str, arrow: &str, page: Page| -> Option<Child> {
+            if way.is_pad {
+                return Some(kit::cap(button_name).into());
+            }
+            let arrow = button(arrow).style("Tab").name(button_name);
+            (!way.has_room).then(|| arrow.on_press(move |tree, _| turn_to(tree, page)).into())
+        };
+        let before = turn("LB", "‹", beside(shown.len() - 1));
+        let after = turn("RB", "›", beside(1));
+        let names = shown
+            .iter()
+            .filter(|(tab, _)| way.has_room || *tab == now)
+            .map(|(tab, name)| {
+                let tab = *tab;
+                button(name)
+                    .style("Tab")
+                    .toggle()
+                    .on_if(tab == now)
+                    .name(&format!("tab {name}"))
+                    .on_press(move |tree, _| turn_to(tree, tab))
+            });
+        row()
+            .gap(u(if way.is_tight { 0.0 } else { 0.3 }))
+            .align_y(Align::Center)
+            .children(before)
+            .children(names)
+            .children(after)
+            .into()
+    })
 }
 
 fn turn_to(tree: &mut Tree, page: Page) {

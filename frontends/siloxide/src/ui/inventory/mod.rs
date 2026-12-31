@@ -15,7 +15,8 @@ use super::bay::{self, Around, Frame, Put, Spot, around};
 use super::figure::{Trial, figure, look_of};
 use super::goods::{Class, Good, Sieve, Tab, destination, emptied, grouped, refusal};
 use super::item_tip::figures;
-use super::{complain, hud, kit, member, page, praise, wares};
+use super::{Page, Shown, complain, hud, kit, member, page, praise, shown, wares};
+use crate::menu::pad::uses_pad;
 use crate::play::Play;
 
 /// What can be worn, in the order of the page.
@@ -146,6 +147,8 @@ struct Asked {
 pub struct Shelf {
     /// The pack, not what is worn.
     is_pack: bool,
+    /// The pack was just opened, and the selected row gets the focus as soon as it is there.
+    wants_focus: bool,
     sieve: Sieve,
     selected: Option<ItemId>,
     /// The slot that was chosen for the thing among those where it may go.
@@ -309,9 +312,12 @@ fn legal(play: &Play, member: EntityId, item: ItemId) -> Vec<u8> {
 /// Change what is chosen on the page.
 fn change(tree: &mut Tree, by: impl FnOnce(&mut Shelf)) {
     let Some(member) = member(tree) else { return };
+    // Whoever clicks goes on with the mouse, and what is worn stays selected.
+    let is_clicked = !uses_pad(tree) && !tree.is_focus_shown();
     let row = tree.with_resource::<Shelf, _>(|shelf, tree| {
         let before = (shelf.is_pack, shelf.sieve.clone());
         by(shelf);
+        shelf.wants_focus |= shelf.is_pack && !before.0 && !is_clicked;
         if let Some(play) = tree.resource::<Play>() {
             shelf.read(play, member);
             shelf.sift(play);
@@ -453,6 +459,28 @@ fn wear(tree: &mut Tree) {
 }
 
 /// Take off what is selected.
+/// What is worn in the slot that one looks for something for.
+fn worn_there(tree: &Tree) -> Option<ItemId> {
+    let is_open = shown(tree) == Shown::Page(Page::Inventory);
+    let shelf = tree
+        .resource::<Shelf>()
+        .filter(|shelf| is_open && shelf.is_pack)?;
+    shelf.worn_in(shelf.sieve.slot?).map(|thing| thing.good.id)
+}
+
+/// Whether [`clear_slot`] would do anything.
+pub fn can_clear_slot(tree: &Tree) -> bool {
+    worn_there(tree).is_some()
+}
+
+/// Take off what is worn in the slot that one looks for something for (a button of the gamepad).
+pub fn clear_slot(tree: &mut Tree) {
+    if let Some(worn) = worn_there(tree) {
+        change(tree, |shelf| shelf.selected = Some(worn));
+        take_off(tree);
+    }
+}
+
 fn take_off(tree: &mut Tree) {
     tree.with_resource::<Shelf, _>(|shelf, tree| {
         let play = tree.resource_mut::<Play>()?;

@@ -160,17 +160,18 @@ fn start_opens_the_pages_and_the_shoulders_turn_them() -> Checked {
     picture(&mut robot, "pad_hub.png")?;
     tap(&mut robot, PadButton::RightShoulder)?;
     shows(&mut robot, Page::Character);
+    // The strip says where one is, and which buttons turn the pages.
+    robot.expect("#tab Character")?.expect("#top strip > LB")?;
     tap(&mut robot, PadButton::LeftShoulder)?;
     tap(&mut robot, PadButton::LeftShoulder)?;
     shows(&mut robot, Page::Settings);
     tap(&mut robot, PadButton::Start)?;
     assert_eq!(ui::shown(robot.tree()), Shown::World);
-    robot.expect_gone("#hub")?;
     // It comes back where it was left, and the right button closes it.
     tap(&mut robot, PadButton::Start)?;
     shows(&mut robot, Page::Settings);
     tap(&mut robot, PadButton::East)?;
-    robot.expect("Paused")?.expect_gone("#hub")?;
+    robot.expect("Paused")?;
     tap(&mut robot, PadButton::East)?;
     assert_eq!(ui::shown(robot.tree()), Shown::World);
     // Here it does not open the menu: it takes back an order.

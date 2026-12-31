@@ -250,10 +250,7 @@ fn identity(tree: &Tree, sheet: &CharacterSheetView) -> Child {
         .child(head)
         .child(abilities)
         .child(alignment);
-    scroll_down()
-        .expand()
-        .child(people::beside_bar(words))
-        .into()
+    scroll_down().expand().child(words).into()
 }
 
 /// Defence, attack and saving throws. Where there is little room the figures of an attack are two by two.
@@ -290,9 +287,7 @@ fn standing(tree: &Tree, sheet: &CharacterSheetView) -> Child {
         Some(level) => {
             hud::page_button(&format!("Level up to level {level}"), Page::LevelUp).style("Primary")
         }
-        None => button("Level up (no level waiting)")
-            .style("Choice")
-            .disabled(true),
+        None => button("No level waiting").style("Choice").disabled(true),
     };
     let level_up = level_up.name("Level up").expand_x();
     let all = column().gap(u(0.4)).expand();
@@ -300,11 +295,7 @@ fn standing(tree: &Tree, sheet: &CharacterSheetView) -> Child {
         return all.align_y(Align::Center).child(level_up).into();
     }
     all.child(section_title("Effects"))
-        .child(
-            scroll_down()
-                .expand()
-                .child(people::beside_bar(effects(tree, sheet))),
-        )
+        .child(scroll_down().expand().child(effects(tree, sheet)))
         .child(level_up)
         .into()
 }
@@ -410,10 +401,7 @@ fn learnt(tree: &Tree, sheet: &CharacterSheetView, columns: usize) -> Element<Co
 }
 
 fn lists(tree: &Tree, sheet: &CharacterSheetView) -> Child {
-    scroll_down()
-        .expand()
-        .child(people::beside_bar(learnt(tree, sheet, 2)))
-        .into()
+    scroll_down().expand().child(learnt(tree, sheet, 2)).into()
 }
 
 /// The same with the figures of a fight before it, in one column.
@@ -425,5 +413,5 @@ fn all_lists(tree: &Tree, sheet: &CharacterSheetView) -> Child {
         .child(section_title("Effects"))
         .child(effects(tree, sheet))
         .child(learnt(tree, sheet, 1));
-    scroll_down().expand().child(people::beside_bar(all)).into()
+    scroll_down().expand().child(all).into()
 }

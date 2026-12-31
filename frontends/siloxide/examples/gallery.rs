@@ -26,6 +26,7 @@
 //! bench              open the workbench; lab opens the lab station of KotOR II; swoop the parts of the swoop bike
 //! loot               open the nearest box of the area that holds something
 //! use tag            walk to the thing with this tag and use it, getting past what it says
+//! pad Start          press a button of a gamepad: A, B, X, Y, LB, RB, LT, RT, Up, Down, Left, Right, View or Start; or hold LT
 //! shown              print what is on the screen
 //! patches            the page about the community patches, at the title
 //! over               the page for when a game is over
@@ -49,6 +50,7 @@ use cotoroid_siloxide::ui::{Page, Shown, open, shown};
 use cotoroid_siloxide::{config, launch};
 use serde_json::json;
 use siloxide::app::{Folders, LogEar};
+use siloxide::input::{PadAxis, PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
 use siloxide::testing::{Robot, RobotError};
@@ -396,6 +398,53 @@ fn commands(robot: &mut Robot) {
         Ok(())
     });
     trade_commands(robot);
+    robot.command("pad", |robot, rest| {
+        let (name, is_held) = rest
+            .strip_prefix("hold ")
+            .map_or((rest, false), |own| (own, true));
+        let pad = PadId(0);
+        robot.game().event(InputEvent::PadConnected {
+            pad,
+            name: "Pad".to_owned(),
+        });
+        let trigger = match name {
+            "LT" => Some(PadAxis::LeftTrigger),
+            "RT" => Some(PadAxis::RightTrigger),
+            _ => None,
+        };
+        let button = match name {
+            "A" => PadButton::South,
+            "B" => PadButton::East,
+            "X" => PadButton::West,
+            "Y" => PadButton::North,
+            "LB" => PadButton::LeftShoulder,
+            "RB" => PadButton::RightShoulder,
+            "Up" => PadButton::DpadUp,
+            "Down" => PadButton::DpadDown,
+            "Left" => PadButton::DpadLeft,
+            "Right" => PadButton::DpadRight,
+            "View" => PadButton::Back,
+            "Start" => PadButton::Start,
+            _ if trigger.is_some() => PadButton::South,
+            _ => return Err(wrong("there is no such button")),
+        };
+        for pressed in [true, false] {
+            if is_held && !pressed {
+                break;
+            }
+            let value = f32::from(u8::from(pressed));
+            robot.game().event(match trigger {
+                Some(axis) => InputEvent::PadAxis { pad, axis, value },
+                None => InputEvent::PadButton {
+                    pad,
+                    button,
+                    pressed,
+                },
+            });
+            robot.wait(0.1)?;
+        }
+        Ok(())
+    });
     robot.command("go", |robot, module| {
         with_game(robot, |play| {
             play.stepper.world.force_transition(module, "");

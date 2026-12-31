@@ -80,16 +80,22 @@ pub fn cap_size(painter: &mut Painter<'_>, key: &str) -> Vec2 {
 /// A key and what it does.
 #[must_use]
 pub fn key_hint(key: &str, what: &str) -> Element<Row> {
-    let cap = panel()
-        .style("KeyCap")
-        .min_width(u(1.45))
-        .align_y(Align::Center)
-        .child(label(key).style("Mark").text_align(Align::Center));
     row()
         .gap(u(0.5))
         .untouchable()
-        .child(cap)
+        .child(cap(key))
         .child(label(what).style("Faint").align_y(Align::Center))
+}
+
+/// A key or a button by itself.
+#[must_use]
+pub fn cap(key: &str) -> Element<Panel> {
+    panel()
+        .style("KeyCap")
+        .min_width(u(1.45))
+        .align_y(Align::Center)
+        .untouchable()
+        .child(label(key).style("Mark").text_align(Align::Center))
 }
 
 /// A thin bar for how much is left of something.

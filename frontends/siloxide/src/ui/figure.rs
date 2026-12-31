@@ -273,6 +273,11 @@ impl<W> Figure<W> {
                 AskedPicture::Never => None,
             },
         };
+        // Nobody is shown without the head they have.
+        let head = look.head.as_ref().map(|head| models.ask(tree, head));
+        if matches!(head, Some(Asked::Wait)) {
+            return false;
+        }
         let is_other = self
             .body
             .as_ref()

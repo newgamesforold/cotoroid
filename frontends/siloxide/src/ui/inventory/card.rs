@@ -7,6 +7,7 @@ use super::{Shelf, change, emptied, slot_title, take_off, use_up, wear};
 use crate::play::Play;
 use crate::ui::item_tip::About;
 use crate::ui::kit::u;
+use crate::ui::wares;
 use crate::ui::wares::{comparison, main_button, told};
 use crate::ui::{hud, icons};
 use cotoroid_protocol::ItemId;
@@ -91,7 +92,7 @@ fn buttons(shown: &Shown) -> Element<Column> {
     for deed in deeds(shown) {
         buttons = buttons.child(deed);
     }
-    buttons
+    wares::deeds_of(buttons)
 }
 
 fn narrowly(shown: &Shown) -> Element<Column> {

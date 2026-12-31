@@ -68,11 +68,9 @@ pub fn help(section: Section, view: &View) -> String {
 }
 
 /// What there is to choose, in a column of this width.
-pub fn content(tree: &mut Tree, width: f32) -> Element<Margin> {
-    let mut beside_bar = margin(0.0).expand_x();
-    beside_bar = beside_bar.with(|margin| margin.0.right = 0.6 * SIZE);
+pub fn content(tree: &mut Tree, width: f32) -> Element<Column> {
     let Some(creation) = tree.resource::<Creation>() else {
-        return beside_bar;
+        return column();
     };
     let (section, build) = (creation.section, &creation.build);
     let all = match section {
@@ -83,8 +81,7 @@ pub fn content(tree: &mut Tree, width: f32) -> Element<Margin> {
         Section::Name => name(build),
         Section::Summary => summary(build),
     };
-    // The bar of what can be scrolled has its own room.
-    beside_bar.child(all.gap(0.4 * SIZE).expand_x())
+    all.gap(0.4 * SIZE).expand_x()
 }
 
 fn heading(text: &str) -> Element<Label> {

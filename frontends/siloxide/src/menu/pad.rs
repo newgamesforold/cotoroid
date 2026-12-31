@@ -20,7 +20,7 @@ use siloxide::ui::Control;
 use super::{aim, title};
 use crate::play::Play;
 use crate::ui::hud::{self, fight};
-use crate::ui::{Page, Shown, pazaak, shown, store};
+use crate::ui::{Page, Shown, inventory, pazaak, shown, store};
 
 /// How far a stick has to be pushed before it counts.
 const DEAD: f32 = 0.25;
@@ -95,7 +95,6 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) {
     tree.insert_resource(page::Rebinding::default());
     let node = tree.spawn(parent, "gamepad");
     tree.attach(node, Listener::default());
-    hub::spawn(tree, parent);
 }
 
 /// Who has the gamepad.
@@ -258,6 +257,8 @@ struct Listener {
     shows_terms: Option<PadButton>,
     /// Since it was last seen to that something has the focus.
     looked: f32,
+    /// What was on the screen then.
+    shown: Option<Shown>,
 }
 
 impl Behavior for Listener {
@@ -340,6 +341,7 @@ impl Behavior for Listener {
                 PadButton::East => press_key(tree, Key::Escape),
                 PadButton::West if lists_saves(tree) => press_key(tree, Key::F2),
                 PadButton::North if lists_saves(tree) => press_key(tree, Key::Delete),
+                PadButton::West if inventory::can_clear_slot(tree) => inventory::clear_slot(tree),
                 PadButton::West if shown(tree) == Shown::Store => store::other_list(tree),
                 PadButton::West if shown(tree) == Shown::Pazaak => pazaak::other_sign(tree),
                 PadButton::North if shown(tree) == Shown::Page(Page::Character) => {
@@ -362,6 +364,11 @@ impl Behavior for Listener {
         }
         hub::update(tree);
         self.looked += delta;
+        // What is opened is built in the next frame, and until then the page before it is still there.
+        let now = Some(shown(tree));
+        if self.shown != now {
+            (self.shown, self.looked) = (now, 0.0);
+        }
         if self.looked >= LOOKS {
             self.looked = 0.0;
             mark_first(tree, owner);
@@ -560,10 +567,18 @@ fn mark_first(tree: &mut Tree, owner: Owner) {
     }
     let first = tree
         .find_anywhere(tree.root(), within)
-        .and_then(|within| first_in(tree, within));
+        .and_then(|within| first_in(tree, within))
+        // What a page shows can come a moment after its frame, and the button that closes it is not what one came for.
+        .filter(|first| !is_in_strip(tree, *first));
     if let Some(first) = first {
         tree.grab_focus(first);
     }
+}
+
+/// Whether something is in the strip at the top of a page.
+fn is_in_strip(tree: &Tree, node: NodeId) -> bool {
+    let mut above = std::iter::successors(Some(node), |node| tree.parent(*node));
+    above.any(|node| tree.name(node) == "top strip")
 }
 
 /// A page that was opened has no focus until an arrow is pressed, if the gamepad was not used last.

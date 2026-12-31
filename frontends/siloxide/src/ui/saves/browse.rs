@@ -589,8 +589,6 @@ fn deeds(line: Element<Row>, thing: Thing) -> Element<Row> {
         .align_y(Align::Center)
         .child(deed("Rename").on_press(move |tree, _| ask_for_name(tree, thing.clone(), None, "")))
         .child(deed("Delete").on_press(move |tree, _| ask_to_delete(tree, other.clone())));
-    // Clear of the bar that scrolls.
-    let both = margin(0.0).with(|margin| margin.0.right = SIZE).child(both);
     line.child(both)
 }
 
