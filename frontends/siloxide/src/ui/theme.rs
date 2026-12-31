@@ -133,6 +133,8 @@ pub fn theme(fonts: &mut Fonts) -> Result<Theme, BoxError> {
     theme.set(
         "Primary",
         Style::of("Choice")
+            // The key beside the words is hard to see in grey on this blue.
+            .color(Piece::Hint, State::Normal, CYAN)
             .body(State::Normal, boxed(PRIMARY, CYAN, 7.0, pad))
             .body(State::Hover, boxed(PRIMARY.shaded(1.4), CYAN, 7.0, pad)),
     );
