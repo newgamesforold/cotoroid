@@ -24,6 +24,18 @@ const PART: &str = "k_repair_part";
 pub struct Tag {
     pub name: String,
     pub color: Color,
+    /// How well whoever answers knows it.
+    pub value: Option<i32>,
+}
+
+impl Tag {
+    /// The check with what one has for it.
+    pub fn text(&self) -> String {
+        self.value.map_or_else(
+            || self.name.clone(),
+            |value| format!("{} {value}", self.name),
+        )
+    }
 }
 
 /// One of the answers.
@@ -64,7 +76,7 @@ pub struct Line {
 fn split_tag(text: &str) -> (Option<Tag>, &str) {
     let known = |name: &str| {
         Some(match name {
-            "persuade" | "persuade/lie" => COLORS.highlight,
+            "persuade" | "persuade/lie" => COLORS.label,
             "force persuade" => COLORS.label,
             "lie" | "failure" => COLORS.worse,
             "computer" | "computer skill" | "success" => COLORS.better,
@@ -77,7 +89,8 @@ fn split_tag(text: &str) -> (Option<Tag>, &str) {
     match parts.and_then(|(name, rest)| Some((name, rest, known(&name.to_lowercase())?))) {
         Some((name, rest, color)) => {
             let name = name.to_owned();
-            (Some(Tag { name, color }), rest.trim())
+            let value = None;
+            (Some(Tag { name, color, value }), rest.trim())
         }
         None => (None, text),
     }
@@ -114,6 +127,25 @@ fn is_feed(stepper: &Stepper) -> bool {
         )
 }
 
+/// How well the leader knows a skill, by the name that the game's tables have for it.
+fn leaders(stepper: &Stepper, skill: &str) -> Option<i32> {
+    let sheet = stepper.character_sheet(stepper.leader_id()?)?;
+    let is_it = |label: &str| label.to_lowercase().replace(['_', ' '], "") == skill;
+    let mut skills = sheet.skills.into_iter();
+    let found = skills.find(|own| is_it(&own.skill.label));
+    found.map(|own| own.value)
+}
+
+/// The skill of a check that a line names.
+fn skill(stepper: &Stepper, check: &str) -> Option<i32> {
+    match check.to_lowercase().as_str() {
+        "persuade" | "persuade/lie" | "lie" => leaders(stepper, "persuade"),
+        "computer" | "computer skill" => leaders(stepper, "computeruse"),
+        "repair" | "repair droid" => leaders(stepper, "repair"),
+        _ => None,
+    }
+}
+
 /// How many things help with it, and the leader's skill.
 fn means(stepper: &Stepper, owner: ScriptObject) -> String {
     let kind = match owner {
@@ -132,15 +164,7 @@ fn means(stepper: &Stepper, owner: ScriptObject) -> String {
         .filter(|(_, item)| item.tag.eq_ignore_ascii_case(tag))
         .map(|(_, item)| item.stack.max(1))
         .sum();
-    let sheet = stepper
-        .leader_id()
-        .and_then(|leader| stepper.character_sheet(leader));
-    let value = sheet.and_then(|sheet| {
-        let is_it = |label: &str| label.to_lowercase().replace(['_', ' '], "") == skill;
-        let mut skills = sheet.skills.into_iter();
-        let found = skills.find(|own| is_it(&own.skill.label));
-        found.map(|own| own.value)
-    });
+    let value = leaders(stepper, skill);
     let mut words = format!("{things} {count}");
     if let Some(value) = value {
         words += &format!(" \u{b7} {word} {value}");
@@ -174,11 +198,14 @@ pub fn line(play: &Play) -> Option<Line> {
             reply_display_text(resolved, reply.text.strref)
         };
         // A computer shows its answers as they are.
-        let (tag, words) = if is_terminal {
+        let (mut tag, words) = if is_terminal {
             (None, text.as_str())
         } else {
             split_tag(&text)
         };
+        if let Some(tag) = &mut tag {
+            tag.value = skill(stepper, &tag.name);
+        }
         Reply {
             tag,
             text: words.to_owned(),

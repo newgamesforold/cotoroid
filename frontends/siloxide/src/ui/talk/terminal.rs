@@ -134,7 +134,10 @@ pub fn terminal(
         };
         all.to_owned()
     } else {
-        hint(line, is_pad)
+        let hint = hint(line, is_pad);
+        hint.map_or_else(String::new, |(key, what)| {
+            format!("{key}: {}", what.to_lowercase())
+        })
     };
     let words = column()
         .gap(u(0.5))

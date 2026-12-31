@@ -165,7 +165,7 @@ fn a_conversation_is_read_and_answered() -> Checked {
     robot
         .press("KeyH")?
         .expect("#history > Is anyone there?")?
-        .expect("YOU \u{2014} I am.")?
+        .expect("#history > I am.")?
         .press("KeyH")?
         .expect_gone("Is anyone there?")?;
     robot.wait_until("an answer is awaited", |robot| {

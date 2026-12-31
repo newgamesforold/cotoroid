@@ -11,10 +11,12 @@
 //!
 //! ```text
 //! open inventory     a page of the party, such as character, journal, map or settings; world closes it
+//! point #name        rest the mouse on something
 //! scale 150          the size of the interface in the settings
 //! set name value     any other setting, such as: set comfort.less_motion true
 //! control            get past films, scenes and conversations until the player has control
 //! talk               speak with whoever stands nearest and has something to say
+//! answers            let them speak until there is something to choose from
 //! fight              go for the nearest enemy, until there is a fight
 //! go module          the story takes the party to another area
 //! shown              print what is on the screen
@@ -120,6 +122,10 @@ fn play(
     } else {
         arrive(robot)?;
     }
+    // Whatever was chosen the last time.
+    robot
+        .tree()
+        .defer(|tree| tree.set_setting("graphics.ui_scale", "100"));
     // Pictures go into the folder.
     let file = out.join("steps.txt");
     std::fs::write(&file, script)?;
@@ -263,6 +269,15 @@ fn commands(robot: &mut Robot) {
         println!("{:?}", shown(robot.tree()));
         Ok(())
     });
+    robot.command("point", |robot, name| {
+        let node = robot.node(name)?;
+        let place = robot
+            .tree()
+            .rect(node)
+            .ok_or_else(|| wrong("it is nowhere"))?;
+        let scale = robot.tree().ui_scale();
+        robot.hover_at(place.center() * scale).map(|_| ())
+    });
     robot.command("control", |robot, _| control(robot));
     robot.command("talk", |robot, _| {
         for turn in 0..40 {
@@ -289,6 +304,21 @@ fn commands(robot: &mut Robot) {
             robot.pass(0.5)?;
         }
         Err(wrong("nobody talks"))
+    });
+    robot.command("answers", |robot, _| {
+        for _ in 0..400 {
+            let count = with_game(robot, |play| {
+                let awaits = play.stepper.dialogue_awaiting_reply();
+                let replies = play.stepper.dialogue()?.replies.len();
+                Some(if awaits { replies } else { 0 })
+            })?;
+            match count {
+                0 => robot.press("Space")?.pass(0.25)?,
+                1 => robot.wait(0.5)?.press("Digit1")?.pass(0.25)?,
+                _ => return robot.wait(0.6).map(|_| ()),
+            };
+        }
+        Err(wrong("there is nothing to choose from"))
     });
     robot.command("fight", |robot, _| {
         for turn in 0..60 {
