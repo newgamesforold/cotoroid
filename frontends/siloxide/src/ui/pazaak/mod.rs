@@ -7,15 +7,15 @@ use std::collections::BTreeSet;
 use cotoroid_protocol::{CommandId, PazaakCard, PazaakMatchEnd, PazaakStage, PazaakView};
 use siloxide::prelude::*;
 
-use crate::ui::kit::Ink;
-
 mod begin;
 mod cards;
 mod game;
 
+use super::backdrop::{self, Bay};
+use super::bay::{self, Around, Frame, Put, Side, Spot, around};
+use super::goods::grouped;
 use super::kit::u;
-use super::theme::COLORS;
-use super::{Screens, ask, hud, modal, with_play, workspace};
+use super::{Screens, ask, hud, modal, page, with_play};
 use crate::play::Play;
 
 /// The total nobody may go beyond.
@@ -203,52 +203,58 @@ pub fn think_again(tree: &mut Tree) {
     }
 }
 
-pub fn screen() -> Element<Plain> {
-    let view = |tree: &Tree| tree.resource::<Play>()?.stepper.pazaak_view();
-    let content = follow(
-        move |tree| {
-            let choices = tree.resource::<Screens>()?.pazaak.clone();
-            let log = tree.resource::<Play>()?.stepper.pazaak_log();
-            Some((view(tree)?, choices, log))
-        },
-        |tree, state| {
-            let Some((view, choices, log)) = state else {
-                return Child::from(plain());
-            };
-            if view.stage != PazaakStage::Wager {
-                return game::game(view, log).into();
-            }
-            let held = tree.resource::<Play>();
-            let held = held.map(|play| play.stepper.pazaak_cards_held());
-            begin::beginning(view, choices, &held.unwrap_or_default()).into()
-        },
-    );
-    let head = follow(view, |_, view| {
-        let mut head = row().gap(u(1.6)).align_x(Align::End);
-        let Some(view) = view else {
+/// The stake, the set and what one has, for the strip at the top.
+fn numbers() -> Element<Follow> {
+    let watch = |tree: &Tree| {
+        let view = tree.resource::<Play>()?.stepper.pazaak_view()?;
+        Some((view, Frame::of(tree.ui_size()).is_tight()))
+    };
+    follow(watch, |_, shown| {
+        let mut head = row().align_x(Align::End);
+        let Some((view, is_tight)) = shown else {
             return head;
         };
+        head = head.gap(u(if *is_tight { 0.9 } else { 1.6 }));
         if view.tutorial {
             let tutorial = label("Tutorial match").style("Faint");
             head = head.child(tutorial.align_y(Align::Center));
         }
         head.children(
             [
-                ("Set", view.set.to_string(), COLORS.text),
-                ("Stake", view.wager.to_string(), COLORS.highlight),
-                ("Credits", view.credits.to_string(), COLORS.highlight),
-                ("Opponent deck", view.opponent_deck.to_string(), COLORS.text),
+                ("Set", view.set.to_string()),
+                ("Stake", view.wager.to_string()),
+                ("Credits", grouped(view.credits)),
+                ("Opponent deck", view.opponent_deck.to_string()),
             ]
-            .map(|(name, value, color)| {
+            .map(|(name, value)| {
                 let name_label = label(name).style("Caption");
                 row()
                     .gap(u(0.4))
                     .name(name)
                     .child(name_label.align_y(Align::Center))
-                    .child(label(&value).style("Name").ink(color))
+                    .child(label(&value).style("Name"))
             }),
         )
+    })
+}
+
+/// What the page is made of. It is made anew when this changes.
+type State = (PazaakView, Choices, Vec<String>, bool);
+
+pub fn screen() -> Element<Plain> {
+    let watch = |tree: &Tree| {
+        let view = tree.resource::<Play>()?.stepper.pazaak_view()?;
+        let choices = tree.resource::<Screens>()?.pazaak.clone();
+        let log = tree.resource::<Play>()?.stepper.pazaak_log();
+        Some((view, choices, log, Frame::of(tree.ui_size()).is_tight()))
+    };
+    let body = follow(watch, body);
+    let whole = Spot::straight(|frame| Rect {
+        min: Vec2::ZERO,
+        max: frame.window,
     });
+    let behind = backdrop::with_bay(|_| Bay::EMPTY);
+    let head = row().expand_x().child(spacer()).child(numbers());
     let doubt = follow(
         |tree| tree.resource::<Screens>()?.pazaak.doubt.clone(),
         |_, doubt| match doubt {
@@ -259,13 +265,59 @@ pub fn screen() -> Element<Plain> {
             None => plain().untouchable().into(),
         },
     );
-    let head = row().expand_x().child(spacer()).child(head);
-    let page = workspace("Pazaak", head, content.expand());
+    let page = page::page("Pazaak", head, behind, around().put(&whole, body));
     plain()
         .fill()
         .name("pazaak")
         .child(page)
         .child(doubt.fill().mouse(MouseFilter::Ignore))
+}
+
+/// Before the match what is chosen for it, then the table.
+fn body(tree: &mut Tree, state: &Option<State>) -> Element<Around> {
+    let Some((view, choices, log, is_tight)) = state else {
+        return around();
+    };
+    if view.stage != PazaakStage::Wager {
+        return game::game(view, log, *is_tight);
+    }
+    let held = tree.resource::<Play>();
+    let held = held.map(|play| play.stepper.pazaak_cards_held());
+    begin::beginning(view, choices, &held.unwrap_or_default(), *is_tight)
+}
+
+/// The places beside the bay at both sides, from the top down to `foot` units of the foot.
+fn sides(foot: f32, broad: bool) -> [Spot; 2] {
+    let place = |side: Side| {
+        Spot::beside(side, move |frame| {
+            let [left, right] = match side {
+                Side::Left => [frame.left + frame.margin(), 0.0],
+                Side::Right => [0.0, frame.right - frame.margin()],
+            };
+            Rect {
+                min: Vec2::new(left, frame.top()),
+                max: Vec2::new(right, frame.foot() - u(foot)),
+            }
+        })
+    };
+    [
+        place(Side::Left).broad([true, false, false, broad]),
+        place(Side::Right).broad([false, true, broad, false]),
+    ]
+}
+
+/// The room in the bay between them.
+fn middle(foot: f32) -> Spot {
+    Spot::straight(move |frame| {
+        let low = frame.foot() - u(foot);
+        Rect {
+            min: Vec2::new(
+                frame.left_at(bay::EDGE, 0.0, low) + u(0.5),
+                frame.top() + u(0.5),
+            ),
+            max: Vec2::new(frame.right_at(bay::EDGE, 0.0, low) - u(0.5), low),
+        }
+    })
 }
 
 /// The question whether it is really meant.
@@ -294,7 +346,7 @@ fn asked(deed: Deed, why: &str) -> Element<Center> {
         .child(label(title).style("Name"))
         .child(label(why).wrap(Wrap::WordSmart).expand_x())
         .child(deeds);
-    modal("Frame", 420.0, content)
+    modal("Frame", u(28.0), content)
 }
 
 fn send(tree: &mut Tree, deed: impl FnOnce(&mut Play) -> CommandId) {

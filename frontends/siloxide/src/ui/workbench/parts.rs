@@ -2,63 +2,229 @@
 //! The parts of weapons and armour (`upgrade_panel.gd`): the things that have slots, the slots of the chosen one, and
 //! what goes into the chosen slot with what that changes.
 
+use cotoroid_core::items::slots;
 use cotoroid_protocol::{
     InstalledUpgradeView, ItemId, UpgradeHostView, UpgradeSlotKind, UpgradeSlotView,
 };
 use siloxide::prelude::*;
 
-use super::{Bench, Deed, Shop, act, bench, send};
+use super::{Bench, Deed, Shop, act, bench, send, shop};
 use crate::play::Play;
+use crate::ui::bay::{self, Around, Frame, Put, Side, Spot, around};
 use crate::ui::figures::{Figures, changes};
 use crate::ui::inventory::{Thing, thing};
 use crate::ui::item_tip::About;
-use crate::ui::kit::{Line, u};
-use crate::ui::{icons, section_title};
+use crate::ui::kit::{row_box, u};
+use crate::ui::{container, icons, section_title, thing_model};
 
-/// How high a line of a list is.
-const LINE: f32 = 2.6;
-
-pub(super) fn panes(tree: &Tree, shop: &Shop) -> Element<Row> {
-    let Some(play) = tree.resource::<Play>() else {
-        return row();
+/// The items with slots at the left, the chosen one in the bay with its slots round it, and at the right what goes into
+/// the chosen slot.
+pub(super) fn panes(is_tight: bool) -> Element<Around> {
+    let side = |at: Side, broad: [bool; 4]| {
+        Spot::beside(at, move |frame| {
+            let [left, right] = match at {
+                Side::Left => [frame.left + frame.margin(), 0.0],
+                Side::Right => [0.0, frame.right - frame.margin()],
+            };
+            Rect {
+                min: Vec2::new(left, frame.top()),
+                max: Vec2::new(right, frame.foot()),
+            }
+        })
+        .broad(broad)
     };
-    let chosen = shop.item.as_ref();
-    let hosts = hosts(tree, play, shop, chosen.map(|item| item.item.item));
-    let all = row().gap(u(1.0)).expand();
-    let Some(item) = chosen else {
-        let none = label("Nothing can be upgraded").style("Faint");
-        return all.child(pane("Items with upgrade slots", 0.9, column().child(none)));
-    };
-    let slot = slot_of(&item.slots, shop.bench.slot);
-    let host = item.item.item;
-    let mut slots = column().gap(u(0.4)).expand_x().child(about(
-        tree,
-        play,
-        &shop.screen.hosts,
-        &thing(play, &item.item),
-    ));
-    slots = slots.children(item.slots.iter().map(|one| {
-        let is_chosen = slot.is_some_and(|slot| slot.slot == one.slot);
-        slot_line(tree, play, host, one).chosen(is_chosen)
-    }));
-    let detail = slot.map_or_else(
-        || column().child(label("This item has no slots").style("Faint")),
-        |slot| detail(tree, play, &shop.bench, host, slot),
-    );
-    all.child(pane("Items with upgrade slots", 0.9, hosts))
-        .child(pane("Item and its slots", 1.0, slots))
-        .child(pane("Upgrade", 1.1, detail))
+    let hosts_spot = side(Side::Left, [true, false, false, true]);
+    let detail_spot = side(Side::Right, [false, true, true, false]);
+    let pad = u(if is_tight { 0.5 } else { 0.9 });
+    let hosts = follow(shop, |tree, shop| hosts(tree, shop.as_ref()));
+    let detail = follow(shop, |tree, shop| detail(tree, shop.as_ref()));
+    around()
+        .put(&hosts_spot, hosts_spot.panel("Sheet", pad, hosts.expand()))
+        .put(&middle(), subject(is_tight))
+        .put(
+            &detail_spot,
+            detail_spot.panel("Sheet", pad, detail.expand()),
+        )
 }
 
-fn pane(title: &str, stretch: f32, content: Element<Column>) -> Element<Column> {
-    let inner = scroll_down().expand().child(content.expand_x());
+/// The room inside the bay: as wide as the bay is at its foot, where it is narrowest.
+fn room(frame: &Frame) -> Rect {
+    let low = frame.foot() - u(1.0);
+    Rect {
+        min: Vec2::new(
+            frame.left_at(bay::EDGE, 0.0, low) + u(0.8),
+            frame.top() + u(0.4),
+        ),
+        max: Vec2::new(frame.right_at(bay::EDGE, 0.0, low) - u(0.8), low),
+    }
+}
+
+fn middle() -> Spot {
+    Spot::straight(room)
+}
+
+/// As many slots in a line as the bay is wide at its foot. Four go two by two, and where two would break their words
+/// apart, a few stand under each other.
+fn columns_of(width: f32, count: usize, is_tight: bool) -> usize {
+    if is_tight && count <= 3 && width < u(20.0) {
+        1
+    } else if is_tight || count == 4 {
+        count.clamp(1, 2)
+    } else {
+        count.clamp(1, 3)
+    }
+}
+
+/// How wide each of `columns` tiles may be: no wider than `wanted`, and all of them inside `width`.
+fn tile_width(width: f32, columns: usize, gap: f32, wanted: f32) -> f32 {
+    let columns = columns.max(1) as f32;
+    ((width - gap * (columns - 1.0)) / columns).min(wanted)
+}
+
+/// The chosen item: its name, its model, and its slots.
+fn subject(is_tight: bool) -> Element<Column> {
+    let size = if is_tight { "Name" } else { "Heading" };
+    let name = follow(shop, move |tree, shop| {
+        let item = shop.as_ref().and_then(|shop| shop.item.as_ref());
+        let (Some(item), Some(play)) = (item, tree.resource::<Play>()) else {
+            return column().child(plain());
+        };
+        let screen = shop.as_ref().map(|shop| &shop.screen);
+        let thing = thing(play, &item.item);
+        let host = screen.and_then(|screen| {
+            let mut hosts = screen.hosts.iter();
+            hosts.find(|host| host.item.item == thing.good.id)
+        });
+        let place = host.map(|host| place(play, host)).unwrap_or_default();
+        let mut letters = place.chars();
+        let first = letters.next().map(|first| first.to_lowercase().to_string());
+        let place = first.unwrap_or_default() + letters.as_str();
+        let kind = format!("{}, {place}", thing.good.kind());
+        let centred = |words: &str, style: &str| {
+            label(words)
+                .style(style)
+                .wrap(Wrap::WordSmart)
+                .text_align(Align::Center)
+                .expand_x()
+        };
+        column()
+            .gap(u(0.2))
+            .child(centred(&thing.good.text(), size).name("title").max_lines(3))
+            .child(centred(&kind, "Faint").max_lines(3))
+    });
+    let model = follow(
+        |tree| {
+            let shop = shop(tree)?;
+            let play = tree.resource::<Play>()?;
+            Some(thing(play, &shop.item?.item))
+        },
+        |tree, subject| match subject {
+            Some(subject) => model(tree, subject),
+            None => margin(0.0),
+        },
+    );
+    // Also by the window, which says how wide a tile may be.
+    let slots = follow(
+        |tree| (shop(tree), tree.ui_size()),
+        move |tree, (shop, _)| slot_tiles(tree, shop.as_ref(), is_tight),
+    );
     column()
-        .gap(u(0.25))
+        .gap(u(0.5))
+        .child(name)
+        .child(model.expand())
+        .child(slots)
+}
+
+/// What shows a thing: its model, or else its picture.
+pub(super) fn model(tree: &Tree, thing: &Thing) -> Element<Margin> {
+    let play = tree.resource::<Play>();
+    let slot = if thing.good.slots & (1 << slots::BODY) != 0 {
+        slots::BODY
+    } else if thing.good.class() == crate::ui::goods::Class::Weapon {
+        slots::RIGHT_WEAPON
+    } else {
+        thing.good.slots.trailing_zeros() as u8
+    };
+    let found = play.and_then(|play| {
+        let leader = play.stepper.leader_id()?;
+        thing_model::of(play, leader, slot, thing)
+    });
+    let all = margin(0.0).expand();
+    match (found, icons::icon(tree, thing.icon.as_deref(), u(8.0))) {
+        (Some(found), _) => all.child(thing_model::view(&found).expand()),
+        (None, Some(icon)) => all.child(center().child(icon)),
+        (None, None) => all,
+    }
+}
+
+/// The slots, round the foot of the item.
+fn slot_tiles(tree: &Tree, shop: Option<&Shop>, is_tight: bool) -> Element<Center> {
+    let item = shop.and_then(|shop| shop.item.as_ref());
+    let (Some(item), Some(shop), Some(play)) = (item, shop, tree.resource::<Play>()) else {
+        return center();
+    };
+    let chosen = slot_of(&item.slots, shop.bench.slot);
+    let host = item.item.item;
+    let count = item.slots.len();
+    let inside = room(&Frame::of(tree.ui_size()));
+    let width = inside.max.x - inside.min.x;
+    let columns = columns_of(width, count, is_tight);
+    let wanted = u(match (is_tight, columns) {
+        (true, 1) => 14.0,
+        (true, _) => 9.2,
+        _ => 9.6,
+    });
+    let wide = tile_width(width, columns, u(0.4), wanted);
+    let tiles = item.slots.iter().map(|one| {
+        let is_chosen = chosen.is_some_and(|slot| slot.slot == one.slot);
+        slot_tile(tree, play, host, one, is_chosen, wide, is_tight)
+    });
+    center().child(
+        grid(columns)
+            .gap(u(0.4), u(0.4))
+            .children(tiles.collect::<Vec<_>>()),
+    )
+}
+
+fn hosts(tree: &Tree, shop: Option<&Shop>) -> Element<Column> {
+    let all = column()
+        .gap(u(0.6))
         .expand()
-        .stretch(stretch)
-        .name(title)
-        .child(section_title(title))
-        .child(panel().style("Card").expand().child(inner))
+        .name("Items with upgrade slots")
+        .child(section_title("Items with upgrade slots"));
+    let (Some(shop), Some(play)) = (shop, tree.resource::<Play>()) else {
+        return all;
+    };
+    if shop.screen.hosts.is_empty() {
+        return all.child(
+            label("Nothing can be upgraded.")
+                .style("Second")
+                .wrap(Wrap::WordSmart)
+                .expand_x(),
+        );
+    }
+    let chosen = shop.item.as_ref().map(|item| item.item.item);
+    let mut lines = column().gap(u(0.25)).expand_x();
+    let mut last = String::new();
+    for host in &shop.screen.hosts {
+        let place = place(play, host);
+        if place != last {
+            lines = lines.child(label(&place).style("Caption").ellipsis().expand_x());
+            last = place;
+        }
+        let item = host.item.item;
+        let side = format!("{} / {}", host.filled, host.slot_count);
+        lines = lines.child(
+            line(tree, &thing(play, &host.item), &side)
+                .chosen(chosen == Some(item))
+                .on_press(move |tree, _| {
+                    choose(tree, |bench| {
+                        (bench.item, bench.slot, bench.fit) = (Some(item), None, None);
+                    });
+                }),
+        );
+    }
+    all.child(scroll_down().expand().child(lines))
 }
 
 /// A line that can be the chosen one.
@@ -94,30 +260,6 @@ fn place(play: &Play, host: &UpgradeHostView) -> String {
     }
 }
 
-fn hosts(tree: &Tree, play: &Play, shop: &Shop, chosen: Option<ItemId>) -> Element<Column> {
-    let mut all = column().gap(u(0.2));
-    let mut last = String::new();
-    for host in &shop.screen.hosts {
-        let place = place(play, host);
-        if place != last {
-            all = all.child(section_title(&place));
-            last = place;
-        }
-        let item = host.item.item;
-        let side = format!("{} / {}", host.filled, host.slot_count);
-        all = all.child(
-            line(tree, &thing(play, &host.item), &side)
-                .chosen(chosen == Some(item))
-                .on_press(move |tree, _| {
-                    choose(tree, |bench| {
-                        (bench.item, bench.slot, bench.fit) = (Some(item), None, None);
-                    });
-                }),
-        );
-    }
-    all
-}
-
 fn choose(tree: &mut Tree, change: impl FnOnce(&mut Bench)) {
     if let Some(bench) = bench(tree) {
         change(bench);
@@ -125,7 +267,7 @@ fn choose(tree: &mut Tree, change: impl FnOnce(&mut Bench)) {
 }
 
 fn line(tree: &Tree, thing: &Thing, side: &str) -> Element<ButtonBox> {
-    crate::ui::container::line_of(tree, thing, side)
+    container::line_of(tree, thing, side)
 }
 
 /// A picture and a name.
@@ -147,25 +289,23 @@ fn card_of(play: &Play, item: ItemId) -> Option<Figures> {
     Some(Figures { card, total: None })
 }
 
-/// The chosen thing as it is.
-fn about(tree: &Tree, play: &Play, hosts: &[UpgradeHostView], thing: &Thing) -> Element<Column> {
-    let host = hosts.iter().find(|host| host.item.item == thing.good.id);
-    let place = host.map(|host| place(play, host)).unwrap_or_default();
-    let kind = format!("{}  /  {place}", thing.good.kind());
+/// What the chosen thing is and does as it is now.
+fn about(play: &Play, thing: &Thing) -> Element<Column> {
     let mut all = column()
         .gap(u(0.4))
         .expand_x()
-        .child(head(tree, &thing.good.text(), thing.icon.as_deref()))
-        .child(text(&kind).style("Faint"));
-    if !thing.about.is_empty() {
-        all = all.child(text(&thing.about));
-    }
+        .child(label("This item").style("Caption"));
     if let Some(own) = card_of(play, thing.good.id) {
         let mut about = About::default();
         about.compare(&own, None, None);
-        all = all.child(about.numbers());
+        // There is nothing that it is compared with here.
+        about.facts.iter_mut().for_each(|fact| fact.change.clear());
+        all = all.child(about.numbers_in_a_panel());
     }
-    all.child(separator(Axis::X))
+    if !thing.about.is_empty() {
+        all = all.child(text(&thing.about).style("Second"));
+    }
+    all
 }
 
 fn name_of(installed: &InstalledUpgradeView) -> String {
@@ -183,7 +323,16 @@ fn icon_of(play: &Play, host: ItemId, slot: &UpgradeSlotView) -> Option<String> 
     play.stepper.installed_upgrade_icon_resref(host, row)
 }
 
-fn slot_line(tree: &Tree, play: &Play, host: ItemId, slot: &UpgradeSlotView) -> Element<ButtonBox> {
+/// A slot with what is in it.
+fn slot_tile(
+    tree: &Tree,
+    play: &Play,
+    host: ItemId,
+    slot: &UpgradeSlotView,
+    is_chosen: bool,
+    wide: f32,
+    is_tight: bool,
+) -> Element<ButtonBox> {
     let is_colour = slot.kind == UpgradeSlotKind::Colour;
     let (side, tip) = if is_colour {
         ("Colour".to_owned(), "Lightsaber colour crystal".to_owned())
@@ -194,20 +343,51 @@ fn slot_line(tree: &Tree, play: &Play, host: ItemId, slot: &UpgradeSlotView) -> 
         )
     };
     let name = slot.installed.as_ref().map(name_of);
-    let line = Line {
-        name: name.unwrap_or_else(|| "Empty".to_owned()),
-        icon: icon_of(play, host, slot),
-        side: side.clone(),
-        ..Line::default()
+    let picture = icon_of(play, host, slot);
+    let picture = icons::icon(tree, picture.as_deref(), u(2.6));
+    let mut words = column().gap(u(0.15)).untouchable().child(
+        label(&side)
+            .style(if is_chosen { "SmallGold" } else { "Caption" })
+            .text_align(Align::Center),
+    );
+    if !is_tight {
+        let picture: Child = match picture {
+            Some(picture) => picture.into(),
+            None => plain().min_size(u(2.6), u(2.6)).untouchable().into(),
+        };
+        words = words.child(center().child(picture));
+    }
+    // A tight window has narrow tiles, where only small words are not broken.
+    let size = match (is_tight, name.is_some()) {
+        (true, _) => "Caption",
+        (false, true) => "Strong",
+        (false, false) => "Second",
     };
+    let words = words.child(
+        label(name.as_deref().unwrap_or("Empty"))
+            .style(size)
+            .wrap(Wrap::WordSmart)
+            .max_lines(3)
+            .text_align(Align::Center)
+            .expand_x(),
+    );
+    let high = if is_tight { 3.6 } else { 8.4 };
     let number = slot.slot;
-    line.element(tree, u(LINE))
-        .name(&side)
-        .expand_x()
-        .tooltip(&tip)
-        .on_press(move |tree, _| {
-            choose(tree, |bench| (bench.slot, bench.fit) = (Some(number), None));
-        })
+    row_box(
+        margin(u(if is_tight { 0.1 } else { 0.3 })).child(words),
+        is_chosen,
+        false,
+    )
+    .toggle()
+    .on_if(is_chosen)
+    .name(&side)
+    .label(&side)
+    .tooltip(&tip)
+    .min_size(wide, u(high))
+    .max_width(wide)
+    .on_press(move |tree, _| {
+        choose(tree, |bench| (bench.slot, bench.fit) = (Some(number), None));
+    })
 }
 
 /// What would be different with `upgrade` in the slot, or with nothing in it.
@@ -229,7 +409,7 @@ fn preview(
         .gap(u(0.25))
         .expand_x()
         .name("preview")
-        .child(section_title(title));
+        .child(label(title).style("Caption"));
     if facts.is_empty() && properties.is_empty() {
         return Some(all.child(label("No change to its figures").style("Faint")));
     }
@@ -238,71 +418,99 @@ fn preview(
         properties,
         ..About::default()
     };
-    Some(all.child(about.numbers()))
+    Some(all.child(about.numbers_in_a_panel()))
 }
 
-fn detail(
+/// What goes into the chosen slot, what that changes, and the button that does it.
+fn detail(tree: &Tree, shop: Option<&Shop>) -> Element<Column> {
+    let all = column().gap(u(0.6)).expand().name("Upgrade");
+    let (Some(shop), Some(play)) = (shop, tree.resource::<Play>()) else {
+        return all;
+    };
+    let Some(item) = shop.item.as_ref() else {
+        return all.child(section_title("Upgrade"));
+    };
+    let host = item.item.item;
+    let chosen = thing(play, &item.item);
+    let (words, deed) = match slot_of(&item.slots, shop.bench.slot) {
+        Some(slot) => slot_detail(tree, play, &shop.bench, host, slot),
+        None => (
+            column().child(label("This item has no slots.").style("Second")),
+            None,
+        ),
+    };
+    let words = words
+        .child(separator(Axis::X))
+        .child(about(play, &chosen))
+        .expand_x();
+    let all = all.child(scroll_down().expand().child(words));
+    match deed {
+        Some(deed) => all.child(deed.expand_x().min_size(0.0, u(2.8))),
+        None => all,
+    }
+}
+
+fn slot_detail(
     tree: &Tree,
     play: &Play,
     bench: &Bench,
     host: ItemId,
     slot: &UpgradeSlotView,
-) -> Element<Column> {
+) -> (Element<Column>, Option<Element<Button>>) {
     let number = slot.slot;
     let is_colour = slot.kind == UpgradeSlotKind::Colour;
     let title = match (is_colour, slot.installed.is_some()) {
         (true, _) => "Colour crystal".to_owned(),
-        (_, true) => format!("Installed in slot {}", number + 1),
+        (_, true) => format!("In slot {}", number + 1),
         _ => format!("Fits slot {}", number + 1),
     };
-    let mut all = column().gap(u(0.4)).child(section_title(&title));
+    let mut all = column().gap(u(0.5)).child(section_title(&title));
     if let Some(installed) = &slot.installed {
         let icon = icon_of(play, host, slot);
         all = all.child(head(tree, &name_of(installed), icon.as_deref()));
         let words = installed.text.description.as_deref().unwrap_or_default();
         if !words.is_empty() {
-            all = all.child(text(words));
+            all = all.child(text(words).style("Second"));
         }
         // A blade always has a colour: another one is put in its place.
         if !is_colour {
-            let remove = button("Remove").style("Choice").on_press(move |tree, _| {
-                send(tree, None, |play| play.stepper.remove_upgrade(host, number));
-            });
-            return all
-                .maybe(preview(play, host, number, None))
-                .child(remove.min_width(u(8.0)).align_x(Align::Start));
+            let remove =
+                button("Remove")
+                    .style("Choice")
+                    .name("Remove")
+                    .on_press(move |tree, _| {
+                        send(tree, None, |play| play.stepper.remove_upgrade(host, number));
+                    });
+            return (all.maybe(preview(play, host, number, None)), Some(remove));
         }
     }
     let Some(first) = slot.fits.first() else {
         let none = if is_colour {
-            "No other colour crystal in the packs"
+            "No other colour crystal in the packs."
         } else {
-            "Nothing in the packs fits"
+            "Nothing in the packs fits."
         };
-        return all.child(label(none).style("Faint"));
+        return (all.child(text(none).style("Second")), None);
     };
     if is_colour {
-        all = all.child(section_title("Swap for"));
+        all = all.child(label("Swap for").style("Caption"));
     }
     let chosen = slot
         .fits
         .iter()
         .find(|fit| Some(fit.item.item) == bench.fit);
     let chosen = &chosen.unwrap_or(first).item;
-    all = all.children(slot.fits.iter().map(|fit| {
+    let fits = column().gap(u(0.25)).expand_x();
+    all = all.child(fits.children(slot.fits.iter().map(|fit| {
         let item = fit.item.item;
         line(tree, &thing(play, &fit.item), "")
             .chosen(item == chosen.item)
             .on_press(move |tree, _| choose(tree, |bench| bench.fit = Some(item)))
-    }));
+    })));
     let part = thing(play, chosen);
-    let mut card = column().gap(u(0.4)).expand_x().name("part").child(head(
-        tree,
-        &part.good.name,
-        part.icon.as_deref(),
-    ));
+    let mut card = column().gap(u(0.4)).expand_x().name("part");
     if !part.about.is_empty() {
-        card = card.child(text(&part.about));
+        card = card.child(text(&part.about).style("Second"));
     }
     if !is_colour {
         card = card.maybe(preview(play, host, number, Some(chosen.item)));
@@ -312,11 +520,12 @@ fn detail(
         slot: number,
         upgrade: chosen.item,
     };
-    let install = button(if is_colour { "Swap" } else { "Install" })
+    let name = if is_colour { "Swap" } else { "Install" };
+    let install = button(name)
         .style("Primary")
+        .name(name)
         .on_press(move |tree, _| act(tree, deed, false));
-    all.child(separator(Axis::X))
-        .child(card.child(install.min_width(u(8.0)).align_x(Align::Start)))
+    (all.child(card), Some(install))
 }
 
 /// A child that may be missing.
@@ -330,5 +539,25 @@ impl Maybe for Element<Column> {
             Some(child) => self.child(child),
             None => self,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{columns_of, tile_width, u};
+
+    #[test]
+    fn slot_tiles_stay_inside_the_bay() {
+        assert_eq!(tile_width(1000.0, 3, 10.0, 100.0), 100.0);
+        assert_eq!(tile_width(210.0, 2, 10.0, 150.0), 100.0);
+        assert_eq!(tile_width(90.0, 0, 10.0, 150.0), 90.0);
+    }
+
+    #[test]
+    fn a_few_slots_of_a_tight_narrow_bay_stand_under_each_other() {
+        assert_eq!(columns_of(u(18.0), 2, true), 1);
+        assert_eq!(columns_of(u(18.0), 6, true), 2);
+        assert_eq!(columns_of(u(30.0), 4, false), 2);
+        assert_eq!(columns_of(u(30.0), 3, false), 3);
     }
 }

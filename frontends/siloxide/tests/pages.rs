@@ -233,7 +233,10 @@ fn a_store_sells_and_buys() -> Checked {
         .click("#For sale > SYN_BLASTER")?
         .click("Buy")?
         .expect("#credits > 80")?
-        .expect("#Your pack > SYN_BLASTER")?;
+        .click("#show Your pack")?
+        .expect("#Your pack > SYN_BLASTER")?
+        .expect_gone("#For sale")?
+        .click("#show For sale")?;
     // What the player is told is a warning in the log too.
     robot
         .stop_keeping_quiet()
@@ -246,6 +249,7 @@ fn a_store_sells_and_buys() -> Checked {
         "it was bought without the credits for it"
     );
     robot
+        .click("#show Your pack")?
         .click("#Your pack > SYN_BLASTER")?
         .click("Sell")?
         .expect("#credits > 140")?;

@@ -8,12 +8,14 @@ use cotoroid_protocol::{
 };
 use siloxide::prelude::*;
 
+mod make;
 mod parts;
 
-use super::container::line_with;
-use super::inventory::thing;
+use super::backdrop::{self, Bay};
+use super::bay::{Around, Frame, Put, Spot, around};
+use super::kit::u;
 use super::store::sentence;
-use super::{Screens, complain, praise, section_title, with_play, workspace};
+use super::{Screens, complain, modal, page, praise, with_play};
 use crate::play::Play;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +53,8 @@ pub struct Bench {
     sent: Option<(CommandId, Option<Deed>)>,
     /// What is said once it has been done.
     done: Option<String>,
+    /// What is looked at among the things that can be made or taken apart.
+    look: Option<make::Look>,
 }
 
 fn bench(tree: &mut Tree) -> Option<&mut Bench> {
@@ -188,7 +192,7 @@ fn title(tree: &Tree) -> &'static str {
 }
 
 pub fn screen(tree: &Tree) -> Element<Plain> {
-    let head = follow(
+    let tabs = follow(
         |tree| {
             shop(tree).map(|shop| {
                 let tabs = shop.tabs();
@@ -199,44 +203,83 @@ pub fn screen(tree: &Tree) -> Element<Plain> {
             let (chosen, tabs) = shown.clone().unwrap_or_default();
             // One alone is nothing to choose from.
             let tabs = if tabs.len() > 1 { tabs } else { Vec::new() };
-            row().gap(6.0).children(tabs.into_iter().map(|(tab, name)| {
-                button(name)
-                    .style("Line")
-                    .toggle()
-                    .on_if(chosen == Some(tab))
-                    .on_press(move |tree, _| {
-                        if let Some(bench) = bench(tree) {
-                            (bench.tab, bench.sure) = (tab, None);
-                        }
-                    })
-            }))
+            row()
+                .gap(u(0.3))
+                .children(tabs.into_iter().map(|(tab, name)| {
+                    button(name)
+                        .style("Tab")
+                        .toggle()
+                        .on_if(chosen == Some(tab))
+                        .on_press(move |tree, _| {
+                            if let Some(bench) = bench(tree) {
+                                (bench.tab, bench.sure, bench.look) = (tab, None, None);
+                            }
+                        })
+                }))
         },
     );
-    let content = follow(shop, |tree, shop| {
-        let Some(shop) = shop else {
-            return Child::from(plain());
-        };
-        if let Some((deed, why)) = &shop.bench.sure {
-            return doubt(*deed, why).into();
-        }
-        match (shop.tab(), &shop.craft) {
-            (Some(Tab::Upgrade), _) => parts::panes(tree, shop).into(),
-            (Some(Tab::Create), Some(craft)) => recipes(tree, craft).into(),
-            (Some(Tab::BreakDown), Some(craft)) => breakdown(tree, craft).into(),
-            _ => label("Nothing can be done here.").style("Faint").into(),
-        }
-    });
-    let head = row()
-        .gap(12.0)
+    let beside = row()
+        .gap(u(1.0))
         .expand_x()
-        .child(head)
+        .align_y(Align::Center)
+        .child(tabs)
         .child(spacer())
         .child(
             button("Close")
                 .style("Choice")
                 .on_press(|tree, _| close(tree)),
         );
-    workspace(title(tree), head, content.expand()).name("workbench")
+    // The item of an upgrade is in the middle. For a list of things to make, the bay moves out of its way.
+    let behind = backdrop::with_bay(|tree| Bay {
+        shift: if shop(tree).and_then(|shop| shop.tab()) == Some(Tab::Upgrade) {
+            0.0
+        } else {
+            Frame::of(tree.ui_size()).aside()
+        },
+        vitality: None,
+        force: None,
+    });
+    let whole = Spot::straight(|frame| Rect {
+        min: Vec2::ZERO,
+        max: frame.window,
+    });
+    let body = around().put(
+        &whole,
+        follow(
+            |tree| {
+                let tab = shop(tree).and_then(|shop| shop.tab());
+                (tab, Frame::of(tree.ui_size()).is_tight())
+            },
+            |_, (tab, is_tight)| body(*tab, *is_tight),
+        ),
+    );
+    let asked = follow(
+        |tree| tree.resource::<Screens>()?.bench.sure.clone(),
+        |_, sure| match sure {
+            Some((deed, why)) => {
+                Child::from(plain().mouse(MouseFilter::Ignore).child(doubt(*deed, why)))
+            }
+            None => plain().untouchable().into(),
+        },
+    );
+    plain()
+        .fill()
+        .name("workbench")
+        .child(page::page(title(tree), beside, behind, body))
+        .child(asked.fill().mouse(MouseFilter::Ignore))
+}
+
+/// What is between the strips, for one of the tabs.
+fn body(tab: Option<Tab>, is_tight: bool) -> Element<Around> {
+    match tab {
+        Some(Tab::Upgrade) => parts::panes(is_tight),
+        Some(tab) => make::panes(tab, is_tight),
+        None => {
+            let spot = page::between().broad([true; 4]);
+            let words = label("Nothing can be done here.").style("Second");
+            around().put(&spot, spot.panel("Sheet", u(1.2), words))
+        }
+    }
 }
 
 pub fn close(tree: &mut Tree) {
@@ -321,20 +364,26 @@ fn wish(tree: &mut Tree, deed: Deed, doubt: Option<String>) {
     }
 }
 
-fn doubt(deed: Deed, why: &str) -> Element<Column> {
+/// The question whether it is really meant.
+fn doubt(deed: Deed, why: &str) -> Element<Center> {
     let deeds = row()
-        .gap(8.0)
-        .child(
-            button("Go ahead")
-                .style("Primary")
-                .on_press(move |tree, _| act(tree, deed, true)),
-        )
+        .gap(u(0.6))
+        .align_x(Align::End)
         .child(button("Go back").style("Choice").on_press(|tree, _| {
             if let Some(bench) = bench(tree) {
                 bench.sure = None;
             }
-        }));
-    column().gap(12.0).child(label(why)).child(deeds)
+        }))
+        .child(
+            button("Go ahead")
+                .style("Primary")
+                .on_press(move |tree, _| act(tree, deed, true)),
+        );
+    let content = column()
+        .gap(u(0.8))
+        .child(label(why).wrap(Wrap::WordSmart).expand_x())
+        .child(deeds);
+    modal("Frame", u(30.0), content)
 }
 
 fn pieces(craft: &CraftScreenView) -> &'static str {
@@ -342,100 +391,6 @@ fn pieces(craft: &CraftScreenView) -> &'static str {
         CraftPiece::Components => "components",
         CraftPiece::Chemicals => "chemicals",
     }
-}
-
-fn recipes(tree: &Tree, craft: &CraftScreenView) -> Element<Column> {
-    let Some(play) = tree.resource::<Play>() else {
-        return column();
-    };
-    let kind = pieces(craft);
-    let rows = craft.recipes.iter().filter(|recipe| recipe.template_known);
-    let rows: Vec<_> = rows
-        .map(|recipe| {
-            let name = name_of(recipe);
-            let skill = play.stepper.skill_name(recipe.skill).unwrap_or_default();
-            let style = |is_met: bool| if is_met { "Faint" } else { "Error" };
-            let deed = Deed::Create(recipe.recipe);
-            let doubt = recipe
-                .needs_confirm
-                .then(|| format!("This costs {} {kind}. Make it?", recipe.cost));
-            let create = button("Create")
-                .style("Slot")
-                .disabled(!recipe.skill_met || !recipe.affordable)
-                .on_press(move |tree, _| wish(tree, deed, doubt.clone()));
-            let line = row()
-                .gap(12.0)
-                .expand_x()
-                .child(label(&name).ellipsis().expand_x().align_y(Align::Center))
-                .child(
-                    label(&format!("{skill} {}", recipe.rank))
-                        .style(style(recipe.skill_met))
-                        .align_y(Align::Center),
-                )
-                .child(
-                    label(&format!("{} {kind}", recipe.cost))
-                        .style(style(recipe.affordable))
-                        .align_y(Align::Center),
-                )
-                .child(create);
-            button_box(line)
-                .style("Line")
-                .name(&name)
-                .label(&name)
-                .expand_x()
-                .tooltip(recipe.text.description.as_deref().unwrap_or_default())
-        })
-        .collect();
-    let title = format!("You have {} {kind}", craft.pieces);
-    list(&title, "There is nothing to make here.", rows)
-}
-
-fn breakdown(tree: &Tree, craft: &CraftScreenView) -> Element<Column> {
-    let Some(play) = tree.resource::<Play>() else {
-        return column();
-    };
-    let kind = pieces(craft);
-    let rows = craft.breakdown.iter().map(|one| {
-        let deed = Deed::BreakDown(one.item.item);
-        let doubt = one.needs_confirm.then(|| {
-            format!(
-                "This destroys the item and gives {} {kind}. Break it down?",
-                one.gives
-            )
-        });
-        let beside = row()
-            .gap(10.0)
-            .child(
-                label(&format!("+{} {kind}", one.gives))
-                    .style("Gold")
-                    .align_y(Align::Center),
-            )
-            .child(
-                button("Break down")
-                    .style("Slot")
-                    .on_press(move |tree, _| wish(tree, deed, doubt.clone())),
-            );
-        line_with(tree, &thing(play, &one.item), beside)
-    });
-    let title = format!("You have {} {kind}", craft.pieces);
-    list(
-        &title,
-        "Nothing in the pack can be taken apart.",
-        rows.collect(),
-    )
-}
-
-fn list(title: &str, none: &str, rows: Vec<Element<ButtonBox>>) -> Element<Column> {
-    let rows = if rows.is_empty() {
-        column().child(label(none).style("Faint"))
-    } else {
-        column().gap(3.0).expand_x().children(rows)
-    };
-    column()
-        .gap(6.0)
-        .expand()
-        .child(section_title(title))
-        .child(scroll_down().name(title).expand().child(rows))
 }
 
 #[cfg(test)]

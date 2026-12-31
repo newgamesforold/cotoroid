@@ -35,6 +35,7 @@ pub mod talk;
 pub mod theme;
 pub mod thing_model;
 pub mod tips;
+mod wares;
 pub mod workbench;
 
 use cotoroid_frontend::stepper::Stepper;
@@ -519,30 +520,6 @@ fn before(page: Page) -> Option<Page> {
         Page::LevelUp => Some(Page::Character),
         _ => None,
     }
-}
-
-/// The framed part of a page that has something of its own behind it: a title, what belongs beside it, the content and a foot.
-pub(crate) fn sheet(
-    title: &str,
-    beside: impl Into<Child>,
-    content: impl Into<Child>,
-) -> Element<Panel> {
-    let head = row()
-        .gap(16.0)
-        .child(label(title).style("Heading"))
-        .child(row().expand_x().align_y(Align::Center).child(beside));
-    let content = margin(0.0).expand().child(content);
-    framed(panel().style("Frame").name("sheet"), 40.0)
-        .mouse(MouseFilter::Stop)
-        .child(
-            column()
-                .gap(12.0)
-                .child(head)
-                .child(separator(Axis::X))
-                .child(content)
-                .child(message_line())
-                .child(hints::foot()),
-        )
 }
 
 /// A framed box in the middle, in front of a darkened world.

@@ -201,6 +201,8 @@ pub enum Order {
     Gain,
     /// What came last is first.
     Recent,
+    /// The dearest first. Only a store has prices, and sorts by them itself.
+    Price,
 }
 
 /// Which things are listed, and how.
@@ -241,6 +243,7 @@ impl Sieve {
             Order::Worth => kept.sort_by_key(|good| std::cmp::Reverse(good.worth)),
             Order::Gain => kept.sort_by_key(|good| std::cmp::Reverse(good.gain)),
             Order::Recent => kept.reverse(),
+            Order::Price => {}
         }
         if self.is_reversed {
             kept.reverse();

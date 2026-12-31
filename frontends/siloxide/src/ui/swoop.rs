@@ -4,7 +4,10 @@
 use cotoroid_protocol::{SwoopPartView, SwoopUpgradeScreenView};
 use siloxide::prelude::*;
 
-use super::{ask, section_title, with_play, workspace};
+use super::backdrop;
+use super::bay::{self, Put, Spot, around};
+use super::kit::u;
+use super::{ask, page, with_play};
 use crate::play::Play;
 
 /// The core counts them like this.
@@ -15,18 +18,34 @@ pub fn screen() -> Element<Plain> {
         tree.resource::<Play>()
             .and_then(|play| play.stepper.swoop_screen_view())
     };
-    let content = follow(watch, |_, view| {
-        let slots = view.iter().flat_map(|view| {
-            let slots = SLOTS.iter().zip(0..);
-            slots.map(move |(name, slot)| parts(view, name, slot))
+    let mut body = around();
+    for (name, slot) in SLOTS.iter().zip(0..) {
+        let spot = third(slot);
+        let content = follow(watch, move |_, view| match view {
+            Some(view) => parts(view, name, slot),
+            None => column().name(name),
         });
-        row().gap(16.0).expand().children(slots)
-    });
+        body = body.put(&spot, spot.panel("Sheet", u(1.0), content.expand()));
+    }
     let close = button("Close")
         .style("Choice")
         .on_press(|tree, _| close(tree));
     let head = row().expand_x().child(spacer()).child(close);
-    workspace("Upgrade swoop", head, content.expand()).name("swoop upgrades")
+    page::page("Upgrade swoop", head, backdrop::plainly(), body).name("swoop upgrades")
+}
+
+/// One of three panels side by side.
+fn third(at: i32) -> Spot {
+    Spot::straight(move |frame| {
+        let left = frame.left + frame.margin();
+        let wide = (frame.right - frame.margin() - left - 2.0 * u(bay::GAP)) / 3.0;
+        let start = left + (wide + u(bay::GAP)) * at as f32;
+        Rect {
+            min: Vec2::new(start, frame.top()),
+            max: Vec2::new(start + wide, frame.foot()),
+        }
+    })
+    .broad([at == 0, at == 2, at == 2, at == 0])
 }
 
 pub fn close(tree: &mut Tree) {
@@ -53,22 +72,17 @@ fn parts(view: &SwoopUpgradeScreenView, name: &str, slot: i32) -> Element<Column
         .map(|part| part_of(part, slot, equipped == Some(part.row)));
     let rows: Vec<_> = rows.collect();
     let is_empty = rows.is_empty();
-    let mut rows = column().gap(3.0).expand_x().children(rows);
+    let mut rows = column().gap(u(0.25)).expand_x().children(rows);
     if is_empty {
-        rows = rows.child(label("No parts fit this slot").style("Faint"));
+        rows = rows.child(label("No parts fit this slot").style("Second"));
     }
     column()
-        .gap(6.0)
+        .gap(u(0.6))
         .name(name)
         .expand()
-        .child(section_title(name))
-        .children(has.map(|has| label(&has).style("Name").wrap(Wrap::WordSmart).expand_x()))
-        .child(
-            panel()
-                .style("Card")
-                .expand()
-                .child(scroll_down().expand().child(rows)),
-        )
+        .child(label(name).style("Caption"))
+        .children(has.map(|has| label(&has).style("Item").wrap(Wrap::WordSmart).expand_x()))
+        .child(scroll_down().expand().child(rows))
 }
 
 fn part_of(part: &SwoopPartView, slot: i32, is_on: bool) -> Element<ButtonBox> {
@@ -88,23 +102,27 @@ fn part_of(part: &SwoopPartView, slot: i32, is_on: bool) -> Element<ButtonBox> {
         format!("Level {}, not owned", part.level)
     };
     let head = row()
-        .gap(10.0)
-        .child(label(&name).ellipsis().expand_x())
+        .gap(u(0.6))
+        .child(label(&name).style("Strong").ellipsis().expand_x())
         .child(label(&state).style(if is_on { "Gold" } else { "Faint" }));
-    let mut words = column().gap(2.0).expand_x().child(head);
+    let mut words = column().gap(u(0.2)).expand_x().child(head);
     if is_text(&part.description) {
         let about = label(&part.description).style("Faint");
         words = words.child(about.wrap(Wrap::WordSmart).expand_x());
     }
     let row = part.row;
-    button_box(words)
-        .style("Line")
+    let why = if has {
+        ""
+    } else {
+        "You do not have this part."
+    };
+    crate::ui::kit::row_box(margin(u(0.4)).expand_x().child(words), is_on, !has)
+        .tooltip(why)
         .name(&name)
         .label(&name)
         .expand_x()
         .toggle()
         .on_if(is_on)
-        .disabled(!has)
         .on_press(move |tree, _| {
             let id = with_play(tree, |play| Some(play.stepper.equip_swoop_part(slot, row)));
             // The stepper has read the answer before anyone asks here.

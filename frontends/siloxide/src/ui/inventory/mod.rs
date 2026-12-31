@@ -11,12 +11,11 @@ use cotoroid_protocol::{CommandId, CommandOutcome, EntityId, ItemId, ItemView};
 use siloxide::prelude::*;
 
 use super::backdrop::{self, Bay};
-use super::bay::{self, Around, Frame, Put, Side, Spot, around};
+use super::bay::{self, Around, Frame, Put, Spot, around};
 use super::figure::{Trial, figure, look_of};
-use super::figures::Turn;
 use super::goods::{Class, Good, Sieve, Tab, destination, emptied, grouped, refusal};
 use super::item_tip::figures;
-use super::{complain, hud, kit, member, page, praise};
+use super::{complain, hud, kit, member, page, praise, wares};
 use crate::play::Play;
 
 /// What can be worn, in the order of the page.
@@ -59,7 +58,7 @@ pub struct Thing {
 }
 
 /// What a weapon or armour does for someone in a slot, for the columns of the list.
-fn weigh(play: &Play, member: EntityId, thing: &mut Thing, slot: u8) {
+pub(crate) fn weigh(play: &Play, member: EntityId, thing: &mut Thing, slot: u8) {
     let Some(own) = figures(play, Some(member), thing, slot) else {
         return;
     };
@@ -560,35 +559,8 @@ pub(super) fn is_pack(tree: &Tree) -> bool {
 /// The list and what is chosen in it, beside the bay that has moved out of their way. Where there is little room, the list gets
 /// all of the height, and the card stands beside it.
 fn pack(tree: &mut Tree) -> Element<Around> {
-    const SHARES: [f32; 3] = [7.2, 25.0, 10.2];
-    const TIGHT: [f32; 2] = [6.8, 20.0];
     let is_tight = Frame::of(tree.ui_size()).is_tight();
-    let spot = |at: usize, broad: [bool; 4]| {
-        Spot::beside(Side::Right, move |frame| {
-            let [mut left, mut right] = [0.0, frame.right - frame.margin()];
-            let [top, bottom] = if frame.is_tight() {
-                frame.part(&TIGHT, at.min(1))
-            } else {
-                frame.part(&SHARES, at)
-            };
-            let split = frame.left + (frame.right - frame.left) * 0.6;
-            match at {
-                1 if frame.is_tight() => right = split - kit::u(bay::GAP),
-                2 if frame.is_tight() => left = split,
-                _ => {}
-            }
-            Rect {
-                min: Vec2::new(left, top),
-                max: Vec2::new(right, bottom),
-            }
-        })
-        .radius(bay::CLOSE)
-        .aside()
-        .broad(broad)
-    };
-    let head = spot(0, [is_tight, true, false, false]);
-    let rows = spot(1, [false, false, false, is_tight]);
-    let foot = spot(2, [false, false, true, false]);
+    let [head, rows, foot] = wares::beside_the_bay(is_tight);
     let card = card::card(is_tight);
     around()
         .put(&head, head.panel("Sheet", kit::u(0.7), list::head(tree)))

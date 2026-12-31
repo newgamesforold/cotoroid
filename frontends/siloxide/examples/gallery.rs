@@ -17,6 +17,11 @@
 //! talk               speak with whoever stands nearest and has something to say
 //! fight              go for the nearest enemy, until there is a fight
 //! go module          the story takes the party to another area
+//! script name        run a script of the area, such as the one that opens a store, a match or the galaxy map
+//! give template n    give the leader things, and credits n the party money
+//! bench              open the workbench; lab opens the lab station of KotOR II; swoop the parts of the swoop bike
+//! loot               open the nearest box of the area that holds something
+//! use tag            walk to the thing with this tag and use it, getting past what it says
 //! shown              print what is on the screen
 //! ```
 //!
@@ -27,7 +32,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use clap::Parser;
-use cotoroid_protocol::{CameraOwner, EntityKind};
+use cotoroid_core::items::upgrades::ScreenMode;
+use cotoroid_protocol::{CameraOwner, CraftStation, EntityKind};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu;
 use cotoroid_siloxide::options::Options;
@@ -312,6 +318,7 @@ fn commands(robot: &mut Robot) {
         }
         Err(wrong("there is no fight"))
     });
+    trade_commands(robot);
     robot.command("go", |robot, module| {
         with_game(robot, |play| {
             play.stepper.world.force_transition(module, "");
@@ -319,6 +326,119 @@ fn commands(robot: &mut Robot) {
         })?;
         robot.pass(1.0)?;
         arrive(robot).map_err(wrong)
+    });
+}
+
+/// The places where one deals with things.
+fn trade_commands(robot: &mut Robot) {
+    robot.command("script", |robot, name| {
+        with_game(robot, |play| {
+            let tick = play.stepper.tick().0 + 1;
+            let leader = play.stepper.leader_index();
+            play.stepper.force_script(tick, name, leader).then_some(())
+        })?;
+        robot.pass(1.0)?;
+        Ok(())
+    });
+    robot.command("give", |robot, rest| {
+        let (template, count) = rest.split_once(' ').unwrap_or((rest, "1"));
+        let count = count.parse().map_err(wrong)?;
+        with_game(robot, |play| {
+            let leader = play.stepper.leader_id()?;
+            play.stepper
+                .world
+                .create_item_on(template, leader, count)
+                .ok()
+        })?;
+        robot.pass(0.2)?;
+        Ok(())
+    });
+    robot.command("credits", |robot, amount| {
+        let amount = amount.parse().map_err(wrong)?;
+        with_game(robot, |play| {
+            let tick = play.stepper.tick().0 + 1;
+            play.stepper.world.force_credits(tick, amount);
+            Some(())
+        })?;
+        robot.pass(0.3)?;
+        Ok(())
+    });
+    robot.command("bench", |robot, _| {
+        with_game(robot, |play| {
+            let world = &mut play.stepper.world;
+            world.test_show_upgrade_screen(None).then_some(())
+        })?;
+        robot.pass(1.0)?;
+        Ok(())
+    });
+    robot.command("lab", |robot, _| {
+        with_game(robot, |play| {
+            let mode = ScreenMode {
+                station: CraftStation::LabStation,
+                ..ScreenMode::default()
+            };
+            let world = &mut play.stepper.world;
+            world.test_show_screen_mode(None, mode).then_some(())
+        })?;
+        robot.pass(1.0)?;
+        Ok(())
+    });
+    robot.command("swoop", |robot, _| {
+        with_game(robot, |play| {
+            play.stepper.world.test_show_swoop_screen().then_some(())
+        })?;
+        robot.pass(1.0)?;
+        Ok(())
+    });
+    robot.command("use", |robot, tag| {
+        let tag = tag.to_owned();
+        let at = with_game(robot, |play| {
+            let stepper = &play.stepper;
+            stepper.affordances().into_iter().find_map(|one| {
+                let index = stepper.index_of(one.target)?;
+                let own = stepper.entity_descriptor(index)?.tag.as_deref()?;
+                own.eq_ignore_ascii_case(&tag).then_some(index)
+            })
+        })?;
+        with_game(robot, |play| play.stepper.interact(at).ok())?;
+        for _ in 0..120 {
+            let is_film = film::is_showing(robot.tree());
+            let now = shown(robot.tree());
+            if now == Shown::Talk {
+                robot.wait(0.5)?;
+                robot.press("Digit1")?;
+            } else if is_film {
+                robot.press("Escape")?;
+            } else if now != Shown::World {
+                robot.wait(0.5)?;
+                return Ok(());
+            }
+            robot.pass(0.5)?;
+        }
+        Err(wrong("it shows nothing"))
+    });
+    robot.command("loot", |robot, _| {
+        let at = with_game(robot, |play| {
+            let stepper = &play.stepper;
+            let mut near: Vec<_> = stepper
+                .affordances()
+                .into_iter()
+                .filter(|one| !stepper.inventory(one.target).is_empty())
+                .filter_map(|one| Some((one.distance_mm, stepper.index_of(one.target)?)))
+                .filter(|(_, index)| stepper.entity_kind(*index) == Some(EntityKind::Placeable))
+                .collect();
+            near.sort_unstable();
+            Some(near.first()?.1)
+        })?;
+        with_game(robot, |play| play.stepper.interact(at).ok())?;
+        for _ in 0..120 {
+            if shown(robot.tree()) == Shown::Container {
+                robot.wait(0.5)?;
+                return Ok(());
+            }
+            robot.pass(0.5)?;
+        }
+        Err(wrong("the box does not open"))
     });
 }
 

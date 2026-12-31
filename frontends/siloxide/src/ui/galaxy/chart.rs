@@ -16,6 +16,8 @@ use crate::ui::theme::COLORS;
 /// How large a planet is, and how much larger the chosen one.
 const SIZE: f32 = 2.6;
 const CHOSEN: f32 = 1.3;
+/// Below this height, in units, a chart has little room for names.
+const LITTLE: f32 = 18.0;
 
 /// What moves on the chart. On its node.
 #[derive(Debug, Default)]
@@ -244,9 +246,6 @@ fn above(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
             you_are_here(painter, *at, radius, moving.clock);
         }
         let mut ring = |color: Color| {
-            painter
-                .canvas
-                .stroke_circle(*at, radius, 5.0, color.with_alpha(64));
             painter.canvas.stroke_circle(*at, radius, 1.5, color);
         };
         if row == galaxy.chosen {
@@ -268,7 +267,7 @@ fn above(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
 /// A ring that spreads, and an arrow from above.
 fn you_are_here(painter: &mut Painter<'_>, at: Vec2, radius: f32, clock: f32) {
     let share = (clock / 2.6).fract();
-    let color = COLORS.highlight.with_alpha((204.0 * (1.0 - share)) as u8);
+    let color = COLORS.text.with_alpha((204.0 * (1.0 - share)) as u8);
     painter
         .canvas
         .stroke_circle(at, radius * (1.0 + 0.8 * share), 1.0, color);
@@ -279,7 +278,7 @@ fn you_are_here(painter: &mut Painter<'_>, at: Vec2, radius: f32, clock: f32) {
         tip,
         tip + Vec2::new(side, -side),
     ];
-    painter.canvas.polyline(&arrow, 2.0, COLORS.highlight);
+    painter.canvas.polyline(&arrow, 2.0, COLORS.text);
 }
 
 fn names(painter: &mut Painter<'_>, moving: &Moving, galaxy: &Galaxy) {
@@ -287,6 +286,11 @@ fn names(painter: &mut Painter<'_>, moving: &Moving, galaxy: &Galaxy) {
     let mut lines = Vec::new();
     for ((at, size), planet) in moving.at.iter().zip(&moving.sizes).zip(&galaxy.planets) {
         let row = Some(planet.body.row);
+        // On a small chart only what matters is named: the planets below have all the names.
+        let is_small = moving.fit.size().y < u(LITTLE);
+        if is_small && row != galaxy.chosen && row != galaxy.here {
+            continue;
+        }
         let mut name = style;
         name.color = if planet.is_locked {
             COLORS.text_2
@@ -298,11 +302,11 @@ fn names(painter: &mut Painter<'_>, moving: &Moving, galaxy: &Galaxy) {
         let mut words = vec![(planet.name.clone(), name)];
         let mut state = style;
         if row == galaxy.here {
-            state.color = COLORS.highlight;
-            words.push(("CURRENT".to_owned(), state));
+            state.color = COLORS.label;
+            words.push(("Current".to_owned(), state));
         } else if planet.is_locked {
             state.color = COLORS.text_2;
-            words.push(("LOCKED".to_owned(), state));
+            words.push(("Locked".to_owned(), state));
         }
         let mut top = *at + Vec2::new(0.0, size * 0.5 + u(0.5));
         let mut placed = Vec::new();
@@ -424,7 +428,8 @@ pub fn sky(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
     let mut material = CanvasMaterial::new(shader);
     // The clock starts again after an hour, before its steps are too large.
     let time = (painter.time() % 3600.0) as f32;
-    let jump = if tree.get::<Jump>(node).is_some() {
+    // The page is what jumps.
+    let jump = if tree.iter::<Jump>().next().is_some() {
         1.0
     } else {
         0.0

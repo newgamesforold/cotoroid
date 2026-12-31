@@ -7,14 +7,12 @@ use siloxide::prelude::*;
 
 use super::{CLOSE_AT, TARGET};
 use crate::ui::kit::{letters, u};
-use crate::ui::theme::{COLORS, box_style, draw_box};
+use crate::ui::theme::{self, COLORS, box_style, draw_box};
 
 /// How much higher than wide a card is.
 pub const ASPECT: f32 = 1.39;
 /// How far a card rises below the mouse.
 const LIFT: f32 = 0.3;
-const FACE: Color = Color::rgba(9, 18, 31, 247);
-const PLATE: Color = Color::rgba(5, 11, 20, 242);
 
 /// How a card looks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,10 +167,10 @@ impl Face {
             .name(&format!("[{text}]"))
             .draw(move |_, _, painter| {
                 let room = painter.rect();
-                if self.is_new {
-                    glow(painter, room, COLORS.label.with_alpha(140));
-                }
                 paint(painter, room, &self);
+                if self.is_new {
+                    around(painter, room, theme::THICK, COLORS.label);
+                }
             })
     }
 
@@ -196,14 +194,16 @@ impl Face {
                 } else {
                     room.min.y += u(LIFT);
                 }
-                if is_chosen {
-                    glow(painter, room, COLORS.highlight);
-                } else if is_hot {
-                    glow(painter, room, COLORS.label);
-                }
                 let mut face = self.clone();
                 face.is_faint |= painter.is_disabled() && !is_chosen;
                 paint(painter, room, &face);
+                if painter.is_focused() {
+                    around(painter, room, theme::THICK, COLORS.highlight);
+                } else if is_chosen {
+                    around(painter, room, theme::THIN * 1.5, COLORS.highlight);
+                } else if is_hot {
+                    around(painter, room, theme::THIN, COLORS.text);
+                }
                 if is_chosen {
                     tick(painter, room);
                 }
@@ -211,20 +211,16 @@ impl Face {
     }
 }
 
-/// How large the cut corners of a card are.
+/// How round the corners of a card are.
 fn cut(room: Rect) -> f32 {
     (room.size().x * 0.13).min(u(0.55))
 }
 
-fn glow(painter: &mut Painter<'_>, room: Rect, color: Color) {
-    for (by, share) in [(3.0, 0.18), (1.5, 0.4), (0.5, 1.0)] {
-        let around = Rect {
-            min: room.min - Vec2::splat(by),
-            max: room.max + Vec2::splat(by),
-        };
-        let color = color.with_alpha((f32::from(color.a) * share) as u8);
-        draw_box(painter.canvas, around, cut(room) + by, color, color);
-    }
+/// An outline round a card.
+fn around(painter: &mut Painter<'_>, room: Rect, thick: f32, color: Color) {
+    let mut style = box_style(cut(room), Color::TRANSPARENT, Color::TRANSPARENT);
+    style = style.with_border(thick, color);
+    painter.canvas.styled_box(room, &style);
 }
 
 fn tick(painter: &mut Painter<'_>, room: Rect) {
@@ -250,7 +246,7 @@ fn paint(painter: &mut Painter<'_>, room: Rect, face: &Face) {
         painter.canvas,
         room,
         cut(room),
-        faded(FACE, 1.0),
+        faded(COLORS.hud.with_alpha(250), 1.0),
         faded(rim, 1.0),
     );
     if face.kind == Kind::Back {
@@ -315,7 +311,7 @@ fn plate(
     };
     let mut around = side(-1.0).to_vec();
     around.extend(side(1.0).into_iter().rev().skip(1).take(3));
-    painter.canvas.fill_polygon(&around, faded(PLATE, 1.0));
+    painter.canvas.fill_polygon(&around, faded(COLORS.key, 1.0));
     for (points, color) in [(side(-1.0), left), (side(1.0), right)] {
         painter.canvas.polyline(&points, 4.0, faded(color, 0.18));
         painter.canvas.polyline(&points, 1.3, faded(color, 1.0));
@@ -390,23 +386,14 @@ pub fn place(width: f32) -> Element<Plain> {
         .untouchable()
         .draw(|_, _, painter| {
             let room = painter.rect();
-            let cut = cut(room);
-            let (min, max) = (room.min + 1.0, room.max - 1.0);
-            let fill = COLORS.cell.with_alpha(115);
-            draw_box(painter.canvas, room, cut, fill, fill);
-            let around = [
-                Vec2::new(min.x + cut, min.y),
-                Vec2::new(max.x, min.y),
-                Vec2::new(max.x, max.y - cut),
-                Vec2::new(max.x - cut, max.y),
-                Vec2::new(min.x, max.y),
-                Vec2::new(min.x, min.y + cut),
-                Vec2::new(min.x + cut, min.y),
-            ];
-            let color = COLORS.line.with_alpha(115);
-            painter
-                .canvas
-                .dashed_polyline(&around, 1.0, u(0.25), u(0.25), color);
+            let line = COLORS.line.with_alpha(100);
+            draw_box(
+                painter.canvas,
+                room,
+                cut(room),
+                COLORS.cell.with_alpha(115),
+                line,
+            );
         })
 }
 
@@ -447,9 +434,6 @@ pub fn wins(won: u8, needed: u8) -> Element<Plain> {
                     .map(|(across, down)| Vec2::new(x + across, middle + down));
                 if place < won {
                     painter.canvas.fill_polygon(&points, COLORS.highlight);
-                    painter
-                        .canvas
-                        .stroke_polygon(&points, 4.0, COLORS.highlight.with_alpha(77));
                 } else {
                     painter.canvas.stroke_polygon(&points, 1.3, COLORS.line);
                 }
@@ -467,10 +451,7 @@ pub fn lamp(is_on: bool) -> Element<Plain> {
         .draw(move |_, _, painter| {
             let at = painter.size() * 0.5;
             if is_on {
-                painter
-                    .canvas
-                    .fill_circle(at, u(0.5), COLORS.label.with_alpha(46));
-                painter.canvas.fill_circle(at, u(0.3), COLORS.label);
+                painter.canvas.fill_circle(at, u(0.35), COLORS.highlight);
             } else {
                 painter.canvas.stroke_circle(at, u(0.3), 1.0, COLORS.line);
             }
@@ -492,11 +473,11 @@ fn meaning(total: i32) -> (Color, &'static str) {
 
 /// The total of a side, and how far it is from the most that counts.
 #[must_use]
-pub fn gauge(total: i32) -> Element<Plain> {
+pub fn gauge(total: i32, is_small: bool) -> Element<Plain> {
+    let [digits, high] = if is_small { [2.0, 4.0] } else { [2.8, 5.6] };
     plain()
-        .min_size(u(7.0), u(9.0))
+        .min_size(u(7.0), u(high))
         .expand_x()
-        .align_y(Align::Center)
         .untouchable()
         .name(&format!("total {total}"))
         .draw(move |_, _, painter| {
@@ -504,15 +485,11 @@ pub fn gauge(total: i32) -> Element<Plain> {
             let (color, word) = meaning(total);
             let line = |top: f32, high: f32| Rect::new(0.0, top, size.x, high);
             let mut style = letters(painter, "Heading");
-            (style.size, style.color) = (u(4.2), color);
-            let top = size.y * 0.5 - u(4.5);
-            painter.text_in(line(top, u(4.8)), &total.to_string(), style, Align::Center);
-            let mut small = letters(painter, "Name");
-            (small.size, small.color) = (u(1.0), COLORS.label);
-            let top = top + u(4.8);
-            painter.text_in(line(top, u(1.3)), "of 20", small, Align::Center);
-            let wide = (size.x * 0.8).min(u(16.0));
-            let bar = Rect::new((size.x - wide) / 2.0, top + u(1.8), wide, u(0.4).max(3.0));
+            (style.size, style.color) = (u(digits), color);
+            let high = u(digits * 1.15);
+            painter.text_in(line(0.0, high), &total.to_string(), style, Align::Center);
+            let wide = (size.x * 0.8).min(u(14.0));
+            let bar = Rect::new((size.x - wide) / 2.0, high + u(0.2), wide, u(0.4).max(3.0));
             painter.canvas.fill_rect(bar, COLORS.line.with_alpha(77));
             let mut full = bar;
             full.max.x = bar.min.x + wide * (total as f32 / TARGET as f32).clamp(0.0, 1.0);
@@ -524,12 +501,16 @@ pub fn gauge(total: i32) -> Element<Plain> {
                 1.0,
                 COLORS.worse,
             );
-            if !word.is_empty() {
-                let mut style = letters(painter, "Caption");
+            let mut style = letters(painter, "Caption");
+            let word = if word.is_empty() {
+                style.color = COLORS.label;
+                "of 20"
+            } else {
                 style.color = color;
-                let room = line(bar.max.y + u(0.4), u(1.0));
-                painter.text_in(room, word, style, Align::Center);
-            }
+                word
+            };
+            let room = line(bar.max.y + u(0.2), u(1.3));
+            painter.text_in(room, word, style, Align::Center);
         })
 }
 
