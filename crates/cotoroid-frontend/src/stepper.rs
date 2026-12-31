@@ -166,8 +166,8 @@ mod traps;
 pub use actions::{ActionUiError, ModeOption, OffHandState};
 pub use combat_hint::{HintBetter, HintRow, HintUse, damage_type_name, hint_line, verdict_word};
 pub use combat_ui::{
-    ActionRow, CombatNotice, CombatRow, NOTICE_CAP, PreviewRow, QuickbarRow, RoundRow, TermRow,
-    queue_of,
+    ActionRow, CombatNotice, CombatRow, NOTICE_CAP, PreviewRow, QuickbarRow, RoundRow, StrikeWatch,
+    TermRow, queue_of,
 };
 pub use traps::{FALLBACK_NAME as TRAP_FALLBACK_NAME, MineRow, TrapAction, TrapMarker};
 

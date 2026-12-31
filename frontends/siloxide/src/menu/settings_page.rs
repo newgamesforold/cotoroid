@@ -4,7 +4,7 @@
 use siloxide::prelude::*;
 use siloxide::settings::{SettingsList, settings_page_of};
 
-use super::{back, game_files, title};
+use super::{back, game_files, pad, title};
 use crate::settings::keys::PREFIX;
 use crate::ui::theme::SIZE;
 use crate::ui::workspace;
@@ -15,12 +15,15 @@ const LIST_WIDTH: f32 = 11.0 * SIZE;
 /// The page about the installed game, which is only there at the title.
 const FILES: &str = "gamefiles";
 
+/// The page about the gamepad's buttons.
+const GAMEPAD: &str = "gamepad";
+
 /// The page that is open. A resource, so that it is the same the next time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Open(&'static str);
 
 /// The pages, with their titles and the sections of settings on them. Those of the keys are all whose names begin so.
-const PAGES: [(&str, &str, &[&str]); 7] = [
+const PAGES: [(&str, &str, &[&str]); 8] = [
     (
         "general",
         "General",
@@ -40,6 +43,7 @@ const PAGES: [(&str, &str, &[&str]); 7] = [
     ("combat", "Combat", &["combat"]),
     ("controls", "Controls", &["controls"]),
     ("keys", "Keys", &[PREFIX]),
+    (GAMEPAD, "Gamepad", &[]),
     (FILES, "Game files", &[]),
 ];
 
@@ -48,7 +52,9 @@ fn intro(page: &str) -> &'static str {
     match page {
         "graphics" => "Changes apply at once and are kept. Turn the preset down for a slower PC.",
         "combat" => "Changes apply at once and are kept. The pauses work in the game window only.",
-        "keys" => "Choose a key or button, then press the new one. Esc leaves it as it is.",
+        "keys" => {
+            "Choose a key, then press the new one. Esc leaves it as it is. A gamepad's buttons are on the Gamepad page."
+        }
         _ => "Changes apply at once and are kept.",
     }
 }
@@ -66,7 +72,7 @@ fn sections<'a>(tree: &'a Tree, page: &[&str]) -> Vec<&'a str> {
 }
 
 /// The settings over the whole window.
-pub fn screen(tree: &mut Tree) -> Element<Panel> {
+pub fn screen(tree: &mut Tree) -> Element<Plain> {
     let group = ButtonGroup::new();
     let is_at_title = title::page(tree).is_some();
     let pages = PAGES
@@ -112,6 +118,9 @@ pub fn screen(tree: &mut Tree) -> Element<Panel> {
             let open = open.as_ref().map_or("", |open| open.0);
             if open == FILES {
                 return game_files::page(tree);
+            }
+            if open == GAMEPAD {
+                return pad::page::page(tree);
             }
             let page = PAGES.iter().find(|(name, ..)| *name == open);
             let (_, title, own) = page.unwrap_or(&PAGES[0]);

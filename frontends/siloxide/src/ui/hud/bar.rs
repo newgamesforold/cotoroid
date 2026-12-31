@@ -28,6 +28,14 @@ const MODES: [(AttackMode, &str, &str); 6] = [
     (AttackMode::PowerBlast, "power-blast", "Power Blast"),
 ];
 
+/// Why what someone wears or holds does not let them use a power.
+pub(crate) fn blocked_text(why: &CastRefusal) -> &'static str {
+    match why {
+        CastRefusal::MissingEquipment => "Needs a lightsaber",
+        _ => "Can't be used in armour",
+    }
+}
+
 /// What is written on the slot of a way to attack.
 #[must_use]
 pub fn mode_label(mode: AttackMode) -> &'static str {
@@ -110,7 +118,10 @@ impl Power {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Known {
     pub modes: Vec<Mode>,
+    /// Without those that only conversations check for.
     pub powers: Vec<Power>,
+    /// The powers that only conversations check for. They are never on the bar.
+    pub talks: Vec<i32>,
     pub weapon: Option<String>,
 }
 
@@ -123,7 +134,11 @@ impl Known {
             icon: stepper.mode_icon_resref(one.mode),
         });
         let powers = stepper.leader_id().map(|leader| stepper.powers(leader));
-        let powers = powers.into_iter().flatten().map(|power| Power {
+        let (talks, powers): (Vec<_>, Vec<_>) = powers
+            .into_iter()
+            .flatten()
+            .partition(|power| power.conversation);
+        let powers = powers.into_iter().map(|power| Power {
             spell: power.spell,
             line: power.line,
             tier: power.tier,
@@ -131,15 +146,13 @@ impl Known {
             cost: power.cost,
             is_hostile: power.hostile,
             is_affordable: power.affordable,
-            blocked: power.blocked.map(|why| match why {
-                CastRefusal::MissingEquipment => "Needs a lightsaber",
-                _ => "Can't be used in armour",
-            }),
+            blocked: power.blocked.as_ref().map(blocked_text),
             icon: stepper.power_icon_resref(power.spell),
         });
         Self {
             modes: modes.collect(),
             powers: powers.collect(),
+            talks: talks.into_iter().map(|power| power.spell).collect(),
             weapon: stepper.leader_weapon_icon_resref(),
         }
     }
@@ -385,6 +398,11 @@ impl Bars {
             let Some(Deed::Power(spell)) = Deed::parse(&own.slots[place]) else {
                 continue;
             };
+            // Nor were the powers for conversations left out.
+            if known.talks.contains(&spell) {
+                own.slots[place].clear();
+                continue;
+            }
             let Some(power) = known.powers.iter().find(|power| power.spell == spell) else {
                 continue;
             };
@@ -572,6 +590,7 @@ mod tests {
                 mode(AttackMode::RapidShot, false),
             ],
             powers,
+            talks: Vec::new(),
             weapon: None,
         }
     }
@@ -654,6 +673,24 @@ mod tests {
         if let Some(file) = file {
             _ = std::fs::remove_file(file);
         }
+    }
+
+    #[test]
+    fn a_power_for_conversations_leaves_the_bar_that_had_it() {
+        let mut bars = Bars::default();
+        let before = known(vec![power(6, 6, 0, false), power(5, 5, 0, true)]);
+        bars.assign("player", &before, false, 0, Deed::Power(6));
+        assert_eq!(
+            deeds(&bars.slots("player", &before, false, false))[0],
+            "power:6"
+        );
+        let now = Known {
+            talks: vec![6],
+            ..known(vec![power(5, 5, 0, true)])
+        };
+        let slots = deeds(&bars.slots("player", &now, false, false));
+        assert!(slots[0].is_empty() && !slots.contains(&"power:6".to_owned()));
+        assert!(slots.contains(&"power:5".to_owned()));
     }
 
     #[test]

@@ -5,8 +5,10 @@
 # records the commands; synthetic joypad events and `_process` drive the pad, and `key_sink` takes the
 # keys the pad would press (forwarded to the HUD like module.gd does). Checks: trigger chords reach the
 # right bar slot as queued orders, the chord overlay, bare triggers do nothing, D-pad down tap and hold,
-# L3 click and hold, View, Start, R3, quick items, a screen or minigame context makes the pad inert,
-# LB/RB step the party during a friendly-item aim and snap a throw, A confirms an aim. Prints GAMEPAD_OK.
+# L3 click and hold, the Force wheel opened during a hold, View, Start, R3, quick items, a screen or
+# minigame context makes the pad inert,
+# LB/RB step the party during a friendly-item aim and snap a throw, A confirms an aim; and buttons moved,
+# swapped and cleared as on the Controls page, sent through Godot's input. Prints GAMEPAD_OK.
 extends Node
 
 const HUD_SMOKE := preload("res://smoke/combat_hud.gd")
@@ -67,11 +69,44 @@ func _btn(pad: Node, button: int, pressed := true) -> void:
 	pad._unhandled_input(ev)
 
 
+# A button through Godot's input, as from a real gamepad.
+func _send(button: int, pressed: bool) -> void:
+	var ev := InputEventJoypadButton.new()
+	ev.button_index = button as JoyButton
+	ev.pressed = pressed
+	Input.parse_input_event(ev)
+	Input.flush_buffered_events()
+
+
+# Presses and lets go, and returns the keys that came of it.
+func _tap(button: int) -> Array:
+	_keys.clear()
+	_send(button, true)
+	_send(button, false)
+	return _keys.duplicate()
+
+
 func _axis(pad: Node, axis: int, value: float) -> void:
 	var ev := InputEventJoypadMotion.new()
 	ev.axis = axis as JoyAxis
 	ev.axis_value = value
 	pad._unhandled_input(ev)
+
+
+# Pulls LT and pushes the right stick, as to choose a power.
+func _open_wheel(pad: Node, axes: Dictionary) -> void:
+	_axis(pad, JOY_AXIS_TRIGGER_LEFT, 0.9)
+	axes[JOY_AXIS_RIGHT_X] = 1.0
+	pad._process(0.016)
+	_check(pad._wheel != null and pad._wheel.is_open(), "LT and the right stick open the wheel")
+
+
+# Lets go of the stick, then of LT: nothing is chosen.
+func _close_wheel(pad: Node, axes: Dictionary) -> void:
+	axes[JOY_AXIS_RIGHT_X] = 0.0
+	pad._process(0.016)
+	_axis(pad, JOY_AXIS_TRIGGER_LEFT, 0.0)
+	_check(not pad._wheel.is_open(), "LT let go closes the wheel")
 
 
 func _ready() -> void:
@@ -297,6 +332,29 @@ func _ready() -> void:
 	_btn(pad, JOY_BUTTON_LEFT_STICK, false)
 	_check(not pad._walk_latched, "a second click unlatches")
 
+	# ---- the Force wheel opens during a hold: the hold ends, as the wheel gets the release ----
+	_keys.clear()
+	world.calls.clear()
+	_btn(pad, JOY_BUTTON_LEFT_STICK)
+	pad._process(0.3)
+	_check(Input.is_action_pressed(KEYMAP.SHOW_HIT_TERMS), "L3 held shows the reasons before the wheel")
+	_open_wheel(pad, axes)
+	_check(not Input.is_action_pressed(KEYMAP.SHOW_HIT_TERMS), "the wheel ends the reasons")
+	_btn(pad, JOY_BUTTON_LEFT_STICK, false)
+	_close_wheel(pad, axes)
+	pad._process(0.5)
+	_check(not Input.is_action_pressed(KEYMAP.SHOW_HIT_TERMS) and not pad._walk_latched, "and they stay away after it, with walking left alone")
+	_btn(pad, JOY_BUTTON_DPAD_DOWN)
+	pad._process(0.1)
+	_open_wheel(pad, axes)
+	_btn(pad, JOY_BUTTON_DPAD_DOWN, false)
+	_close_wheel(pad, axes)
+	pad._process(0.5)
+	_check(_keys.is_empty() and world.calls.is_empty(), "D-pad down let go in the wheel removes no order after it: %s" % [_keys])
+	_btn(pad, JOY_BUTTON_DPAD_DOWN)
+	_btn(pad, JOY_BUTTON_DPAD_DOWN, false)
+	_check(_keys == [KEYMAP.CLEAR_LAST_ORDER], "and its next tap removes the last one: %s" % [_keys])
+
 	# ---- sticks ----
 	axes[JOY_AXIS_LEFT_Y] = -1.0
 	pad._process(0.016)
@@ -368,9 +426,111 @@ func _ready() -> void:
 	var last: Array = world.calls.back()
 	_check(last[0] == "use_item_at_queued" and last[2] == place, "A throws it at the enemy's feet: %s" % [last])
 
+	_rebound(pad, hud, actions, world, seen)
+
 	pad.queue_free()
 	hud.queue_free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEMP_BARS))
 	if _failures == 0:
 		print("GAMEPAD_OK")
 	get_tree().quit(0 if _failures == 0 else 1)
+
+
+# Buttons moved, swapped and cleared on the Controls page.
+func _rebound(pad: Node, hud: CanvasLayer, actions: Node, world: PadWorld, seen: Dictionary) -> void:
+	actions.disarm()
+	get_node("/root/PadInput").force_pad(true)
+	KEYMAP.pad_reset_all()
+	_check(_tap(JOY_BUTTON_X) == [KEYMAP.ATTACK_TARGET], "defaults, through Godot's input: X attacks: %s" % [_keys])
+
+	# Moved: the attack onto D-pad left, whose own action loses its button.
+	KEYMAP.pad_clear(KEYMAP.QUICK_THROW)
+	_check(KEYMAP.pad_assign(KEYMAP.ATTACK_TARGET, JOY_BUTTON_DPAD_LEFT)["ok"], "the attack moves to D-pad left")
+	_check(_tap(JOY_BUTTON_DPAD_LEFT) == [KEYMAP.ATTACK_TARGET], "a moved action works on its new button: %s" % [_keys])
+	_check(_tap(JOY_BUTTON_X) == [], "and not on the old one: %s" % [_keys])
+	# Cleared.
+	KEYMAP.pad_clear(KEYMAP.QUICK_ITEM_2)
+	_check(_tap(JOY_BUTTON_DPAD_RIGHT) == [], "a cleared action leaves its button doing nothing: %s" % [_keys])
+	_axis(pad, JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_check(_tap(JOY_BUTTON_DPAD_RIGHT) == [KEYMAP.QUICK_SHIELD], "RT + D-pad right stays the shield: %s" % [_keys])
+	_axis(pad, JOY_AXIS_TRIGGER_RIGHT, 0.0)
+
+	# The quick slots show the new buttons at once.
+	KEYMAP.pad_reset_all()
+	hud.update(0.1)
+	var shown := func() -> Array:
+		return hud._quick_buttons.map(func(b: Control) -> String:
+			var cap := b.get_node_or_null("Key")
+			if cap == null:
+				return ""
+			return ",".join(([cap] + cap.get_children()).filter(func(c: Node) -> bool: return c.has_meta("pad_glyph")).map(func(c: Node) -> String: return c.get_meta("pad_glyph"))))
+	var before: Array = shown.call()
+	KEYMAP.pad_resolve(KEYMAP.QUICK_ITEM_1, JOY_BUTTON_BACK, "swap")
+	KEYMAP.pad_resolve(KEYMAP.QUICK_ITEM_2, JOY_BUTTON_BACK, "swap")
+	KEYMAP.pad_resolve(KEYMAP.QUICK_THROW, JOY_BUTTON_BACK, "swap")
+	hud.update(0.1)
+	_check(not before.is_empty() and shown.call() != before, "a quick slot's hint follows its button: %s then %s" % [before, shown.call()])
+
+	# Swapped.
+	KEYMAP.pad_reset_all()
+	KEYMAP.pad_resolve(KEYMAP.NEXT_PARTY_MEMBER, JOY_BUTTON_BACK, "swap")
+	_check(_tap(JOY_BUTTON_BACK) == [KEYMAP.NEXT_PARTY_MEMBER], "swapped: View changes the leader: %s" % [_keys])
+	_check(_tap(JOY_BUTTON_Y) == [KEYMAP.TACTICAL_PAUSE], "swapped: Y pauses: %s" % [_keys])
+
+	# A tap and hold goes with its action: removing orders on Y.
+	KEYMAP.pad_reset_all()
+	KEYMAP.pad_resolve(KEYMAP.CLEAR_LAST_ORDER, JOY_BUTTON_Y, "swap")
+	_check(_tap(JOY_BUTTON_Y) == [KEYMAP.CLEAR_LAST_ORDER], "a tap on the new button removes the last order: %s" % [_keys])
+	_keys.clear()
+	_send(JOY_BUTTON_Y, true)
+	_check(_keys.is_empty(), "nothing before the release or the hold: %s" % [_keys])
+	pad._process(0.45)
+	_send(JOY_BUTTON_Y, false)
+	_check(_keys == [KEYMAP.CLEAR_ALL_ORDERS], "held there it clears them all, and the release adds nothing: %s" % [_keys])
+	_check(_tap(JOY_BUTTON_DPAD_DOWN) == [KEYMAP.NEXT_PARTY_MEMBER], "and D-pad down has the other action: %s" % [_keys])
+
+	# The hit-chance reasons on X: they show while it is held. L3 has the attack then.
+	KEYMAP.pad_reset_all()
+	KEYMAP.pad_resolve(KEYMAP.SHOW_HIT_TERMS, JOY_BUTTON_X, "swap")
+	_send(JOY_BUTTON_X, true)
+	_check(Input.is_action_pressed(KEYMAP.SHOW_HIT_TERMS), "held on its new button the reasons show")
+	_send(JOY_BUTTON_X, false)
+	_check(not Input.is_action_pressed(KEYMAP.SHOW_HIT_TERMS), "and end with its release")
+	var walks: bool = pad._walk_latched
+	_check(_tap(JOY_BUTTON_LEFT_STICK) == [KEYMAP.ATTACK_TARGET] and pad._walk_latched == walks, "L3 given the attack attacks and leaves walking alone: %s" % [_keys])
+	KEYMAP.pad_reset_all()
+	KEYMAP.pad_clear(KEYMAP.SHOW_HIT_TERMS)
+	_send(JOY_BUTTON_LEFT_STICK, true)
+	pad._process(0.3)
+	_check(not Input.is_action_pressed(KEYMAP.SHOW_HIT_TERMS), "L3 with the reasons cleared shows none")
+	_send(JOY_BUTTON_LEFT_STICK, false)
+	_check(pad._walk_latched != walks, "and its click still toggles walking")
+	_tap(JOY_BUTTON_LEFT_STICK)
+
+	# R3 and A take an action; a closing B and a confirming A come first.
+	KEYMAP.pad_reset_all()
+	var recentred: int = seen["recentre"]
+	KEYMAP.pad_assign(KEYMAP.ATTACK_TARGET, JOY_BUTTON_RIGHT_STICK)
+	_check(_tap(JOY_BUTTON_RIGHT_STICK) == [KEYMAP.ATTACK_TARGET] and seen["recentre"] == recentred, "R3 given the attack attacks: %s" % [_keys])
+	var acted: int = seen["act"]
+	KEYMAP.pad_assign(KEYMAP.ATTACK_TARGET, JOY_BUTTON_A)
+	_check(_tap(JOY_BUTTON_A) == [KEYMAP.ATTACK_TARGET] and seen["act"] == acted, "A given the attack attacks: %s" % [_keys])
+	actions.arm("power", 20, "Stun", "", "order")
+	hud.selected = 3
+	world.calls.clear()
+	_check(_tap(JOY_BUTTON_A) == [] and not actions.armed() and not world.calls.is_empty(), "A still confirms an armed aim: %s" % [_keys])
+	KEYMAP.pad_assign(KEYMAP.ATTACK_TARGET, JOY_BUTTON_B)
+	seen["cancel"] = true
+	_check(_tap(JOY_BUTTON_B) == [KEYMAP.CLOSE_PANEL], "B still closes what is open: %s" % [_keys])
+	seen["cancel"] = false
+	_check(_tap(JOY_BUTTON_B) == [KEYMAP.ATTACK_TARGET], "and attacks with nothing to close: %s" % [_keys])
+
+	# A bumper chooses for an armed use whatever is on it.
+	KEYMAP.pad_reset_all()
+	KEYMAP.pad_resolve(KEYMAP.TACTICAL_PAUSE, JOY_BUTTON_RIGHT_SHOULDER, "swap")
+	actions.arm_friend_item(41, "Pack A")
+	world.calls.clear()
+	_check(_tap(JOY_BUTTON_RIGHT_SHOULDER) == [] and not world.calls.is_empty() and not actions.armed(), "RB still gives a friendly item: %s" % [_keys])
+	_check(_tap(JOY_BUTTON_RIGHT_SHOULDER) == [KEYMAP.TACTICAL_PAUSE], "and pauses with nothing armed: %s" % [_keys])
+	KEYMAP.pad_reset_all()
+	get_node("/root/PadInput").force_pad(false)

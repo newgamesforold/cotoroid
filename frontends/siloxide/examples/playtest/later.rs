@@ -316,6 +316,7 @@ fn wheel(player: &mut Player) -> Result {
     let lines: BTreeSet<_> = stepper
         .powers(leader)
         .iter()
+        .filter(|power| !power.conversation)
         .map(|power| power.line)
         .collect();
     let has_stealth = stepper

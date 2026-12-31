@@ -2,7 +2,7 @@
 #
 # The Force wheel (controller interface, piece 2): hold LT and push the right stick and the leader's
 # power lines appear as segments round the screen centre, up to eight to a page (`BAR.power_lines`, the
-# only grouping there is). After them comes Stealth, while the bar has its button (`hud.stealth_offered`), so the
+# only grouping there is, of `BAR.bar_powers`). After them comes Stealth, while the bar has its button (`hud.stealth_offered`), so the
 # wheel opens for a leader who knows no power too. Presentation and input only; gamepad.gd makes it, opens it and feeds it:
 #
 #   open()                    LT held + right stick past 0.5 (context WHEEL taken, clock held if the setting is on)
@@ -63,7 +63,7 @@ func is_open() -> bool:
 
 ## What the wheel offers now: the leader's power lines, then Stealth while the leader has what it takes or sneaks.
 static func offered(world_: Object, hud_: Object) -> Array:
-	var out: Array = BAR.power_lines(world_.leader_powers())
+	var out: Array = BAR.power_lines(BAR.bar_powers(world_))
 	if hud_ != null and hud_.stealth_offered():
 		var st: Dictionary = hud_.stealth_state()
 		var on := bool(st.get("stealthed", false))

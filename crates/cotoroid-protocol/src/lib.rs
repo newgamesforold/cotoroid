@@ -883,6 +883,11 @@ pub struct PowerView {
     /// A query answer only, never saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked: Option<CastRefusal>,
+    /// (ADR-0047 amendment 8) A conversation checks for the power and there is
+    /// nothing to cast it at (a blank `range`): it has no place on an action
+    /// bar. Left out while false. A query answer only, never saved.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub conversation: bool,
 }
 
 // ---- (v9) items (ADR-0025 amendment 1) ------------------------------------------
@@ -11313,11 +11318,15 @@ mod tests {
             line: 1,
             tier: 0,
             blocked: None,
+            conversation: false,
         };
         let json = serde_json::to_string(&open).unwrap();
         assert!(!json.contains("blocked"));
+        // So is `conversation` (ADR-0047 amendment 8).
+        assert!(!json.contains("conversation"));
         let old: PowerView = serde_json::from_str(&json).unwrap();
         assert_eq!(old.blocked, None);
+        assert!(!old.conversation);
         round_trip(&QueryResult::Powers(vec![PowerView {
             spell: 43,
             label: "x".into(),
@@ -11329,6 +11338,7 @@ mod tests {
             line: 43,
             tier: 0,
             blocked: Some(CastRefusal::ForbiddenEquipment),
+            conversation: true,
         }]));
     }
 

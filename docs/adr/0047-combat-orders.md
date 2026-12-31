@@ -157,3 +157,29 @@ The field is part of a query answer only, never saved or hashed, so `PROTOCOL_VE
 **Query.** `PowerView` gains `line: i32` and `tier: u32`, from the `prerequisites` column only (`RulesTables::power_line`): the line is the lowest-numbered power of the chain that names no prerequisite of its own (the power itself when it names none), and the tier is how many powers the chain holds below it. No row is named in the engine. In K1CP content this gives one line for each family of powers whose tiers chain by prerequisite (healing, push, shock, and so on). Both fields are `serde(default)` and part of a query answer only, never saved or hashed, so `PROTOCOL_VERSION` stays 41.
 
 **Frontend.** A line's slot id is `power:<line>`. A stored layout that names a higher tier (made before this amendment) reads as its line, and a second slot of the same line is emptied. A newly learned tier of a line already seen takes no slot; it becomes that line's default. The chosen tiers are a frontend preference (`user://action_bars.cfg`, section `power_lines`, key `<character>/<line>`), not save state. The K panel still lists every power. Test: `a_power_line_is_the_first_power_of_its_prerequisite_chain` (`cotoroid-rules`), the `bar_picker` smoke (`_power_lines`).
+
+## Amendment 8 (2026-12-30): conversation powers are not on the bar
+
+**Decision:** a Force power that only a conversation checks for has no place on the action bar, in its picker or on the Force wheel: cast in the world it does nothing. The core says which powers these are, and the frontends leave them out.
+
+**Query.** `PowerView` gains `conversation: bool`, from the rule that already keeps these powers from companions at level-up (`RulesTables::is_conversation_power`: a Force power whose `spells.2da` `range` is blank). No row is named in the engine. In KotOR I these are Affect Mind and Dominate Mind. KotOR II gives every Force power a range, so nothing changes there. `Query::Powers` still lists the powers, and `CastPower` still accepts them. The field is `serde(default)`, left out while false, and part of a query answer only, never saved or hashed, so `PROTOCOL_VERSION` stays 54.
+
+**Frontends.** Both leave the marked powers out of the automatic bar, the picker and the wheel. A stored layout that holds one has that slot emptied. The list of powers (K) and the character sheet still show them, and conversations are unchanged.
+
+**Not known.** Whether the original's power menu lists these two powers. This is our choice, not a finding about the original.
+
+Tests: `a_power_without_a_range_is_marked_for_conversations` (`cotoroid-core`), the `bar_picker` (`_conversation_powers`) and `force_wheel` smokes, `a_power_for_conversations_leaves_the_bar_that_had_it` (Siloxide frontend).
+
+## Amendment 9 (2026-12-30): a throw is aimed at the floor, and shows whom it would hit
+
+**Decision:** something thrown always goes to a place on the floor (`UseItemAt`), in both frontends: the floor under the pointer, whoever stands there, or the feet of the enemy a shoulder button of the gamepad chose, until the camera turns. The Godot frontend already did this. The Siloxide one sent `UseItem` at a creature under the pointer. While it is aimed, everyone it would hit there is marked with a red ring and disc under their feet, friend and foe alike. Until now only the reach was drawn, and nobody was marked.
+
+**Who is hit.** `World::struck_at(caster, power, place)` runs the power's impact script on a copy of the world, as the reach (`power_area`) and the party tactician (`ai/probe.rs`, ADR-0056) do, with every saving throw failed. The place is where the throw would land (`throw_point`). The answer is the living creatures that lose hit points or are held, and those asked for a saving throw or a Force resistance check: a creature that may save is still in the blast. So it is the content that chooses, for example whether a blast spares friends at the game's difficulty, and no item or power is named in the engine. The real world, its dice and its events do not change.
+
+**What it does not say.** It is the answer for now. People walk while the throw is on its way, and the leader may have to come nearer first.
+
+**Cost.** One run is one copy of the world. The frontends ask through `StrikeWatch` (`cotoroid-frontend`), which asks the core again only when others come into the reach or leave it, and at most every 30 frames while the aim or the world moves. With nobody in reach it does not ask at all.
+
+**Contract.** No command, event or query changes, so `PROTOCOL_VERSION` stays 54, and nothing is saved.
+
+Tests: `who_a_throw_would_hit_is_whom_its_script_harms_there` and `a_blast_that_harms_nobody_strikes_nobody` (`cotoroid-core`), the `combat_hud` smoke, `a_throw_goes_to_the_floor_and_shows_whom_it_would_hit` and `the_shoulder_buttons_aim_a_throw_at_an_enemy` (Siloxide frontend).

@@ -411,7 +411,7 @@ fn use_up(tree: &mut Tree, item: ItemId) {
 }
 
 /// The page with what the party has.
-pub fn screen(tree: &mut Tree) -> Element<Panel> {
+pub fn screen(tree: &mut Tree) -> Element<Plain> {
     if tree.resource::<Shelf>().is_none() {
         begin(tree);
     }
@@ -461,7 +461,7 @@ pub fn screen(tree: &mut Tree) -> Element<Panel> {
     workspace("Inventory", beside, content).name("inventory")
 }
 
-fn is_pack(tree: &Tree) -> bool {
+pub(super) fn is_pack(tree: &Tree) -> bool {
     tree.resource::<Shelf>().is_some_and(|shelf| shelf.is_pack)
 }
 

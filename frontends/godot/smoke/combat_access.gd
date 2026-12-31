@@ -9,6 +9,10 @@
 #   --terminal=<index>   a computer terminal (a placeable whose OnUsed starts a conversation)
 #   --extra=<kind>:<index>   friend (a creature that talks), door (closed, unlocked) or body (one that holds something); repeatable
 #   --members            also check the party members' picking
+#   --case=<args>        one check with arguments of its own, joined by commas and without their
+#                        dashes (--case=guard=2,terminal=14); repeatable. The module is loaded once,
+#                        and before each further case the save is restored as a load in play does.
+#                        `case=<number>` is printed before the lines of each, from 0.
 # The leader is sent at the guard with the object click's own command (world.interact on a
 # hostile is Attack, as in click_entity). When both are in combat the camera is turned until
 # a terminal is on screen and a real left-button InputEventMouseButton is pushed through the
@@ -45,25 +49,33 @@ var _terminal := -1
 var _extras: Array = []
 var _trace := false
 var _members := false
+var _cases: Array = []
 
 
 func _ready() -> void:
 	get_window().size = Vector2i(1280, 720)
 	get_window().content_scale_size = Vector2i(1280, 720)
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--guard="):
-			_guard = int(arg.substr(8))
-		elif arg.begins_with("--terminal="):
-			_terminal = int(arg.substr(11))
-		elif arg == "--trace":
-			_trace = true
-		elif arg == "--members":
-			_members = true
-		elif arg.begins_with("--extra="):
-			_extras.append(arg.substr(8))
+		if arg.begins_with("--case="):
+			_cases.append(arg.substr(7))
+		else:
+			_take_arg(arg)
 	_main = load("res://scenes/module.tscn").instantiate()
 	add_child(_main)
 	_run.call_deferred()
+
+
+func _take_arg(arg: String) -> void:
+	if arg.begins_with("--guard="):
+		_guard = int(arg.substr(8))
+	elif arg.begins_with("--terminal="):
+		_terminal = int(arg.substr(11))
+	elif arg == "--trace":
+		_trace = true
+	elif arg == "--members":
+		_members = true
+	elif arg.begins_with("--extra="):
+		_extras.append(arg.substr(8))
 
 
 func _frames(n: int) -> void:
@@ -150,6 +162,42 @@ func _run() -> void:
 		return
 	_world = _main.get_node("World")
 	_say("loaded", true)
+	if _cases.is_empty():
+		await _check()
+	var view := {}
+	for key in ["_yaw", "_pitch", "_distance"]:
+		view[key] = _main.get(key)
+	for n in _cases.size():
+		_say("case", n)
+		if n > 0 and not await _load_again(view):
+			break
+		_guard = -1
+		_terminal = -1
+		_extras = []
+		_members = false
+		for arg in String(_cases[n]).split(","):
+			_take_arg("--" + arg)
+		await _check()
+	get_tree().quit(0)
+
+
+# The save as at the start, with the camera as it was then. False when the core refuses it.
+func _load_again(view: Dictionary) -> bool:
+	var saves: Object = _main.get("_saves")
+	var ok := _world.restore_world_from(_main.get("profile"), saves.load_path)
+	_say("restored", ok)
+	if not ok:
+		print("combat_access: status=", _world.last_error())
+		return false
+	await _main._after_restore()
+	for key in view:
+		_main.set(key, view[key])
+	await _frames(SETTLE_FRAMES)
+	return true
+
+
+# One check: the fight, and in it whatever the arguments name.
+func _check() -> void:
 	if _guard < 0:
 		_guard = _nearest_hostile()
 		_say("guard", _guard)
@@ -186,7 +234,6 @@ func _run() -> void:
 		await _use_extra(extra)
 	if _terminal >= 0:
 		await _use_terminal()
-	get_tree().quit(0)
 
 
 # In the fight: a click on a member's body picks something else (the ray goes through), from

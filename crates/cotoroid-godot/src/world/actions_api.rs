@@ -107,7 +107,8 @@ impl CotoroidWorld {
     /// talk table, else its table label), `cost`, `range_mm`
     /// (-1 for no limit), `hostile`, `affordable`, `blocked` (`""`, `"armour"` when worn armour forbids the
     /// power, `"saber"` when it needs a held lightsaber; ADR-0028 amendment 9),
-    /// `line` and `tier` (ADR-0047 amendment 8).
+    /// `line` and `tier` (ADR-0047 amendment 7), `conversation` (a power only conversations
+    /// check for, which no bar offers; amendment 8).
     #[func]
     fn leader_powers(&self) -> Array<VarDictionary> {
         let mut out = Array::new();
@@ -134,6 +135,7 @@ impl CotoroidWorld {
                 );
                 d.set("line", i64::from(p.line));
                 d.set("tier", i64::from(p.tier));
+                d.set("conversation", p.conversation);
                 d.set(
                     "icon",
                     &self.icon_file_path(s.power_icon_resref(p.spell).as_deref()),

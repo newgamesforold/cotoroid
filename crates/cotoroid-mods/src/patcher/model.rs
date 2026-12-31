@@ -79,6 +79,16 @@ impl PatchTarget {
     }
 }
 
+/// One `Required`/`Required#` key of `[Settings]`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+pub struct Requirement {
+    /// Override files that must all exist.
+    pub files: Vec<String>,
+    /// What to tell the player when one is missing: the `RequiredMsg` of the
+    /// same number, when there is one with text.
+    pub message: Option<String>,
+}
+
 /// `[Settings]`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct Settings {
@@ -90,10 +100,8 @@ pub struct Settings {
     pub game_number: Option<u8>,
     /// `LookupGameFolder` = 1: the game number picks the registry entry, so it matters.
     pub lookup_game_folder: bool,
-    /// `Required`/`Required#`: groups of Override files that must exist.
-    pub required_files: Vec<Vec<String>>,
-    /// `RequiredMsg`/`RequiredMsg#`, paired with `required_files`.
-    pub required_messages: Vec<String>,
+    /// `Required`/`Required#` with their messages, in the order listed.
+    pub required: Vec<Requirement>,
     /// `SaveProcessedScripts`.
     pub save_processed_scripts: i64,
     /// `LogLevel`.

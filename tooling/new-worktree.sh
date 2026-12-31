@@ -3,7 +3,7 @@
 #
 # Makes a session worktree that is warm by the time the session first builds.
 #
-#   tooling/new-worktree.sh <name> [--base <rev>] [--no-build]
+#   tooling/new-worktree.sh <name> [--base <rev>] [--siloxide | --no-build]
 #
 # 1. `git worktree add -b <name> <folder>/<name> <rev>` (default main). The
 #    folder is <lab>/worktrees when a lab is configured (tooling/lab-root.sh),
@@ -15,14 +15,18 @@
 #    import folder frontends/godot/.godot, so neither starts from nothing.
 # 3. Starts `cargo nextest run --workspace --no-run` in the background, which
 #    builds our crates, every test binary and the Godot DLL in about three
-#    minutes. Then, at a lower priority, it does what the merge gate would
-#    otherwise compile from nothing: clippy, and the same build without
-#    optimisation (tooling/merge-gate.sh). Last it makes the optimised Godot DLL
-#    again, since both builds write the same file. The log is
+#    minutes. Then it does what the merge gate would otherwise compile from
+#    nothing: clippy, and the same build without optimisation
+#    (tooling/merge-gate.sh). Last it makes the optimised Godot DLL again, since
+#    both builds write the same file. All of it runs at a lower priority, and no
+#    build starts while another worktree's merge gate runs. The log is
 #    target/warm-start.log. A cargo command the session runs meanwhile waits
 #    for the current step only ("Blocking waiting for file lock"). This script
 #    does not wait for the builds, also when its output is piped
 #    (tooling/new-worktree-test.sh).
+#    With --siloxide, for work on frontends/siloxide alone, it builds only the
+#    CLI, for the leak check: the gate of such a branch runs no test of the
+#    workspace. Work that turns out to need the crates builds them when it does.
 #
 # While they run, target/warm-start.pid holds their process ID and the merge gate
 # waits for them (tooling/warm-start.sh): the last step takes the Godot DLL away
@@ -34,14 +38,15 @@ set -euo pipefail
 
 name=""
 base="main"
-build=1
+build=workspace
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --base)
             base="${2:-}"
             shift
             ;;
-        --no-build) build=0 ;;
+        --no-build) build="" ;;
+        --siloxide) [ -z "$build" ] || build=siloxide ;;
         -*)
             echo "new-worktree: unknown argument $1" >&2
             exit 2
@@ -58,7 +63,7 @@ while [ "$#" -gt 0 ]; do
 done
 case "$name" in
     "" | *[!A-Za-z0-9._-]*)
-        echo "usage: tooling/new-worktree.sh <name> [--base <rev>] [--no-build]" >&2
+        echo "usage: tooling/new-worktree.sh <name> [--base <rev>] [--siloxide | --no-build]" >&2
         echo "  (the name is a branch and folder: letters, digits, . _ -)" >&2
         exit 2
         ;;
@@ -114,21 +119,15 @@ if [ -d "$main_root/$godot_import" ]; then
     echo "new-worktree: copied $godot_import"
 fi
 
-if [ "$build" = 1 ]; then
+if [ -n "$build" ]; then
     log="$path/target/warm-start.log"
     mkdir -p "$path/target"
     # The redirects are on the whole group. On nohup alone, the shell around it
     # keeps the caller's output open, and `new-worktree.sh ... | tail` waits for
     # every build below.
-    (cd "$path" && nohup bash -c '
-        echo "$$" >target/warm-start.pid
-        trap "rm -f target/warm-start.pid" EXIT
-        cargo nextest run --workspace --no-run
-        nice -n 10 cargo clippy --workspace --all-targets -- -D warnings
-        CARGO_PROFILE_DEV_OPT_LEVEL=0 nice -n 10 cargo nextest run --workspace --no-run
-        rm -f target/debug/{,deps/}{cotoroid_godot.dll,libcotoroid_godot.so}
-        nice -n 10 cargo build -p cotoroid-godot
-        echo "warm start: done"
-    ') >"$log" 2>&1 </dev/null &
+    # The gate knows a warm-up by the last words of this command line.
+    (cd "$path" && nohup bash -c '. "$1"; run_warm_start "$2" "$3"; echo "warm start: done"' \
+        warm-start "$tools/warm-start.sh" "$(merge_gate_folder "$main_root")/.lock" "$build") \
+        >"$log" 2>&1 </dev/null &
     echo "new-worktree: building in the background, log $log"
 fi

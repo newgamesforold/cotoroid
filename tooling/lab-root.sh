@@ -37,3 +37,14 @@ configured_lab_root() {
     esac
     printf '%s\n' "$value"
 }
+
+# merge_gate_folder <main checkout>: where the merge gates of every worktree keep
+# their logs and their lock (.lock, whose file `owner` starts with the process ID).
+merge_gate_folder() {
+    local lab
+    if lab="$(configured_lab_root "$1")"; then
+        printf '%s\n' "$lab/private/logs/merge-gate"
+    else
+        printf '%s\n' "$1/target/merge-gate"
+    fi
+}

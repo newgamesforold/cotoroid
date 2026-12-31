@@ -132,7 +132,7 @@ fn begin(tree: &mut Tree) {
 }
 
 /// The page on which the core has one choose who comes along.
-pub fn screen(tree: &mut Tree) -> Element<Panel> {
+pub fn screen(tree: &mut Tree) -> Element<Plain> {
     begin(tree);
     let count = follow(
         |tree| {
@@ -551,7 +551,7 @@ fn members(tree: &Tree) -> Vec<Member> {
 }
 
 /// The party as it is, for a look at each of them and at how they fight.
-pub fn manage() -> Element<Panel> {
+pub fn manage() -> Element<Plain> {
     let watch = |tree: &Tree| (members(tree), is_smart(tree));
     let content = follow(watch, |tree, (members, is_smart)| {
         let cards: Vec<_> = members

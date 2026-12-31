@@ -5,6 +5,7 @@
 //! searched. Only which page of their own things the player looks at is decided here ([`Screens`]). The widgets are built
 //! again whenever what they show has changed (`follow`), so none of them has to be told.
 
+pub mod backdrop;
 pub mod character;
 pub mod chart;
 pub mod choices;
@@ -14,6 +15,7 @@ pub mod figures;
 pub mod galaxy;
 pub mod glyphs;
 pub mod goods;
+pub(crate) mod hints;
 pub mod hud;
 pub mod icons;
 pub mod inventory;
@@ -35,6 +37,7 @@ pub mod workbench;
 use cotoroid_frontend::stepper::Stepper;
 use cotoroid_protocol::{CommandId, EntityId};
 use siloxide::prelude::*;
+use siloxide::ui::{Control, Grow, Widget};
 
 use crate::area::View;
 use crate::menu::{report, settings_page};
@@ -280,6 +283,7 @@ fn next_member(tree: &mut Tree, by: isize) {
 pub fn look(tree: &mut Tree, fonts: &mut Fonts) -> Result<(), BoxError> {
     tree.set_theme(theme::theme(fonts)?);
     tree.set_design_height(Some(HEIGHT));
+    backdrop::install(tree);
     Ok(())
 }
 
@@ -317,12 +321,12 @@ fn screen(tree: &mut Tree, shown: Shown) -> Child {
         Shown::PartySelection => party::screen(tree).into(),
         Shown::GalaxyMap => galaxy::screen(tree).into(),
         Shown::Pazaak => pazaak::screen().into(),
-        Shown::Workbench => workbench::screen().into(),
+        Shown::Workbench => workbench::screen(tree).into(),
         Shown::Swoop => swoop::screen().into(),
         Shown::Minigame => crate::minigame::hud::screen().into(),
         Shown::Over => saves::over(tree).into(),
         Shown::Page(page) => match page {
-            Page::Pause => saves::pause().into(),
+            Page::Pause => saves::pause(tree).into(),
             Page::Save => saves::save(tree).into(),
             Page::Load => saves::load(tree).into(),
             Page::Inventory => inventory::screen(tree).into(),
@@ -348,6 +352,8 @@ struct Interface {
     chosen: Option<choices::Choices>,
     /// The menu opens in this frame, after the picture for a report was taken in the one before.
     pauses: bool,
+    /// Escape was pressed and nothing over the page has used it.
+    closes: bool,
 }
 
 impl Interface {
@@ -385,7 +391,17 @@ impl Behavior for Interface {
         true
     }
 
+    /// The one place where Escape closes a page. It does not arrive here if a dialog or an open
+    /// list has closed with it, or a wait for a key or a button has taken it.
+    fn unhandled_input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
+        let input = tree.resource::<Input>();
+        let close = input.and_then(|input| input.actions.matches("close_panel", event));
+        self.closes |= close.is_some_and(|close| close.pressed && !close.repeat);
+        false
+    }
+
     fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
+        let closes = std::mem::take(&mut self.closes);
         galaxy::watch(tree, node, delta);
         self.follow_settings(tree);
         level_up::finish(tree);
@@ -416,7 +432,6 @@ impl Behavior for Interface {
         let Some(input) = tree.resource::<Input>() else {
             return;
         };
-        let closes = input.actions.pressed("close_panel");
         let opened = KEYS
             .iter()
             .find(|(key, _)| input.actions.pressed(key))
@@ -453,7 +468,7 @@ impl Behavior for Interface {
             Shown::World if edits => hud::picker::open(tree),
             Shown::World if forms => hud::forms::open(tree),
             Shown::World if saves => saves::quick_save(tree),
-            Shown::World | Shown::Over if loads => saves::quick_load(tree),
+            Shown::World | Shown::Talk | Shown::Over if loads => saves::quick_load(tree),
             Shown::Page(Page::Load) if closes => saves::browse::step_back(tree),
             Shown::Page(Page::Report) if closes => report::step_back(tree),
             Shown::Page(Page::Bar) if closes && hud::picker::put_down(tree) => {}
@@ -498,8 +513,21 @@ fn before(page: Page) -> Option<Page> {
     }
 }
 
-/// A page that covers the world: a title, what belongs beside it, the content and a foot.
+/// A page that covers the world: a [`sheet`] in front of the grid, which takes the clicks beside it.
 pub(crate) fn workspace(
+    title: &str,
+    beside: impl Into<Child>,
+    content: impl Into<Child>,
+) -> Element<Plain> {
+    plain()
+        .fill()
+        .mouse(MouseFilter::Stop)
+        .draw(backdrop::draw)
+        .child(sheet(title, beside, content))
+}
+
+/// The framed part of a page: a title, what belongs beside it, the content and a foot.
+pub(crate) fn sheet(
     title: &str,
     beside: impl Into<Child>,
     content: impl Into<Child>,
@@ -509,9 +537,7 @@ pub(crate) fn workspace(
         .child(label(title).uppercase().style("Heading"))
         .child(row().expand_x().align_y(Align::Center).child(beside));
     let content = margin(0.0).expand().child(content);
-    panel()
-        .style("Frame")
-        .place(Place::Full, 40.0)
+    framed(panel().style("Frame").name("sheet"), 40.0)
         .mouse(MouseFilter::Stop)
         .child(
             column()
@@ -519,8 +545,49 @@ pub(crate) fn workspace(
                 .child(head)
                 .child(separator(Axis::X))
                 .child(content)
-                .child(message_line()),
+                .child(message_line())
+                .child(hints::foot()),
         )
+}
+
+/// Fill the window less a margin, but no wider than 16:9, in the middle: a wider window has room at the sides then, and no
+/// stretched page. The rule is that of `workspace_rect` in `ui_kit.gd`.
+pub(crate) fn framed<W: Widget>(page: Element<W>, margin: f32) -> Element<W> {
+    page.place(Place::Full, margin)
+        .grow(Grow::Both, Grow::End)
+        // At once as well: the behaviour first runs in the next frame, and the page would be seen wide until then.
+        .then(move |tree, node| Framed { margin }.keep(tree, node))
+        .behavior(Framed { margin })
+}
+
+/// The widest that a page gets in a window of this height.
+fn widest(height: f32, margin: f32) -> f32 {
+    (height - 2.0 * margin).max(0.0) * 16.0 / 9.0
+}
+
+/// Keeps a page to its shape, also when the window or the size of the interface changes.
+#[derive(Debug)]
+struct Framed {
+    margin: f32,
+}
+
+impl Framed {
+    fn keep(&self, tree: &mut Tree, node: NodeId) {
+        let most = widest(tree.ui_size().y, self.margin);
+        let has = tree.get::<Control>(node).map(|control| control.max_size.x);
+        // To change a control costs a new layout, even if it is as it was.
+        if has != Some(most)
+            && let Some(control) = tree.control(node)
+        {
+            control.max_size.x = most;
+        }
+    }
+}
+
+impl Behavior for Framed {
+    fn process(&mut self, tree: &mut Tree, node: NodeId, _: f32) {
+        self.keep(tree, node);
+    }
 }
 
 /// The last thing that did not work, for the foot of a page.
@@ -532,7 +599,14 @@ pub(crate) fn message_line() -> Element<Follow> {
         },
         |_, message| {
             let (message, is_praise) = message.clone().unwrap_or_default();
-            label(&message).style(if is_praise { "Good" } else { "Error" })
+            if message.is_empty() {
+                return Child::from(plain().untouchable());
+            }
+            label(&message)
+                .style(if is_praise { "Good" } else { "Error" })
+                .wrap(Wrap::WordSmart)
+                .expand_x()
+                .into()
         },
     )
 }
@@ -548,7 +622,12 @@ pub(crate) fn modal(style: &str, width: f32, content: Element<Column>) -> Elemen
                 .canvas
                 .fill_rect(everything, Color::rgba(0, 0, 0, 150));
         })
-        .child(panel().style(style).min_width(width).child(content))
+        .child(
+            panel()
+                .style(style)
+                .min_width(width)
+                .child(content.child(hints::in_box())),
+        )
 }
 
 /// A button that closes the page.

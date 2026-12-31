@@ -4,7 +4,8 @@
 # Tests that tooling/new-worktree.sh returns while its background builds still
 # run, also when its output is piped, and that the builds then finish; and that
 # the merge gate's wait (tooling/warm-start.sh) lasts until then, but not for a
-# warm-up that is gone. Uses a throwaway repository and a stand-in cargo; builds
+# warm-up that is gone; that no build starts while a gate runs; and that
+# --siloxide builds the CLI alone. Uses a throwaway repository and a stand-in cargo; builds
 # nothing.
 #
 #   tooling/new-worktree-test.sh
@@ -20,6 +21,7 @@ unset KOTOR_LAB_ROOT
 mkdir "$root/bin"
 cat >"$root/bin/cargo" <<EOF
 #!/usr/bin/env bash
+echo "\$(basename "\$PWD") \$*" >>"$root/calls"
 for _ in \$(seq 75); do
     [ -e "$root/release" ] && exit 0
     sleep 0.2
@@ -114,6 +116,51 @@ for pid in "$gone" "$$"; do
     fi
 done
 rm -f "$pid_file"
+
+# A gate that runs, played by a process with its name in the command line.
+lock="$root/repo/target/merge-gate/.lock"
+mkdir -p "$lock"
+bash -c 'while [ ! -e "$1" ]; do sleep 0.2; done' merge-gate.sh "$root/gate-done" &
+gate=$!
+printf '%s\nanother-branch since 12:00:00\n' "$gate" >"$lock/owner"
+"$script" held >/dev/null 2>&1
+log="$root/repo-worktrees/held/target/warm-start.log"
+for _ in $(seq 25); do
+    grep -qs "waiting for a merge gate" "$log" && break
+    sleep 0.2
+done
+sleep 1
+if grep -qs "waiting for a merge gate" "$log" && ! grep -q "^held " "$root/calls"; then
+    echo "ok: no build starts while a gate runs"
+else
+    echo "FAIL: a build started while a gate ran: $(cat "$log" 2>&1)"
+    failed=1
+fi
+# The gate ends without taking its lock away, as a killed one does.
+touch "$root/gate-done"
+wait "$gate"
+finished() { # log
+    for _ in $(seq 50); do
+        grep -qs "warm start: done" "$1" && return 0
+        sleep 0.2
+    done
+    return 1
+}
+if finished "$log" && [ "$(grep -c "^held " "$root/calls")" -eq 4 ]; then
+    echo "ok: the builds go on once the gate is gone"
+else
+    echo "FAIL: the builds did not go on after the gate: $(cat "$log" 2>&1)"
+    failed=1
+fi
+
+"$script" pages --siloxide >/dev/null 2>&1
+if finished "$root/repo-worktrees/pages/target/warm-start.log" &&
+    [ "$(grep "^pages " "$root/calls")" = "pages build -p cotoroid-cli" ]; then
+    echo "ok: --siloxide builds the CLI alone"
+else
+    echo "FAIL: --siloxide ran: $(grep "^pages " "$root/calls")"
+    failed=1
+fi
 
 [ "$failed" -eq 0 ] && echo "new-worktree-test: all passed"
 exit "$failed"

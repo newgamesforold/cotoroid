@@ -306,7 +306,7 @@ fn sun() -> Light {
         specular: 0.0,
         baked: true,
         fog_energy: 0.0,
-        ..Light::directional(Vec3::NEG_Y, Vec3::ONE, 1.0)
+        ..Light::directional(Vec3::NEG_Z, Vec3::ONE, 1.0)
     }
     .with_shadow(shadow)
 }

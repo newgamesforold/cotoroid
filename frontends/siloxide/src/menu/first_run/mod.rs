@@ -23,6 +23,7 @@ use super::setup::words::Line;
 use super::setup::{self, work};
 use super::title;
 use crate::ui::theme::{DIM, ERROR, SIZE};
+use crate::ui::{backdrop, framed};
 
 /// A page of the setup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,6 +251,12 @@ fn search(tree: &mut Tree) {
     });
 }
 
+/// Whether the program can be left from here.
+pub fn can_quit(tree: &Tree) -> bool {
+    tree.resource::<FirstRun>()
+        .is_some_and(|run| !run.only_second)
+}
+
 /// Go back a page, or ask whether to leave.
 pub fn step_back(tree: &mut Tree) {
     let only_second = tree
@@ -423,16 +430,21 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
         .name("setup")
         .hold_focus()
         .mouse(MouseFilter::Stop)
-        .draw(|_, _, painter| {
+        .draw(|tree, node, painter| {
+            // The title is not to shine through.
             let everything = painter.rect();
             painter.canvas.fill_rect(everything, Color::BLACK);
+            backdrop::draw(tree, node, painter);
         })
         .child(
-            column().place(Place::Full, 1.5 * SIZE).child(top).child(
-                center()
-                    .expand()
-                    .child(panel().style("Frame").min_width(40.0 * SIZE).child(content)),
-            ),
+            framed(column(), 1.5 * SIZE)
+                .child(top)
+                .child(
+                    center()
+                        .expand()
+                        .child(panel().style("Frame").min_width(40.0 * SIZE).child(content)),
+                )
+                .child(crate::ui::hints::foot()),
         )
 }
 

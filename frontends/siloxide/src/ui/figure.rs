@@ -6,15 +6,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use cotoroid_core::items::slots;
-use cotoroid_frontend::session::texture_file;
 use cotoroid_protocol::{EntityId, ItemId};
 use siloxide::asset::{LoopMode, Transform};
 use siloxide::prelude::*;
+use siloxide::render::MaterialId;
 use siloxide::world::Rig;
 use siloxide::{ModelView, ModelViewElement, model_view};
 
-use crate::area::actors::bone;
+use crate::area::actors::{bone, cloth_file};
+use crate::area::light::ACTORS;
 use crate::area::models::{AreaModel, Asked, AskedPicture, Models};
+use crate::area::sprites;
+use crate::fx::blades;
 use crate::play::Play;
 use crate::ui::kit::u;
 
@@ -30,6 +33,8 @@ pub struct Look {
     /// The picture on the body, if it is not its own.
     pub cloth: Option<PathBuf>,
     pub head: Option<String>,
+    /// The face that goes with what its owner did, in place of the head's own.
+    pub face: Option<PathBuf>,
     /// What hangs before the eyes.
     pub mask: Option<String>,
     pub right: Option<String>,
@@ -85,11 +90,18 @@ pub fn look_of(play: &Play, id: EntityId, trial: Option<Trial>) -> Option<Look> 
     } else if let Some(held) = tried(slots::LEFT_WEAPON) {
         left = Some(held);
     }
+    let stage = stepper.dark_stage(index);
+    let face = head.as_deref().filter(|_| stage > 0).and_then(|head| {
+        let looks = play.audio.dark_looks();
+        let face = looks.head_texture(stepper.sheet_appearance(index)?, head, stage)?;
+        cloth_file(&play.cache_dir, face)
+    });
     Some(Look {
         body: body.or_else(|| own.model.clone())?,
-        cloth: cloth.and_then(|name| texture_file(&play.cache_dir, &name)),
+        cloth: cloth.and_then(|name| cloth_file(&play.cache_dir, &name)),
         mask: mask.filter(|_| head.is_some()),
         head,
+        face,
         right,
         left,
     })
@@ -102,6 +114,8 @@ struct Wardrobe {
     /// The game that the models belong to.
     game: u64,
     unused: f32,
+    /// What the blades that are shown are drawn with, by the weapon that they are on. It goes when the weapon does.
+    blades: Vec<(NodeId, Vec<MaterialId>)>,
 }
 
 /// Work with the models of those who are shown in pages. `None` if there can be none.
@@ -116,6 +130,7 @@ pub fn with_models<R>(tree: &mut Tree, act: impl FnOnce(&mut Models, &mut Tree) 
             models,
             game,
             unused: 0.0,
+            blades: Vec::new(),
         });
     }
     tree.with_resource::<Wardrobe, _>(|wardrobe, tree| act(&mut wardrobe.models, tree))
@@ -134,8 +149,19 @@ pub fn update(tree: &mut Tree, delta: f32) {
         wardrobe.unused + delta
     };
     wardrobe.models.begin_frame(true);
-    if wardrobe.unused > KEPT || game != Some(wardrobe.game) {
+    let is_done = wardrobe.unused > KEPT || game != Some(wardrobe.game);
+    let mut lit = std::mem::take(&mut wardrobe.blades);
+    lit.retain(|(weapon, materials)| {
+        let is_there = !is_done && tree.contains(*weapon);
+        if !is_there {
+            blades::drop_materials(tree, materials);
+        }
+        is_there
+    });
+    if is_done {
         tree.remove_resource::<Wardrobe>();
+    } else if let Some(wardrobe) = tree.resource_mut::<Wardrobe>() {
+        wardrobe.blades = lit;
     }
 }
 
@@ -154,6 +180,8 @@ struct Figure<W> {
     head: Option<Arc<AreaModel>>,
     /// The head, the mask and the two hands.
     parts: [Part; 4],
+    /// Blades that were lit just now, for the wardrobe to look after.
+    lit: Vec<(NodeId, Vec<MaterialId>)>,
 }
 
 impl<W> std::fmt::Debug for Figure<W> {
@@ -177,6 +205,7 @@ pub fn figure(watch: impl Fn(&Tree) -> Option<Look> + Clone + 'static) -> Elemen
                 body: None,
                 head: None,
                 parts: Default::default(),
+                lit: Vec::new(),
             },
         );
     })
@@ -225,6 +254,9 @@ impl<W: Fn(&Tree) -> Option<Look> + 'static> Behavior for Figure<W> {
             return;
         }
         let done = with_models(tree, |models, tree| self.dress(tree, models, holder, &look));
+        if let Some(wardrobe) = tree.resource_mut::<Wardrobe>() {
+            wardrobe.blades.append(&mut self.lit);
+        }
         if done != Some(false) {
             self.look = Some(look);
         }
@@ -259,7 +291,10 @@ impl<W> Figure<W> {
             self.parts = Default::default();
             self.head = None;
             let body = tree.spawn_model(holder, &model.model, Transform::default());
+            model.tell_looks(tree, body);
+            sprites::attach(tree, body, &model, ACTORS);
             stand(tree, body);
+            play_rest(tree, body, &model);
             self.body = Some((body, Arc::clone(&model)));
         }
         let Some((body, model)) = self.body.clone() else {
@@ -281,8 +316,29 @@ impl<W> Figure<W> {
             look.head.as_deref(),
             &mut is_whole,
         ) {
-            stand_node(tree, head.node);
+            if let Some(node) = head.node {
+                stand(tree, node);
+                play_rest(tree, node, &own);
+            }
             self.head = Some(own);
+        }
+        let worn_face = head
+            .node
+            .zip(self.head.as_ref().and_then(|own| own.main_picture));
+        if let Some((node, own)) = worn_face {
+            match look
+                .face
+                .as_ref()
+                .map(|path| models.ask_picture(tree, path))
+            {
+                Some(AskedPicture::Wait) => is_whole = false,
+                Some(AskedPicture::Here(face)) => {
+                    tree.change_picture(node, own, Some(&face));
+                }
+                Some(AskedPicture::Never) | None => {
+                    tree.change_picture(node, own, None);
+                }
+            }
         }
         if had != head.node {
             // It went with the head that it was on.
@@ -300,7 +356,14 @@ impl<W> Figure<W> {
         );
         for (part, hook, name) in [(right, "rhand", &look.right), (left, "lhand", &look.left)] {
             let on = on_body.clone();
-            put(tree, models, part, on, hook, name.as_deref(), &mut is_whole);
+            let own = put(tree, models, part, on, hook, name.as_deref(), &mut is_whole);
+            if let Some((node, own)) = part.node.zip(own) {
+                play_rest(tree, node, &own);
+                let materials = blades::show_lit(tree, node, &own);
+                if !materials.is_empty() {
+                    self.lit.push((node, materials));
+                }
+            }
         }
         is_whole
     }
@@ -334,13 +397,17 @@ fn put(
     let (on, model) = on?;
     let own = own?;
     let bone = bone(tree, on, &model, hook)?;
-    part.node = Some(tree.spawn_model(bone, &own.model, Transform::default()));
+    let node = tree.spawn_model(bone, &own.model, Transform::default());
+    own.tell_looks(tree, node);
+    sprites::attach(tree, node, &own, ACTORS);
+    part.node = Some(node);
     Some(own)
 }
 
-fn stand_node(tree: &mut Tree, node: Option<NodeId>) {
-    if let Some(node) = node {
-        stand(tree, node);
+/// Keep the emitters of a model going beside its clip.
+fn play_rest(tree: &mut Tree, node: NodeId, model: &AreaModel) {
+    if let Some(rig) = tree.get_mut::<Rig>(node) {
+        sprites::play_rest(rig, model);
     }
 }
 

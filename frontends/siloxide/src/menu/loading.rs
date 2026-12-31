@@ -39,6 +39,11 @@ const LONG_COMPILE: f32 = 1.0;
 /// Above every screen, but below what the engine itself puts over them.
 const LAYER: i32 = 90;
 
+/// Whether the loading screen still hides the world, so that what is heard of it waits. It is let go when the screen begins to
+/// fade. A resource of the tree.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Veiled(pub bool);
+
 /// What the screen waits for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum State {
@@ -117,6 +122,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) {
         compiled_for: 0.0,
         is_new: true,
     };
+    tree.insert_resource(Veiled::default());
     tree.attach(node, loader);
 }
 
@@ -168,6 +174,13 @@ impl Loader {
             self.shown += (done - self.shown).max(0.0) * step;
         } else {
             self.settle(tree, delta);
+        }
+        let veiled = Veiled(matches!(
+            self.state,
+            State::Working | State::Settling { .. }
+        ));
+        if tree.resource::<Veiled>() != Some(&veiled) {
+            tree.insert_resource(veiled);
         }
         self.show(tree);
     }

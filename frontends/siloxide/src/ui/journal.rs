@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The journal, and the log of everything that happened.
 
+use siloxide::input::{Key, PadAxis, PadButton};
 use siloxide::prelude::*;
+use siloxide::ui::Scroll;
 
 use super::kit::u;
 use super::theme::{CYAN, GOOD};
@@ -50,7 +52,7 @@ fn shown(tree: &Tree) -> (Vec<Quest>, usize) {
 }
 
 /// The quests at the left, and what is written about the chosen one (`journal_panel.gd`).
-pub fn screen() -> Element<Panel> {
+pub fn screen() -> Element<Plain> {
     let content = follow(shown, |_, (quests, place)| {
         let Some(chosen) = quests.get(*place) else {
             return Child::from(label("No quests yet").style("Faint"));
@@ -108,7 +110,63 @@ pub fn screen() -> Element<Panel> {
     .name("journal")
 }
 
-pub fn log() -> Element<Panel> {
+/// How far a press of an arrow scrolls the messages, and how far the right stick does in a second.
+const STEP: f32 = 48.0;
+const PAGE: f32 = 8.0 * STEP;
+const STICK: f32 = 900.0;
+
+/// Scrolls the messages with the keys and a gamepad. The engine does it for the wheel only.
+#[derive(Debug)]
+struct Scrolls;
+
+fn scroll_by(tree: &mut Tree, node: NodeId, by: f32) {
+    if let Some(scroll) = tree.get_mut::<Scroll>(node) {
+        scroll.offset.y = (scroll.offset.y + by).max(0.0);
+    }
+}
+
+impl Behavior for Scrolls {
+    fn input(&mut self, tree: &mut Tree, node: NodeId, event: &InputEvent) -> bool {
+        let by = match event {
+            InputEvent::Key {
+                key, pressed: true, ..
+            } => match key {
+                Key::ArrowUp => -STEP,
+                Key::ArrowDown => STEP,
+                Key::PageUp => -PAGE,
+                Key::PageDown => PAGE,
+                _ => return false,
+            },
+            InputEvent::PadButton {
+                button,
+                pressed: true,
+                ..
+            } => match button {
+                PadButton::DpadUp => -STEP,
+                PadButton::DpadDown => STEP,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        if tree.is_modal() {
+            return false;
+        }
+        scroll_by(tree, node, by);
+        true
+    }
+
+    fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
+        let stick = tree.resource::<Input>().and_then(|input| {
+            let (pad, _) = input.pads().next()?;
+            Some(input.pad_axis(pad, PadAxis::RightY))
+        });
+        if let Some(push) = stick.filter(|push| push.abs() > 0.25) {
+            scroll_by(tree, node, push * STICK * delta);
+        }
+    }
+}
+
+pub fn log() -> Element<Plain> {
     let content = follow(
         |tree| {
             tree.resource::<Play>()
@@ -122,6 +180,8 @@ pub fn log() -> Element<Panel> {
                 .rev()
                 .map(|line| label(line).wrap(Wrap::WordSmart).expand_x());
             scroll_down()
+                .name("messages")
+                .behavior(Scrolls)
                 .expand()
                 .child(column().gap(2.0).expand_x().children(lines))
         },

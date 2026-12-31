@@ -16,6 +16,7 @@ use siloxide::{ModelView, ModelViewElement, model_view};
 
 use super::{Creation, Step, Title, get, icon};
 use crate::area::actors::bone;
+use crate::area::light::turned;
 use crate::area::models::{AreaModel, Asked, AskedPicture, Models};
 use crate::ui::theme::{CYAN, SIZE};
 
@@ -301,6 +302,7 @@ fn dress(
 /// Put a model there, standing as people do who have nothing to do.
 fn spawn(tree: &mut Tree, on: NodeId, model: &Arc<AreaModel>) -> NodeId {
     let node = tree.spawn_model(on, &model.model, Transform::default());
+    model.tell_looks(tree, node);
     if let Some(rig) = tree.get_mut::<Rig>(node) {
         let clip = IDLE.iter().find(|clip| rig.player.clip(clip).is_some());
         if let Some(clip) = clip {
@@ -361,10 +363,8 @@ impl Behavior for Lights {
             tree.free(light);
         }
         for (color, energy, [down, turn]) in beams {
-            let turned =
-                Quat::from_rotation_y(turn.to_radians()) * Quat::from_rotation_x(down.to_radians());
-            let light = tree.spawn_3d(camera, "light", Transform::default());
-            let beam = Light::directional(turned * Vec3::NEG_Z, linear(color), energy);
+            let light = tree.spawn_3d(camera, "light", turned(down, turn));
+            let beam = Light::directional(Vec3::NEG_Z, linear(color), energy);
             tree.insert(light, Light3d(beam));
         }
         let view = tree.parent(camera).and_then(|world| tree.parent(world));

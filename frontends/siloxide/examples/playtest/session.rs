@@ -462,7 +462,7 @@ fn start(player: &mut Player, plan: &Plan, middle: Middle) -> Result {
             if !has_any {
                 return Err(NotRun::because("there is no grenade left"));
             }
-            player.robot.expect("Click an enemy or the floor")?;
+            player.robot.expect("Click the floor")?;
         }
         Middle::Menu => {
             let list = there(player.play()?);
@@ -506,7 +506,8 @@ fn start(player: &mut Player, plan: &Plan, middle: Middle) -> Result {
             }
             let stepper = &player.play()?.stepper;
             let leader = stepper.leader_id().ok_or("nobody leads")?;
-            if stepper.powers(leader).is_empty() && player.later.is_some() {
+            let powers = stepper.powers(leader);
+            if powers.iter().all(|power| power.conversation) && player.later.is_some() {
                 return Err(NotRun::because("the leader knows no powers"));
             }
             player.push(PadAxis::LeftTrigger, 1.0)?;

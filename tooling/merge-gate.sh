@@ -42,11 +42,13 @@
 #
 # In a new worktree the gate first waits for the warm-up builds
 # (tooling/warm-start.sh), before it takes the lock, so that other gates can run
-# meanwhile.
+# meanwhile. The warm-ups of other worktrees start no build while a gate runs.
 #
-# The steps that build nothing (fmt, deny, hakari) run alongside clippy. The
-# Godot extension is built once before the tests (step godot-dll), so the Godot
-# tests skip their own `cargo build -p cotoroid-godot` (COTOROID_GODOT_PREBUILT).
+# The steps that build nothing (fmt, deny, hakari) run alongside the others, and
+# their lines are printed as they are ready. The Godot extension is built with
+# the tests (step test-build; godot-dll after it makes sure), so the compilers of
+# both run side by side and the Godot tests skip their own
+# `cargo build -p cotoroid-godot` (COTOROID_GODOT_PREBUILT).
 #
 # The gate compiles our crates without optimisation (opt_level below), but for
 # the seldom changed ones that Cargo.toml keeps at level 1. The
@@ -83,11 +85,8 @@ main_checkout="$(dirname "$common")"
 . "$top/tooling/lab-root.sh"
 # shellcheck source=tooling/warm-start.sh
 . "$top/tooling/warm-start.sh"
-if lab="$(configured_lab_root "$main_checkout")"; then
-    gate_root="$lab/private/logs/merge-gate"
-else
-    gate_root="$main_checkout/target/merge-gate"
-fi
+lab="$(configured_lab_root "$main_checkout")" || lab=""
+gate_root="$(merge_gate_folder "$main_checkout")"
 branch="$(git rev-parse --abbrev-ref HEAD | tr '/' '-')"
 logs="$gate_root/$branch-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$logs" || exit 1
@@ -209,8 +208,8 @@ hakari_deps() {
     echo "$out"
     [ "$(echo "$out" | grep -v 'no operations to perform' | grep -c .)" -eq 0 ]
 }
-# The steps that build nothing, one after another beside clippy. Their PASS/FAIL
-# lines are printed after clippy's, and a failure sets $logs/side.failed.
+# The steps that build nothing, one after another beside the others. Their
+# PASS/FAIL lines wait in $logs/side.lines, and a failure sets $logs/side.failed.
 side_steps() {
     local bad=0
     step fmt cargo fmt --all -- --check || bad=1
@@ -218,6 +217,15 @@ side_steps() {
     step hakari cargo hakari generate --diff || bad=1
     step hakari-deps hakari_deps || bad=1
     [ "$bad" -eq 0 ] || touch "$logs/side.failed"
+}
+side_shown=0
+# Prints the lines that came since the last call.
+show_side_steps() {
+    local lines
+    lines="$(wc -l < "$logs/side.lines")"
+    [ "$lines" -gt "$side_shown" ] || return 0
+    head -n "$lines" "$logs/side.lines" | tail -n "+$((side_shown + 1))"
+    side_shown=$lines
 }
 
 echo "merge gate: $(git rev-parse --short HEAD) on $branch; logs in $logs"
@@ -227,13 +235,7 @@ side=$!
 case "$type" in
     full | crates) step clippy cargo clippy --workspace --all-targets -- -D warnings || failed=1 ;;
 esac
-wait "$side"
-cat "$logs/side.lines"
-rm -f "$logs/side.lines"
-if [ -f "$logs/side.failed" ]; then
-    rm -f "$logs/side.failed"
-    failed=1
-fi
+show_side_steps
 
 # Whether the tests find Godot (find_godot in the tests' common/mod.rs). Without it
 # the tests that start it skip themselves and count as passed.
@@ -253,18 +255,21 @@ godot_found() {
 run_tests() {
     export CARGO_PROFILE_DEV_OPT_LEVEL="$opt_level"
     trap 'drop_unoptimised_library; release_lock' EXIT
+    # Everything is built first, so that neither test step waits for the other's
+    # build. This builds the Godot extension too, beside the tests; the step after
+    # it finds nothing left to do, or shows why the extension does not build.
+    step test-build cargo nextest run --workspace --no-run || failed=1
     if step godot-dll cargo build -p cotoroid-godot; then
         export COTOROID_GODOT_PREBUILT=1
     else
         failed=1
     fi
+    show_side_steps
     junit="$target/nextest/default/junit.xml"
     rm -f "$junit"
     # WORKAROUND for a race in Godot at start, to go when Godot is fixed: the
     # Godot tests start Godot again after Godot's own start-up crash, and say so here.
     export COTOROID_GODOT_START_CRASH_LOG="$logs/godot-start-crashes.log"
-    # Built first, so that neither test step waits for the other's build.
-    step test-build cargo nextest run --workspace --no-run || failed=1
     local core_run=""
     if [ "$core" -eq 1 ]; then
         step core-tests uv run --quiet tooling/core-tests.py > "$logs/core.line" &
@@ -295,6 +300,13 @@ if [ "$type" != text ]; then
     run_tests
 fi
 step leak cargo run -q -p cotoroid-cli -- leak-check || failed=1
+wait "$side"
+show_side_steps
+rm -f "$logs/side.lines"
+if [ -f "$logs/side.failed" ]; then
+    rm -f "$logs/side.failed"
+    failed=1
+fi
 
 if [ "$type" != text ] && ! godot_found; then
     echo "merge gate: NOT RUN: the tests that start Godot skipped themselves, for Godot was not found (set GODOT_BIN)"

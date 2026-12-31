@@ -9,7 +9,9 @@ pub mod effects;
 mod exits;
 pub mod fight;
 pub mod forms;
+pub mod fps;
 mod frames;
+pub mod hints;
 mod marks;
 pub mod menu;
 pub mod minimap;
@@ -22,6 +24,8 @@ pub mod slots;
 pub mod soft;
 mod strip;
 mod target;
+
+pub use marks::floating_name;
 
 use cotoroid_frontend::stepper::{ActionRow, Stepper};
 use cotoroid_protocol::EntityId;
@@ -97,6 +101,8 @@ pub fn portrait(play: &Play, index: usize) -> Option<String> {
 struct Fading {
     /// Moved to the left where it would lie on the things at the right.
     keeps_clear: bool,
+    /// It is only there in a fight.
+    fades: bool,
 }
 
 /// The node with the things that are quickly at hand. A resource of the tree.
@@ -116,7 +122,8 @@ impl Behavior for Fading {
             let taken = things.map_or(0.0, |things| tree.min_size(things).x);
             by = aside(tree.ui_size().x, tree.min_size(node).x, taken);
         }
-        let tint = Color::WHITE.with_alpha((presence * 255.0) as u8);
+        let shown = if self.fades { presence } else { 1.0 };
+        let tint = Color::WHITE.with_alpha((shown * 255.0) as u8);
         tree.shift(node, Vec2::X * by, tint);
     }
 }
@@ -153,6 +160,10 @@ pub fn spawn(tree: &mut Tree, parent: Node) -> Node {
     }
     tree.insert_resource(Chart::default());
     tree.insert_resource(news::News::default());
+    // What was told once is not told again in the next game.
+    if tree.resource::<hints::ControlHint>().is_none() {
+        tree.insert_resource(hints::ControlHint::default());
+    }
     let hud = tree.add(
         parent,
         plain().name("hud").fill().mouse(MouseFilter::Ignore),
@@ -172,11 +183,10 @@ pub fn spawn(tree: &mut Tree, parent: Node) -> Node {
         .gap(SIZE * 0.4)
         .mouse(MouseFilter::Ignore)
         .place(Place::Top, MARGIN)
-        .child(
-            target::panel_of()
-                .align_x(Align::Center)
-                .behavior(Fading { keeps_clear: false }),
-        )
+        .child(target::panel_of().align_x(Align::Center).behavior(Fading {
+            keeps_clear: false,
+            fades: true,
+        }))
         .child(paused().align_x(Align::Center))
         .child(sayings().align_x(Align::Center));
     tree.add(hud, top);
@@ -197,13 +207,25 @@ pub fn spawn(tree: &mut Tree, parent: Node) -> Node {
     let things = only_in_play(slots::things).place(Place::BottomRight, MARGIN);
     let things = tree.add(hud, things);
     tree.insert_resource(ThingsNode(things));
-    let bottom = column()
+    let bar = column()
         .gap(SIZE * 0.6)
         .mouse(MouseFilter::Ignore)
-        .place(Place::Bottom, MARGIN)
-        .behavior(Fading { keeps_clear: true })
+        .behavior(Fading {
+            keeps_clear: true,
+            fades: true,
+        })
         .child(strip::strip().align_x(Align::Center))
         .child(slots::bar().align_x(Align::Center));
+    let hint = hints::line().align_x(Align::Center).behavior(Fading {
+        keeps_clear: true,
+        fades: false,
+    });
+    let bottom = column()
+        .gap(SIZE * 0.25)
+        .mouse(MouseFilter::Ignore)
+        .place(Place::Bottom, MARGIN)
+        .child(bar)
+        .child(hint);
     tree.add(hud, bottom);
     tree.add(hud, plain().fill().untouchable().draw(draw_cue));
     tree.add(hud, effects::examined());
@@ -298,6 +320,7 @@ impl Behavior for Hud {
         barks::update(tree, delta);
         news::update(tree, delta);
         let is_played = shown(tree) == Shown::World;
+        hints::update(tree, delta);
         if !is_played {
             // Another area is read, someone talks, or a page is open.
             menu::close(tree);
@@ -458,7 +481,7 @@ impl Hud {
                 let armed = fight.armed.as_ref().map(|armed| armed.what);
                 matches!(armed, Some(Use::Throw(item, _)) if item == kind.thing.item)
             });
-            // The same key once more throws it at whom the player looks at.
+            // The same key once more throws it at where the player points.
             if is_aimed {
                 fight::confirm(tree, is_order);
             } else {
@@ -490,7 +513,7 @@ fn sayings() -> Element<Follow> {
             let fight = tree.resource::<Fight>().filter(|fight| fight.is_played)?;
             let armed = fight.armed.as_ref().map(|armed| {
                 let on = if armed.what.takes_floor() {
-                    "Click an enemy or the floor"
+                    "Click the floor"
                 } else {
                     "Click a target"
                 };

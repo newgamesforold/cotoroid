@@ -182,6 +182,8 @@ pub struct CotoroidWorld {
     test_scripts: PackedStringArray,
 
     stepper: Option<Stepper>,
+    /// Who would be hit where the player aims.
+    strikes: crate::stepper::StrikeWatch,
     /// The host skip option (ADR-0018 amendment 5): set by the frontend from its
     /// settings, applied to every world this adapter installs.
     skip_policy: cotoroid_core::SkipPolicy,
@@ -377,6 +379,7 @@ impl INode for CotoroidWorld {
             pc_creation: false,
             test_scripts: PackedStringArray::new(),
             stepper: None,
+            strikes: crate::stepper::StrikeWatch::default(),
             skip_policy: cotoroid_core::SkipPolicy::Content,
             minigame_stand_in: cotoroid_core::minigame::MinigameStandIn::Off,
             classic: ClassicController::new(),
