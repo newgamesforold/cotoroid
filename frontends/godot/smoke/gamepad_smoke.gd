@@ -5,7 +5,8 @@
 # records the commands; synthetic joypad events and `_process` drive the pad, and `key_sink` takes the
 # keys the pad would press (forwarded to the HUD like module.gd does). Checks: trigger chords reach the
 # right bar slot as queued orders, the chord overlay, bare triggers do nothing, D-pad down tap and hold,
-# L3 click and hold, View, Start, R3, quick items, a screen or minigame context makes the pad inert,
+# L3 click and hold, the Force wheel opened during a hold, View, Start, R3, quick items, a screen or
+# minigame context makes the pad inert,
 # LB/RB step the party during a friendly-item aim and snap a throw, A confirms an aim; and buttons moved,
 # swapped and cleared as on the Controls page, sent through Godot's input. Prints GAMEPAD_OK.
 extends Node
@@ -90,6 +91,22 @@ func _axis(pad: Node, axis: int, value: float) -> void:
 	ev.axis = axis as JoyAxis
 	ev.axis_value = value
 	pad._unhandled_input(ev)
+
+
+# Pulls LT and pushes the right stick, as to choose a power.
+func _open_wheel(pad: Node, axes: Dictionary) -> void:
+	_axis(pad, JOY_AXIS_TRIGGER_LEFT, 0.9)
+	axes[JOY_AXIS_RIGHT_X] = 1.0
+	pad._process(0.016)
+	_check(pad._wheel != null and pad._wheel.is_open(), "LT and the right stick open the wheel")
+
+
+# Lets go of the stick, then of LT: nothing is chosen.
+func _close_wheel(pad: Node, axes: Dictionary) -> void:
+	axes[JOY_AXIS_RIGHT_X] = 0.0
+	pad._process(0.016)
+	_axis(pad, JOY_AXIS_TRIGGER_LEFT, 0.0)
+	_check(not pad._wheel.is_open(), "LT let go closes the wheel")
 
 
 func _ready() -> void:
@@ -314,6 +331,29 @@ func _ready() -> void:
 	_btn(pad, JOY_BUTTON_LEFT_STICK)
 	_btn(pad, JOY_BUTTON_LEFT_STICK, false)
 	_check(not pad._walk_latched, "a second click unlatches")
+
+	# ---- the Force wheel opens during a hold: the hold ends, as the wheel gets the release ----
+	_keys.clear()
+	world.calls.clear()
+	_btn(pad, JOY_BUTTON_LEFT_STICK)
+	pad._process(0.3)
+	_check(Input.is_action_pressed(KEYMAP.SHOW_HIT_TERMS), "L3 held shows the reasons before the wheel")
+	_open_wheel(pad, axes)
+	_check(not Input.is_action_pressed(KEYMAP.SHOW_HIT_TERMS), "the wheel ends the reasons")
+	_btn(pad, JOY_BUTTON_LEFT_STICK, false)
+	_close_wheel(pad, axes)
+	pad._process(0.5)
+	_check(not Input.is_action_pressed(KEYMAP.SHOW_HIT_TERMS) and not pad._walk_latched, "and they stay away after it, with walking left alone")
+	_btn(pad, JOY_BUTTON_DPAD_DOWN)
+	pad._process(0.1)
+	_open_wheel(pad, axes)
+	_btn(pad, JOY_BUTTON_DPAD_DOWN, false)
+	_close_wheel(pad, axes)
+	pad._process(0.5)
+	_check(_keys.is_empty() and world.calls.is_empty(), "D-pad down let go in the wheel removes no order after it: %s" % [_keys])
+	_btn(pad, JOY_BUTTON_DPAD_DOWN)
+	_btn(pad, JOY_BUTTON_DPAD_DOWN, false)
+	_check(_keys == [KEYMAP.CLEAR_LAST_ORDER], "and its next tap removes the last one: %s" % [_keys])
 
 	# ---- sticks ----
 	axes[JOY_AXIS_LEFT_Y] = -1.0
