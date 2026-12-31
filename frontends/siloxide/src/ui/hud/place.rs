@@ -70,9 +70,18 @@ impl Room {
         };
         let frame = frame.with_beyond(room.beyond());
         let inner = frame.left_at(CORNERS, 0.0, top) - room.margin - 2.0 * room.pad;
-        room.member = (inner / PEOPLE as f32).min(u(MEMBER));
         room.capsule = (inner / KINDS as f32 - between).min(u(CAPSULE));
         room
+    }
+
+    /// The same for a party of so many. A smaller one has more room for each.
+    #[must_use]
+    pub fn of_party(self, count: usize) -> Self {
+        let member = self.inner() / count.clamp(1, PEOPLE) as f32;
+        Self {
+            member: member.min(u(MEMBER)),
+            ..self
+        }
     }
 
     /// How far the middles of the circles are beyond that of the window, so that all actions have their room between them.
@@ -89,13 +98,12 @@ impl Room {
     /// The panel of so many people.
     #[must_use]
     pub fn party(self, count: usize) -> Spot {
-        let missing = PEOPLE.saturating_sub(count) as f32 * self.member;
-        let inner = self.inner() - PEOPLE as f32 * self.member;
+        let free = self.inner() - count as f32 * self.member;
         spot(Spot::beside(Side::Left, move |_| Rect {
             min: Vec2::new(self.margin, self.top),
             max: Vec2::new(0.0, self.foot),
         }))
-        .off(missing + inner)
+        .off(free)
         .broad([true, false, false, true])
     }
 
@@ -188,7 +196,7 @@ mod tests {
     #[test]
     fn everybody_and_everything_has_room_in_every_window() {
         for window in WINDOWS {
-            let room = Room::of(window);
+            let room = Room::of(window).of_party(PEOPLE);
             assert!(room.member > u(2.5), "{window}: {}", room.member);
             assert!(room.capsule > u(1.7), "{window}: {}", room.capsule);
             let slots = room.slot.x * SLOTS as f32 + room.between * (SLOTS - 1) as f32;
@@ -201,7 +209,7 @@ mod tests {
     #[test]
     fn the_panels_do_not_meet() {
         for window in WINDOWS {
-            let room = Room::of(window);
+            let room = Room::of(window).of_party(PEOPLE);
             let (party, things) = (room.party(PEOPLE), room.things(KINDS));
             for middle in [room.plan(), room.actions()] {
                 let shape = middle.outline()(middle.place(window), window);
@@ -218,8 +226,10 @@ mod tests {
 
     #[test]
     fn a_smaller_party_has_a_smaller_panel() {
-        let room = Room::of(WINDOWS[0]);
-        let wide = |count| room.party(count).place(WINDOWS[0]).size().x;
-        assert!((wide(3) - wide(1) - 2.0 * room.member).abs() < 0.1);
+        let wide = |count| {
+            let room = Room::of(WINDOWS[0]).of_party(count);
+            room.party(count).place(WINDOWS[0]).size().x
+        };
+        assert!(wide(3) > wide(2) && wide(2) > wide(1));
     }
 }

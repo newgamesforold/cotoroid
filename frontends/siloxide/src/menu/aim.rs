@@ -203,7 +203,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId, is_allowed: bool) {
             let is_enemy = |target| play.is_some_and(|play| play.stepper.is_attackable(target));
             let (size, color) = match aim.target {
                 None => (1.0, Color::WHITE.with_alpha(178)),
-                Some(target) if is_enemy(target) => (1.5, Color::rgb(255, 115, 102)),
+                Some(target) if is_enemy(target) => (1.5, COLORS.vitality),
                 Some(_) => (1.5, COLORS.highlight),
             };
             let radius = (0.11 * SIZE).max(1.5) * size;

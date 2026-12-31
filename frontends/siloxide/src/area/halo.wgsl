@@ -9,6 +9,7 @@ render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled, shadows_dis
 render_mode unshaded, blend_add, depth_draw_never, cull_back, fog_disabled;
 #endif
 
+// The highlight of the game that is played.
 param color: vec4f = vec4f(1.0, 0.69, 0.033, 1.0);
 #if RING
 // How many pixels wide it gets at least.

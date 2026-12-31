@@ -57,6 +57,7 @@ pub fn party() -> Element<Follow> {
             if frames.is_empty() {
                 return Child::from(plain().untouchable());
             }
+            let room = &room.of_party(frames.len());
             let spot = room.party(frames.len());
             let mut faces = row().gap(0.0);
             let mut over = row().gap(0.0).mouse(MouseFilter::Ignore);
@@ -181,10 +182,14 @@ fn member(tree: &Tree, frame: &Frame, room: &Room, has_lines: bool) -> Element<B
     let first = frame.name.split_whitespace().next().unwrap_or_default();
     let health = frame.health[0].to_string();
     // Where there is little room, only the number stays: the face says who it is.
-    let mut words = row().gap(u(0.3)).align_x(Align::Center);
+    let mut words = row().gap(u(0.25)).align_x(Align::Center);
     if !room.is_tight {
-        let name = label(first).style("HudNumber").ink(color).ellipsis();
-        words = words.child(name.max_width(room.member - u(0.6 + 0.62 * health.len() as f32)));
+        // A long name is written smaller before it is cut.
+        let letters = (first.chars().count() + health.len()) as f32;
+        let is_long = u(0.56 * letters + 0.65) > room.member;
+        let style = if is_long { "HudCaption" } else { "HudNumber" };
+        let name = label(first).style(style).ink(color).ellipsis();
+        words = words.child(name.max_width(room.member - u(0.4 + 0.6 * health.len() as f32)));
     }
     words = words.child(label(&health).style("HudNumber"));
     let mut all = column()

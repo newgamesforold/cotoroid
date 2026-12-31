@@ -41,6 +41,8 @@ pub struct Face {
     pub is_usable: bool,
     /// It is what is used, or what goes on.
     pub is_on: bool,
+    /// An attack without a weapon.
+    pub is_bare: bool,
 }
 
 impl Face {
@@ -92,7 +94,11 @@ impl Face {
                 };
                 painter.canvas.styled_box(room, &style);
                 let alpha = if face.is_usable { 255 } else { 130 };
-                if !initial.is_empty() {
+                if face.is_bare && !initial.is_empty() {
+                    let middle = Vec2::new(room.center().x, room.min.y + top + icon / 2.0);
+                    let color = COLORS.text.with_alpha(alpha);
+                    super::draw_hands(painter.canvas, middle, icon * 0.8, color);
+                } else if !initial.is_empty() {
                     let mut style = kit::letters(painter, "Name");
                     style.color = COLORS.label.with_alpha(alpha);
                     let place = Rect {
@@ -212,6 +218,7 @@ fn slot_of(
         key: shown.keys.get(place).cloned().unwrap_or_default(),
         is_usable: slot.is_usable,
         is_on: own.is_some() && own == shown.armed.or(shown.now),
+        is_bare: own == Some(Use::Attack),
     };
     let (pressed, tip) = (slot.clone(), slot.clone());
     let button = face
@@ -267,6 +274,7 @@ fn slot_of(
                 key: String::new(),
                 is_usable: power.is_usable(),
                 is_on: Some(spell) == tiers.spell,
+                is_bare: false,
             };
             let line = power.line;
             column = column.child(
@@ -401,6 +409,7 @@ fn stealth(
         key: key.to_owned(),
         is_usable: why.is_empty(),
         is_on,
+        is_bare: false,
     };
     let tip = match (is_on, why.is_empty()) {
         (true, _) => "Leave stealth",
@@ -425,6 +434,7 @@ fn face_of(kind: &Kind, thing: &Thing, key: &str, is_on: bool) -> Face {
         key: key.to_owned(),
         is_usable: thing.count > 0 && !kind.things.is_empty(),
         is_on,
+        is_bare: false,
     }
 }
 

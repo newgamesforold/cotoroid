@@ -6,7 +6,8 @@ use std::collections::VecDeque;
 use cotoroid_frontend::stepper::ItemNoticeKind;
 use siloxide::prelude::*;
 
-use crate::ui::kit::Ink;
+use super::fight::Fight;
+use crate::ui::kit::{Ink, u};
 use crate::ui::theme::COLORS;
 use crate::ui::{Shown, shown, with_play};
 
@@ -14,6 +15,8 @@ use crate::ui::{Shown, shown, with_play};
 const SECONDS: f32 = 4.0;
 const FADE: f32 = 0.6;
 const MOST: usize = 4;
+/// How far the lines go down when the display closes in, in units.
+const CLOSED: f32 = 5.0;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Line {
@@ -135,7 +138,9 @@ impl Behavior for Fading {
         let line = news.and_then(|news| news.lines.iter().find(|line| line.number == self.0));
         let share = line.map_or(0.0, |line| (line.left / FADE).clamp(0.0, 1.0));
         let tint = Color::WHITE.with_alpha((share * 255.0) as u8);
-        tree.shift(node, Vec2::ZERO, tint);
+        // Below what the display shows at the top while the game stands still.
+        let closed = tree.resource::<Fight>().map_or(0.0, |fight| fight.closed);
+        tree.shift(node, Vec2::Y * u(CLOSED * closed), tint);
     }
 }
 

@@ -94,15 +94,11 @@ fn watch(tree: &Tree) -> Option<Strip> {
     let note = match (failure, next, &fight.leader) {
         (Some(reason), ..) => capital(reason),
         (None, Some(next), _) => format!("Next: {}", line_of(play, &next.action)),
-        (None, None, Some(leader)) => {
-            let who = leader.name.split_whitespace().next();
-            let who = who.unwrap_or("Unnamed");
-            match &leader.current {
-                Some(now) if now.kind == "attack" => format!("No orders. {who} keeps attacking."),
-                Some(_) => "No orders.".to_owned(),
-                None => format!("{who} has nothing to do."),
-            }
-        }
+        (None, None, Some(leader)) => match &leader.current {
+            Some(now) if now.kind == "attack" => "No orders. Keeps attacking.".to_owned(),
+            Some(_) => "No orders.".to_owned(),
+            None => "No orders. Does nothing.".to_owned(),
+        },
         _ => String::new(),
     };
     let steps = sequence.steps.iter();
@@ -235,6 +231,7 @@ fn disc_of(tree: &Tree, disc: &Disc, side: f32) -> Element<ButtonBox> {
     let picture = icons::icon(tree, disc.icon.as_deref(), side * 0.72);
     let letter = disc.line.chars().next().filter(|_| picture.is_none());
     let letter = letter.map(String::from).unwrap_or_default();
+    let is_bare = super::is_bare(&disc.action, disc.icon.as_deref());
     let (number, is_order) = (disc.number, disc.is_order);
     let mut content = plain().min_size(side, side).untouchable();
     if let Some(picture) = picture {
@@ -284,8 +281,12 @@ fn disc_of(tree: &Tree, disc: &Disc, side: f32) -> Element<ButtonBox> {
                 let line = if is_hot { COLORS.text } else { COLORS.line };
                 painter.canvas.stroke_circle(middle, far, theme::THIN, line);
             }
-            let style = kit::letters(painter, "Item");
-            painter.text_in(room, &letter, style, Align::Center);
+            if is_bare {
+                super::draw_hands(painter.canvas, middle, side * 0.6, COLORS.text);
+            } else {
+                let style = kit::letters(painter, "Item");
+                painter.text_in(room, &letter, style, Align::Center);
+            }
         })
         .on_press(move |tree, _| {
             if is_order {

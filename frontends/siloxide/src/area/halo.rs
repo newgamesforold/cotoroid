@@ -10,10 +10,15 @@ use siloxide::render::{
 use siloxide::world::{LookId, Outline3d, PickArea3d, Rig};
 
 use super::cast::meshes;
+use crate::ui::theme::COLORS;
 
 const SHADER: &str = include_str!("halo.wgsl");
-/// The colour of the line, linear. That of the glow and the ring is in the shader.
-const GOLD: Vec3 = Vec3::new(1.0, 0.69, 0.033);
+/// The highlight of the game, linear, for the line, the glow and the ring.
+fn highlight() -> Vec3 {
+    let color = COLORS.highlight;
+    let part = |part: u8| (f32::from(part) / 255.0).powf(2.2);
+    Vec3::new(part(color.r), part(color.g), part(color.b))
+}
 /// How high above its place the ring is, in metres, and what the model may have instead to look at.
 const RING_HEIGHT: f32 = 0.5;
 pub const RING_BONES: [&str; 3] = ["lookathook", "talkdummy", "headhook"];
@@ -114,7 +119,7 @@ impl Halo {
                 let rig = tree.get_mut::<Rig>(body);
                 on.glow = rig.map(|rig| rig.looks.add(glow, 0.0));
             }
-            Some(body) => tree.outline(body, Some(Outline3d::new(GOLD)), 0.0),
+            Some(body) => tree.outline(body, Some(Outline3d::new(highlight())), 0.0),
             None if target.borrowed.is_empty() => {
                 on.ring = Some(self.drawn(tree)?.put_ring(tree, target));
             }
@@ -130,7 +135,7 @@ impl Halo {
             }
             None => {
                 for part in &target.borrowed {
-                    tree.outline(*part, Some(Outline3d::new(GOLD)), 0.0);
+                    tree.outline(*part, Some(Outline3d::new(highlight())), 0.0);
                 }
             }
         }
@@ -200,6 +205,7 @@ impl Drawn {
             let mut material = Material::new(&shader);
             // After everything of the thing itself, some of which may be glass.
             material.priority = priority;
+            material.set("color", highlight().extend(1.0))?;
             Ok(renderer.create_material(material))
         };
         Ok(Self {

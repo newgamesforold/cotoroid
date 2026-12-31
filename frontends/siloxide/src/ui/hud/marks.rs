@@ -22,7 +22,7 @@ use siloxide::render::{
 use super::commands::Use;
 use super::fight::{Fight, throw_place};
 use super::plan::Ring;
-use super::{icon_by, icon_of, name_at, portrait};
+use super::{draw_hands, icon_by, icon_of, is_bare, name_at, portrait};
 use crate::area::View;
 use crate::area::cast::Cast;
 use crate::area::orbit::{DOOR, ROOM, SWINGING};
@@ -53,7 +53,7 @@ const EDGE: f32 = 4.0;
 type Wanted = (
     Option<usize>,
     Vec3,
-    Vec<(Option<usize>, Option<String>, Option<String>)>,
+    Vec<(Option<usize>, Option<String>, Option<String>, bool)>,
 );
 
 /// How high over someone's feet a line from them begins, in metres.
@@ -126,6 +126,8 @@ struct Badge {
     /// Its place in the plan, or nothing for that of a companion.
     number: Option<usize>,
     icon: Option<NamedPicture>,
+    /// It is an attack with bare hands.
+    is_bare: bool,
     /// The companion who does it, if they are not to be seen.
     face: Option<NamedPicture>,
 }
@@ -155,7 +157,7 @@ struct Health {
 struct Aim {
     from: Vec3,
     to: Vec3,
-    icon: Option<NamedPicture>,
+    badge: Badge,
 }
 
 /// What is drawn over the world this frame, on the node of [`marks`].
@@ -347,7 +349,8 @@ impl Marks {
                 let discs = target.steps.iter();
                 let discs = discs.map(|step| {
                     let icon = icon_of(&play.stepper, &step.action);
-                    (Some(step.number), icon, None)
+                    let bare = is_bare(&step.action, icon.as_deref());
+                    (Some(step.number), icon, None, bare)
                 });
                 wanted.push((Some(target.index), top, discs.collect()));
             }
@@ -367,7 +370,7 @@ impl Marks {
                 });
                 let icon = icon_of(&play.stepper, &step.action);
                 let top = metres(place) + Vec3::Y * FLOOR_ICON;
-                wanted.push((None, top, vec![(Some(step.number), icon, None)]));
+                wanted.push((None, top, vec![(Some(step.number), icon, None, false)]));
             }
             flats.extend(self.aimed(tree, cast, play, fight, view));
 
@@ -386,6 +389,7 @@ impl Marks {
                     continue;
                 }
                 let icon = icon_by(&play.stepper, play.stepper.entity_id(index), now);
+                let bare = is_bare(now, icon.as_deref());
                 let (top, _) = body_of(tree, cast, play, on);
                 let from = play.position(index) + Vec3::Y * CHEST;
                 let to = (play.position(on) + top) / 2.0;
@@ -393,9 +397,9 @@ impl Marks {
                     .iter()
                     .all(|end| on_screen(view, *end, tree.ui_size(), fight.closed));
                 if are_seen && fight.closed > 0.0 {
-                    aims.push((from, to, icon));
+                    aims.push((from, to, icon, bare));
                 } else {
-                    let badge = (None, icon, portrait(play, index));
+                    let badge = (None, icon, portrait(play, index), bare);
                     match wanted.iter_mut().find(|one| one.0 == Some(on)) {
                         Some((.., discs)) => discs.push(badge),
                         None => wanted.push((Some(on), top, vec![badge])),
@@ -420,6 +424,9 @@ impl Marks {
             }
             let hovered = view.hovered.and_then(|id| play.stepper.index_of(id));
             // What shows nothing of its own says where its name belongs.
+            // The panel at the top names the target of a fight.
+            let is_named = |index: &usize| fight.presence > 0.0 && target == Some(*index);
+            let hovered = hovered.filter(|index| !is_named(index));
             drawn.name = hovered.and_then(|index| {
                 let height = match play.stepper.entity_kind(index)? {
                     EntityKind::Creature | EntityKind::Player => 2.2,
@@ -434,10 +441,15 @@ impl Marks {
         let mut picture = |name: Option<String>| name.and_then(|name| icons::texture(tree, &name));
         drawn.aims = aims
             .into_iter()
-            .map(|(from, to, icon)| Aim {
+            .map(|(from, to, icon, is_bare)| Aim {
                 from,
                 to,
-                icon: picture(icon),
+                badge: Badge {
+                    number: None,
+                    icon: picture(icon),
+                    is_bare,
+                    face: None,
+                },
             })
             .collect();
         drawn.badges = wanted
@@ -448,8 +460,9 @@ impl Marks {
                 top,
                 discs: discs
                     .into_iter()
-                    .map(|(number, icon, face)| Badge {
+                    .map(|(number, icon, face, is_bare)| Badge {
                         number,
+                        is_bare,
                         icon: picture(icon),
                         face: picture(face),
                     })
@@ -556,7 +569,7 @@ fn draw(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
         let ends = [aim.from, aim.to].map(|end| view.camera.project(end, size));
         if let [Some(from), Some(to)] = ends {
             let is_open = |at| is_open(at, size, closed);
-            draw_aim(painter, [from, to], aim.icon.as_ref(), is_open);
+            draw_aim(painter, [from, to], &aim.badge, is_open);
         }
     }
     let mut taken: Vec<Rect> = Vec::new();
@@ -679,7 +692,7 @@ fn draw_health(painter: &mut Painter<'_>, at: Vec2, bar: &Health) -> f32 {
 fn draw_aim(
     painter: &mut Painter<'_>,
     [from, to]: [Vec2; 2],
-    icon: Option<&NamedPicture>,
+    badge: &Badge,
     is_open: impl Fn(Vec2) -> bool,
 ) {
     let bend = Vec2::new((from.x + to.x) / 2.0, from.y.min(to.y) - SIZE * 2.8);
@@ -704,12 +717,7 @@ fn draw_aim(
     let back = to - along * SIZE * 0.75;
     let tip = [to, back + across, back - across];
     painter.canvas.fill_polygon(&tip, COLORS.text);
-    let badge = Badge {
-        number: None,
-        icon: icon.cloned(),
-        face: None,
-    };
-    draw_badge(painter, at(0.5), &badge);
+    draw_badge(painter, at(0.5), badge);
 }
 
 fn draw_badge(painter: &mut Painter<'_>, middle: Vec2, badge: &Badge) {
@@ -724,6 +732,8 @@ fn draw_badge(painter: &mut Painter<'_>, middle: Vec2, badge: &Badge) {
     if let Some(icon) = &badge.icon {
         let room = Rect::from_center(middle, Vec2::splat(DISC * 0.72));
         painter.canvas.image(icon.id(), room);
+    } else if badge.is_bare {
+        draw_hands(painter.canvas, middle, DISC * 0.6, COLORS.text);
     }
     painter.canvas.stroke_circle(middle, far, thick, color);
     let corner = middle + Vec2::splat(far * 0.74);

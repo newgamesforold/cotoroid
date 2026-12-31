@@ -543,6 +543,17 @@ pub(super) fn icon_by(
     }
 }
 
+/// Whether something is done with bare hands, for which no game has a picture.
+pub(super) fn is_bare(action: &ActionRow, icon: Option<&str>) -> bool {
+    icon.is_none() && action.kind == "attack" && action.mode.is_none()
+}
+
+/// Bare hands, drawn where the picture of a weapon would be.
+pub(super) fn draw_hands(canvas: &mut Canvas, middle: Vec2, side: f32, color: Color) {
+    let room = Rect::from_center(middle, Vec2::splat(side));
+    crate::ui::glyphs::draw(canvas, "hands", room, color);
+}
+
 /// Something that is done, in words.
 pub(super) fn deed_of(stepper: &Stepper, action: &ActionRow) -> String {
     if let Some(item) = action.item {
