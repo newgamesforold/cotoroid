@@ -404,7 +404,7 @@ impl Behavior for Hud {
             InputEvent::Wheel { delta, .. } => {
                 let mouse = aim::pointer(tree);
                 let at = mouse.map(|mouse| in_units(tree, mouse));
-                at.is_some_and(|at| minimap::turn_wheel(tree, at, delta.y > 0.0))
+                at.is_some_and(|at| minimap::turn_wheel(tree, at, delta.y < 0.0))
             }
             _ => false,
         }
