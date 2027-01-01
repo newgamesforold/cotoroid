@@ -84,7 +84,7 @@ fn hint(line: &Line) -> String {
     let Some(power) = line.power() else {
         return String::new();
     };
-    let cost = format!("Force {}", power.cost);
+    let cost = format!("Costs {} Force", power.cost);
     let cost = match line.powers.len() {
         1 => cost,
         count => format!("Tier {}/{count}  -  {cost}", line.chosen + 1),
@@ -317,8 +317,8 @@ mod tests {
         let made = lines(powers.clone(), |_| None);
         let first: Vec<i32> = made[0].powers.iter().map(|power| power.spell).collect();
         assert_eq!((first, made[0].chosen), (vec![4, 5], 1));
-        assert_eq!(hint(&made[0]), "Tier 2/2  -  Force 20");
-        assert_eq!(hint(&made[1]), "Force 10");
+        assert_eq!(hint(&made[0]), "Tier 2/2  -  Costs 20 Force");
+        assert_eq!(hint(&made[1]), "Costs 10 Force");
         let made = lines(powers, |line| (line == 1).then_some(4));
         assert_eq!(made[0].chosen, 0);
         let talk = PowerView {

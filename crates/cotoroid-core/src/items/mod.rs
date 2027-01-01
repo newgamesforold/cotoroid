@@ -63,7 +63,7 @@ pub use hooks::ItemEvent;
 pub(crate) use load::numbered_names;
 pub use load::{ItemLoader, ItemReport};
 pub use store::{Item, ItemId, ItemLocation, ItemStore};
-pub use table::{BaseItemRow, BaseItemTable};
+pub use table::{BaseItemRow, BaseItemTable, WeaponFamily};
 
 use crate::world::World;
 

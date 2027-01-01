@@ -380,13 +380,20 @@ fn kinds() -> Element<Follow> {
             let goods = offers.iter().map(|offer| &offer.thing.good);
             goods.filter(|good| sieve.keeps(good)).count()
         });
-        Some((stall.sieve.tab, counts))
+        let goods = offers.iter().map(|offer| &offer.thing.good);
+        let families = wares::families_of(&stall.sieve, goods);
+        Some((stall.sieve.tab, counts, families))
     };
     follow(watch, |_, shown| {
-        let (chosen, counts) = shown.unwrap_or_default();
-        wares::kinds(counts, chosen, |tree, tab| {
-            change(tree, |stall| stall.sieve.turn_to(tab));
-        })
+        let (chosen, counts, families) = shown.clone().unwrap_or_default();
+        let pick = |tree: &mut Tree, tab| change(tree, |stall| stall.sieve.turn_to(tab));
+        if families.0.is_empty() {
+            return Child::from(wares::kinds(counts, chosen, pick));
+        }
+        // There is one line for it. The families take the place of the other kinds, to which All leads back.
+        let back = move |tree: &mut Tree| pick(tree, super::goods::Tab::All);
+        let pick = |tree: &mut Tree, family| change(tree, |stall| stall.sieve.family = family);
+        wares::families_in_kinds(counts[0], &families, back, pick).into()
     })
 }
 

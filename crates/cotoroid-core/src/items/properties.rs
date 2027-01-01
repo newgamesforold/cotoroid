@@ -943,6 +943,17 @@ impl World {
             .is_some_and(|r| uses_both_hands(r, slots::RIGHT_WEAPON, slots::LEFT_WEAPON))
     }
 
+    /// Which family of weapons `item` belongs to (`None`: no weapon that is
+    /// wielded). Read by the frontends' item lists.
+    #[must_use]
+    pub fn item_weapon_family(&self, item: ItemId) -> Option<super::WeaponFamily> {
+        let base = self.item(item)?.base_item;
+        if self.is_lightsaber_base(base) {
+            return Some(super::WeaponFamily::Lightsaber);
+        }
+        super::WeaponFamily::of_wield(self.base_item_of(item)?.weapon_wield?)
+    }
+
     /// Equipping a weapon that uses both hands empties the off hand of its
     /// set; returns the item put back in the pack.
     pub(crate) fn empty_off_hand_for(

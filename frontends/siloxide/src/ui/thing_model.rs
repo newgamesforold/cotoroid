@@ -45,18 +45,30 @@ pub fn of(play: &Play, member: EntityId, slot: u8, thing: &Thing) -> Option<Mode
     Some(own).filter(is_known).map(Model::Loose)
 }
 
-/// What shows a thing that nobody wears yet. Armour is seen on whoever would wear it.
+/// What shows a thing that nobody wears yet. Armour is seen on whoever would wear it, or else on someone of the party whom it
+/// would dress.
 #[must_use]
-pub fn tried(play: &Play, member: EntityId, thing: &Thing, trial: Option<Trial>) -> Option<Model> {
-    match trial.map(|trial| trial.slot) {
-        Some(slots::BODY) => {
-            let look = look_of(play, member, trial)?;
-            Some(Model::Worn(bare(look)))
+pub fn tried(play: &Play, member: EntityId, thing: &Thing, slot: Option<u8>) -> Option<Model> {
+    match thing.good.class() {
+        // By itself it is only a box on the floor.
+        Class::Armour => {
+            let party = play.stepper.party_members();
+            let others = party.into_iter().map(|one| one.actor);
+            let mut all = std::iter::once(member).chain(others.filter(|one| *one != member));
+            let on = all.find(|one| {
+                let with = |item| play.stepper.member_body_preview(*one, item);
+                let dressed = with(Some(thing.good.id));
+                dressed.is_some() && dressed != with(None)
+            })?;
+            let trial = Trial {
+                item: thing.good.id,
+                slot: slots::BODY,
+                takes_both_hands: false,
+            };
+            Some(Model::Worn(bare(look_of(play, on, Some(trial))?)))
         }
-        Some(slot) => of(play, member, slot, thing),
-        // Armour by itself is only a box on the floor.
-        None if thing.good.class() == Class::Armour => None,
-        None => of(play, member, slots::BELT, thing),
+        Class::Weapon => of(play, member, slot.unwrap_or(slots::RIGHT_WEAPON), thing),
+        _ => of(play, member, slot.unwrap_or(slots::BELT), thing),
     }
 }
 

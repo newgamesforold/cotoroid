@@ -21,6 +21,32 @@ use cotoroid_formats::twoda::TwoDa;
 
 use super::slots;
 
+/// The families that the weapon feats know, for lists that are cut down to
+/// one of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WeaponFamily {
+    Lightsaber,
+    Melee,
+    Pistol,
+    Rifle,
+    Heavy,
+}
+
+impl WeaponFamily {
+    /// The family of a `weaponwield`. A lightsaber has that of a sword, so it
+    /// is told apart by its base item.
+    #[must_use]
+    pub const fn of_wield(wield: i32) -> Option<Self> {
+        match wield {
+            1..=3 => Some(Self::Melee),
+            4 => Some(Self::Pistol),
+            5 => Some(Self::Rifle),
+            6 => Some(Self::Heavy),
+            _ => None,
+        }
+    }
+}
+
 /// One row of `baseitems.2da`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BaseItemRow {

@@ -2,12 +2,13 @@
 //! What the pages that list things have in common, such as the pack and a store: the kinds to choose from, the names of the
 //! columns, a row, and the card with what is worn beside what would be.
 
+use cotoroid_core::items::WeaponFamily;
 use siloxide::prelude::*;
 use siloxide::ui::{Control, Direction, LongList};
 
 use super::bay::{self, Side, Spot};
 use super::figures::{Fact, Turn, brief, dice_text, number};
-use super::goods::{Class, Order, TABS, Tab};
+use super::goods::{Class, FAMILIES, Good, Order, Sieve, TABS, Tab, families};
 use super::icons;
 use super::inventory::Thing;
 use super::item_tip::About;
@@ -206,32 +207,118 @@ pub fn without_the_bay() -> [Spot; 3] {
     ]
 }
 
-/// The same kinds below each other, each with its number at the right.
+/// The families of weapons that there are, with how many of each, and the one that is chosen.
+pub type Families = (Vec<(WeaponFamily, usize)>, Option<WeaponFamily>);
+
+/// The families of the weapons that there are, if weapons are what is looked at.
+pub fn families_of<'a>(sieve: &Sieve, goods: impl Iterator<Item = &'a Good> + Clone) -> Families {
+    if sieve.tab != Tab::Weapons {
+        return Families::default();
+    }
+    let all = Sieve {
+        tab: sieve.tab,
+        slot: sieve.slot,
+        ..Sieve::default()
+    };
+    let kept = goods.filter(|good| all.keeps(good));
+    (families(kept, sieve.family), sieve.family)
+}
+
+fn family_name(family: WeaponFamily) -> &'static str {
+    let mut names = FAMILIES.iter();
+    names
+        .find(|(own, _)| *own == family)
+        .map_or("", |own| own.1)
+}
+
+/// The same kinds below each other, each with its number at the right. The families of weapons are below those.
 pub fn kinds_below(
     counts: [usize; TABS.len()],
     chosen: Tab,
+    (families, family): &Families,
     pick: impl Fn(&mut Tree, Tab) + Clone + 'static,
+    pick_family: impl Fn(&mut Tree, Option<WeaponFamily>) + Clone + 'static,
 ) -> Element<siloxide::ui::Column> {
-    let kinds = TABS.into_iter().zip(counts);
-    let kinds = kinds.filter(|((tab, _), count)| *count > 0 || *tab == chosen);
-    column()
-        .gap(u(0.25))
-        .children(kinds.map(|((tab, name), count)| {
+    let line = |name: &str, count: usize, is_on: bool, left: f32| {
+        let style = if is_on { "GoldStrong" } else { "Strong" };
+        let words = row()
+            .child(label(name).style(style).expand_x())
+            .child(label(&count.to_string()).style("Second"));
+        let pad = Sides {
+            left: u(left),
+            ..Sides::symmetric(u(0.7), u(0.15))
+        };
+        let words = margin(0.0).with(move |margin| margin.0 = pad).child(words);
+        row_box(words, is_on, false)
+            .name(name)
+            .label(&format!("{name}, {count}"))
+    };
+    let mut all = column().gap(u(0.2));
+    for ((tab, name), count) in TABS.into_iter().zip(counts) {
+        if count == 0 && tab != chosen {
+            continue;
+        }
+        let is_on = tab == chosen && family.is_none();
+        let pick = pick.clone();
+        all = all.child(line(name, count, is_on, 0.7).on_press(move |tree, _| pick(tree, tab)));
+        if tab != Tab::Weapons || tab != chosen {
+            continue;
+        }
+        for (own, count) in families.iter().copied() {
+            let pick = pick_family.clone();
+            let is_on = *family == Some(own);
+            let line = line(family_name(own), count, is_on, 1.9);
+            all = all.child(line.on_press(move |tree, _| pick(tree, Some(own))));
+        }
+    }
+    all
+}
+
+/// The families of weapons beside each other, with a way back to all of them.
+pub fn families_beside(
+    (families, family): &Families,
+    pick: impl Fn(&mut Tree, Option<WeaponFamily>) + Clone + 'static,
+) -> Element<Flow> {
+    families_after("All", families, *family, pick)
+}
+
+/// The same as a part of the kinds: what leads back to everything, all weapons, and their families.
+pub fn families_in_kinds(
+    everything: usize,
+    (families, family): &Families,
+    back: impl Fn(&mut Tree) + 'static,
+    pick: impl Fn(&mut Tree, Option<WeaponFamily>) + Clone + 'static,
+) -> Element<Row> {
+    let first = button(&format!("All  {everything}"))
+        .style("SmallButton")
+        .name("All")
+        .on_press(move |tree, _| back(tree));
+    row()
+        .gap(u(0.4))
+        .child(first)
+        .child(families_after("Weapons", families, *family, pick).expand_x())
+}
+
+fn families_after(
+    whole: &'static str,
+    families: &[(WeaponFamily, usize)],
+    family: Option<WeaponFamily>,
+    pick: impl Fn(&mut Tree, Option<WeaponFamily>) + Clone + 'static,
+) -> Element<Flow> {
+    let all = families.iter().map(|(_, count)| count).sum();
+    let each = families.iter().map(|(own, count)| (Some(*own), *count));
+    let chips = std::iter::once((None, all)).chain(each);
+    flow()
+        .gap(u(0.4), u(0.3))
+        .children(chips.map(|(own, count)| {
             let pick = pick.clone();
-            let style = if tab == chosen {
-                "GoldStrong"
-            } else {
-                "Strong"
-            };
-            let words = row()
-                .child(label(name).style(style).expand_x())
-                .child(label(&count.to_string()).style("Second"));
-            let pad = Sides::symmetric(u(0.7), u(0.3));
-            let words = margin(0.0).with(move |margin| margin.0 = pad).child(words);
-            row_box(words, tab == chosen, false)
+            let name = own.map_or(whole, family_name);
+            button(&format!("{name}  {count}"))
+                .style("SmallButton")
+                .toggle()
+                .on_if(own == family)
                 .name(name)
-                .label(&format!("{name}, {count}"))
-                .on_press(move |tree, _| pick(tree, tab))
+                .on_press(move |tree, _| pick(tree, own))
         }))
 }
 

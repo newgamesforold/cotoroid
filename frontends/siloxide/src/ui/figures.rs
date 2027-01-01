@@ -228,6 +228,12 @@ fn weapon(thing: &Figures, worn: Option<&Figures>) -> Vec<Fact> {
     }
     let reach = if card.ranged { "ranged" } else { "melee" };
     let kind = damage_type_text(card.damage_flags);
+    // A blade that burns as a bolt does is no blaster.
+    let kind = if kind == "Blaster" && !card.ranged {
+        "Energy"
+    } else {
+        kind
+    };
     facts.push(plain(
         "Type",
         if kind.is_empty() {

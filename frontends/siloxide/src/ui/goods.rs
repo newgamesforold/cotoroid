@@ -2,7 +2,7 @@
 //! How the things of the party are sorted, searched and put on (`inventory_logic.gd`). Nothing here asks or changes the
 //! core.
 
-use cotoroid_core::items::slots;
+use cotoroid_core::items::{WeaponFamily, slots};
 use cotoroid_protocol::ItemId;
 use siloxide::ui::{Rating, Search};
 
@@ -60,6 +60,8 @@ pub struct Good {
     /// What a weapon or armour is worth in a fight, in tenths, and how much more that is than what is worn there.
     pub worth: Option<i32>,
     pub gain: Option<i32>,
+    /// The family of a weapon.
+    pub family: Option<WeaponFamily>,
 }
 
 impl Good {
@@ -162,6 +164,35 @@ pub const TABS: [(Tab, &str); 8] = [
     (Tab::Other, "Other"),
 ];
 
+/// The families of weapons, for a pack with many of them.
+pub const FAMILIES: [(WeaponFamily, &str); 5] = [
+    (WeaponFamily::Lightsaber, "Lightsabers"),
+    (WeaponFamily::Melee, "Melee"),
+    (WeaponFamily::Pistol, "Pistols"),
+    (WeaponFamily::Rifle, "Rifles"),
+    (WeaponFamily::Heavy, "Heavy"),
+];
+
+/// How many weapons there are of each family, without those of which there is nothing. Nothing if all are of one,
+/// unless one is `chosen`: there must be a way back from it.
+#[must_use]
+pub fn families<'a>(
+    goods: impl Iterator<Item = &'a Good> + Clone,
+    chosen: Option<WeaponFamily>,
+) -> Vec<(WeaponFamily, usize)> {
+    let count = |family| {
+        let goods = goods.clone();
+        goods.filter(|good| good.family == Some(family)).count()
+    };
+    let counts = FAMILIES.map(|(family, _)| (family, count(family)));
+    let mut counts: Vec<_> = counts.into_iter().collect();
+    counts.retain(|(family, count)| *count > 0 || Some(*family) == chosen);
+    if counts.len() < 2 && chosen.is_none() {
+        counts.clear();
+    }
+    counts
+}
+
 impl Tab {
     #[must_use]
     pub fn holds(self, good: &Good) -> bool {
@@ -225,6 +256,8 @@ pub struct Sieve {
     pub words: String,
     /// A slot that was chosen first: only what goes there is listed.
     pub slot: Option<u8>,
+    /// Only weapons of this family.
+    pub family: Option<WeaponFamily>,
     pub order: Order,
     pub is_reversed: bool,
 }
@@ -233,7 +266,9 @@ impl Sieve {
     /// Whether something is of the kind that is looked at, whatever is searched for.
     #[must_use]
     pub fn keeps(&self, good: &Good) -> bool {
-        self.tab.holds(good) && self.slot.is_none_or(|slot| good.fits(slot))
+        self.tab.holds(good)
+            && self.slot.is_none_or(|slot| good.fits(slot))
+            && self.family.is_none_or(|own| good.family == Some(own))
     }
 
     /// The things that are listed, in order.
@@ -270,6 +305,7 @@ impl Sieve {
             _ => {}
         }
         self.slot = self.slot.filter(|slot| Tab::of(*slot) == tab);
+        self.family = None;
     }
 }
 
@@ -347,6 +383,7 @@ mod tests {
             arrived: i64::from(id),
             worth: None,
             gain: None,
+            family: None,
         }
     }
 
@@ -419,6 +456,37 @@ mod tests {
         assert_eq!(names(&sieve.sift(&pack())), ["Mask"]);
         assert_eq!(Tab::All.step(-1), Tab::Other);
         assert_eq!(Tab::Other.step(1), Tab::All);
+    }
+
+    #[test]
+    fn weapons_can_be_cut_down_to_one_family() {
+        let of = |id, name: &str, family| Good {
+            family: Some(family),
+            ..good(id, name, 1 << slots::RIGHT_WEAPON)
+        };
+        let pistol = of(1, "Blaster", WeaponFamily::Pistol);
+        let sword = of(2, "Sword", WeaponFamily::Melee);
+        let pack = [pistol, sword, good(3, "Robe", ARMOUR)];
+        let counts = families(pack.iter(), None);
+        assert_eq!(
+            counts,
+            [(WeaponFamily::Melee, 1), (WeaponFamily::Pistol, 1)]
+        );
+        assert!(
+            families(pack[1..].iter(), None).is_empty(),
+            "nothing to choose"
+        );
+        let left = families(pack[1..].iter(), Some(WeaponFamily::Pistol));
+        assert_eq!(left, [(WeaponFamily::Melee, 1), (WeaponFamily::Pistol, 0)]);
+        let mut sieve = Sieve {
+            tab: Tab::Weapons,
+            family: Some(WeaponFamily::Pistol),
+            ..Sieve::default()
+        };
+        assert_eq!(names(&sieve.sift(&pack)), ["Blaster"]);
+        // Another part of the pack has no families.
+        sieve.turn_to(Tab::Armour);
+        assert_eq!(names(&sieve.sift(&pack)), ["Robe"]);
     }
 
     #[test]

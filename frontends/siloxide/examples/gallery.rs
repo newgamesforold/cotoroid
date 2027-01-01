@@ -15,12 +15,13 @@
 //! scale 150          the size of the interface in the settings
 //! set name value     any other setting, such as: set comfort.less_motion true
 //! control            get past films, scenes and conversations until the player has control
-//! talk               speak with whoever stands nearest and has something to say
+//! talk               speak with whoever stands nearest and has something to say, or with the one that has this tag
 //! answers            let them speak until there is something to choose from
 //! fight              go for the nearest enemy, until there is a fight
 //! go module          the story takes the party to another area
 //! experience 9000    the player's character gets this much, for a level that waits
 //! available 0 p_name someone of this template can come along, in this place of the party
+//! away 0             this one of the party cannot come along for now
 //! script name        run a script of the area, such as the one that opens a store, a match or the galaxy map
 //! give template n    give the leader things, and credits n the party money
 //! bench              open the workbench; lab opens the lab station of KotOR II; swoop the parts of the swoop bike
@@ -303,7 +304,8 @@ fn commands(robot: &mut Robot) {
         Ok(())
     });
     robot.command("control", |robot, _| control(robot));
-    robot.command("talk", |robot, _| {
+    robot.command("talk", |robot, tag| {
+        let tag = tag.to_owned();
         for turn in 0..40 {
             if shown(robot.tree()) == Shown::Talk {
                 return Ok(());
@@ -317,11 +319,17 @@ fn commands(robot: &mut Robot) {
                         .filter(|one| one.hostile != Some(true) && one.unavailable.is_none())
                         .filter_map(|one| Some((one.distance_mm, stepper.index_of(one.target)?)))
                         .filter(|(_, index)| {
-                            stepper.entity_kind(*index) == Some(EntityKind::Creature)
+                            let own = stepper.entity_descriptor(*index);
+                            let own = own.and_then(|own| own.tag.as_deref());
+                            if tag.is_empty() {
+                                stepper.entity_kind(*index) == Some(EntityKind::Creature)
+                            } else {
+                                own.is_some_and(|own| own.eq_ignore_ascii_case(&tag))
+                            }
                         })
                         .collect();
                     near.sort_unstable();
-                    let at = near.get(turn / 10)?.1;
+                    let at = near.get((turn / 10).min(near.len().checked_sub(1)?))?.1;
                     stepper.interact(at).ok()
                 })?;
             }
@@ -392,6 +400,15 @@ fn commands(robot: &mut Robot) {
             let world = &mut play.stepper.world;
             world.party_add_available(npc, Some(template), None);
             world.party_set_selectable(npc, true);
+            Some(())
+        })?;
+        robot.pass(0.2)?;
+        Ok(())
+    });
+    robot.command("away", |robot, npc| {
+        let npc: i32 = npc.parse().map_err(wrong)?;
+        with_game(robot, |play| {
+            play.stepper.world.party_set_selectable(npc, false);
             Some(())
         })?;
         robot.pass(0.2)?;

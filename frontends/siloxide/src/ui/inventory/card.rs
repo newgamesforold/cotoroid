@@ -14,6 +14,11 @@ use crate::ui::wares::{comparison, main_button, told};
 use crate::ui::{hud, icons};
 use cotoroid_protocol::ItemId;
 
+/// How wide the model of the thing is beside its words.
+const PICTURE: f32 = 11.0;
+/// The same where the page is not wide.
+const SMALL_PICTURE: f32 = 6.0;
+
 /// All that the card shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Shown {
@@ -57,13 +62,10 @@ fn shown(tree: &Tree) -> Option<Shown> {
         id,
         about: About::thing(play, Some(member), thing, slot, other),
         icon: thing.icon.clone(),
-        model: super::is_whole(tree)
-            .then(|| {
-                // What somebody cannot wear is not shown on them.
-                let trial = shelf.trial().filter(|_| shelf.goes_to.is_some());
-                thing_model::tried(play, member, thing, trial)
-            })
-            .flatten(),
+        model: match worn {
+            Some((slot, _)) => thing_model::of(play, member, slot, thing),
+            None => thing_model::tried(play, member, thing, slot),
+        },
         member: hud::name_of(play, member),
         is_leader: shelf.is_leader,
         is_usable: thing.good.is_usable,
@@ -152,9 +154,16 @@ fn narrowly(tree: &mut Tree, shown: &Shown) -> Element<Column> {
 
 fn filled(tree: &mut Tree, shown: &Shown) -> Element<Row> {
     let mut all = row().gap(u(1.0));
-    if let Some(icon) = icons::icon(tree, shown.icon.as_deref(), u(4.6)) {
-        all = all.child(icon.align_y(Align::Center));
-    }
+    let is_narrow = Frame::of(tree.ui_size()).is_narrow();
+    let wide = u(if is_narrow { SMALL_PICTURE } else { PICTURE });
+    let picture: Option<Child> = match &shown.model {
+        Some(model) => Some(thing_model::view(model).min_size(wide, 0.0).into()),
+        None => icons::icon(tree, shown.icon.as_deref(), u(4.6)).map(|icon| {
+            let place = center().min_size(wide, 0.0);
+            place.child(icon).into()
+        }),
+    };
+    all = all.children(picture);
     // A long text never pushes the buttons out of the page.
     let words = column().expand().child(caption(shown)).child(
         scroll_down()

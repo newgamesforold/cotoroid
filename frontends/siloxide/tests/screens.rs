@@ -378,9 +378,9 @@ fn the_setting_under_the_mouse_is_explained_in_one_place() -> Checked {
     Ok(())
 }
 
-/// The rule of `workspace_rect` in `ui_kit.gd`: a wide window has room at the sides of a page, and no stretched page.
+/// A page uses the width of a wide screen, but a far wider window has room at its sides, and no stretched page.
 #[test]
-fn a_page_is_no_wider_than_16_to_9_and_in_the_middle_of_a_wide_window() -> Checked {
+fn a_page_fills_a_screen_of_21_to_9_and_is_in_the_middle_of_a_wider_one() -> Checked {
     let pages = [
         (Page::Settings, "#settings"),
         (Page::Inventory, "#inventory"),
@@ -397,7 +397,7 @@ fn a_page_is_no_wider_than_16_to_9_and_in_the_middle_of_a_wide_window() -> Check
         let (page, window) = (tree.rect(node).ok_or("no page")?, tree.ui_size());
         let size = page.size();
         assert_eq!(is_wide, window.x > window.y * 3.0, "{name} in {window}");
-        assert!(size.x <= window.y * 16.0 / 9.0, "{name} is {size}");
+        assert!(size.x <= window.y * 2.4, "{name} is {size}");
         let sides = [page.min.x, window.x - page.max.x];
         assert!((sides[0] - sides[1]).abs() <= 1.0, "{name} has {sides:?}");
         assert!(size.x > window.y * 1.6, "{name} is narrow: {size}");
