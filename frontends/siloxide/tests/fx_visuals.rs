@@ -7,6 +7,8 @@ use cotoroid_protocol::{
 };
 use cotoroid_siloxide::area::cast::Cast;
 use siloxide::prelude::*;
+use siloxide::testing::Robot;
+use siloxide::world::Rig;
 
 type Checked = Result<(), BoxError>;
 
@@ -57,8 +59,13 @@ fn a_model_of_the_content_is_shown_for_as_long_as_it_should() -> Checked {
         creator: None,
     };
     let shown = |stage: &mut Stage| stage.effects().visuals.count()[0];
-    // Once: without a clip that is two seconds.
+    // Once: without a clip that is two seconds, from when its file has been read.
+    let models = |robot: &mut Robot| robot.tree().iter::<Rig>().count();
+    let before = models(&mut stage.robot);
     stage.present(show(0, false));
+    stage
+        .robot
+        .wait_until("the model is there", |robot| models(robot) > before)?;
     stage.robot.wait(1.5)?;
     assert_eq!(shown(&mut stage), 1);
     stage.robot.wait(1.0)?;

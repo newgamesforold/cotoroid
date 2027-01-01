@@ -624,6 +624,8 @@ fn play(arguments: &Arguments) -> Result<(), BoxError> {
     };
     let ear = LogEar::new();
     let (audio, sound) = Audio::offline(RATE);
+    // As players hear it.
+    audio.set_limiter(Some(siloxide::audio::HardLimiterSettings::default()));
     let game = Headless::new(config, |context| {
         Game::new(context, audio, |tree, fonts| launch(tree, fonts, options))
     })?;

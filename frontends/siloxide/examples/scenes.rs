@@ -129,6 +129,8 @@ fn robot(arguments: &Arguments) -> Result<Robot, BoxError> {
         ..arguments.game.clone()
     };
     let (audio, sound) = Audio::offline(RATE);
+    // As players hear it.
+    audio.set_limiter(Some(siloxide::audio::HardLimiterSettings::default()));
     let game = Headless::new(config, |context| {
         Game::new(context, audio, |tree, fonts| launch(tree, fonts, options))
     })?;

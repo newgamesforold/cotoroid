@@ -442,7 +442,7 @@ impl Actor {
                     tree.change_model(body, &model.model);
                     tree.remove::<Walls3d>(body);
                     model.dress(tree, body);
-                    self.let_go_without_a_hook(tree, &model);
+                    self.let_go_without_a_hook(tree, body);
                 }
                 body
             }
@@ -485,21 +485,17 @@ impl Actor {
     }
 
     /// Free what hangs where another body has no place for it: the engine has moved it to some other bone.
-    fn let_go_without_a_hook(&mut self, tree: &mut Tree, model: &AreaModel) {
-        let has = |hook: &str| {
-            let mut bones = model.model.model.nodes.iter();
-            bones.any(|bone| bone.name.eq_ignore_ascii_case(hook))
-        };
-        let [right, left] = &mut self.hands;
-        for (slot, hook) in [
-            (&mut self.head, "headhook"),
-            (right, "rhand"),
-            (left, "lhand"),
-        ] {
-            if !has(hook)
-                && let Some(node) = slot.take().and_then(|worn| worn.node)
-            {
+    fn let_go_without_a_hook(&mut self, tree: &mut Tree, body: NodeId) {
+        let lost = tree.lost_bones(body);
+        for slot in std::iter::once(&mut self.head).chain(&mut self.hands) {
+            let hangs = |node| {
+                lost.iter()
+                    .any(|(bone, _)| tree.parent(node) == Some(*bone))
+            };
+            let node = slot.as_ref().and_then(|worn| worn.node);
+            if let Some(node) = node.filter(|node| hangs(*node)) {
                 tree.free(node);
+                *slot = None;
             }
         }
         if self.head.is_none() {
