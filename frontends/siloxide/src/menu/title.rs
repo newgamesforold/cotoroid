@@ -207,6 +207,7 @@ pub fn show(tree: &mut Tree, notice: &str) {
     read_saves(tree);
     begin_music(tree);
     shelf::before_title(tree);
+    hush_under_films(tree);
     tree.shift(node, Vec2::ZERO, Color::TRANSPARENT);
     if let Some(control) = tree.control(node) {
         control.untouchable = true;
@@ -321,6 +322,21 @@ pub fn read_saves(tree: &mut Tree) {
     }
 }
 
+/// Only a film is heard while one is shown. The music goes on where it was.
+fn hush_under_films(tree: &Tree) {
+    let Some(music) = tree
+        .resource::<Title>()
+        .and_then(|title| title.music.as_ref())
+    else {
+        return;
+    };
+    if film::is_showing(tree) {
+        music.pause();
+    } else {
+        music.resume();
+    }
+}
+
 fn begin_music(tree: &mut Tree) {
     let Some(mut title) = tree.remove_resource::<Title>() else {
         return;
@@ -427,6 +443,7 @@ struct Screen;
 
 impl Behavior for Screen {
     fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
+        hush_under_films(tree);
         // The title comes only after the films before it.
         if film::is_showing(tree) {
             return;

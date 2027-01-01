@@ -2,7 +2,7 @@
 //! What the parts of the interface over the world show, worked out once a frame, and what the player does with them
 //! (`combat_hud.gd`). The widgets only read [`Fight`] and call it when they are pressed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use cotoroid_frontend::input::{action_target, hp_bar_shows};
 use cotoroid_frontend::stepper::active_effects::EffectGroup;
@@ -144,6 +144,12 @@ pub struct Fight {
     /// Why the game stopped by itself.
     pub reason: Option<Saying>,
     pub cue: Option<Saying>,
+    /// The deeds that are still to be told, one after the other.
+    pub cues: VecDeque<String>,
+    /// The cue can be read now: one plays or someone talks. Else it waits.
+    pub sees_cue: bool,
+    /// How far the bars of a scene have slid in, from 0 to 1.
+    pub letterbox: f32,
     pub failures: Vec<Failure>,
     /// The effects on the party and on whoever is looked at closely, by their place in the core.
     pub effects: BTreeMap<usize, Vec<EffectGroup>>,
@@ -173,12 +179,19 @@ impl Fight {
     pub fn update(&mut self, tree: &mut Tree, play: &mut Play, bars: &mut Bars, delta: f32) {
         let game = Some((play.game, play.stepper.module_serial()));
         if self.game != game {
+            // What was done stays to be told in the next area of the same game.
+            let is_same = self.game.is_some_and(|(before, _)| before == play.game);
+            let last = std::mem::take(self);
             *self = Self {
                 game,
-                is_pinned: self.is_pinned,
-                is_played: self.is_played,
+                is_pinned: last.is_pinned,
+                is_played: last.is_played,
+                sees_cue: last.sees_cue,
                 ..Self::default()
             };
+            if is_same {
+                (self.cue, self.cues, self.letterbox) = (last.cue, last.cues, last.letterbox);
+            }
         }
         let choices = tree.resource::<Choices>().cloned().unwrap_or_default();
         self.rows = play.stepper.combat_status();
@@ -250,14 +263,18 @@ impl Fight {
                 self.unfolded = None;
             }
         }
-        for saying in [
-            &mut self.notice,
-            &mut self.toast,
-            &mut self.reason,
-            &mut self.cue,
-        ] {
+        for saying in [&mut self.notice, &mut self.toast, &mut self.reason] {
             if saying.as_mut().is_some_and(|one| !one.is_said(delta)) {
                 *saying = None;
+            }
+        }
+        if self.sees_cue {
+            if self.cue.as_mut().is_some_and(|one| !one.is_said(delta)) {
+                self.cue = None;
+            }
+            if self.cue.is_none() {
+                let next = self.cues.pop_front();
+                self.cue = next.map(|text| Saying::new(text, false, CUE));
             }
         }
         self.failures.retain_mut(|failure| {
@@ -332,7 +349,7 @@ impl Fight {
                 }
                 kind => {
                     if let Some(text) = alignment::text(kind, &notice.reason) {
-                        self.cue = Some(Saying::new(text, false, CUE));
+                        self.cues.push_back(text);
                     }
                 }
             }
@@ -1017,5 +1034,29 @@ mod tests {
         let mut saying = Saying::new("Yes", false, 1.0);
         assert!(saying.is_said(0.5));
         assert!(!saying.is_said(0.6));
+    }
+}
+
+#[cfg(test)]
+mod told_tests {
+    use super::*;
+
+    #[test]
+    fn deeds_are_told_one_after_the_other_and_wait_while_they_cannot_be_read() {
+        let mut fight = Fight::default();
+        fight.cues.extend(["first".to_owned(), "second".to_owned()]);
+        fight.pass_time(false, CUE * 3.0);
+        assert!(
+            fight.cue.is_none() && fight.cues.len() == 2,
+            "behind a page"
+        );
+        let told = |fight: &Fight| fight.cue.as_ref().map(|cue| cue.text.clone());
+        fight.sees_cue = true;
+        fight.pass_time(false, 0.1);
+        assert_eq!(told(&fight).as_deref(), Some("first"));
+        fight.pass_time(false, CUE);
+        assert_eq!(told(&fight).as_deref(), Some("second"));
+        fight.pass_time(false, CUE);
+        assert!(told(&fight).is_none());
     }
 }

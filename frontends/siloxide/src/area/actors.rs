@@ -25,6 +25,7 @@ use super::orbit::{DOOR, SWINGING};
 use super::shadows::lay_patch;
 use super::sprites;
 use super::tiers::Tiers;
+use crate::fx::Effects;
 use crate::people::{Covering, OnStage, body_aim};
 use crate::play::Play;
 
@@ -294,10 +295,12 @@ impl Actor {
             return;
         };
         let picture = stepper.entity_body_texture(index);
-        let wears = (
-            name,
-            picture.and_then(|name| self.body_picture.file(&scene.play.cache_dir, &name)),
-        );
+        let file = picture
+            .as_ref()
+            .and_then(|name| self.body_picture.file(&scene.play.cache_dir, name));
+        let shown = self.wears.1.as_ref().filter(|_| self.wears.0 == name);
+        let file = or_shown(picture.is_some(), file, shown);
+        let wears = (name, file);
         if self.model.is_none() || wears != self.wears {
             // What it wore before is shown until the new clothes are there.
             let model = match scene.models.ask(tree, &wears.0) {
@@ -364,10 +367,12 @@ impl Actor {
             stepper.entity_right_weapon_model(index),
             stepper.entity_left_weapon_model(index),
         ];
+        let effects = tree.resource::<Effects>();
+        let is_thrown = effects.is_some_and(|effects| effects.is_thrown(index));
         for ((slot, name), hook) in self.hands.iter_mut().zip(held).zip(["rhand", "lhand"]) {
             self.waits |= hang(tree, scene.models, slot, (body, &model, hook), name);
             if let Some(node) = slot.as_ref().and_then(|weapon| weapon.node) {
-                tree.set_visible(node, shows);
+                tree.set_visible(node, shows && !(is_thrown && hook == "rhand"));
             }
         }
     }
@@ -389,15 +394,17 @@ impl Actor {
             tree.set_visible(gear, !stepper.entity_head_gear_hidden(index));
         }
         let stage = stepper.dark_stage(index);
-        let face = (stage > 0)
+        let wanted = (stage > 0)
             .then(|| {
                 let looks = scene.play.audio.dark_looks();
-                let face = looks.head_texture(stepper.sheet_appearance(index)?, name, stage)?;
-                self.face_picture.file(&scene.play.cache_dir, face)
+                looks.head_texture(stepper.sheet_appearance(index)?, name, stage)
             })
             .flatten();
+        let face = wanted.and_then(|face| self.face_picture.file(&scene.play.cache_dir, face));
         let shown = self.face.as_ref().filter(|(head, _)| *head == node);
-        if shown.map(|(_, file)| file) == face.as_ref() {
+        let shown = shown.map(|(_, file)| file);
+        let face = or_shown(wanted.is_some(), face, shown);
+        if shown == face.as_ref() {
             return;
         }
         let picture = match &face {
@@ -435,6 +442,7 @@ impl Actor {
                     tree.change_model(body, &model.model);
                     tree.remove::<Walls3d>(body);
                     model.dress(tree, body);
+                    self.let_go_without_a_hook(tree, &model);
                 }
                 body
             }
@@ -474,6 +482,30 @@ impl Actor {
         self.model = Some(model);
         self.wears = wears;
         self.set_area(tree);
+    }
+
+    /// Free what hangs where another body has no place for it: the engine has moved it to some other bone.
+    fn let_go_without_a_hook(&mut self, tree: &mut Tree, model: &AreaModel) {
+        let has = |hook: &str| {
+            let mut bones = model.model.model.nodes.iter();
+            bones.any(|bone| bone.name.eq_ignore_ascii_case(hook))
+        };
+        let [right, left] = &mut self.hands;
+        for (slot, hook) in [
+            (&mut self.head, "headhook"),
+            (right, "rhand"),
+            (left, "lhand"),
+        ] {
+            if !has(hook)
+                && let Some(node) = slot.take().and_then(|worn| worn.node)
+            {
+                tree.free(node);
+            }
+        }
+        if self.head.is_none() {
+            // What it wore went with it.
+            self.gear = None;
+        }
     }
 
     fn place(&mut self, tree: &mut Tree, scene: &Scene<'_>, index: usize) {
@@ -667,6 +699,12 @@ impl Sought {
     }
 }
 
+/// The file of the picture to wear. Where a picture is wanted but there is no file for it, such as a dark one that
+/// nobody made, the one that is shown stays.
+fn or_shown(is_wanted: bool, file: Option<PathBuf>, shown: Option<&PathBuf>) -> Option<PathBuf> {
+    file.or_else(|| shown.filter(|_| is_wanted).cloned())
+}
+
 /// The picture of clothes or of a face. Where a variation is missing, the first one takes its place.
 pub(crate) fn cloth_file(cache: &Path, name: &str) -> Option<PathBuf> {
     texture_file(cache, name).or_else(|| {
@@ -719,6 +757,15 @@ fn hang(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_without_a_file_keeps_the_one_that_is_shown() {
+        let (old, new) = (PathBuf::from("old"), PathBuf::from("new"));
+        assert_eq!(or_shown(true, None, Some(&old)), Some(old.clone()));
+        assert_eq!(or_shown(true, Some(new.clone()), Some(&old)), Some(new));
+        // None is wanted: back to the model's own.
+        assert_eq!(or_shown(false, None, Some(&old)), None);
+    }
 
     #[test]
     fn a_missing_variation_of_clothes_is_the_first_one() -> Result<(), Box<dyn std::error::Error>> {

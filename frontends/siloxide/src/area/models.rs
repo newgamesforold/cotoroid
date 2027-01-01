@@ -239,6 +239,10 @@ impl AreaModel {
             if let (Some(own), Some(mesh)) = (own, tree.get_mut::<Mesh3d>(part)) {
                 mesh.set_value("illum", own.illum);
                 mesh.set_value("scroll", own.scroll);
+                if own.is_unseen {
+                    // A clip that keys its alpha shows it, and the engine puts this back afterwards.
+                    mesh.instance.transparency = 1.0;
+                }
             }
         }
     }

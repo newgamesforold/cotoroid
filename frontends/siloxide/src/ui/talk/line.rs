@@ -68,6 +68,8 @@ pub struct Line {
     pub awaits_reply: bool,
     pub can_skip: bool,
     pub node: u64,
+    /// The conversation, by the core's count.
+    pub conversation: u64,
     /// What helps with this computer, and how well the leader knows it.
     pub means: String,
 }
@@ -242,6 +244,7 @@ pub fn line(play: &Play) -> Option<Line> {
         awaits_reply: stepper.dialogue_awaiting_reply(),
         can_skip: stepper.dialogue_can_skip(),
         node: view.node.0,
+        conversation: view.conversation.0,
         means: if is_terminal {
             means(stepper, view.owner)
         } else {

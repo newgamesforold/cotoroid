@@ -152,6 +152,12 @@ impl Sight {
     }
 }
 
+/// Draw these rooms. Those that drop out stay for a moment, unless they have to go at once.
+fn draw(rooms: &mut Rooms3d, seen: Vec<NodeId>, at_once: bool) {
+    rooms.stays = if at_once { 0.0 } else { STAYS };
+    rooms.enter(seen);
+}
+
 /// Where an entity was looked up to be.
 #[derive(Debug, Default, Clone, Copy)]
 struct Seat {
@@ -258,7 +264,8 @@ impl Sights {
                 .filter_map(|room| *self.nodes.get(*room)?);
             let nodes: Vec<NodeId> = nodes.collect();
             if let Some(rooms) = tree.get_mut::<Rooms3d>(owner) {
-                rooms.enter(nodes);
+                // What a scene leaves out would stand before its camera.
+                draw(rooms, nodes, is_scene && shown.is_some());
             }
             self.shown = shown;
             for seat in self.seats.iter_mut().filter(|seat| seat.is_beside) {
@@ -458,5 +465,38 @@ mod tests {
             .seen_in_scene(camera, Some(1))
             .expect("something is left out");
         assert_eq!(seen, BTreeSet::from([0, 1, 2]));
+    }
+
+    #[test]
+    fn a_room_that_a_scene_cuts_out_goes_at_once() -> Result<(), BoxError> {
+        let mut robot = siloxide::testing::Robot::new(crate::config(), |tree, _| {
+            let root = tree.root();
+            let owner = tree.spawn(root, "owner");
+            let mut rooms = Rooms3d::new();
+            rooms.stays = STAYS;
+            for name in ["here", "there"] {
+                let room = tree.spawn(owner, name);
+                rooms.add(room, []);
+            }
+            tree.insert(owner, rooms);
+            Ok(())
+        })?;
+        let tree = robot.tree();
+        let owner = tree.find(tree.root(), "owner").ok_or("no owner")?;
+        let [here, there] = ["here", "there"].map(|name| tree.find(owner, name));
+        let (here, there) = here.zip(there).ok_or("no rooms")?;
+        for (at_once, stays) in [(false, true), (true, false)] {
+            let tree = robot.tree();
+            let rooms = tree.get_mut::<Rooms3d>(owner).ok_or("no rooms")?;
+            draw(rooms, vec![here, there], false);
+            robot.frame()?;
+            let tree = robot.tree();
+            let rooms = tree.get_mut::<Rooms3d>(owner).ok_or("no rooms")?;
+            draw(rooms, vec![here], at_once);
+            robot.frame()?;
+            let rooms = robot.tree().get::<Rooms3d>(owner).ok_or("no rooms")?;
+            assert_eq!(rooms.is_there(there), stays, "at once: {at_once}");
+        }
+        Ok(())
     }
 }

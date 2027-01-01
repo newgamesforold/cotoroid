@@ -18,6 +18,7 @@ use siloxide::world::{
 };
 
 use super::relief;
+use super::signals;
 use super::surfaces::{Around, Features, Kind};
 
 const SURFACE: &str = include_str!("surface.wgsl");
@@ -233,8 +234,10 @@ fn surface(
     // The engine has each variant once, however many materials ask for it.
     let shader = SurfaceShader::with_options("surface.wgsl", SURFACE, &[], &defines)?;
     let id = |usage: Option<TextureUse>| textures.get(usage?.texture).map(|(id, _)| id);
+    let color =
+        signals::of_glow(&material.name).extend(1.0) * glam::Vec4::from(material.base_color);
     let mut made = Material::new(&shader)
-        .with("tint", material.base_color)?
+        .with("tint", color)?
         .with(
             "picture",
             id(material.base_color_texture).unwrap_or(TextureId::WHITE),

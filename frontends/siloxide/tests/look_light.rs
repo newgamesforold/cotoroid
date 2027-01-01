@@ -4,13 +4,14 @@
 use crate::common;
 use std::sync::Arc;
 
-use crate::look_support::{add_node, cast, edit, show_all};
+use crate::look_support::{add_node, cast, edit, mesh, show_all};
+use cotoroid_siloxide::area::light::{BAKED, FLOOR, SHADE, SUNLIT};
 use cotoroid_siloxide::area::orbit::ROOM;
 use serde_json::json;
 use siloxide::asset::{MeshData, RayMesh, Transform};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
-use siloxide::world::{LightOffset3d, Rig, Solid3d};
+use siloxide::world::{LightOffset3d, Rig, SoftShadow3d, Solid3d};
 
 type Checked = Result<(), BoxError>;
 
@@ -147,5 +148,88 @@ fn a_lamp_of_a_thing_does_not_shine_from_inside_of_someone() -> Checked {
         found += 1;
     }
     assert!(found > 0, "nobody has the lamp");
+    Ok(())
+}
+
+/// The hall with its first room without a light map, and a sun of the sky in it or not.
+fn open_ground(has_sun: bool) -> Result<Robot, BoxError> {
+    let content = common::Content::hall()?;
+    edit(&content, "syn_r0", |document| {
+        let materials = document["materials"].as_array_mut().expect("it has some");
+        for material in materials {
+            let own = material.as_object_mut().expect("it is an object");
+            own.remove("occlusionTexture");
+        }
+        if !has_sun {
+            return;
+        }
+        let nodes = document["nodes"].as_array().expect("it has nodes");
+        let lamp = nodes.iter().find(|node| node["name"] == "lamp");
+        let mut sun = lamp.expect("it has a lamp").clone();
+        sun["name"] = json!("sun");
+        sun["translation"] = json!([-300.0, 300.0, 0.0]);
+        let light = &mut sun["extras"]["kotor"]["light"];
+        light["radius"] = json!(5000.0);
+        light["shadow"] = json!(1);
+        light["dynamic_type"] = json!(1);
+        light["ambient_only"] = json!(0);
+        add_node(document, sun);
+    })?;
+    let mut robot = content.robot()?;
+    robot.wait(0.5)?;
+    Ok(robot)
+}
+
+/// The floor of the first room, and the sheet on it if there is one.
+fn floor(robot: &mut Robot) -> Result<(NodeId, Option<NodeId>), BoxError> {
+    let room = cast(robot).rooms[0].model.clone();
+    let floor = mesh(robot, &room.ok_or("there is no room")?, "floor");
+    Ok((floor, robot.tree().find(floor, "shade")))
+}
+
+#[test]
+fn sunlit_ground_is_reached_by_lamps_and_darkened_by_a_shadow() -> Checked {
+    let mut robot = open_ground(true)?;
+    let (floor, sheet) = floor(&mut robot)?;
+    let sheet = sheet.ok_or("nothing lies on it")?;
+    let tree = robot.tree();
+    let layers = tree.get::<Mesh3d>(floor).ok_or("no mesh")?.instance.layers;
+    assert_eq!(layers, BAKED | SUNLIT, "lamps of near things and the patch");
+    // Without the better shadows there is nothing to draw.
+    assert!(!tree.visible(sheet));
+    // The hall has no picture for the grass that comes with all this.
+    robot.stop_keeping_quiet();
+    show_all(&mut robot);
+    robot.wait(0.1)?;
+    let stage = cast(&mut robot).stage;
+    let tree = robot.tree();
+    assert!(tree.visible(sheet));
+    let own = tree.get::<Mesh3d>(sheet).ok_or("no mesh")?.instance.layers;
+    assert_eq!(own, SHADE);
+    let shadow = tree.find(stage, "shadow").ok_or("there is no shadow")?;
+    let Light3d(light) = tree.get(shadow).ok_or("it is no light")?;
+    assert_ne!(light.layers & SHADE, 0, "the shadow does not reach it");
+    assert_eq!(light.layers & layers, 0, "it would light the ground itself");
+    Ok(())
+}
+
+#[test]
+fn a_floor_without_a_light_map_or_a_sun_takes_the_patch() -> Checked {
+    let mut robot = open_ground(false)?;
+    robot.stop_keeping_quiet();
+    show_all(&mut robot);
+    robot.wait(0.1)?;
+    let (floor, sheet) = floor(&mut robot)?;
+    assert!(sheet.is_none());
+    let tree = robot.tree();
+    let layers = tree.get::<Mesh3d>(floor).ok_or("no mesh")?.instance.layers;
+    assert_ne!(layers & FLOOR, 0);
+    let patches: Vec<u32> = tree
+        .iter::<SoftShadow3d>()
+        .filter_map(|(node, _)| tree.get::<Decal3d>(node))
+        .map(|decal| decal.0.layers)
+        .collect();
+    assert!(!patches.is_empty());
+    assert!(patches.iter().all(|patch| patch & layers != 0));
     Ok(())
 }

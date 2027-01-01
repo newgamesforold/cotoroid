@@ -193,6 +193,21 @@ impl Look {
         EFFECTS.iter().find(|own| own.0 == name).map(|own| own.1)
     }
 
+    /// Whether something of it stays on someone for as long as an effect does.
+    #[must_use]
+    pub fn stays(self) -> bool {
+        matches!(
+            self.family(),
+            Family::Push | Family::Choke | Family::Sickness | Family::Blessing | Family::Lightning
+        )
+    }
+
+    /// Items and deaths play the visual effects of these too: they look so only where the power is the cause.
+    #[must_use]
+    pub fn needs_its_power(self) -> bool {
+        matches!(self, Self::Cure | Self::DroidDestroy)
+    }
+
     #[must_use]
     pub fn family(self) -> Family {
         match self {

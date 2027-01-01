@@ -2,7 +2,7 @@
 //! The shells of the table of visual effects: a body drawn again in a texture of light.
 
 use crate::fx_stage::{Stage, effect};
-use cotoroid_protocol::{CoreEvent, EffectEnd, EffectKind, PresentationChange};
+use cotoroid_protocol::{CoreEvent, EffectDuration, EffectEnd, EffectKind, PresentationChange};
 use cotoroid_siloxide::area::cast::Cast;
 use siloxide::prelude::*;
 
@@ -137,5 +137,51 @@ fn a_shell_covers_head_and_mask_once_and_leaves_what_is_held() -> Checked {
     stage.robot.wait(0.2)?;
     let after = worn(stage.robot.tree(), body);
     assert!(after.iter().all(|count| *count == 0), "{after:?}");
+    Ok(())
+}
+
+#[test]
+fn a_shield_and_the_coat_of_a_power_leave_what_is_held() -> Checked {
+    let mut stage = Stage::new()?;
+    let [_, other] = stage.pair();
+    let entity = stage.id(other);
+    let tree = stage.robot.tree();
+    let member = tree.resource::<Cast>().ok_or("no cast")?.members[other].clone();
+    let body = member.body.ok_or("no body")?.node;
+    let [Some(weapon), _] = member.hands else {
+        return Err("nothing is held".into());
+    };
+    stage.show(|now| CoreEvent::EffectApplied {
+        tick: now,
+        target: entity,
+        effect: 73,
+        kind: EffectKind::ForceShield,
+        values: vec![0, 0, 20],
+        creator: Some(entity),
+        spell: -1,
+        duration: EffectDuration::Permanent,
+        expires: None,
+    });
+    for (name, kept) in [("VFX_IMP_THING", 73), ("VFX_DUR_KNIGHTS_SPEED", 74)] {
+        stage.present(PresentationChange::VisualEffectOnObject {
+            effect: effect(name),
+            entity,
+            permanent: true,
+            ticks: 0,
+            kept: Some(kept),
+            spell: None,
+            creator: None,
+        });
+    }
+    stage.robot.wait(0.5)?;
+    assert!(stage.effects().skins() > 0, "no coat");
+    let tree = stage.robot.tree();
+    let held = worn(tree, weapon.node);
+    assert!(
+        !held.is_empty() && held.iter().all(|count| *count == 0),
+        "{held:?}"
+    );
+    let all = worn(tree, body);
+    assert!(all.iter().any(|count| *count > 1), "{all:?}");
     Ok(())
 }

@@ -120,6 +120,12 @@ impl Stepper {
         self.screen.awaits_voice = awaits;
     }
 
+    /// Whether the world stands still only until a line can be [spoken](Self::await_voice).
+    #[must_use]
+    pub fn awaits_voice(&self) -> bool {
+        self.screen.awaits_voice
+    }
+
     /// Whether the latest snapshot says the party selection screen is open.
     #[must_use]
     pub fn party_screen_open(&self) -> bool {

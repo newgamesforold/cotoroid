@@ -5,7 +5,7 @@ use cotoroid_protocol::EntityKind;
 use siloxide::prelude::*;
 
 use super::menu;
-use crate::area::View;
+use crate::area::{self, View};
 use crate::menu::aim;
 use crate::play::Play;
 
@@ -74,23 +74,33 @@ pub fn target(tree: &Tree, play: &Play, before: Option<usize>) -> Option<usize> 
     let view = tree.resource::<View>()?;
     let (stepper, size) = (&play.stepper, tree.ui_size());
     let own = play.position(play.focus()?);
+    let through = area::looked_through(tree, stepper);
     let there = stepper.with_affordances(|list| {
         // A box that is locked for good has no action of its own, but can be forced.
         let can = list
             .iter()
             .filter(|one| one.action.is_some() || !one.extra.is_empty());
         let there = can.filter_map(|one| {
+            if through.contains(&one.target) {
+                return None;
+            }
             let index = stepper.index_of(one.target)?;
             let high = match one.kind {
                 EntityKind::Creature | EntityKind::Player | EntityKind::Door => 1.0,
                 _ => 0.5,
             };
             let place = play.position(index);
-            let at = view.camera.project(place + Vec3::Y * high, size)?;
+            let point = place + Vec3::Y * high;
+            let at = view.camera.project(point, size)?;
+            let off = at.distance(size / 2.0) / size.y.max(1.0);
+            // The outline would lie across the one who hides it.
+            if off <= KEPT && area::party_covers(tree, stepper, &through, index, point) {
+                return None;
+            }
             Some(Candidate {
                 index,
                 is_enemy: one.hostile == Some(true),
-                off: at.distance(size / 2.0) / size.y.max(1.0),
+                off,
                 distance: place.distance(own),
                 is_seen: one.line_of_sight != Some(false),
             })

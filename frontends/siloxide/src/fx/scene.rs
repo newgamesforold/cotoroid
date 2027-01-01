@@ -3,7 +3,7 @@
 //! their way.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -77,6 +77,8 @@ pub struct Shared {
     pub marks: Marks,
     pub skins: Skins,
     pub shells: Shells,
+    /// Who has thrown what the right hand holds.
+    pub thrown: BTreeSet<usize>,
     pub ripples: Ripples,
     /// The colours of the blades that people hold in their right hands.
     blade_colors: BTreeMap<usize, Vec3>,
@@ -102,6 +104,7 @@ pub struct Scene<'a> {
     pub ripples: &'a mut Ripples,
     pub(super) skins: &'a mut Skins,
     pub(super) shells: &'a mut Shells,
+    pub(super) thrown: &'a mut BTreeSet<usize>,
     pub(super) blade_colors: &'a mut BTreeMap<usize, Vec3>,
     begun: Vec<Piece>,
     heights: &'a mut BTreeMap<usize, Height>,
@@ -148,6 +151,7 @@ impl Shared {
             ripples: &mut self.ripples,
             skins: &mut self.skins,
             shells: &mut self.shells,
+            thrown: &mut self.thrown,
             blade_colors: &mut self.blade_colors,
             begun: Vec::new(),
             heights: &mut self.heights,
@@ -177,6 +181,7 @@ impl Shared {
         self.skins.forget(tree);
         self.shells.forget(tree);
         self.pieces.clear();
+        self.thrown.clear();
         self.marks.forget();
         self.ripples.forget();
         self.heights.clear();
@@ -444,6 +449,12 @@ impl Scene<'_> {
     pub fn is_here(&self, index: usize) -> bool {
         self.member(index)
             .is_some_and(|member| member.id.is_some() && member.body.is_some())
+    }
+
+    /// Whether someone is still in the game, with a body or without.
+    #[must_use]
+    pub fn is_there(&self, index: usize) -> bool {
+        self.member(index).is_some_and(|member| member.id.is_some())
     }
 
     #[must_use]

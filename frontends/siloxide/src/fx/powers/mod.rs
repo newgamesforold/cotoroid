@@ -182,7 +182,10 @@ impl Powers {
         let now = scene.now;
         if !self.has_begun {
             self.has_begun = true;
-            self.resume(scene);
+            // Without modern effects, the models of the content show what lasts.
+            if scene.is_on() {
+                self.resume(scene);
+            }
         }
         let mut taken = BTreeSet::new();
         for (place, event) in events.iter().enumerate() {
@@ -539,12 +542,53 @@ impl Powers {
             }
             return at.is_some();
         }
-        let look = Look::of_effect(&name).or_else(|| {
-            let label = scene.play.stepper.visual_effect_label(i64::from(effect));
-            Look::of_effect(&label)
-        });
-        let Some(look) = look else { return false };
+        let Some(look) = look_of(scene, effect) else {
+            return false;
+        };
+        if look.needs_its_power() {
+            let stepper = &scene.play.stepper;
+            let cause = spell.map(|spell| stepper.spell_constant_name(i64::from(spell)));
+            if cause.and_then(|cause| Look::of_power(&cause)) != Some(look) {
+                return false;
+            }
+        }
+        // What lasts without a cast is drawn here only if the look has something that stays.
+        let is_kept = match change {
+            PresentationChange::VisualEffectOnObject { kept, .. } => {
+                kept.is_some() && !look.stays()
+            }
+            PresentationChange::Beam { kept, .. } => kept.is_some(),
+            _ => false,
+        };
+        if is_kept {
+            return false;
+        }
         self.alone(scene, look, change, now);
+        true
+    }
+
+    /// Whether the look of a power stands for this lasting effect, so that nothing else has to show it.
+    #[must_use]
+    pub fn shows(&self, effect: u64, is_beam: bool) -> bool {
+        self.casts.iter().any(|cast| {
+            (!is_beam || cast.power.look.has_beams())
+                && cast
+                    .held
+                    .values()
+                    .any(|held| held.effects.contains(&effect))
+        })
+    }
+
+    /// The same look that a script asked for is on someone already: it is one more reason for it to stay.
+    fn joins(&mut self, look: Look, index: usize, effect: u64) -> bool {
+        let same = |cast: &&mut Cast| cast.spell < 0 && cast.power.look == look;
+        let held = self.casts.iter_mut().filter(same);
+        let mut held = held.filter_map(|cast| cast.held.get_mut(&index));
+        let Some(held) = held.next() else {
+            return false;
+        };
+        held.effects.insert(effect);
+        held.until = None;
         true
     }
 
@@ -587,6 +631,11 @@ impl Powers {
             Some(ticks as f32 / TICKS as f32).filter(|seconds| *seconds > 0.0)
         };
         let find = |id: Option<EntityId>| id.and_then(|id| scene.index(id));
+        if let (Some(kept), Some(index)) = (kept, find(target))
+            && self.joins(look, index, kept)
+        {
+            return;
+        }
         let power = Power {
             look,
             side: scene.side_of(look),
@@ -655,7 +704,54 @@ impl Powers {
                 hold(scene, cast, own.index, Some(own.effect), until);
             }
         }
+        self.resume_alone(scene, now);
     }
+
+    /// Show again what stays of the looks that scripts asked for.
+    fn resume_alone(&mut self, scene: &mut Scene<'_>, now: f64) {
+        let snapshot = scene.play.stepper.snapshot();
+        for view in snapshot.presentation.kept_visuals.clone() {
+            if view.beam.is_some() || self.shows(view.kept, false) {
+                continue;
+            }
+            let look = look_of(scene, view.effect).filter(|look| look.stays());
+            let (Some(look), Some(index)) = (look, scene.index(view.entity)) else {
+                continue;
+            };
+            if look.needs_its_power() || self.joins(look, index, view.kept) {
+                continue;
+            }
+            let power = Power {
+                look,
+                side: scene.side_of(look),
+                caster: None,
+                target: Some(index),
+                place: None,
+                gather: SOON,
+                arm: 0.25,
+                area: None,
+                is_alone: true,
+                released: Ends::default(),
+                over: Ends::default(),
+                queue: Rc::default(),
+            };
+            power.released.end();
+            self.follow(scene, power, (None, -1, now));
+            if let Some(cast) = self.casts.last_mut() {
+                cast.since = Some(now);
+                cast.reached.insert(index);
+                hold(scene, cast, index, Some(view.kept), None);
+            }
+        }
+    }
+}
+
+/// The look that a visual effect of the tables has, by the name of its constant or of its row.
+fn look_of(scene: &Scene<'_>, effect: i32) -> Option<Look> {
+    let stepper = &scene.play.stepper;
+    let effect = i64::from(effect);
+    Look::of_effect(&stepper.visual_effect_name(effect))
+        .or_else(|| Look::of_effect(&stepper.visual_effect_label(effect)))
 }
 
 impl Cast {

@@ -31,6 +31,8 @@ pub struct Director {
     dialog: DialogCamera,
     /// The model whose clips move the camera, by its name.
     rail: Option<(String, NodeId)>,
+    /// The shot that has been held back for a frame.
+    waited: Option<u64>,
 }
 
 /// What the content wants to be shown, while it has the camera.
@@ -136,11 +138,30 @@ impl Director {
         now: Camera,
         (speaker, listener): (Option<EntityId>, Option<EntityId>),
     ) -> Option<Pose> {
+        // The clips of a scene place its actors after the camera has been placed, so that in the first frame of a shot
+        // they are still where the shot before had them. The side it is taken from is chosen once, and not from there.
+        let mut ids = [speaker, listener].into_iter().flatten();
+        let is_staged = ids.any(|id| {
+            stepper
+                .index_of(id)
+                .is_some_and(|index| stepper.entity_is_staged(index))
+        });
+        if is_staged && self.waited != Some(stepper.camera_shot_serial()) {
+            self.waited = Some(stepper.camera_shot_serial());
+            return None;
+        }
         let mut anchor = |id: Option<EntityId>| {
-            let actor = area.actors.get(stepper.index_of(id?)?)?;
+            // Whom the story has taken away is nowhere.
+            let index = stepper
+                .index_of(id?)
+                .filter(|index| stepper.entity_alive(*index))?;
+            let actor = area.actors.get(index)?;
             let game = |place: Vec3| frontend_to_game(place.to_array().map(f64::from));
-            // Without a body there is nothing to frame yet.
-            actor.body?;
+            // Whoever has no model, such as a trigger that speaks, is framed where it stands. A body that is still
+            // being read is waited for.
+            if actor.body.is_none() && actor.waits {
+                return None;
+            }
             let root = game(tree.global_transform(actor.holder).translation.into());
             Some(Anchor {
                 root,

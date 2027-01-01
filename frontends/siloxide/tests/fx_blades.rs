@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The blade of a lightsaber.
 
-use crate::fx_stage::Stage;
+use crate::common::hall;
+use crate::fx_stage::{Stage, content};
+use crate::look_support::add_file;
+use crate::people_stage::table;
+use cotoroid_core::effects::EffectKind;
+use cotoroid_protocol::EffectDuration;
+use cotoroid_siloxide::area::cast::Cast;
 use siloxide::prelude::*;
 use siloxide::world::Trail3d;
 
@@ -56,5 +62,38 @@ fn a_blade_goes_with_the_body_that_held_it() -> Checked {
     stage.robot.wait(2.0)?;
     assert!(!is_there(&mut stage), "the body is still there");
     assert!(stage.effects().blades.color(other, 0).is_none());
+    Ok(())
+}
+
+#[test]
+fn a_weapon_is_not_left_hanging_on_a_body_without_hands() -> Checked {
+    let content = content::content()?;
+    add_file(
+        &content,
+        "appearance.2da",
+        &table(
+            &["label", "modeltype", "race", "modela", "normalhead"],
+            &[
+                &["syn", "B", "****", "syn_mc", "0"],
+                &["person", "B", "****", hall::BODY, "0"],
+                // A whole body that has no hands to hold anything.
+                &["bare", "F", hall::HEAD, "****", "****"],
+            ],
+        ),
+    )?;
+    let mut stage = Stage::with(content)?;
+    let [_, other] = stage.pair();
+    let entity = stage.id(other);
+    let holds = |stage: &mut Stage| {
+        let cast = stage.robot.tree().resource::<Cast>().expect("a cast");
+        cast.members[other].hands[0].is_some()
+    };
+    assert!(holds(&mut stage));
+    let disguise = EffectKind::Disguise { appearance: 2 };
+    let world = &mut stage.play_mut().stepper.world;
+    let kept = world.test_apply_effect(entity, disguise, EffectDuration::Permanent, 0, None);
+    assert!(kept.is_some());
+    stage.robot.wait(0.3)?;
+    assert!(!holds(&mut stage));
     Ok(())
 }
