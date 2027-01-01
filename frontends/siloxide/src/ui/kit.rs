@@ -339,19 +339,13 @@ impl Curves {
     }
 }
 
-/// How much is left of a creature, as a shallow arch that is high in the middle. `room` is as wide as the arch, and its top is that
-/// of the arch.
-pub fn arch(canvas: &mut Canvas, room: Rect, share: f32, thick: f32, track: Color) {
-    let (wide, rise) = (room.size().x, room.size().y);
-    let half = wide / 2.0;
-    let radius = (half * half + rise * rise) / (2.0 * rise.max(0.1));
-    let center = Vec2::new(room.center().x, room.min.y + radius);
-    let reach = (half / radius).clamp(-1.0, 1.0).asin();
-    let up = -std::f32::consts::FRAC_PI_2;
-    canvas.arc(center, radius, up - reach, up + reach, thick, track);
+/// How much is left of a creature, as a straight bar that empties from the right.
+pub fn health(canvas: &mut Canvas, room: Rect, share: f32, track: Color) {
+    canvas.styled_box(room, &BoxStyle::new(track));
+    let mut left = room;
+    left.max.x = room.min.x + room.size().x * share.clamp(0.0, 1.0);
     if share > 0.0 {
-        let end = up - reach + 2.0 * reach * share.clamp(0.0, 1.0);
-        canvas.arc(center, radius, up - reach, end, thick, COLORS.vitality);
+        canvas.styled_box(left, &BoxStyle::new(COLORS.vitality));
     }
 }
 
