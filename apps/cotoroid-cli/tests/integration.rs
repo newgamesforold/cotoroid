@@ -54,6 +54,7 @@ pub mod saves_load_cli;
 pub mod setup_cli;
 pub mod t1_armour_bodies;
 pub mod t1_ncs;
+pub mod t1_power_lists;
 pub mod t1_traps;
 pub mod t1_worldfree_host;
 

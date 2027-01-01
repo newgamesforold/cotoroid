@@ -157,3 +157,62 @@ fn a_named_column_the_table_lacks_falls_back_to_the_label() {
     // `beta` is the end of the label: both rows have 0 there.
     assert_eq!(t.power_candidates(BETA, &state(1, &[])).len(), 2);
 }
+
+/// `Granted` is out of reach of `beta` and open to the class that reads
+/// `special`; `Upgrade` needs it and is out of reach of both; `Plain` is open
+/// to both.
+fn with_powers_out_of_reach() -> RulesTables {
+    let mut source = synthetic_source();
+    source.insert(
+        "spells",
+        table(
+            &[
+                "label",
+                "name",
+                "forcepoints",
+                "usertype",
+                "prerequisites",
+                "beta",
+                "special",
+            ],
+            &[
+                &["Granted", "50", "1", "1", "****", "-1", "1"],
+                &["Upgrade", "51", "1", "1", "0", "-1", "-1"],
+                &["Plain", "52", "1", "1", "****", "0", "0"],
+            ],
+        ),
+    );
+    RulesTables::load(&source).expect("loads")
+}
+
+#[test]
+fn a_negative_level_keeps_a_power_from_the_class_at_every_level() {
+    for game in [GameId::K1, GameId::K2] {
+        let mut t = with_powers_out_of_reach();
+        t.set_game_traits(game.traits());
+        for level in [1, 20, 50] {
+            assert_eq!(
+                t.power_candidates(BETA, &state(level, &[])),
+                [SpellId(2)],
+                "{game:?} level {level}"
+            );
+            // Knowing the first of the line opens no pick of the next.
+            assert!(!t.power_learnable(BETA, SpellId(1), &state(level, &[0])));
+        }
+        // The automatic picks leave them out too, with picks to spare.
+        assert_eq!(t.auto_power_picks(BETA, &state(50, &[]), 3), [SpellId(2)]);
+    }
+}
+
+#[test]
+fn a_negative_level_of_one_class_does_not_bind_another() {
+    let mut t = with_powers_out_of_reach();
+    let mut traits = GameId::K2.traits().clone();
+    traits.power_level_columns = &[(1, "special")];
+    t.set_game_traits(leaked(traits));
+    assert_eq!(
+        t.power_candidates(BETA, &state(1, &[])),
+        [SpellId(0), SpellId(2)]
+    );
+    assert!(!t.power_learnable(BETA, SpellId(1), &state(50, &[0])));
+}
