@@ -20,6 +20,8 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ### For contributors
 
+- In the Siloxide frontend, the loading page no longer flashes up between a film and the first picture after it, as before the main character wakes on the Endar Spire.
+- In the Siloxide frontend, the last picture of a cutscene stays for up to a fifth of a second, so that the game as it is played no longer flashes up before a scene that follows at once, as when Trask comes in.
 - In the Siloxide frontend, the mouse does nothing while another program has the focus. Crossing the window with the pointer turned the camera, and the wheel zoomed.
 - In the Siloxide frontend, the search in the pack, in stores and among the saves forgives typing errors if nothing fits without them. Home, End and Space scroll the messages as well. The page for loading fits into small windows with a large interface; its key hints were outside.
 - In the Siloxide frontend, both games have a new look on every screen ([specs/ui-design-language.md](specs/ui-design-language.md)):

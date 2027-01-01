@@ -18,6 +18,7 @@ use cotoroid_formats::lip::{Lip, LipKeyframe};
 use cotoroid_formats::mdl::synthetic::{SynController, SynNode};
 use cotoroid_frontend::stepper::VoicesAhead;
 use cotoroid_protocol::EntityId;
+use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::area::cast::{Cast, Member};
 use cotoroid_siloxide::people::OnStage;
 use cotoroid_siloxide::play::Play;
@@ -454,6 +455,11 @@ const STILL: &str = "still";
 /// A scene of two lines for the creature alone, whose second line names a second clip. The file with its clips for one
 /// of the models has only the first. With [`STILL`] in place of a model, the second moves nothing but the jaw and an arm.
 fn scene_of_two_lines(of: &str) -> Result<(Content, Robot), BoxError> {
+    directed_scene_of_two_lines(of, false)
+}
+
+/// The same. `is_directed` if a clip moves the camera as well.
+fn directed_scene_of_two_lines(of: &str, is_directed: bool) -> Result<(Content, Robot), BoxError> {
     let lines = [1200, 1201].map(|clip| {
         let mut line = entry(embedded("Well met."), vec![]);
         line.anims = vec![DlgAnim {
@@ -461,6 +467,9 @@ fn scene_of_two_lines(of: &str) -> Result<(Content, Robot), BoxError> {
             animation: Some(clip),
             ..DlgAnim::default()
         }];
+        if is_directed {
+            (line.camera_angle, line.camera_animation) = (Some(4), Some(clip));
+        }
         line
     });
     let [mut first, second] = lines;
@@ -476,6 +485,9 @@ fn scene_of_two_lines(of: &str) -> Result<(Content, Robot), BoxError> {
         stunt_model: Some(ResRef::new("syn_sa")),
         ..DlgStunt::default()
     }];
+    if is_directed {
+        dlg.header.camera_model = Some(ResRef::new("syn_sa"));
+    }
     let mut module = stage(&dlg);
     // The area is there before the talk begins.
     let talk = act(start_from_creature(crate::dialogue_common::DLG));
@@ -534,6 +546,58 @@ fn scene_of_two_lines(of: &str) -> Result<(Content, Robot), BoxError> {
     add_file(&content, "syn_sa.mdx", &mdx)?;
     let robot = content.robot()?;
     Ok((content, robot))
+}
+
+/// For how many seconds the last picture stands after the scene of two lines, in which the creature is elsewhere than in the
+/// area. Nothing of it may move meanwhile.
+fn lingers_for(is_directed: bool) -> Result<f32, BoxError> {
+    let (_content, mut robot) = directed_scene_of_two_lines("neither", is_directed)?;
+    let talks = |robot: &mut Robot| {
+        let play = robot.tree().resource::<Play>();
+        play.is_some_and(|play| play.stepper.dialogue_active())
+    };
+    robot.wait_until("the talk", talks)?;
+    let eye = |robot: &mut Robot| {
+        let view = robot.tree().resource::<View>();
+        view.map(|view| view.camera.transform.translation)
+    };
+    let mut last = None;
+    while talks(&mut robot) {
+        last = Some((bone(&mut robot, creature(), "hips")?, eye(&mut robot)));
+        robot.frame()?;
+    }
+    let (hips, seen_from) = last.ok_or("no scene")?;
+    let is_standing = |robot: &mut Robot| {
+        let view = robot.tree().resource::<View>();
+        view.is_some_and(|view| view.lingers)
+    };
+    let mut frames = 0;
+    while is_standing(&mut robot) {
+        assert!(bone(&mut robot, creature(), "hips")?.distance(hips) < 0.01);
+        assert_eq!(eye(&mut robot), seen_from);
+        frames += 1;
+        assert!(frames < 200, "it stands for ever");
+        robot.frame()?;
+    }
+    robot.wait(0.1)?;
+    // Where they are in the area.
+    let after = bone(&mut robot, creature(), "hips")?;
+    assert!(after.distance(Vec3::new(2.0, 1.0, 0.9)) < 0.01, "{after}");
+    assert_ne!(eye(&mut robot), seen_from);
+    Ok(frames as f32 / 60.0)
+}
+
+#[test]
+fn the_last_picture_of_a_directed_scene_stands_for_a_moment() -> Checked {
+    let seconds = lingers_for(true)?;
+    assert!((0.12..0.35).contains(&seconds), "{seconds} s");
+    Ok(())
+}
+
+#[test]
+fn after_any_other_conversation_the_player_goes_on_at_once() -> Checked {
+    assert_eq!(lingers_for(false)?, 0.0);
+    Ok(())
 }
 
 #[test]

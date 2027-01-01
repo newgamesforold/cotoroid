@@ -47,6 +47,11 @@ const LAYER: i32 = 90;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Veiled(pub bool);
 
+/// A film was shown over the loading screen. What is left of that is then only black: the page would flash up between the film
+/// and the first picture, which many scripts let begin in black. A resource of the tree.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Blackened(bool);
+
 /// What the screen waits for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum State {
@@ -68,6 +73,8 @@ enum State {
 #[derive(Debug)]
 struct Loader {
     cover: NodeId,
+    /// What is written on it.
+    page: NodeId,
     bar: NodeId,
     note: NodeId,
     state: State,
@@ -107,14 +114,23 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) {
         .hidden()
         .mouse(MouseFilter::Stop)
         // The dark bay in the lit display, so that it is no flash between two dark pictures. It fades with the cover.
-        .draw(|tree, _, painter| backdrop::paint(tree, painter, Some(Bay::EMPTY)))
-        .child(box_);
+        .draw(|tree, _, painter| {
+            if is_black(tree) {
+                let everything = painter.rect();
+                painter.canvas.fill_rect(everything, Color::BLACK);
+            } else {
+                backdrop::paint(tree, painter, Some(Bay::EMPTY));
+            }
+        })
+        .child(box_.name("progress"));
     let cover = tree.add(parent, cover);
     let part = |tree: &Tree, name| tree.find_anywhere(cover, name).unwrap_or(cover);
     let (bar, note) = (part(tree, "bar"), part(tree, "note"));
+    let page = part(tree, "progress");
     let node = tree.spawn(parent, "loader");
     let loader = Loader {
         cover,
+        page,
         bar,
         note,
         state: State::Away,
@@ -126,7 +142,14 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) {
         is_new: true,
     };
     tree.insert_resource(Veiled::default());
+    tree.insert_resource(Blackened::default());
     tree.attach(node, loader);
+}
+
+/// Whether the loading screen is only black, as a film has been shown over it.
+#[must_use]
+pub fn is_black(tree: &Tree) -> bool {
+    tree.resource::<Blackened>().is_some_and(|black| black.0)
 }
 
 /// Whether something of the loading screen can still be seen.
@@ -186,7 +209,21 @@ impl Loader {
         if tree.resource::<Veiled>() != Some(&veiled) {
             tree.insert_resource(veiled);
         }
+        self.blacken(tree);
         self.show(tree);
+    }
+
+    /// From a film on, until there is work again.
+    fn blacken(&self, tree: &mut Tree) {
+        let black = match self.state {
+            State::Away | State::Working => false,
+            State::Settling { .. } => is_black(tree) || film::is_showing(tree),
+            State::Fading(_) => is_black(tree),
+        };
+        if is_black(tree) != black {
+            tree.insert_resource(Blackened(black));
+            tree.set_visible(self.page, !black);
+        }
     }
 
     fn time_shaders(&mut self, tree: &Tree, delta: f32) {

@@ -7,6 +7,7 @@ mod scenes;
 
 use siloxide::prelude::*;
 
+use crate::area::View;
 use crate::play::Play;
 use heads::Heads;
 use lips::Lips;
@@ -70,13 +71,19 @@ impl Behavior for People {
                 tree.insert_resource(rehearsal);
             }
             // The clips of scenes are below those of lips.
-            self.scenes.update(tree, node, play);
+            // While the last picture of a scene stands, everyone stays as it had them.
+            let lingers = tree.resource::<View>().is_some_and(|view| view.lingers);
+            if !lingers {
+                self.scenes.update(tree, node, play);
+            }
             if is_new {
                 self.lips.begin(tree, play);
             } else {
                 self.lips.update(tree, play, delta);
             }
-            self.heads.update(tree, play);
+            if !lingers {
+                self.heads.update(tree, play);
+            }
         });
     }
 

@@ -148,9 +148,17 @@ fn the_loading_screen_waits_for_the_first_picture_after_a_film_not_under_it() ->
     assert!(film::is_showing(robot.tree()));
     assert!(loading::is_covering(robot.tree()));
     robot.press("Escape")?;
-    robot.wait_until("the screen to go", |robot| {
-        !loading::is_covering(robot.tree())
-    })?;
+    // The page does not flash up between the film and the first picture.
+    let mut frames = 0;
+    while loading::is_covering(robot.tree()) {
+        if !film::is_showing(robot.tree()) {
+            assert!(loading::is_black(robot.tree()) && !robot.sees("Loading"));
+            frames += 1;
+        }
+        robot.frame()?;
+        assert!(frames < 2000, "the screen never goes");
+    }
+    assert!(frames > 0, "the screen went with the film");
     Ok(())
 }
 
