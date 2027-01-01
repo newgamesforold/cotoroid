@@ -129,6 +129,18 @@ impl Frame {
         self.with_beyond((self.beyond() + SLIM * share).min(MOST_BEYOND))
     }
 
+    /// How wide the crescents beside the bay are in the middle, as a share of the height, while it is moved by another one. They fill
+    /// the gap to the panels, which are closer to a bay that has moved aside. Wider ones would be seen through the panels.
+    #[must_use]
+    pub fn crescent(&self, shift: f32) -> f32 {
+        let share = if self.is_tight() {
+            0.0
+        } else {
+            (shift / self.aside()).clamp(0.0, 1.0)
+        };
+        PANELS + (CLOSE - PANELS) * share - EDGE
+    }
+
     #[must_use]
     pub fn height(&self) -> f32 {
         self.window.y
@@ -592,6 +604,13 @@ mod tests {
         assert_eq!(spot.place(window).min.x, frame.margin());
         assert_eq!(spot.lost(window), [0.0; 2]);
         assert!(spot.place(WINDOW).min.x > 400.0);
+    }
+
+    #[test]
+    fn the_crescents_end_where_the_panels_begin() {
+        let frame = Frame::of(WINDOW);
+        assert!((frame.crescent(0.0) - (PANELS - EDGE)).abs() < 1e-5);
+        assert!((frame.crescent(frame.aside()) - (CLOSE - EDGE)).abs() < 1e-5);
     }
 
     #[test]

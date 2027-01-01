@@ -247,7 +247,7 @@ fn line(bindings: &bindings::Bindings, state: &Rebinding, action: &'static str) 
         .name(&format!("pad_{action}"))
         .min_width(SIZE * 10.0)
         .on_press(move |tree, _| choose(tree, action));
-    let reset = button("x")
+    let reset = button("Reset")
         .style("Choice")
         .name(&format!("pad_{action}_reset"))
         .label("Back to the default")

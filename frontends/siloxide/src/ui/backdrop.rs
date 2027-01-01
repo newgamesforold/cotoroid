@@ -62,6 +62,7 @@ pub fn paint(tree: &Tree, painter: &mut Painter<'_>, bay: Option<Bay>) {
     };
     let size = everything.size();
     let shift = bay.map_or(0.0, |bay| bay.shift);
+    let frame = Frame::of(size);
     let has_force = bay.is_none_or(|bay| bay.force.is_some() || bay.vitality.is_none());
     let about = [size.x, size.y, shift, if bay.is_some() { 1.0 } else { 0.0 }];
     let [lit, bay_colors] = [colors.lit, colors.bay].map(|own| own.map(part));
@@ -69,8 +70,8 @@ pub fn paint(tree: &Tree, painter: &mut Painter<'_>, bay: Option<Bay>) {
         about,
         [
             f32::from(u8::from(has_force)),
-            Frame::of(size).moved(shift).beyond(),
-            0.0,
+            frame.moved(shift).beyond(),
+            frame.crescent(shift),
             0.0,
         ],
         lit[0],

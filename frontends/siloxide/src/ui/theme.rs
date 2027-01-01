@@ -469,7 +469,7 @@ fn write(theme: &mut Theme, own: &Letters, palette: &Palette) {
     theme.set("SmallError", words(small, palette.worse));
     theme.set("SmallGood", words(small, palette.better));
     theme.set("SettingHelp", words(small, second));
-    theme.set("SettingHeading", words(body, text).font(own.medium));
+    theme.set("SettingHeading", words(heading, label).font(own.medium));
     theme.set("SettingSection", words(heading, label).font(own.medium));
     theme.set("SettingWarning", words(small, palette.worse));
     theme.set("TitleLogo", words(2.6, text).font(own.bold));
