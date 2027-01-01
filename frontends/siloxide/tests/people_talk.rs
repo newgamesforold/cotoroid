@@ -450,8 +450,10 @@ fn whoever_talks_is_in_the_scene_from_its_first_frame() -> Checked {
     Ok(())
 }
 
+const STILL: &str = "still";
+
 /// A scene of two lines for the creature alone, whose second line names a second clip. The file with its clips for one
-/// of the models has only the first.
+/// of the models has only the first. With [`STILL`] in place of a model, the second moves nothing but the jaw and an arm.
 fn scene_of_two_lines(of: &str) -> Result<(Content, Robot), BoxError> {
     directed_scene_of_two_lines(of, false)
 }
@@ -495,9 +497,11 @@ fn directed_scene_of_two_lines(of: &str, is_directed: bool) -> Result<(Content, 
         let place = [1.0, 3.0, 0.9];
         // The scene moves the jaw too, which is on the head.
         model.add(SynNode::dummy("jaw", Some(0)));
+        model.add(SynNode::dummy("rarm", Some(1)));
         model.animations = clips
             .iter()
             .map(|clip| {
+                let is_still = of == STILL && *clip == "cut002w";
                 let mut clip = handshake(clip, "syn_sa", place, false);
                 let turned = SynController {
                     type_id: 20,
@@ -505,6 +509,14 @@ fn directed_scene_of_two_lines(of: &str, is_directed: bool) -> Result<(Content, 
                     times: vec![0.0],
                     values: vec![0.0, 0.0, 0.0, 1.0],
                 };
+                if is_still {
+                    // Of the body, only an arm. The hips have its place.
+                    for node in clip.nodes.iter_mut().filter(|node| node.0 == "hips") {
+                        node.2.clear();
+                    }
+                    let arm = vec![turned.clone()];
+                    clip.nodes.push(("rarm".to_owned(), Some(1), arm));
+                }
                 clip.nodes.push(("jaw".to_owned(), Some(0), vec![turned]));
                 clip
             })
@@ -596,6 +608,20 @@ fn someone_without_the_next_clip_of_a_scene_is_never_seen_at_the_origin() -> Che
     let holder = member(&mut robot, creature())?.holder;
     let at = Vec3::from(robot.tree().global_transform(holder).translation);
     assert!(at.length() > 1.0, "{at}");
+    Ok(())
+}
+
+/// Some clips of the games name nobody's place, because nobody moves.
+#[test]
+fn whoever_a_clip_of_a_scene_leaves_alone_stays_where_the_clip_before_had_them() -> Checked {
+    let (_content, mut robot) = second_line_without_a_clip(STILL)?;
+    let place = Vec3::new(1.0, 3.0, 0.9);
+    for _ in 0..30 {
+        robot.frame()?;
+        assert_eq!(staged_clip(&mut robot).as_deref(), Some("cut002w"));
+        let hips = bone(&mut robot, creature(), "hips")?;
+        assert!(hips.distance(place) < 0.1, "{hips}");
+    }
     Ok(())
 }
 

@@ -104,6 +104,8 @@ fn measure(arguments: &Arguments, report: &mut Value) -> Result<(), BoxError> {
     );
     let clock = Instant::now();
     let (audio, sound) = Audio::offline(RATE);
+    // As players hear it.
+    audio.set_limiter(Some(siloxide::audio::HardLimiterSettings::default()));
     let config = Config {
         pipeline_cache: arguments.shaders.clone(),
         gpu: GpuOptions {

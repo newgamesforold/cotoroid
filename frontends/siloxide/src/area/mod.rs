@@ -408,6 +408,17 @@ pub fn party_covers(
     })
 }
 
+/// Keep the time that shaders see where it was when the hold began. The camera is in the same world and goes on, so the world
+/// as a whole cannot be held. The engine still adds this frame to the time before it draws, which is taken off here.
+fn hold_time(tree: &mut Tree, world: NodeId, since: &mut Option<f64>, held: bool, delta: f32) {
+    if held {
+        let at = *since.get_or_insert_with(|| tree.world_time(world));
+        tree.set_world_time(world, at - f64::from(delta));
+    } else {
+        *since = None;
+    }
+}
+
 /// Whether nothing lies over the world: no page, conversation, film, message, question or menu.
 fn is_clear(tree: &Tree) -> bool {
     ui::shown(tree) == Shown::World
@@ -473,7 +484,7 @@ impl Area {
         if let Some(view) = tree.resource_mut::<View>() {
             view.lingers = lingers;
         }
-        self.hold_world(tree, play, lingers);
+        self.hold_world(tree, play, lingers, delta);
         if lingers {
             // Everyone may already be where they are after the scene, and the camera behind the leader.
             return;
@@ -734,17 +745,12 @@ impl Area {
     }
 
     /// Keep everything of the world still while the game's clock stands, or the last picture of a scene: models, particles and
-    /// what shaders move. While the clock stands, the camera and the interface go on. People do not freeze for the moment that a line waits for its voice.
-    fn hold_world(&mut self, tree: &mut Tree, play: &Play, lingers: bool) {
+    /// what shaders move. While the clock stands, the camera and the interface go on. People do not freeze for the moment that a
+    /// line waits for its voice.
+    fn hold_world(&mut self, tree: &mut Tree, play: &Play, lingers: bool, delta: f32) {
         let held = lingers || play.stepper.clock_is_held() && !play.stepper.awaits_voice();
         tree.set_node_speed(self.stage, if held { 0.0 } else { 1.0 });
-        if held {
-            let now = tree.world_time(self.stage);
-            let since = *self.held_at.get_or_insert(now);
-            tree.set_world_time(self.stage, since);
-        } else {
-            self.held_at = None;
-        }
+        hold_time(tree, self.stage, &mut self.held_at, held, delta);
     }
 
     fn show_rooms(&mut self, tree: &mut Tree, play: &Play, models: &mut Models) {
@@ -1279,4 +1285,55 @@ fn start_script_loop(tree: &mut Tree, node: NodeId, number: i32) {
         ..Default::default()
     };
     _ = rig.player.layer("script").play_with(&name, at_once);
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+
+    struct Holder {
+        since: Option<f64>,
+        held: bool,
+    }
+
+    impl Behavior for Holder {
+        fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
+            hold_time(tree, node, &mut self.since, self.held, delta);
+        }
+    }
+
+    #[test]
+    fn shaders_see_the_same_time_in_every_frame_of_a_pause() -> Result<(), BoxError> {
+        let mut robot = siloxide::testing::Robot::new(crate::config(), |tree, _| {
+            let root = tree.root();
+            let node = tree.spawn_3d(root, "holder", Transform::default());
+            tree.insert(node, Camera3d(player_camera()));
+            let screen = tree.spawn(node, "screen");
+            tree.insert(screen, Screen3d::new(node));
+            let (since, held) = (None, false);
+            tree.attach(node, Holder { since, held });
+            Ok(())
+        })?;
+        let mut shown = |held: bool, step: f32| -> Result<f64, BoxError> {
+            let tree = robot.tree();
+            let node = tree.find(tree.root(), "holder").ok_or("no holder")?;
+            tree.behavior_mut::<Holder>(node).ok_or("no holder")?.held = held;
+            robot.game().delta = step;
+            robot.frame()?;
+            Ok(robot.tree().world_time(node))
+        };
+        shown(false, 0.02)?;
+        let before = shown(false, 0.02)?;
+        assert!(before > 0.0);
+        for step in [0.02, 0.1, 0.005] {
+            let now = shown(true, step)?;
+            assert!((now - before).abs() < 1e-6, "{before} became {now}");
+        }
+        let after = shown(false, 0.02)?;
+        assert!(
+            (after - before - 0.02).abs() < 1e-6,
+            "{before} went on to {after}"
+        );
+        Ok(())
+    }
 }
