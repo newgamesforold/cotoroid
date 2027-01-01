@@ -417,6 +417,12 @@ impl Stepper {
         self.world.item_uses_both_hands(item)
     }
 
+    /// Which family of weapons `item` belongs to (`None`: no weapon).
+    #[must_use]
+    pub fn weapon_family(&self, item: ItemId) -> Option<cotoroid_core::items::WeaponFamily> {
+        self.world.item_weapon_family(item)
+    }
+
     /// `None` when `item` cannot go in an off hand; otherwise whether it is a
     /// light off-hand weapon for `member` (the core's two-weapon rule).
     #[must_use]

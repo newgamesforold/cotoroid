@@ -157,6 +157,7 @@ pub fn terminal(
     let screen = siloxide::ui::panel()
         .style("Terminal")
         .name("terminal")
+        .mouse(MouseFilter::Pass)
         .min_size(wide, high)
         .max_size(wide, high)
         .draw(|_, _, painter| {
@@ -181,7 +182,7 @@ pub fn terminal(
                     .fill_rect(painter.rect(), Color::rgba(0, 0, 0, 153));
             }
         })
-        .tell(talk, |talk: &mut Talk, tree, _: &Clicked| talk.go_on(tree))
+        .then(move |tree, node| super::spoken::click_goes_on(tree, node, talk))
         .child(if is_feed {
             screen.place(Place::Bottom, u(1.2))
         } else {

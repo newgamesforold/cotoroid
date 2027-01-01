@@ -237,7 +237,7 @@ fn panes(tree: &Tree) -> Element<Around> {
     let (at_list, at_detail) = (place(false), place(true));
     // The notes are scrolled with the list, so that they never take its whole room.
     let notes = follow(
-        |tree| settings::is_on(tree, NOTES),
+        |tree| settings::is_on(tree, NOTES) || has_none(tree),
         |_, is_open| notes(*is_open),
     );
     let content = column()
@@ -251,6 +251,12 @@ fn panes(tree: &Tree) -> Element<Around> {
         )
 }
 
+/// Whether the folder is empty. Whoever has no mods yet is told how they work, and for the others the list comes first.
+fn has_none(tree: &Tree) -> bool {
+    let model = tree.resource::<Mods>().and_then(|mods| mods.model.as_ref());
+    model.is_some_and(|model| model.mods.is_empty())
+}
+
 /// How far the manager is, with a button to stop it.
 fn bar(tree: &Tree) -> Element<Column> {
     let all = column().gap(0.2 * SIZE);
@@ -258,6 +264,7 @@ fn bar(tree: &Tree) -> Element<Column> {
         return all;
     };
     let is_cancelling = mods.is_cancelling;
+    let is_check = mods.doing == Some(Doing::Checking);
     let words = follow(
         |tree| {
             let job = tree.resource::<Mods>().map(|mods| &mods.job);
@@ -269,6 +276,11 @@ fn bar(tree: &Tree) -> Element<Column> {
                 _ if is_cancelling => "Cancelling...",
                 "" => "Working",
                 step => step,
+            };
+            // A check goes through the same steps, but changes nothing.
+            let step = match step.strip_prefix("Applying ") {
+                Some(name) if is_check => &format!("Checking {name}"),
+                _ => step,
             };
             row()
                 .gap(0.8 * SIZE)

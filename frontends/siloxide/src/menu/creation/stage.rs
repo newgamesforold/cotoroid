@@ -81,8 +81,8 @@ fn why_absent(worn: &Worn) -> String {
 }
 
 /// Whoever is being made, or on the way to a class the one who shows it, to be turned and looked at. In place of someone
-/// who cannot be shown is the portrait, with the reason.
-pub fn figure() -> Element<Plain> {
+/// who cannot be shown is the portrait, with the reason. `below` is the share of the height that is left free under the feet.
+pub fn figure(below: f32) -> Element<Plain> {
     let body = model_view(move |tree, world| {
         let holder = tree.spawn_3d(world, "figure", Transform::default());
         let person = Person {
@@ -102,6 +102,7 @@ pub fn figure() -> Element<Plain> {
         view.pitch = 0.05;
         view.pitches = [-0.2, 0.5];
         view.has_lights = false;
+        view.margins[3] = below;
     })
     .fill();
     let instead = follow(

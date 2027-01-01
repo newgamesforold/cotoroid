@@ -14,7 +14,6 @@ pub struct Class {
     pub hit_die: i32,
     pub skill_points: i32,
     pub skill_points_per_level: i32,
-    pub granted_feats: i32,
 }
 
 /// A face, and the body that belongs to it for the chosen class.
@@ -172,7 +171,6 @@ impl View {
                 hit_die: number(class, "hit_die"),
                 skill_points: number(class, "skill_points"),
                 skill_points_per_level: number(class, "skill_points_per_level"),
-                granted_feats: number(class, "granted_feats"),
             }),
             class: number(all, "class"),
             portraits: list(all, "portraits", |portrait| Portrait {
@@ -219,7 +217,12 @@ impl View {
                 total: number(skill, "total"),
                 key_ability: usize::try_from(number(skill, "key_ability")).unwrap_or_default(),
             }),
-            granted_feats: list(all, "granted_feats", feat),
+            granted_feats: {
+                // Those without a picture are the game's own means, and say nothing to a player.
+                let mut feats = list(all, "granted_feats", feat);
+                feats.retain(|feat| !feat.icon.is_empty());
+                feats
+            },
             feat_picks: number(all, "feat_picks"),
             feats: list(all, "feats", feat),
             chosen_feats: ints(all, "chosen_feats"),

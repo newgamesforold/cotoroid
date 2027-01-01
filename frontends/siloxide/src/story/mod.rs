@@ -6,6 +6,7 @@ pub mod film;
 pub mod seen;
 pub mod shelf;
 pub mod skip;
+pub mod titles;
 pub mod video;
 pub mod windows;
 

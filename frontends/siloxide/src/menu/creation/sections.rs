@@ -187,7 +187,7 @@ fn appearance(tree: &Tree, build: &Build, width: f32) -> Element<Column> {
                 .with(|grid| grid.gap = [Some(gap); 2])
                 .children(faces),
         )
-        .child(label(&line).style("Faint"))
+        .child(label(&line).style("Faint").wrap(Wrap::WordSmart))
 }
 
 /// A name with something small under it, and at its right the numbers and buttons. Where there is little room the name

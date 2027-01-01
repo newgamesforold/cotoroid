@@ -45,7 +45,9 @@ pub fn page(window: Vec2) -> Element<Plain> {
     // What the panel has room for, for the portraits.
     let width = right.place(window).size().x - right.lost(window)[0] - 2.0 * pad - u(1.0);
     let (list_at, numbers_at) = (left(0, window), left(1, window));
-    let figure = stage::figure().then(|tree, node| {
+    // The view goes down to the strip, so that a close-up is not cut off above the buttons.
+    let stand = standing();
+    let figure = stage::figure(u(UNDER) / stand.place(window).size().y).then(|tree, node| {
         let view = tree.children(node).first().copied();
         if let Some(view) = view {
             tree.attach(view, Framing(None));
@@ -56,7 +58,7 @@ pub fn page(window: Vec2) -> Element<Plain> {
         .child(label("Your character").style("Caption"))
         .child(numbers());
     let body = around()
-        .put(&standing(UNDER), figure)
+        .put(&stand, figure)
         .put(
             &list_at,
             list_at.panel("Sheet", u(0.7), follow(state, |tree, _| list(tree))),
@@ -83,7 +85,7 @@ fn under() -> Spot {
         let middle = frame.middle().x;
         // As wide as the bay is down there.
         let bay = middle - frame.left_at(EDGE, 0.0, frame.foot());
-        let half = bay.min(0.155 * frame.height());
+        let half = bay.min(0.19 * frame.height());
         Rect {
             min: Vec2::new(middle - half, frame.foot() - u(UNDER - 0.2)),
             max: Vec2::new(middle + half, frame.foot()),
@@ -120,7 +122,8 @@ fn turning() -> Element<Column> {
     column()
         .gap(u(0.3))
         .child(row().align_x(Align::Center).child(light))
-        .child(how.expand_x())
+        // On a close-up it lies over the clothes.
+        .child(panel().style("Plate").expand_x().child(how.expand_x()))
 }
 
 /// The keys, why the character cannot be played, and the button that begins.

@@ -91,7 +91,7 @@ fn content(list: SettingsList) -> SettingsList {
         .add(Setting::switch(
             "hidden.mods_howto_open",
             "Mods page: how mods work panel",
-            true,
+            false,
         ))
 }
 

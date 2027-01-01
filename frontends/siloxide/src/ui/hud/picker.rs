@@ -321,7 +321,7 @@ fn note(card: &Slot) -> String {
         Some(Deed::Mode(_)) => "Not with this weapon".to_owned(),
         Some(Deed::Power(_)) => {
             let cost = card.power().map_or(0, |power| power.cost);
-            format!("Force {cost}")
+            format!("Costs {cost} Force")
         }
         None => String::new(),
     }

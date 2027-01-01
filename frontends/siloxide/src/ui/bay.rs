@@ -39,7 +39,9 @@ pub const CLOSE: f32 = 0.843;
 
 /// Between two panels of a group.
 pub const GAP: f32 = 0.6;
-/// The shape of the window, and what of it belongs to a page: no more than 16:9, in the middle.
+/// How much wider than high a page is at most. A screen of 21:9 is filled from edge to edge.
+const WIDEST: f32 = 2.4;
+/// The shape of the window, and what of it belongs to a page: no more than [`WIDEST`], in the middle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Frame {
     pub window: Vec2,
@@ -52,7 +54,7 @@ pub struct Frame {
 impl Frame {
     #[must_use]
     pub fn of(window: Vec2) -> Self {
-        let width = window.x.min(window.y * WIDTH / HEIGHT);
+        let width = window.x.min(window.y * WIDEST);
         let left = (window.x - width) / 2.0;
         Self {
             window,
@@ -125,6 +127,18 @@ impl Frame {
         }
         let share = (shift / self.aside()).clamp(0.0, 1.0);
         self.with_beyond((self.beyond() + SLIM * share).min(MOST_BEYOND))
+    }
+
+    /// How wide the crescents beside the bay are in the middle, as a share of the height, while it is moved by another one. They fill
+    /// the gap to the panels, which are closer to a bay that has moved aside. Wider ones would be seen through the panels.
+    #[must_use]
+    pub fn crescent(&self, shift: f32) -> f32 {
+        let share = if self.is_tight() {
+            0.0
+        } else {
+            (shift / self.aside()).clamp(0.0, 1.0)
+        };
+        PANELS + (CLOSE - PANELS) * share - EDGE
     }
 
     #[must_use]
@@ -530,9 +544,13 @@ mod tests {
 
     #[test]
     fn a_page_is_no_wider_than_its_shape() {
-        let wide = Frame::of(Vec2::new(2.0 * WIDTH, HEIGHT));
-        assert_eq!(wide.right - wide.left, WIDTH);
-        assert_eq!(wide.left, WIDTH / 2.0);
+        let most = WIDEST * HEIGHT;
+        let wide = Frame::of(Vec2::new(most + 200.0, HEIGHT));
+        assert!((wide.right - wide.left - most).abs() < 0.01);
+        assert!((wide.left - 100.0).abs() < 0.01);
+        // A screen of 21:9 is filled.
+        let usual = Frame::of(Vec2::new(HEIGHT * 2560.0 / 1080.0, HEIGHT));
+        assert_eq!(usual.left, 0.0);
         assert_eq!(Frame::of(WINDOW).left, 0.0);
     }
 
@@ -586,6 +604,13 @@ mod tests {
         assert_eq!(spot.place(window).min.x, frame.margin());
         assert_eq!(spot.lost(window), [0.0; 2]);
         assert!(spot.place(WINDOW).min.x > 400.0);
+    }
+
+    #[test]
+    fn the_crescents_end_where_the_panels_begin() {
+        let frame = Frame::of(WINDOW);
+        assert!((frame.crescent(0.0) - (PANELS - EDGE)).abs() < 1e-5);
+        assert!((frame.crescent(frame.aside()) - (CLOSE - EDGE)).abs() < 1e-5);
     }
 
     #[test]

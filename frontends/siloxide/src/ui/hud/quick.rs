@@ -6,12 +6,18 @@ use cotoroid_protocol::{ItemId, QuickGroup};
 
 use super::bar::Bars;
 
-/// The kinds in the order in which they stand beside each other, with the word for the file and the action of its key.
+/// The kinds in the order in which they stand beside each other, with the word for the file and the action of its key: what helps the
+/// party, most needed first, then what is for its enemies, and the rest.
 const KINDS: [(Sort, &str, Option<&str>); 6] = [
     (
         Sort::Used(QuickGroup::Healing),
         "healing",
         Some("quick_item_1"),
+    ),
+    (
+        Sort::Used(QuickGroup::Shields),
+        "shields",
+        Some("quick_shield"),
     ),
     (Sort::Used(QuickGroup::Stims), "stims", Some("quick_item_2")),
     (
@@ -19,13 +25,8 @@ const KINDS: [(Sort, &str, Option<&str>); 6] = [
         "grenades",
         Some("quick_throw"),
     ),
-    (
-        Sort::Used(QuickGroup::Shields),
-        "shields",
-        Some("quick_shield"),
-    ),
-    (Sort::Used(QuickGroup::Other), "other", None),
     (Sort::Mine, "mines", None),
+    (Sort::Used(QuickGroup::Other), "other", None),
 ];
 
 /// What is done with a thing.

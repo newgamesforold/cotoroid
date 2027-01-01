@@ -10,9 +10,12 @@ use siloxide::asset::Transform;
 use siloxide::prelude::*;
 use siloxide::{ModelView, ModelViewElement, model_view};
 
+use super::bay::Frame;
 use super::figure::{self, Look, Trial, look_of, with_models};
 use super::goods::Class;
+use super::icons;
 use super::inventory::Thing;
+use super::kit::u;
 use crate::area::models::{AreaModel, Asked};
 use crate::play::Play;
 
@@ -45,18 +48,30 @@ pub fn of(play: &Play, member: EntityId, slot: u8, thing: &Thing) -> Option<Mode
     Some(own).filter(is_known).map(Model::Loose)
 }
 
-/// What shows a thing that nobody wears yet. Armour is seen on whoever would wear it.
+/// What shows a thing that nobody wears yet. Armour is seen on whoever would wear it, or else on someone of the party whom it
+/// would dress.
 #[must_use]
-pub fn tried(play: &Play, member: EntityId, thing: &Thing, trial: Option<Trial>) -> Option<Model> {
-    match trial.map(|trial| trial.slot) {
-        Some(slots::BODY) => {
-            let look = look_of(play, member, trial)?;
-            Some(Model::Worn(bare(look)))
+pub fn tried(play: &Play, member: EntityId, thing: &Thing, slot: Option<u8>) -> Option<Model> {
+    match thing.good.class() {
+        // By itself it is only a box on the floor.
+        Class::Armour => {
+            let party = play.stepper.party_members();
+            let others = party.into_iter().map(|one| one.actor);
+            let mut all = std::iter::once(member).chain(others.filter(|one| *one != member));
+            let on = all.find(|one| {
+                let with = |item| play.stepper.member_body_preview(*one, item);
+                let dressed = with(Some(thing.good.id));
+                dressed.is_some() && dressed != with(None)
+            })?;
+            let trial = Trial {
+                item: thing.good.id,
+                slot: slots::BODY,
+                takes_both_hands: false,
+            };
+            Some(Model::Worn(bare(look_of(play, on, Some(trial))?)))
         }
-        Some(slot) => of(play, member, slot, thing),
-        // Armour by itself is only a box on the floor.
-        None if thing.good.class() == Class::Armour => None,
-        None => of(play, member, slots::BELT, thing),
+        Class::Weapon => of(play, member, slot.unwrap_or(slots::RIGHT_WEAPON), thing),
+        _ => of(play, member, slot.unwrap_or(slots::BELT), thing),
     }
 }
 
@@ -70,6 +85,22 @@ fn bare(look: Look) -> Look {
         left: None,
         ..look
     }
+}
+
+/// How wide the picture is beside the words of a card, and the same where the page is not wide.
+const PICTURE: f32 = 11.0;
+const SMALL_PICTURE: f32 = 6.0;
+
+/// The picture of a thing for the left end of a card: its model, or else its icon.
+#[must_use]
+pub fn picture(tree: &Tree, model: Option<&Model>, icon: Option<&str>) -> Option<Child> {
+    let is_narrow = Frame::of(tree.ui_size()).is_narrow();
+    let wide = u(if is_narrow { SMALL_PICTURE } else { PICTURE });
+    if let Some(model) = model {
+        return Some(view(model).min_size(wide, 0.0).into());
+    }
+    let icon = icons::icon(tree, icon, u(4.6))?;
+    Some(center().min_size(wide, 0.0).child(icon).into())
 }
 
 /// The model in a view of its own, which fills the room it gets.

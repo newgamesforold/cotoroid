@@ -5,7 +5,8 @@
 struct Backdrop {
     // The size of the window, how far the bay is moved as a share of the height, and whether there is one.
     about: vec4f,
-    // Whether the crescent on the right is lit, and how far the middles of the circles are from the middle of the bay.
+    // Whether the crescent on the right is lit, how far the middles of the circles are from the middle of the bay, and how wide the
+    // crescents are in the middle.
     more: vec4f,
     lit: array<vec4f, 3>,
     bay: array<vec4f, 3>,
@@ -85,7 +86,7 @@ fn fs(in: CanvasIn) -> @location(0) vec4f {
         let right = length(own + vec2f(beyond, 0.0));
         // The crescents: between the edge of the bay and a flatter circle outside it.
         let half = 0.391;
-        let bulge = 0.045;
+        let bulge = backdrop.more.z;
         let outer = sqrt(EDGE * EDGE - half * half);
         // Where that circle is at half height, and its radius.
         let most = beyond - EDGE - bulge;

@@ -908,6 +908,23 @@ fn feat_race_and_alignment_limits_refuse() {
 }
 
 #[test]
+fn a_weapon_belongs_to_a_family() {
+    use cotoroid_core::items::WeaponFamily;
+    let mut w = world();
+    let mut family = |base| {
+        let item = give(&mut w, player(), base, vec![]);
+        w.item_weapon_family(item)
+    };
+    assert_eq!(family(BLADE), Some(WeaponFamily::Melee));
+    assert_eq!(family(GREAT), Some(WeaponFamily::Melee));
+    assert_eq!(family(PISTOL), Some(WeaponFamily::Pistol));
+    assert_eq!(family(BELT), None);
+    assert_eq!(WeaponFamily::of_wield(5), Some(WeaponFamily::Rifle));
+    assert_eq!(WeaponFamily::of_wield(6), Some(WeaponFamily::Heavy));
+    assert_eq!(WeaponFamily::of_wield(0), None);
+}
+
+#[test]
 fn a_two_handed_weapon_empties_the_off_hand() {
     let mut w = world();
     w.test_edit_sheet(player(), |s| s.progression.feats.push(BLADE_FEAT));

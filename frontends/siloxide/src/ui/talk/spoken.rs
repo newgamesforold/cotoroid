@@ -3,9 +3,10 @@
 //! answers in a slim panel below it, and what was said before at the left.
 
 use siloxide::canvas::{Outline, Turn};
+use siloxide::input::MouseButton;
 use siloxide::prelude::*;
 
-use super::line::{Line, Reply, Tag, pieces};
+use super::line::{Line, Reply, Tag, explained, note, pieces};
 use super::{Said, Talk, hint};
 use crate::ui::bay::{Frame, Put, Side, Spot};
 use crate::ui::choices::Choices;
@@ -76,13 +77,74 @@ pub fn below() -> f32 {
     u(1.1)
 }
 
+/// Let a click anywhere on something go on with the conversation, as the key does.
+pub fn click_goes_on(tree: &mut Tree, node: NodeId, talk: NodeId) {
+    // What only holds others lets the mouse through by itself.
+    if let Some(control) = tree.control(node) {
+        control.mouse = MouseFilter::Stop;
+    }
+    tree.on(node, move |tree, _, input: &GuiInput| {
+        if input.is_click(MouseButton::Left) {
+            input.accept();
+            tree.tell(talk, |talk: &mut Talk, tree| talk.go_on(tree));
+        }
+    });
+}
+
+/// What nobody says: what someone does, or what the game explains. It has a panel of its own, so that it is not taken for speech.
+fn told(talk: NodeId, text: &str, reading: Reading) -> Element<Panel> {
+    let pad = Sides::symmetric(u(1.2), u(0.8));
+    let look = box_style(u(0.5), reading.behind(COLORS.hud), COLORS.line);
+    // As wide as its letters need, so that a few words have a small panel.
+    let most = reading.width();
+    let need = reading.size(1.2) * 0.48 * text.chars().count() as f32;
+    let runs = pieces(text, None).into_iter();
+    let words = rich_text("")
+        .runs(runs.map(|run| run.align(Align::Center)))
+        .style("Ordinary")
+        .look(Style::default().size(reading.size(1.2)).text(COLORS.label))
+        .balanced()
+        .untouchable()
+        .name("told")
+        .min_width(need.min(most - u(2.4)));
+    panel()
+        .style("Frame")
+        .look(Style::new().body(State::Normal, StyleBox::flat(look, pad)))
+        .max_width(most)
+        .align_x(Align::Center)
+        .then(move |tree, node| click_goes_on(tree, node, talk))
+        .child(
+            scroll_down()
+                .mouse(MouseFilter::Pass)
+                .fit()
+                .max_height(reading.window.y * MOST)
+                .child(words),
+        )
+}
+
+/// A check that an answer is about, with what one has for it.
+fn chip(tag: &Tag, reading: Reading) -> Element<Panel> {
+    let pad = Sides::symmetric(u(0.45), u(0.05));
+    let look = box_style(u(0.3), COLORS.key, tag.color);
+    panel()
+        .look(Style::new().body(State::Normal, StyleBox::flat(look, pad)))
+        .untouchable()
+        .align_y(Align::Start)
+        .child(reading.words(&tag.text(), "Strong", 1.0).ink(tag.color))
+}
+
 /// Who speaks, and what they say, without more behind it than the letters need.
 pub fn subtitle(talk: NodeId, line: &Line, reading: Reading) -> Element<Column> {
+    if let Some(text) = note(&line.text).filter(|_| line.tag.is_none()) {
+        return column()
+            .align_x(Align::Center)
+            .child(told(talk, text, reading));
+    }
     let mut all = column()
         .gap(0.0)
         .align_x(Align::Center)
         // A click on it goes on, as the key does.
-        .tell(talk, |talk: &mut Talk, tree, _: &Clicked| talk.go_on(tree));
+        .then(move |tree, node| click_goes_on(tree, node, talk));
     if !line.speaker.is_empty() || line.tag.is_some() {
         let mut head = row().gap(u(0.6)).align_x(Align::Center);
         if !line.speaker.is_empty() {
@@ -101,11 +163,11 @@ pub fn subtitle(talk: NodeId, line: &Line, reading: Reading) -> Element<Column> 
             .align_x(Align::Center);
         all = all.child(plate.untouchable().child(head));
     }
-    let runs = pieces(&line.text, None);
+    let (said, help) = explained(&line.text);
+    let runs = pieces(said, None);
     let runs = runs.into_iter().map(|run| run.align(Align::Center));
     // It was heard by the time that one answers, and the answers need room.
-    let is_small =
-        line.text.chars().count() > LONG || (line.awaits_reply && line.replies.len() > 1);
+    let is_small = said.chars().count() > LONG || (line.awaits_reply && line.replies.len() > 1);
     let (size, wide) = if is_small {
         (reading.size(1.2), LINE * 1.3)
     } else {
@@ -127,13 +189,20 @@ pub fn subtitle(talk: NodeId, line: &Line, reading: Reading) -> Element<Column> 
         .min_width(wide)
         .align_x(Align::Center);
     let most = (reading.window.y * MOST_SAID).max(size * theme::LINE * 2.0 + u(0.3));
-    all.child(
+    all = all.child(
         scroll_down()
+            .mouse(MouseFilter::Pass)
             .fit()
             .max_height(most)
             .align_x(Align::Center)
             .child(words),
-    )
+    );
+    let help = help.map(|help| {
+        margin(0.0)
+            .with(|margin| margin.0.top = u(0.5))
+            .child(told(talk, help, reading))
+    });
+    all.children(help)
 }
 
 /// What is behind words over the world.
@@ -226,21 +295,36 @@ fn reply(
     reading: Reading,
 ) -> Element<ButtonBox> {
     let (size, is_spent) = (reading.size(1.1), own.is_spent);
-    let mut words = row().gap(u(1.0)).expand_x().child(
-        rich_text("")
-            .runs(pieces(&own.text, Some(place)))
-            .look(Style::default().size(size).text(if is_spent {
-                COLORS.text_2
-            } else {
-                COLORS.text
-            }))
-            .untouchable()
-            .expand_x(),
-    );
-    let beside = own.tag.as_ref().map(Tag::text);
-    let beside = beside.or_else(|| is_spent.then(|| "Asked before".to_owned()));
-    if let Some(beside) = beside {
-        let beside = reading.words(&beside, "Caption", 1.0);
+    // What one does and does not say has the colour of such things, and no brackets.
+    let deed = note(&own.text).filter(|_| own.tag.is_none());
+    let color = match (is_spent, deed) {
+        (true, _) => COLORS.text_2,
+        (false, Some(_)) => COLORS.label,
+        (false, None) => COLORS.text,
+    };
+    let (said, help) = match deed {
+        Some(deed) => (deed, None),
+        None => explained(&own.text),
+    };
+    let mut answer = pieces(said, Some(place));
+    if let Some(help) = help {
+        let small = |run: Run| run.size(size * 0.85).color(COLORS.label);
+        answer.push(Run::new("   "));
+        answer.extend(pieces(help, Some(place)).into_iter().map(small));
+    }
+    let mut words = row()
+        .gap(u(0.7))
+        .expand_x()
+        .children(own.tag.iter().map(|tag| chip(tag, reading)))
+        .child(
+            rich_text("")
+                .runs(answer)
+                .look(Style::default().size(size).text(color))
+                .untouchable()
+                .expand_x(),
+        );
+    if is_spent {
+        let beside = reading.words("Asked before", "Caption", 1.0);
         words = words.child(beside.align_y(Align::Center));
     }
     let left = u(2.7);

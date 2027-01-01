@@ -328,6 +328,8 @@ fn messages(lines: &[String]) -> Element<Column> {
         .name("messages")
         // Without the focus it would not get the arrows, which belong to actions of the world.
         .focus(FocusMode::All)
+        // There is nothing else to go to, so nothing says that it has it.
+        .look(Style::new().body(State::Focus, StyleBox::empty(Sides::all(0.0))))
         .then(|tree, node| tree.defer(move |tree| tree.grab_focus(node)))
         .behavior(Scrolls)
         .expand()

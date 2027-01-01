@@ -111,6 +111,22 @@ impl Saved {
         text
     }
 
+    /// Whose it is, where, and when if there is room for that. The save's own name is only said if it is in no run.
+    #[must_use]
+    pub fn in_short(&self, says_when: bool) -> String {
+        if self.is_unreadable {
+            return self.describe();
+        }
+        let whose = if self.run.is_empty() {
+            &self.name
+        } else {
+            &self.run
+        };
+        let when = when(self.modified);
+        let parts = [whose, self.place(), &when];
+        parts[..if says_when { 3 } else { 2 }].join(BETWEEN)
+    }
+
     /// Everything about it in a line.
     #[must_use]
     pub fn describe(&self) -> String {

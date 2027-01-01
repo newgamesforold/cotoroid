@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The pack as a list that can be searched, sorted by its columns and cut down to one kind of thing.
 
+use cotoroid_core::items::WeaponFamily;
 use siloxide::input::{InputEvent, Key, MouseButton};
 use siloxide::prelude::*;
 use siloxide::ui::{GuiInput, LineEdit};
@@ -11,7 +12,7 @@ use crate::ui::bay::Frame;
 use crate::ui::goods::{Order, Sieve, TABS, Tab};
 use crate::ui::item_tip::About;
 use crate::ui::kit::u;
-use crate::ui::wares::{self, Fit, cell};
+use crate::ui::wares::{self, Families, Fit, cell};
 use crate::ui::{hud, member};
 
 /// How wide the column is that says what came last.
@@ -67,7 +68,13 @@ pub fn head(tree: &mut Tree) -> Element<Column> {
         .expand_x()
         .child(label(title).style("Heading").name("title"))
         .child(who().align_y(Align::Center));
-    if let Some(slot) = slot {
+    let has_families = has_families(tree);
+    let is_under = has_families && is_high(tree);
+    if is_under {
+        // They have a line of their own.
+    } else if has_families {
+        line = line.child(choice_of_weapons().align_y(Align::Center).expand_x());
+    } else if let Some(slot) = slot {
         line = line.child(
             button("Show everything")
                 .style("SmallButton")
@@ -80,12 +87,65 @@ pub fn head(tree: &mut Tree) -> Element<Column> {
         .gap(u(0.9))
         .child(back_button())
         .child(line)
-        .child(search(tree, 14.0));
+        .child(search(
+            tree,
+            if has_families && !is_under {
+                10.0
+            } else {
+                14.0
+            },
+        ));
     let mut all = column().align_y(Align::Center).gap(u(0.6)).child(first);
     if slot.is_none() {
         all = all.child(parts(false).expand_x());
+    } else if is_under {
+        all = all.child(choice_of_weapons().expand_x());
     }
     all
+}
+
+/// Whether one looks for something for a hand, and there are families of weapons to choose from.
+fn has_families(tree: &Tree) -> bool {
+    let shelf = tree.resource::<Shelf>();
+    shelf.is_some_and(|shelf| shelf.sieve.slot.is_some() && !weapons(shelf).0.is_empty())
+}
+
+/// Whether what is above the list has two lines: all of the pack has its kinds there, and weapons their families where there
+/// is no room for them beside the rest.
+pub fn is_high(tree: &Tree) -> bool {
+    let frame = Frame::of(tree.ui_size());
+    let is_small = frame.is_tight() || frame.is_narrow();
+    super::is_whole(tree) || (is_small && has_families(tree))
+}
+
+/// The families of the weapons that are listed for a slot, or that are in the pack.
+fn weapons(shelf: &Shelf) -> Families {
+    let goods = shelf.pack.iter().map(|thing| &thing.good);
+    wares::families_of(&shelf.sieve, goods)
+}
+
+fn pick_family(tree: &mut Tree, family: Option<WeaponFamily>) {
+    change(tree, |shelf| {
+        shelf.sieve.family = family;
+        // What was chosen for the slot is not in the list any more, perhaps.
+        if shelf.row().is_none() {
+            shelf.selected = None;
+        }
+        shelf.wants_focus = !shelf.listed.is_empty();
+    });
+}
+
+/// The families of weapons, where one looks for something for a hand.
+fn choice_of_weapons() -> Element<Follow> {
+    follow(
+        |tree| tree.resource::<Shelf>().map(weapons),
+        |_, shown| match shown {
+            Some(own) if !own.0.is_empty() => {
+                Child::from(wares::families_beside(own, pick_family).name("families"))
+            }
+            _ => plain().untouchable().into(),
+        },
+    )
 }
 
 /// The same for the left side of a page: everything below each other.
@@ -98,7 +158,7 @@ pub fn beside(tree: &mut Tree) -> Element<Column> {
         .gap(u(0.9))
         .child(first)
         .child(search(tree, 6.0).expand_x())
-        .child(parts(true).expand_x())
+        .child(scroll_down().expand().child(parts(true).expand_x()))
 }
 
 /// The kinds of things, with how many there are of each.
@@ -117,10 +177,10 @@ fn parts(is_below: bool) -> Element<Follow> {
                 ..Sieve::default()
             })
         });
-        Some((shelf.sieve.tab, counts))
+        Some((shelf.sieve.tab, counts, weapons(shelf)))
     };
     follow(watch, move |_, shown| {
-        let (chosen, counts) = shown.unwrap_or_default();
+        let (chosen, counts, own) = shown.clone().unwrap_or_default();
         // The arrows go through what is listed from then on, and not through the kinds.
         let pick = |tree: &mut Tree, tab| {
             change(tree, |shelf| {
@@ -129,9 +189,13 @@ fn parts(is_below: bool) -> Element<Follow> {
             });
         };
         if is_below {
-            Child::from(wares::kinds_below(counts, chosen, pick))
-        } else {
+            Child::from(wares::kinds_below(counts, chosen, &own, pick, pick_family))
+        } else if own.0.is_empty() {
             wares::kinds(counts, chosen, pick).into()
+        } else {
+            // There is one line for it. The families take the place of the other kinds, to which All leads back.
+            let all = move |tree: &mut Tree| pick(tree, Tab::All);
+            wares::families_in_kinds(counts[0], &own, all, pick_family).into()
         }
     })
 }

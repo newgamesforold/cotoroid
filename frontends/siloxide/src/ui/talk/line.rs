@@ -74,28 +74,126 @@ pub struct Line {
     pub means: String,
 }
 
+/// What a check can be about, in small letters, and where the leader's own number for it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Own {
+    Skill(&'static str),
+    /// Its place among the six.
+    Ability(usize),
+    Nothing,
+}
+
+const CHECKS: [(&str, Own); 31] = [
+    ("persuade", Own::Skill("persuade")),
+    ("lie", Own::Skill("persuade")),
+    ("bribe", Own::Skill("persuade")),
+    ("threat", Own::Skill("persuade")),
+    ("intimidate", Own::Skill("persuade")),
+    ("computer", Own::Skill("computeruse")),
+    ("computers", Own::Skill("computeruse")),
+    ("computer skill", Own::Skill("computeruse")),
+    ("computer use", Own::Skill("computeruse")),
+    ("repair", Own::Skill("repair")),
+    ("repair droid", Own::Skill("repair")),
+    ("droid skill", Own::Skill("repair")),
+    ("awareness", Own::Skill("awareness")),
+    ("demolitions", Own::Skill("demolitions")),
+    ("security", Own::Skill("security")),
+    ("stealth", Own::Skill("stealth")),
+    ("treat injury", Own::Skill("treatinjury")),
+    ("strength", Own::Ability(0)),
+    ("dexterity", Own::Ability(1)),
+    ("constitution", Own::Ability(2)),
+    ("intelligence", Own::Ability(3)),
+    ("wisdom", Own::Ability(4)),
+    ("charisma", Own::Ability(5)),
+    ("force persuade", Own::Nothing),
+    ("force persuasion", Own::Nothing),
+    ("dominate mind", Own::Nothing),
+    ("battle meditation", Own::Nothing),
+    ("beast control", Own::Nothing),
+    ("insight", Own::Nothing),
+    ("willpower", Own::Nothing),
+    ("sonic sensor", Own::Nothing),
+];
+
+/// What the words in brackets name, if all of them are checks.
+fn check(name: &str) -> Option<Own> {
+    let name = name.to_lowercase();
+    let parts = name.split(['/', ',', '+']).map(|part| {
+        let found = CHECKS.iter().find(|(own, _)| *own == part.trim());
+        found.map(|(_, own)| *own)
+    });
+    let parts: Option<Vec<Own>> = parts.collect();
+    parts?.first().copied()
+}
+
+/// Whether the words in brackets tell how a check went.
+fn outcome(name: &str) -> Option<bool> {
+    let name = name.to_lowercase();
+    let last = name.rsplit(':').next().unwrap_or_default();
+    match last.trim().trim_end_matches(['.', '!']) {
+        "success" => Some(true),
+        "failure" => Some(false),
+        _ => None,
+    }
+}
+
 /// The tag that a text begins with, if it is one of those that are known, and the rest.
 fn split_tag(text: &str) -> (Option<Tag>, &str) {
-    let known = |name: &str| {
-        Some(match name {
-            "persuade" | "persuade/lie" => COLORS.label,
-            "force persuade" => COLORS.label,
-            "lie" | "failure" => COLORS.worse,
-            "computer" | "computer skill" | "success" => COLORS.better,
-            "repair" | "repair droid" => COLORS.label,
-            _ => return None,
-        })
-    };
     let inner = text.trim_start().strip_prefix('[');
-    let parts = inner.and_then(|inner| inner.split_once(']'));
-    match parts.and_then(|(name, rest)| Some((name, rest, known(&name.to_lowercase())?))) {
-        Some((name, rest, color)) => {
-            let name = name.to_owned();
-            let value = None;
-            (Some(Tag { name, color, value }), rest.trim())
+    let Some((name, rest)) = inner.and_then(|inner| inner.split_once(']')) else {
+        return (None, text);
+    };
+    let color = match (outcome(name), check(name)) {
+        (Some(true), _) => COLORS.better,
+        (Some(false), _) => COLORS.worse,
+        (None, Some(_)) => COLORS.label,
+        (None, None) => return (None, text),
+    };
+    let tag = Tag {
+        name: name.trim_end_matches(['.', '!']).to_owned(),
+        color,
+        value: None,
+    };
+    (Some(tag), rest.trim())
+}
+
+/// What is within the brackets, if that is all of a text: what somebody does, or what the game explains.
+#[must_use]
+pub fn note(text: &str) -> Option<&str> {
+    let inner = text.trim().strip_prefix('[')?.strip_suffix(']')?;
+    (!inner.contains(['[', ']'])).then_some(inner)
+}
+
+/// What is said, and what the game explains in brackets after it. A few words in brackets, such as what someone does meanwhile, stay
+/// with what is said.
+#[must_use]
+pub fn explained(text: &str) -> (&str, Option<&str>) {
+    const LEAST: usize = 30;
+    let text = text.trim_end();
+    let end = text.strip_suffix(']');
+    let parts = end.and_then(|inner| inner.rsplit_once('['));
+    match parts {
+        Some((said, told)) if told.len() >= LEAST && !told.contains(']') => {
+            (said.trim_end(), Some(told))
         }
-        None => (None, text),
+        _ => (text, None),
     }
+}
+
+/// What stands in brackets is not said, and has another colour.
+fn told_apart(text: &str, runs: &mut Vec<Run>) {
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('[') {
+        let Some((within, after)) = after.split_once(']') else {
+            break;
+        };
+        runs.push(Run::new(before));
+        runs.push(Run::new(&format!("[{within}]")).color(COLORS.label));
+        rest = after;
+    }
+    runs.push(Run::new(rest));
 }
 
 /// The text in pieces, with the key to press where a line names one. For an answer, that is the key of its place.
@@ -105,11 +203,11 @@ pub fn pieces(text: &str, answer: Option<usize>) -> Vec<Run> {
     let action = answer.map_or_else(|| "dialogue_continue".to_owned(), keys::reply);
     let (mut runs, mut done) = (Vec::new(), 0);
     for (at, mark) in small.match_indices(KEY_MARK) {
-        runs.push(Run::new(&text[done..at]));
+        told_apart(&text[done..at], &mut runs);
         runs.push(Run::prompt(action.as_str()));
         done = at + mark.len();
     }
-    runs.push(Run::new(&text[done..]));
+    told_apart(&text[done..], &mut runs);
     runs.retain(|run| run.prompt.is_some() || !run.text.is_empty());
     runs
 }
@@ -138,13 +236,15 @@ fn leaders(stepper: &Stepper, skill: &str) -> Option<i32> {
     found.map(|own| own.value)
 }
 
-/// The skill of a check that a line names.
-fn skill(stepper: &Stepper, check: &str) -> Option<i32> {
-    match check.to_lowercase().as_str() {
-        "persuade" | "persuade/lie" | "lie" => leaders(stepper, "persuade"),
-        "computer" | "computer skill" => leaders(stepper, "computeruse"),
-        "repair" | "repair droid" => leaders(stepper, "repair"),
-        _ => None,
+/// The leader's own number for a check that a line names.
+fn value(stepper: &Stepper, name: &str) -> Option<i32> {
+    match check(name)? {
+        Own::Skill(skill) => leaders(stepper, skill),
+        Own::Ability(place) => {
+            let sheet = stepper.character_sheet(stepper.leader_id()?)?;
+            sheet.abilities.get(place).map(|own| own.effective)
+        }
+        Own::Nothing => None,
     }
 }
 
@@ -206,7 +306,7 @@ pub fn line(play: &Play) -> Option<Line> {
             split_tag(&text)
         };
         if let Some(tag) = &mut tag {
-            tag.value = skill(stepper, &tag.name);
+            tag.value = value(stepper, &tag.name);
         }
         Reply {
             tag,
@@ -262,8 +362,47 @@ mod tests {
         let (tag, rest) = split_tag("[Persuade] Let me pass.");
         assert_eq!(tag.map(|tag| tag.name).as_deref(), Some("Persuade"));
         assert_eq!(rest, "Let me pass.");
+        for name in [
+            "Awareness",
+            "Persuade/Lie",
+            "Computer + Sonic Sensor",
+            "Influence: Success",
+        ] {
+            let text = format!("[{name}] Hm.");
+            assert_eq!(
+                split_tag(&text).0.map(|tag| tag.name).as_deref(),
+                Some(name)
+            );
+        }
+        let (tag, rest) = split_tag("[Failure.] No.");
+        assert_eq!(
+            tag.map(|tag| (tag.name, tag.color)),
+            Some(("Failure".to_owned(), COLORS.worse))
+        );
+        assert_eq!(rest, "No.");
         assert_eq!(split_tag("[Walk away]"), (None, "[Walk away]"));
         assert_eq!(split_tag("No brackets"), (None, "No brackets"));
+    }
+
+    #[test]
+    fn what_is_in_brackets_is_told_apart_from_speech() {
+        assert_eq!(note("[Press a key.]"), Some("Press a key."));
+        assert_eq!(note("[She nods.] Yes."), None);
+        assert_eq!(note("[One] and [two]"), None);
+        let help = "Press a key to open the door in front of you.";
+        let text = format!("Hurry! [{help}]");
+        assert_eq!(explained(&text), ("Hurry!", Some(help)));
+        assert_eq!(explained("Yes. [She nods.]"), ("Yes. [She nods.]", None));
+        let runs = pieces("Well [she nods] yes", None);
+        let colored: Vec<_> = runs.iter().map(|run| run.color.is_some()).collect();
+        assert_eq!(colored, [false, true, false]);
+        assert_eq!(
+            pieces("An open [ bracket", None)
+                .iter()
+                .map(|run| &*run.text)
+                .collect::<String>(),
+            "An open [ bracket"
+        );
     }
 
     #[test]

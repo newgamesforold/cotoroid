@@ -44,7 +44,10 @@ fn write(painter: &mut Painter<'_>, place: Rect, text: &str, style: &str, alpha:
     let mut style = kit::letters(painter, style);
     style.color.a = alpha;
     let need = kit::lay(painter, text, style).size().x;
-    style.size *= (place.size().x / need.max(1.0)).clamp(0.7, 1.0);
+    if need > place.size().x {
+        // Letters are of whole sizes, so a little less than what would just fit.
+        style.size *= (place.size().x * 0.95 / need).max(0.6);
+    }
     kit::write(painter, place, text, style, Align::Center);
 }
 
@@ -87,8 +90,7 @@ impl Face {
         painter.text_in(place, initial, style, Align::Center);
     }
 
-    fn body(&self, painter: &mut Painter<'_>, radius: Corners<f32>) {
-        let room = painter.rect();
+    fn body(&self, painter: &mut Painter<'_>, room: Rect, radius: Corners<f32>) {
         let is_hot = painter.is_hovered() && self.is_usable;
         let (fill, line, thick) = match (self.is_on, is_hot) {
             (true, _) => (COLORS.chosen, COLORS.highlight, theme::THICK),
@@ -112,26 +114,55 @@ impl Face {
     /// A slot of the bar of this size, with nothing that it does yet: the picture, and the key below it.
     #[must_use]
     pub fn element(&self, tree: &Tree, size: Vec2) -> Element<ButtonBox> {
+        self.under(tree, size, 0.0)
+    }
+
+    /// The same under so much room, in which are how many there are and what it is for.
+    #[must_use]
+    pub fn under(&self, tree: &Tree, size: Vec2, head: f32) -> Element<ButtonBox> {
         let face = self.clone();
-        let line = if face.key.is_empty() { 0.0 } else { u(1.2) };
+        // The line of the key is free where others beside it have one.
+        let line = if face.key.is_empty() && head == 0.0 {
+            0.0
+        } else {
+            u(1.2)
+        };
         let free = size.y - line - u(0.3);
         let icon = free.min(size.x * 0.84);
-        let from = Vec2::new((size.x - icon) / 2.0, u(0.2) + (free - icon) / 2.0);
+        let down = u(0.2) + (free - icon) / 2.0;
+        let from = Vec2::new((size.x - icon) / 2.0, head + down);
         let place = Rect {
             min: from,
             max: from + icon,
         };
         let (content, initial) = face.picture(tree, place);
-        self.button(content, size).draw(move |_, _, painter| {
+        let whole = Vec2::new(size.x, size.y + head);
+        self.button(content, whole).draw(move |_, _, painter| {
             let radius = Corners {
                 top_left: u(0.4),
                 top_right: u(0.4),
                 bottom_right: u(0.85),
                 bottom_left: u(0.85),
             };
-            face.body(painter, radius);
+            let mut room = painter.rect();
+            // The words may reach a little over the sides of a narrow slot.
+            let mut top = room.min.y + (head - u(2.7)).max(0.0) / 2.0;
+            for (text, high, style) in [
+                (&face.count, u(1.4), "HudName"),
+                (&face.what, u(1.3), "HudCaption"),
+            ] {
+                if head > 0.0 {
+                    let place = Rect {
+                        min: Vec2::new(room.min.x - u(0.3), top),
+                        max: Vec2::new(room.max.x + u(0.3), top + high),
+                    };
+                    write(painter, place, text, style, face.alpha());
+                }
+                top += high;
+            }
+            room.min.y += head;
+            face.body(painter, room, radius);
             face.initial(painter, place, &initial);
-            let room = painter.rect();
             let foot = room.max.y - u(0.1);
             let place = Rect {
                 min: Vec2::new(room.min.x + 2.0, foot - line),
@@ -151,18 +182,18 @@ impl Face {
         let has_word = size.x >= u(3.4) && !face.what.is_empty();
         let word = if has_word { u(1.35) } else { u(0.1) };
         let upper = size.y - word;
-        let icon = (upper - u(0.5)).min(size.x * 0.52);
-        let from = Vec2::new(size.x * 0.29 - icon / 2.0, (upper - icon) / 2.0 + u(0.1));
+        let icon = (upper - u(0.5)).min(size.x * 0.48);
+        let from = Vec2::new(size.x * 0.26 - icon / 2.0, (upper - icon) / 2.0 + u(0.1));
         let place = Rect {
             min: from,
             max: from + icon,
         };
         let (content, initial) = face.picture(tree, place);
         self.button(content, size).draw(move |_, _, painter| {
-            face.body(painter, Corners::all(u(0.4)));
-            face.initial(painter, place, &initial);
             let room = painter.rect();
-            let (left, right) = (room.min.x + size.x * 0.54, room.max.x - u(0.2));
+            face.body(painter, room, Corners::all(u(0.4)));
+            face.initial(painter, place, &initial);
+            let (left, right) = (room.min.x + size.x * 0.5, room.max.x - u(0.1));
             let (count, key) = (u(1.3), if face.key.is_empty() { 0.0 } else { u(1.1) });
             // As high as the picture is, both in the middle.
             let mut top = room.min.y + place.center().y - (count + key) / 2.0;
@@ -198,9 +229,9 @@ impl Face {
         };
         let (content, initial) = face.picture(tree, place);
         self.button(content, size).draw(move |_, _, painter| {
-            face.body(painter, Corners::all(u(0.4)));
-            face.initial(painter, place, &initial);
             let room = painter.rect();
+            face.body(painter, room, Corners::all(u(0.4)));
+            face.initial(painter, place, &initial);
             let words = |from: f32, to: f32| Rect {
                 min: Vec2::new(room.min.x + from, room.min.y),
                 max: Vec2::new(room.min.x + to, room.max.y),
@@ -472,8 +503,19 @@ pub fn things() -> Element<Follow> {
             if count == 0 {
                 return Child::from(plain().untouchable());
             }
-            // Up to four are beside each other, and more of them in two rows.
+            // They stand in line with the slots of the actions, as large as those.
             let mut room = shown.room;
+            let most = (room.inner() + room.between) / count as f32 - room.between;
+            if most > u(LEAST) {
+                room.capsule = most.min(room.slot.x);
+                let slot = Vec2::new(room.capsule, room.slot.y);
+                let head = room.foot - room.top - u(1.0) - slot.y;
+                let whole = Vec2::new(slot.x, slot.y + head);
+                return in_panel(tree, shown, room, (count, whole), move |face, tree| {
+                    face.under(tree, slot, head)
+                });
+            }
+            // In a small window there is no room for that, and more than four are in two rows.
             let rows = if count > 4 { 2 } else { 1 };
             let columns = count.div_ceil(rows);
             let wide = room.capsule * 4.0 + room.between * 3.0;
@@ -482,21 +524,37 @@ pub fn things() -> Element<Follow> {
             let high =
                 (room.foot - room.top - u(1.0) - room.between * (rows - 1) as f32) / rows as f32;
             let size = Vec2::new(room.capsule, high.min(u(5.2)));
-            let mut table = grid(columns)
-                .gap(room.between, room.between)
-                .align_x(Align::End)
-                .align_y(Align::Center);
-            if let Some((is_on, why)) = shown.stealth {
-                table = table.child(stealth(tree, is_on, why, &shown.stealth_key, size));
-            }
-            for (kind, key) in shown.kinds.iter().zip(&shown.keys) {
-                table = table.child(kind_of(tree, kind, key, shown.armed, size));
-            }
-            let spot = room.things(columns);
-            let panel = spot.panel("HudSheet", 0.0, beside(room.pad, table));
-            around().put(&spot, panel).into()
+            in_panel(tree, shown, room, (columns, size), move |face, tree| {
+                face.tile(tree, size)
+            })
         },
     )
+}
+
+/// The narrowest slot that has its words over it.
+const LEAST: f32 = 2.4;
+
+/// The panel with everything that is at hand, each as `draw` has it. So many of them are beside each other, and so large.
+fn in_panel(
+    tree: &Tree,
+    shown: &Things,
+    room: Room,
+    (columns, size): (usize, Vec2),
+    draw: impl Fn(&Face, &Tree) -> Element<ButtonBox>,
+) -> Child {
+    let mut table = grid(columns)
+        .gap(room.between, room.between)
+        .align_x(Align::End)
+        .align_y(Align::Center);
+    for (kind, key) in shown.kinds.iter().zip(&shown.keys) {
+        table = table.child(kind_of(tree, kind, key, shown.armed, size, &draw));
+    }
+    if let Some((is_on, why)) = shown.stealth {
+        table = table.child(stealth(tree, is_on, why, &shown.stealth_key, &draw));
+    }
+    let spot = room.things(columns);
+    let panel = spot.panel("HudSheet", 0.0, beside(room.pad, table));
+    around().put(&spot, panel).into()
 }
 
 fn stealth(
@@ -504,7 +562,7 @@ fn stealth(
     is_on: bool,
     why: &'static str,
     key: &str,
-    size: Vec2,
+    draw: impl Fn(&Face, &Tree) -> Element<ButtonBox>,
 ) -> Element<ButtonBox> {
     let face = Face {
         name: "Stealth".to_owned(),
@@ -523,7 +581,7 @@ fn stealth(
         (false, true) => "Enter stealth",
         (false, false) => stealth_refusal(why),
     };
-    face.tile(tree, size)
+    draw(&face, tree)
         .tooltip(tip)
         .tooltip_place(TooltipPlace::Above)
         .on_press(|tree, _| fight::toggle_stealth(tree))
@@ -546,7 +604,14 @@ fn face_of(kind: &Kind, thing: &Thing, key: &str, is_on: bool) -> Face {
     }
 }
 
-fn kind_of(tree: &Tree, kind: &Kind, key: &str, armed: Option<Use>, size: Vec2) -> Element<Plain> {
+fn kind_of(
+    tree: &Tree,
+    kind: &Kind,
+    key: &str,
+    armed: Option<Use>,
+    size: Vec2,
+    draw: impl Fn(&Face, &Tree) -> Element<ButtonBox>,
+) -> Element<Plain> {
     let thing = &kind.thing;
     let mut tip = vec![thing.name.clone()];
     if thing.count != kind.total {
@@ -560,8 +625,8 @@ fn kind_of(tree: &Tree, kind: &Kind, key: &str, armed: Option<Use>, size: Vec2) 
         tip.push("Right click to give it to someone in the party".to_owned());
     }
     let own = kind.clone();
-    let button = face_of(kind, thing, key, is_armed(thing, armed))
-        .tile(tree, size)
+    let face = face_of(kind, thing, key, is_armed(thing, armed));
+    let button = draw(&face, tree)
         .fill()
         .tooltip(&tip.join("\n"))
         .tooltip_place(TooltipPlace::Above)

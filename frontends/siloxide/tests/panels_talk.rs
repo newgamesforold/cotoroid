@@ -96,6 +96,49 @@ fn a_check_is_a_tag_and_what_was_said_is_kept() -> Checked {
     Ok(())
 }
 
+/// Two clicks: one for the end of the line, and one for the only answer to it, which waits for that.
+fn click_to_the_end(robot: &mut Robot, wanted: &str) -> Checked {
+    robot.click(wanted)?;
+    wait_for_answers(robot)?;
+    robot
+        .click(wanted)?
+        .wait_until("it is over", |robot| shown(robot.tree()) != Shown::Talk)?;
+    Ok(())
+}
+
+#[test]
+fn what_nobody_says_is_told_apart_from_speech() -> Checked {
+    const DEED: &str = "The lock is old, and it takes a while until it gives way.";
+    const HELP: &str = "Press the key of an answer to give that answer.";
+    let mut conversation = common::conversation();
+    say(
+        &mut conversation.replies[0].text,
+        &format!("I am a friend. [{HELP}]"),
+    );
+    say(&mut conversation.entries[1].text, &format!("[{DEED}]"));
+    let (_content, mut robot) = talk(&conversation)?;
+    wait_for_answers(&mut robot)?;
+    // The instruction stays with its answer.
+    robot.expect(&format!("#reply 1 > {HELP}"))?;
+    look(&mut robot, "talk instruction")?;
+    robot
+        .press("Digit1")?
+        .expect(&format!("#told > {DEED}"))?
+        .expect_gone(&format!("[{DEED}]"))?;
+    look(&mut robot, "talk told")?;
+    click_to_the_end(&mut robot, "#told")?;
+    Ok(())
+}
+
+#[test]
+fn a_click_on_what_is_said_goes_on() -> Checked {
+    let (_content, mut robot) = talk(&common::conversation())?;
+    wait_for_answers(&mut robot)?;
+    robot.press("Digit1")?.expect("#line > Then come closer.")?;
+    click_to_the_end(&mut robot, "#line")?;
+    Ok(())
+}
+
 /// What has the focus, by its name.
 fn marked(robot: &mut Robot) -> Option<String> {
     let tree = robot.tree();

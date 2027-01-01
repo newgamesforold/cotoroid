@@ -136,10 +136,10 @@ fn point(tree: &mut Tree, at: &(String, String)) {
 }
 
 fn power_line(tree: &Tree, power: &Power) -> Element<ButtonBox> {
-    let cost = format!("Force {}", power.cost);
+    let cost = format!("Costs {} Force", power.cost);
     let side = match power.blocked {
         Some(why) => label(why).ink(COLORS.worse),
-        None if !power.is_affordable => label(&format!("{cost}, too little")).ink(COLORS.worse),
+        None if !power.is_affordable => label(&format!("{cost}, you have less")).ink(COLORS.worse),
         None => label(&cost).style("Faint"),
     };
     let (spell, is_hostile, name) = (power.spell, power.is_hostile, power.name.clone());

@@ -133,7 +133,8 @@ impl Room {
     }
 
     /// How much room there is in a panel in a corner at its narrowest place.
-    fn inner(&self) -> f32 {
+    #[must_use]
+    pub fn inner(&self) -> f32 {
         let frame = Frame::of(self.window).with_beyond(self.beyond());
         frame.left_at(CORNERS, 0.0, self.top) - self.margin - 2.0 * self.pad
     }

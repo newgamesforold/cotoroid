@@ -129,6 +129,7 @@ pub fn thing(play: &Play, item: &ItemView) -> Thing {
             arrived: stepper.arrived(item.item),
             worth: None,
             gain: None,
+            family: stepper.weapon_family(item.item),
         },
         worth: String::new(),
         critical: String::new(),
@@ -651,7 +652,11 @@ fn pack(tree: &mut Tree, fit: Fit) -> Element<Around> {
     let [head, rows, foot] = if is_whole && !frame.is_tight() {
         wares::without_the_bay()
     } else {
-        let high = if is_whole { wares::HEAD } else { SLIM_HEAD };
+        let high = if list::is_high(tree) {
+            wares::HEAD
+        } else {
+            SLIM_HEAD
+        };
         wares::beside_the_bay(frame.is_tight(), high)
     };
     let card = card::card(is_beside);

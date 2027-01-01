@@ -47,6 +47,9 @@ pub enum What {
     Quit,
 }
 
+/// In a window that is higher than this, the menu has room for the time of the last save too.
+const ROOMY: f32 = 800.0;
+
 /// A line of the menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Item {
@@ -369,7 +372,7 @@ fn items(tree: &Tree) -> Vec<Item> {
     };
     let mut items = Vec::new();
     if let Some(save) = saved::newest(&title.saves, None) {
-        let below = save.describe();
+        let below = save.in_short(tree.ui_size().y > ROOMY);
         items.push(item(What::Continue, "Continue", &below, is_usable));
     }
     let can_begin = is_usable && title.can_begin;

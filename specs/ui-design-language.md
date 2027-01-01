@@ -113,7 +113,7 @@ So 720p at 150% is 20 (the same as 1080p at 100%) and 4K at 75% is 30. Width nev
 - **People are circles.** A face is centred in its circle and fills most of it.
 - No drop shadows, no glow, no scan lines, and no ornament that looks like a control.
 
-**Wide screens.** The controls keep to a 16:9 area in the middle, and the lit display or the game world fills the rest.
+**Wide screens.** Pages and the controls of a fight use the whole width of a screen up to 2.4 times as wide as it is high, which fills one of 21:9. On a wider one they keep to that much in the middle, and the lit display or the game world fills the rest.
 
 **Small and narrow windows.** A window is *tight* when it is less than `44u` high, such as 1080p at an interface scale of 150%, and *narrow* when it is less than 1.7 times as wide as high.
 
@@ -159,9 +159,10 @@ Character, level-up, inventory, journal, map, store, upgrade bench, party select
 **Choosing an item for a slot** keeps the character on screen. The bay slides to the left and gets slimmer, so that both of its bars stay whole, and the character's name stands over them. A list takes the right, and the character holds the item pointed at.
 
 - A row is one line, `2.5u` high, with a column for each thing worth comparing. For weapons: **Hands** (Both hands, One hand, or Off hand for what is light enough for the left), **Damage**, **Average**, **Critical** and **Against now**. For other gear: what it does, in words.
-- The card below the list says what it is about: **In use now** or **Chosen**. It shows **In use** beside **With this**, line by line, and one main button that says what it replaces.
+- The card below the list says what it is about: **In use now** or **Chosen**. It shows **In use** beside **With this**, line by line, and one main button that says what it replaces. The thing's 3D model is beside its words, and its icon where there is no model. Armour that the character cannot wear is shown on someone in the party who can.
+- For a hand, the head of the list has the **families of weapons** to choose from, each with its count: Lightsabers, Melee, Pistols, Rifles, Heavy. Only those that are there are named, and none if all are of one. In a small window they have a line of their own.
 
-**The whole pack** is a list first, so nobody stands there. It has three columns: the kinds with their counts and the party on the left, the list from top to foot in the middle (15 rows at a time), and the chosen item on the right with its model, its numbers against those in use, and the main button. Page Up, Page Down, Home and End go through the list. Choosing a kind puts the arrow keys on the list.
+**The whole pack** is a list first, so nobody stands there. It has three columns: the kinds with their counts and the party on the left, the list from top to foot in the middle (15 rows at a time), and the chosen item on the right with its model, its numbers against those in use, and the main button. Page Up, Page Down, Home and End go through the list. Choosing a kind puts the arrow keys on the list. Under Weapons, once chosen, are their families. Where the kinds stand in one line, as in a store or a small window, the families take the place of the other kinds, and All leads back.
 
 **A workspace whose subject is not a person** puts its subject in the bay instead: the map, the chart of the galaxy, the item on the bench. The journal and the message log have none, and are panels on the lit display. So are the settings, the mods and the setup.
 
@@ -180,7 +181,8 @@ Character creation, and later anything of the same kind. The dark bay widens to 
 
 - While someone speaks, only their name and the line show, on `PLATE` near the bottom.
 - When it is the player's turn, one slim panel rises from the bottom edge, `54u` wide at most, just tall enough for its replies. The line moves up to sit above it.
-- Each reply is a full sentence with its number. What the game knows about it stands at the right: the skill and its value, the cost, **Ends the conversation**, **Asked before**.
+- Each reply is a full sentence with its number. **Asked before** stands at the right.
+- **What the game puts in brackets is not speech** and never looks like it. A check, such as Persuade or Treat Injury, is an outlined tag before the answer, with the leader's own number for it. An instruction after an answer is smaller and in the colour of labels. A whole line of that kind, such as what someone does, has a panel of its own in place of a subtitle. The brackets themselves are left out of all three.
 - Bottom left: **What was said**, which opens the record on the side away from the speaker. Bottom right: **Skip** or **Choose**.
 - The panel lets nothing through, so the edge of a black bar is not seen in it. A setting makes it lighter.
 - The panel never covers the speaker's face. In a wide scene it may lie on the lower black bar.
@@ -230,7 +232,7 @@ All come from the kit, so a screen never draws its own.
 | Action slot | Icon and key. Chosen: outline and fill |
 | Order | A disc with the action's icon and its number in the plan |
 | Wheel | A ring of `HUD` panels round the stick, with the name and cost in the middle. Chosen: a tint of the highlight and its outline |
-| Quick item | A tile: the icon beside how many are left and the key, and below them what it is for in a word (Heal, Stim, Grenade). Up to four stand in a row, more in two rows |
+| Quick item | A slot as large as those of the actions and in line with them, with the key at its foot. Over it are how many are left and what it is for in a word. The order is fixed: Heal, Shield, Stim, then Grenade and Mine, then Other and Stealth. In a small window they are tiles in two rows, the icon beside the number and the key |
 | Key hint | The key on a `KEY` cap, then the action. Names come from the key map |
 | Tooltip | A `HUD` panel over the control: name, cost, what it does, what choosing it replaces. Never the only place for needed information |
 | Empty list | One line in the list's place that says so |

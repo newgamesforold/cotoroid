@@ -15,8 +15,9 @@ use super::inventory::{Thing, credits, thing, weigh};
 use super::item_tip::About;
 use super::kit::{Ink, u};
 use super::theme::COLORS;
+use super::thing_model::{self, Model};
 use super::wares::{self, Fit, Told, cell, comparison, main_button, told as told_words};
-use super::{complain, icons, page, with_play};
+use super::{complain, page, with_play};
 use crate::play::Play;
 
 /// How wide the column of the price is.
@@ -315,7 +316,7 @@ fn who() -> Element<Column> {
         },
         |_, name| {
             label(name.as_deref().unwrap_or_default())
-                .style("Subheading")
+                .style("Heading")
                 .text_align(Align::Center)
         },
     );
@@ -380,13 +381,20 @@ fn kinds() -> Element<Follow> {
             let goods = offers.iter().map(|offer| &offer.thing.good);
             goods.filter(|good| sieve.keeps(good)).count()
         });
-        Some((stall.sieve.tab, counts))
+        let goods = offers.iter().map(|offer| &offer.thing.good);
+        let families = wares::families_of(&stall.sieve, goods);
+        Some((stall.sieve.tab, counts, families))
     };
     follow(watch, |_, shown| {
-        let (chosen, counts) = shown.unwrap_or_default();
-        wares::kinds(counts, chosen, |tree, tab| {
-            change(tree, |stall| stall.sieve.turn_to(tab));
-        })
+        let (chosen, counts, families) = shown.clone().unwrap_or_default();
+        let pick = |tree: &mut Tree, tab| change(tree, |stall| stall.sieve.turn_to(tab));
+        if families.0.is_empty() {
+            return Child::from(wares::kinds(counts, chosen, pick));
+        }
+        // There is one line for it. The families take the place of the other kinds, to which All leads back.
+        let back = move |tree: &mut Tree| pick(tree, super::goods::Tab::All);
+        let pick = |tree: &mut Tree, family| change(tree, |stall| stall.sieve.family = family);
+        wares::families_in_kinds(counts[0], &families, back, pick).into()
     })
 }
 
@@ -597,6 +605,7 @@ struct Picked {
     side: Side,
     offer: Offer,
     about: About,
+    model: Option<Model>,
     credits: u32,
     /// Why it cannot be done.
     note: String,
@@ -617,6 +626,9 @@ fn picked(tree: &Tree) -> Option<Picked> {
     Some(Picked {
         side: stall.side,
         about: About::beside_worn(play, stall.member, &offer.thing),
+        model: stall
+            .member
+            .and_then(|member| thing_model::tried(play, member, &offer.thing, None)),
         credits: stall.credits,
         offer,
         note,
@@ -645,13 +657,8 @@ fn card(narrow: bool) -> Element<Follow> {
                 .into();
         }
         let mut all = row().gap(u(1.0));
-        // A narrow window has no room for the picture, which the list and the figure show already.
-        let frame = Frame::of(tree.ui_size());
-        let is_narrow = frame.right - frame.left < u(100.0);
-        let icon = picked.offer.thing.icon.as_deref().filter(|_| !is_narrow);
-        if let Some(icon) = icons::icon(tree, icon, u(4.6)) {
-            all = all.child(icon.align_y(Align::Center));
-        }
+        let icon = picked.offer.thing.icon.as_deref();
+        all = all.children(thing_model::picture(tree, picked.model.as_ref(), icon));
         all = all.child(words);
         if !picked.about.facts.is_empty() {
             all = all.child(comparison(&picked.about).align_y(Align::Center));

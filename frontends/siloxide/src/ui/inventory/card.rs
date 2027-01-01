@@ -57,13 +57,10 @@ fn shown(tree: &Tree) -> Option<Shown> {
         id,
         about: About::thing(play, Some(member), thing, slot, other),
         icon: thing.icon.clone(),
-        model: super::is_whole(tree)
-            .then(|| {
-                // What somebody cannot wear is not shown on them.
-                let trial = shelf.trial().filter(|_| shelf.goes_to.is_some());
-                thing_model::tried(play, member, thing, trial)
-            })
-            .flatten(),
+        model: match worn {
+            Some((slot, _)) => thing_model::of(play, member, slot, thing),
+            None => thing_model::tried(play, member, thing, slot),
+        },
         member: hud::name_of(play, member),
         is_leader: shelf.is_leader,
         is_usable: thing.good.is_usable,
@@ -152,9 +149,11 @@ fn narrowly(tree: &mut Tree, shown: &Shown) -> Element<Column> {
 
 fn filled(tree: &mut Tree, shown: &Shown) -> Element<Row> {
     let mut all = row().gap(u(1.0));
-    if let Some(icon) = icons::icon(tree, shown.icon.as_deref(), u(4.6)) {
-        all = all.child(icon.align_y(Align::Center));
-    }
+    all = all.children(thing_model::picture(
+        tree,
+        shown.model.as_ref(),
+        shown.icon.as_deref(),
+    ));
     // A long text never pushes the buttons out of the page.
     let words = column().expand().child(caption(shown)).child(
         scroll_down()
