@@ -5,6 +5,7 @@ use crate::common;
 use crate::look_support::{add_node, add_picture, bone, cast, edit, emitter, show_all};
 use cotoroid_siloxide::area::props::{self, How, Put};
 use cotoroid_siloxide::area::sprites;
+use cotoroid_siloxide::play::Play;
 use serde_json::json;
 use siloxide::asset::Transform;
 use siloxide::prelude::*;
@@ -149,6 +150,11 @@ fn rooms_show_what_their_emitters_throw() -> Checked {
         "only {} particles",
         living(&mut robot, flame)
     );
+    let thrown = robot.tree().get::<Particles3d>(flame);
+    assert!(
+        thrown.is_some_and(|thrown| thrown.instance.sort_by_origin),
+        "it would change places with its neighbour as its puffs come and go"
+    );
     let off = bone(&mut robot, &room, "off");
     assert!(robot.tree().get::<Mesh3d>(off).is_none(), "it is never lit");
     let bolt = bone(&mut robot, &room, "bolt");
@@ -235,5 +241,36 @@ fn picture() -> Checked {
     show_all(&mut robot);
     robot.wait(1.5)?;
     robot.save_picture(path)?;
+    Ok(())
+}
+
+#[test]
+fn in_tactical_pause_everything_of_the_world_stands_still() -> Checked {
+    let content = content()?;
+    let mut robot = content.robot()?;
+    robot.wait(0.3)?;
+    let stage = cast(&mut robot).stage;
+    let camera = cast(&mut robot).camera;
+    let room = cast(&mut robot).rooms[0].model.clone();
+    let flame = bone(&mut robot, &room.ok_or("there is no room")?, "flame");
+    let pause = |robot: &mut Robot, is_on: bool| {
+        let play = robot.tree().resource_mut::<Play>().ok_or("nobody plays")?;
+        play.stepper.set_tactical_pause(is_on);
+        robot.wait(0.2).map(|_| ()).map_err(BoxError::from)
+    };
+    pause(&mut robot, true)?;
+    let oldest = |robot: &mut Robot| {
+        let particles = robot.tree().get::<Particles3d>(flame);
+        let living = particles.map(|own| own.particles.living().map(|one| one.age));
+        living.map_or(0.0, |ages| ages.fold(0.0, f32::max))
+    };
+    let then = (robot.tree().world_time(stage), oldest(&mut robot));
+    robot.wait(1.0)?;
+    assert_eq!((robot.tree().world_time(stage), oldest(&mut robot)), then);
+    // Whoever walks in it, and what they carry, as well as the rooms.
+    assert_eq!(robot.tree().speed_at(stage), 0.0);
+    assert!(robot.tree().speed_at(camera) > 0.0, "the camera goes on");
+    pause(&mut robot, false)?;
+    assert!(robot.tree().world_time(stage) > then.0);
     Ok(())
 }

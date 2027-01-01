@@ -183,7 +183,7 @@ fn place(scene: &mut Scene<'_>, shown: &Shown) -> Option<Transform> {
     let Some((index, spot)) = shown.on else {
         return Some(Transform::at(shown.at));
     };
-    if !scene.is_here(index) {
+    if !scene.is_there(index) {
         return None;
     }
     let hooks: &[&str] = match spot {
@@ -191,11 +191,11 @@ fn place(scene: &mut Scene<'_>, shown: &Shown) -> Option<Transform> {
         VisualAt::Impact => &["impact"],
         VisualAt::Head => &["headconjure", "headhook"],
     };
-    let body = scene.member(index)?.body.clone()?;
-    let hook = hooks.iter().find_map(|name| body.bone(scene.tree, name));
+    let body = scene.member(index)?.body.clone();
+    let hook = body.and_then(|body| hooks.iter().find_map(|name| body.bone(scene.tree, name)));
     let at = match hook {
         Some(hook) => scene.tree.global_transform(hook).translation.into(),
-        // The middle of a body without such a place.
+        // The middle of one without such a place, or without a model.
         None => scene.feet(index) + Vec3::Y,
     };
     Some(Transform::at(at))

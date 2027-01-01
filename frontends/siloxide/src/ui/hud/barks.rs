@@ -6,13 +6,13 @@ use cotoroid_frontend::stepper::{Stepper, spoken_line, subtitle_first_page};
 use cotoroid_protocol::{CoreEvent, DialogueKind, EntityId, PresentationChange};
 use siloxide::prelude::*;
 
-use super::fight::Fight;
-use super::name_at;
 use super::place::Room;
+use super::{BAR, name_at};
 use crate::play::Play;
 use crate::sound::Spoken;
 use crate::ui::bay::{Put, Spot, around};
 use crate::ui::theme::SIZE;
+use crate::ui::{Shown, shown};
 
 /// It stays for this long, and longer for each letter.
 const SECONDS: (f32, f32) = (1.0, 0.11);
@@ -69,6 +69,8 @@ pub fn update(tree: &mut Tree, delta: f32) {
     });
     bark.line = called.or(bark.line);
     follow_talk(stepper, &mut bark);
+    // Behind a page it waits to be read.
+    let delta = if is_seen(shown(tree)) { delta } else { 0.0 };
     let spoken = tree.resource::<Spoken>().and_then(|all| all.bark.as_ref());
     bark.line = bark.line.and_then(|mut line| {
         line.left -= delta;
@@ -132,19 +134,27 @@ fn seconds(text: &str) -> f32 {
     SECONDS.0 + SECONDS.1 * text.chars().count() as f32
 }
 
+/// Whether the line can be seen with this on the screen: in play, and over a conversation or a scene.
+fn is_seen(shown: Shown) -> bool {
+    matches!(shown, Shown::World | Shown::Talk)
+}
+
 pub fn bubble() -> Element<Follow> {
     follow(
         |tree| {
-            let is_played = tree
-                .resource::<Fight>()
-                .is_some_and(|fight| fight.is_played);
+            let now = shown(tree);
             let line = tree.resource::<Bark>()?.line.as_ref();
-            let line = line.filter(|_| is_played)?;
+            let line = line.filter(|_| is_seen(now))?;
             let room = Room::of(tree.ui_size());
-            Some((line.who.clone(), line.text.clone(), room))
+            Some((
+                line.who.clone(),
+                line.text.clone(),
+                room,
+                now == Shown::Talk,
+            ))
         },
         |_, line| {
-            let Some((who, text, room)) = line else {
+            let Some((who, text, room, is_talk)) = line else {
                 return Child::from(plain().untouchable());
             };
             let mut words = column().gap(2.0);
@@ -163,16 +173,27 @@ pub fn bubble() -> Element<Follow> {
                 .align_x(Align::Start)
                 .max_width(WIDE)
                 .child(words);
-            // Over the party and what works on them.
+            // Over the party and what works on them. A conversation has its words there, so it goes to the top.
             let party = room.over_party();
+            let is_talk = *is_talk;
             let spot = Spot::straight(move |frame| {
                 let below = party.place(frame.window);
+                let (top, bottom) = if is_talk {
+                    (frame.window.y * BAR + SIZE * 0.4, frame.window.y)
+                } else {
+                    (0.0, below.min.y - SIZE * 0.4)
+                };
                 Rect {
-                    min: Vec2::new(below.min.x, 0.0),
-                    max: Vec2::new(below.min.x + WIDE, below.min.y - SIZE * 0.4),
+                    min: Vec2::new(below.min.x, top),
+                    max: Vec2::new(below.min.x + WIDE, bottom),
                 }
             });
-            let whole = column().untouchable().child(spacer()).child(bubble);
+            let whole = column().untouchable();
+            let whole = if is_talk {
+                whole.child(bubble).child(spacer())
+            } else {
+                whole.child(spacer()).child(bubble)
+            };
             around().put(&spot, whole).into()
         },
     )

@@ -19,6 +19,7 @@ use siloxide::ui::Control;
 
 use super::{aim, title};
 use crate::play::Play;
+use crate::story::skip::takes_escape;
 use crate::ui::hud::{self, fight};
 use crate::ui::{Page, Shown, inventory, pazaak, shown, store};
 
@@ -329,6 +330,8 @@ impl Behavior for Listener {
             Owner::World | Owner::Nobody => return false,
             Owner::Talk => match button {
                 PadButton::South => press(tree, "dialogue_continue"),
+                // It goes back, and never opens the pause menu.
+                PadButton::East if !takes_escape(tree) => {}
                 PadButton::East | PadButton::Start => press(tree, "skip_cutscene"),
                 _ => return look_for_focus(tree, button),
             },

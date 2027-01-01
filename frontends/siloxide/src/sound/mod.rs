@@ -117,6 +117,8 @@ pub struct Sounds {
     clicks: Clicks,
     /// Which game and which of its modules this is.
     serial: Option<(u64, u64)>,
+    /// What happened in a new module before it was there to be heard.
+    arrival: Vec<CoreEvent>,
 
     music: Option<Voice>,
     track: Option<String>,
@@ -164,6 +166,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
         cries: Cries::new(tree, node),
         clicks: Clicks::default(),
         serial: None,
+        arrival: Vec::new(),
         music: None,
         track: None,
         has_music: false,
@@ -202,6 +205,7 @@ impl Behavior for Sounds {
                 self.play(tree, play, delta, is_hushed);
             } else {
                 self.silence();
+                self.keep_arrival(&play.events);
             }
         });
         self.clicks.update(tree, &self.desk, over);
@@ -317,20 +321,16 @@ impl Sounds {
     /// Play what this frame brings.
     fn play(&mut self, tree: &mut Tree, play: &mut Play, delta: f32, is_hushed: bool) {
         let serial = (play.game, play.stepper.module_serial());
-        if self.serial == Some(serial) {
-            let events = std::mem::take(&mut play.events);
-            for event in &events {
-                self.hear(play, event);
-            }
-            self.cries.hear(&mut self.desk, play, &events);
-            self.fights.hear(play, &events);
-            interface::tell(tree, &self.desk, &events);
-            play.events = events;
-        } else {
+        if self.serial != Some(serial) {
             self.begin(play);
             self.clicks.begin(tree, &mut self.desk, play);
             self.serial = Some(serial);
+            let arrival = std::mem::take(&mut self.arrival);
+            self.hear_all(tree, play, &arrival);
         }
+        let events = std::mem::take(&mut play.events);
+        self.hear_all(tree, play, &events);
+        play.events = events;
         for cue in std::mem::take(&mut play.sounds) {
             self.play_object(play, &cue);
         }
@@ -350,6 +350,23 @@ impl Sounds {
         {
             speech.voice.set_position(place + Vec3::Y * MOUTH);
         }
+    }
+
+    /// Keep what a change of module brought with it for the new one. What was before the change is of the old one.
+    fn keep_arrival(&mut self, events: &[CoreEvent]) {
+        let changed = |event: &CoreEvent| matches!(event, CoreEvent::ModuleChanged { .. });
+        if let Some(at) = events.iter().rposition(changed) {
+            self.arrival = events[at + 1..].to_vec();
+        }
+    }
+
+    fn hear_all(&mut self, tree: &mut Tree, play: &mut Play, events: &[CoreEvent]) {
+        for event in events {
+            self.hear(play, event);
+        }
+        self.cries.hear(&mut self.desk, play, events);
+        self.fights.hear(play, events);
+        interface::tell(tree, &self.desk, events);
     }
 
     /// Let the sounds of sound objects go as those do, and stay as loud as the room lets them be.

@@ -14,7 +14,6 @@ use super::kit::shader;
 use super::scene::Scene;
 use super::visuals::Life;
 use crate::area::cast::meshes;
-use crate::files;
 
 /// No more than so many at once.
 const MOST: usize = 48;
@@ -104,7 +103,8 @@ impl Scene<'_> {
                 .map(|file| (file, Vec3::new(1.0, 1.0, 0.0))),
         };
         let picture = found.and_then(|(file, grid)| {
-            let image = ImageData::decode(&files::read(&file).ok()?).ok()?;
+            // A real file that was just written, also where models and textures are not kept on disk.
+            let image = ImageData::decode(&std::fs::read(&file).ok()?).ok()?;
             Some((self.tree.share_picture(&image).ok()?, grid))
         });
         if picture.is_none() {
@@ -116,6 +116,41 @@ impl Scene<'_> {
         picture
     }
 
+    /// Lay a material over all of someone but what is held, and keep it on what they have now. `on` are the meshes that it
+    /// is on; none of it stays once it `is_over`.
+    pub(super) fn cover(
+        &mut self,
+        index: usize,
+        material: MaterialId,
+        on: &mut Vec<NodeId>,
+        is_over: bool,
+    ) {
+        let member = self.member(index).filter(|_| !is_over);
+        let found = member.map_or_else(Vec::new, |member| {
+            let hands = member.hands.iter().flatten();
+            let hands: Vec<NodeId> = hands.map(|hand| hand.node).collect();
+            let body = member.body.as_ref().map(|body| body.node);
+            body.map_or_else(Vec::new, |body| meshes(self.tree, body, &hands))
+        });
+        for node in std::mem::take(on) {
+            if !found.contains(&node)
+                && let Some(mesh) = self.tree.get_mut::<Mesh3d>(node)
+            {
+                let overlays = &mut mesh.instance.overlays;
+                overlays.retain(|overlay| overlay.material != material);
+            }
+        }
+        // What is put on later is covered too.
+        for node in &found {
+            if let Some(mesh) = self.tree.get_mut::<Mesh3d>(*node)
+                && (mesh.instance.overlays.iter()).all(|overlay| overlay.material != material)
+            {
+                mesh.instance.overlays.push(Overlay::from(material));
+            }
+        }
+        *on = found;
+    }
+
     /// Keep every shell on the body that its wearer has now, and let it move.
     pub fn move_shells(&mut self) {
         let mut all = std::mem::take(&mut self.shells.worn);
@@ -123,34 +158,7 @@ impl Scene<'_> {
         all.retain_mut(|shell| {
             shell.age += seconds;
             let is_over = shell.life.is_over(shell.age);
-            let meshes = match self.member(shell.index).filter(|_| !is_over) {
-                Some(member) => {
-                    let body = member.body.as_ref().map(|body| body.node);
-                    let hands = member.hands.iter().flatten();
-                    let hands: Vec<NodeId> = hands.map(|hand| hand.node).collect();
-                    body.map_or_else(Vec::new, |body| meshes(self.tree, body, &hands))
-                }
-                None => Vec::new(),
-            };
-            for node in std::mem::take(&mut shell.on) {
-                if !meshes.contains(&node)
-                    && let Some(mesh) = self.tree.get_mut::<Mesh3d>(node)
-                {
-                    let overlays = &mut mesh.instance.overlays;
-                    overlays.retain(|overlay| overlay.material != shell.material);
-                }
-            }
-            // What is put on later is covered too.
-            for node in &meshes {
-                if let Some(mesh) = self.tree.get_mut::<Mesh3d>(*node)
-                    && (mesh.instance.overlays.iter())
-                        .all(|overlay| overlay.material != shell.material)
-                {
-                    let shell = Overlay::from(shell.material);
-                    mesh.instance.overlays.push(shell);
-                }
-            }
-            shell.on = meshes;
+            self.cover(shell.index, shell.material, &mut shell.on, is_over);
             if let Ok(renderer) = self.tree.renderer() {
                 if is_over {
                     renderer.remove_material(shell.material);

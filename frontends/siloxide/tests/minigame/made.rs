@@ -291,6 +291,11 @@ fn play_clip(name: &str, repeats: i32) -> St {
 
 /// A race over plates of sand, with rocks beside the way. Fire is the next gear, and jump shakes the camera.
 pub fn race() -> Result<Content, BoxError> {
+    race_that(vec![], &[])
+}
+
+/// A race whose start has something to read, which is put into these files.
+pub fn race_that(more: Vec<St>, files: &[(&str, Vec<u8>)]) -> Result<Content, BoxError> {
     let begin = vec![
         d("SWMG_SetPlayerMaxSpeed", vec![E::F(20.0)]),
         d("SWMG_SetPlayerAccelerationPerSecond", vec![E::F(20.0)]),
@@ -298,6 +303,7 @@ pub fn race() -> Result<Content, BoxError> {
         d("SWMG_SetPlayerTunnelNeg", vec![E::V(-20.0, 0.0, 0.0)]),
         play_clip("one", 0),
     ];
+    let begin: Vec<St> = begin.into_iter().chain(more).collect();
     let scripts = [
         ("OnCreate", "mg_create"),
         ("OnFire", "mg_gear"),
@@ -337,6 +343,12 @@ pub fn race() -> Result<Content, BoxError> {
             ],
         ),
     )
+    .and_then(|content| {
+        for (name, bytes) in files {
+            content.add(name, bytes)?;
+        }
+        Ok(content)
+    })
 }
 
 /// A tower with a gun, and an enemy straight ahead who shoots back.

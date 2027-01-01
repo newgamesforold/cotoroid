@@ -9,7 +9,7 @@ use crate::menu::pad::uses_pad;
 use crate::play::Play;
 use crate::ui::kit::u;
 use crate::ui::theme::SIZE;
-use crate::ui::{Shown, shown};
+use crate::ui::{Shown, shown, talk};
 
 /// How long the question stays, in seconds.
 const WAIT: f32 = 2.0;
@@ -91,7 +91,21 @@ impl Skip {
 }
 
 #[derive(Debug, Default)]
-struct Skipping(Skip);
+struct Skipping {
+    skip: Skip,
+    /// The conversation was on the screen in the frame before. Else the key has closed what was over it.
+    was_talk: bool,
+}
+
+/// Whether Escape is the conversation's now: it skips something, or puts away what has been opened.
+#[must_use]
+pub fn takes_escape(tree: &Tree) -> bool {
+    let skips = tree.resource::<Play>().is_some_and(|play| {
+        let stepper = &play.stepper;
+        stepper.dialogue_can_skip() && !stepper.dialogue_awaiting_reply()
+    });
+    skips || talk::takes_escape(tree)
+}
 
 /// Add the question, and listen for the key.
 pub fn spawn(tree: &mut Tree, root: NodeId) {
@@ -102,7 +116,7 @@ pub fn spawn(tree: &mut Tree, root: NodeId) {
     tree.attach(node, Skipping::default());
     let asks = move |tree: &Tree| {
         let skipping = tree.behavior::<Skipping>(node);
-        let asks = skipping.is_some_and(|skipping| matches!(skipping.0, Skip::Asked(_)));
+        let asks = skipping.is_some_and(|skipping| matches!(skipping.skip, Skip::Asked(_)));
         asks.then(|| {
             if uses_pad(tree) {
                 return "B".to_owned();
@@ -138,9 +152,12 @@ impl Behavior for Skipping {
     fn process(&mut self, tree: &mut Tree, _: NodeId, delta: f32) {
         let is_talk = shown(tree) == Shown::Talk;
         let covered = super::tells(tree, Part::Film) || super::tells(tree, Part::Window);
-        let is_pressed = tree
-            .resource::<Input>()
-            .is_some_and(|input| input.actions.pressed("skip_cutscene"));
+        // What was said, and a text that is still being typed, have the key first.
+        let is_pressed = std::mem::replace(&mut self.was_talk, is_talk)
+            && !talk::takes_escape(tree)
+            && tree
+                .resource::<Input>()
+                .is_some_and(|input| input.actions.pressed("skip_cutscene"));
         let Some(play) = tree.resource_mut::<Play>() else {
             return;
         };
@@ -153,12 +170,12 @@ impl Behavior for Skipping {
             can_skip: stepper.dialogue_can_skip(),
             awaits_reply: stepper.dialogue_awaiting_reply(),
         };
-        if !covered && self.0.step(scene, is_pressed, delta) {
+        if !covered && self.skip.step(scene, is_pressed, delta) {
             // It was asked whether there is a line that can be skipped.
             _ = stepper.skip_node();
         }
         // Nobody can answer by mistake what comes up while the lines fly past.
-        let is_on = matches!(self.0, Skip::On { .. });
+        let is_on = matches!(self.skip, Skip::On { .. });
         Telling::set(tree, Part::Skipping, is_on);
     }
 }

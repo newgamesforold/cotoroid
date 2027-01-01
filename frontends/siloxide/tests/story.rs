@@ -2,10 +2,12 @@
 //! What the game tells between the scenes. The module is that of the core's own tests, with a script for what is to happen.
 
 use crate::common;
+use crate::people_stage::beep;
 use crate::scripts_common::{E, St, TestModule, d, s};
 use cotoroid_formats::tlk::{Tlk, TlkRecord};
 use cotoroid_formats::twoda::TwoDa;
 use cotoroid_resources::GameId;
+use cotoroid_siloxide::menu::loading;
 use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::story::{self, Part, film, seen};
@@ -98,7 +100,8 @@ fn a_film_is_shown_before_what_comes_with_it_and_is_remembered() -> Checked {
     let mut content = content(&module)?;
     content.add_film("syn_film", &common::film::film(100))?;
     content.allowed.push("the film nothing cannot be shown");
-    let mut robot = content.robot()?;
+    // The loading screen stays behind the film, so the film is the first thing there is to wait for.
+    let mut robot = content.robot_covered(|_| {})?;
     wait_for(&mut robot, Part::Film)?;
     // Another thread reads its pictures, for as long as that takes.
     robot.wait_until("the film's first picture", |robot| {
@@ -130,6 +133,24 @@ fn a_film_is_shown_before_what_comes_with_it_and_is_remembered() -> Checked {
     wait_for(&mut robot, Part::Film)?;
     robot.press("Space")?.wait(0.2)?;
     assert!(!film::is_showing(robot.tree()));
+    Ok(())
+}
+
+#[test]
+fn the_loading_screen_waits_for_the_first_picture_after_a_film_not_under_it() -> Checked {
+    let module = module(vec![d("PlayMovie", vec![s("syn_film")])], &[])?;
+    let content = content(&module)?;
+    content.add_film("syn_film", &common::film::film(100))?;
+    let mut robot = content.robot_covered(|_| {})?;
+    wait_for(&mut robot, Part::Film)?;
+    // Longer than the first picture is waited for.
+    robot.wait(3.0)?;
+    assert!(film::is_showing(robot.tree()));
+    assert!(loading::is_covering(robot.tree()));
+    robot.press("Escape")?;
+    robot.wait_until("the screen to go", |robot| {
+        !loading::is_covering(robot.tree())
+    })?;
     Ok(())
 }
 
@@ -267,5 +288,38 @@ fn escape_twice_skips_a_scene_up_to_the_next_question() -> Checked {
         .expect_gone("#skip")?
         .expect("Is anyone there?")?;
     assert!(!story::holds_keys(robot.tree()));
+    Ok(())
+}
+
+#[test]
+fn the_music_of_the_title_waits_while_a_film_is_shown() -> Checked {
+    let mut install = Install::new()?;
+    install.allow("no such movie");
+    let films = install.folder().join("game/movies");
+    std::fs::create_dir_all(&films)?;
+    std::fs::write(films.join("legal.bik"), common::film::film(600))?;
+    let music = install.folder().join("game/Override/mus_theme_cult.wav");
+    std::fs::write(music, beep(3000))?;
+    let mut robot = install.robot()?;
+    wait_for(&mut robot, Part::Film)?;
+    let loudest = |robot: &mut Robot| -> Result<f32, BoxError> {
+        robot.record_sound().wait(1.0)?;
+        let sound = robot.recorded_sound();
+        Ok(sound.iter().flatten().fold(0.0, |a: f32, b| a.max(b.abs())))
+    };
+    assert_eq!(loudest(&mut robot)?, 0.0, "under the film");
+    robot.press("Escape")?;
+    robot.wait_until("the title", |robot| {
+        let title = robot.tree().resource::<Title>();
+        title.is_some_and(Title::can_be_used)
+    })?;
+    assert!(loudest(&mut robot)? > 0.01, "there is no music");
+
+    // The same for a film that is seen again.
+    film::show(robot.tree(), &["legal"], true);
+    wait_for(&mut robot, Part::Film)?;
+    assert_eq!(loudest(&mut robot)?, 0.0, "under the film");
+    robot.press("Escape")?.wait(0.2)?;
+    assert!(loudest(&mut robot)? > 0.01, "the music does not come back");
     Ok(())
 }

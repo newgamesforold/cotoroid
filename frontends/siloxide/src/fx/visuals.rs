@@ -13,7 +13,7 @@ use super::explosions::{Blast, Family, smoke_of};
 use super::marks::Mark;
 use super::models::Shown;
 use super::palette::shown;
-use super::powers::designs::Look;
+use super::powers::Powers;
 use super::scene::{Ends, Scene, TICKS};
 use super::shields::Shields;
 
@@ -92,6 +92,8 @@ impl Lasting {
 #[derive(Default)]
 pub struct Visuals {
     kept: BTreeMap<u64, Ends>,
+    /// The effects that ask for the same look on the same one. The first is the one that is drawn.
+    copies: BTreeMap<(EntityId, i32), Vec<u64>>,
     /// Whether what was there already, as after loading, has been shown.
     has_begun: bool,
     /// How many of each are on their way.
@@ -127,12 +129,15 @@ impl Visuals {
         &mut self,
         scene: &mut Scene<'_>,
         shields: &mut Shields,
+        powers: &Powers,
         (events, taken): (&[CoreEvent], &BTreeSet<usize>),
     ) {
         for (place, event) in events.iter().enumerate() {
             match event {
                 CoreEvent::EffectRemoved { effect, .. } => {
-                    if let Some(ends) = self.kept.remove(effect) {
+                    if !self.hand_over(*effect)
+                        && let Some(ends) = self.kept.remove(effect)
+                    {
                         ends.end();
                     }
                 }
@@ -144,12 +149,44 @@ impl Visuals {
         }
         if !self.has_begun {
             self.has_begun = true;
-            self.resume(scene, shields);
+            self.resume(scene, shields, powers);
         }
     }
 
+    /// Whether someone shows this look already, as when a script puts it on again and again.
+    fn is_copy(&mut self, on: EntityId, effect: i32, kept: u64) -> bool {
+        let copies = self.copies.entry((on, effect)).or_default();
+        if !copies.contains(&kept) {
+            copies.push(kept);
+        }
+        copies.first() != Some(&kept)
+    }
+
+    /// An effect ends. Returns whether another one takes over what was drawn for it.
+    fn hand_over(&mut self, effect: u64) -> bool {
+        let mut all = self.copies.iter_mut();
+        let found = all.find_map(|(key, copies)| {
+            let place = copies.iter().position(|kept| *kept == effect)?;
+            copies.remove(place);
+            Some((*key, place, copies.first().copied()))
+        });
+        let Some((key, place, next)) = found else {
+            return false;
+        };
+        let Some(next) = next else {
+            self.copies.remove(&key);
+            return false;
+        };
+        if place == 0
+            && let Some(ends) = self.kept.remove(&effect)
+        {
+            self.kept.insert(next, ends);
+        }
+        true
+    }
+
     /// Show what was there already when the area was entered.
-    fn resume(&mut self, scene: &mut Scene<'_>, shields: &mut Shields) {
+    fn resume(&mut self, scene: &mut Scene<'_>, shields: &mut Shields, powers: &Powers) {
         let views = scene
             .play
             .stepper
@@ -158,12 +195,7 @@ impl Visuals {
             .kept_visuals
             .clone();
         for view in views {
-            let name = scene
-                .play
-                .stepper
-                .visual_effect_name(i64::from(view.effect));
-            // The powers show their own again.
-            if self.kept.contains_key(&view.kept) || Look::of_effect(&name).is_some() {
+            if self.kept.contains_key(&view.kept) || powers.shows(view.kept, view.beam.is_some()) {
                 continue;
             }
             let lasting = Lasting {
@@ -305,11 +337,16 @@ impl Visuals {
         index: usize,
         lasting: Lasting,
     ) {
-        if let Some(kept) = lasting.kept
-            && let Some(soaks) = shields.known(scene, index, kept)
-            && shields.raise(scene, index, kept, soaks)
-        {
-            return;
+        if let Some(kept) = lasting.kept {
+            if let Some(soaks) = shields.known(scene, index, kept, lasting.permanent)
+                && shields.raise(scene, index, kept, soaks)
+            {
+                return;
+            }
+            let on = scene.member(index).and_then(|member| member.id);
+            if on.is_some_and(|on| self.is_copy(on, effect, kept)) {
+                return;
+            }
         }
         let stepper = &scene.play.stepper;
         let size = stepper.entity_size_category(index);
@@ -397,7 +434,7 @@ impl Visuals {
                 scene.small(
                     small,
                     Box::new(move |scene| match index {
-                        Some(index) if !scene.is_here(index) => None,
+                        Some(index) if !scene.is_there(index) => None,
                         _ if is_flash => Some(first),
                         Some(index) => Some(scene.feet(index)),
                         None => Some(at),
@@ -457,7 +494,8 @@ impl Visuals {
         scene.beam(
             Style::named(&name),
             Box::new(move |scene| {
-                if !(scene.is_here(source) && scene.is_here(target)) {
+                // One without a model, or whose model is still being read, has its place all the same.
+                if !(scene.is_there(source) && scene.is_there(target)) {
                     return None;
                 }
                 let from = scene.part(source, part);

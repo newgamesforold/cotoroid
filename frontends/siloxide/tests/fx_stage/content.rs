@@ -61,7 +61,7 @@ pub fn content() -> Result<Content, BoxError> {
     // One of them has a model.
     let effects = super::EFFECTS.iter().map(|name| {
         let is_known = *name == "VFX_IMP_THING";
-        let shell = if *name == "VFX_DUR_SHELL" {
+        let shell = if ["VFX_DUR_SHELL", "VFX_DUR_HOLD"].contains(name) {
             "1401"
         } else {
             "****"

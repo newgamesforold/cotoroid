@@ -62,6 +62,19 @@ const FX_META := "cotoroid_fx"                 # on a MeshInstance3D that prepar
 const TWIN_META := "cotoroid_fx_twin"           # on a material: its blended twin
 const DEFAULT_CLIP := "default"
 const MESH_GLOW := "selfillumcolor"
+## The lamps that count down to a race, by the names of their meshes in both games, and the colour each shines in, linear.
+## Their glow is nearly white in the files. What is below nothing takes daylight of the other colours away, which would
+## make the lamp pale. The sheet of glow around a lamp has the same name with GLOW_SHEET after it. The Siloxide frontend has the
+## same colours (`area/signals.rs`).
+const SIGNALS := {
+	"slightred": Vector3(0.5, -1.0, -1.0),
+	"slightyellow": Vector3(0.5, 0.05, -1.0),
+	"slightgreen": Vector3(-1.0, 0.45, -0.3),
+}
+const GLOW_SHEET := "01"
+## How much brighter such a sheet is than the lamp itself. The tonemapper turns the brightest light pale, so the strength is
+## in what shines around the lamp.
+const SIGNAL_GLOW := 2.4
 const MESH_ALPHA := "alpha"
 const DANGLY_GROUP := "cotoroid_dangly"      # scripts/dangly.gd GROUP
 
@@ -587,6 +600,7 @@ static func bind(root: Node) -> int:
 			"blended": false, "rest": [], "alpha": 1.0, "glow": Vector4(-1.0, 0.0, 0.0, 0.0),
 			"rest_alpha": _rest_alpha(mi),
 		})
+		_mark_signal(meshes[-1])
 	var lights := []
 	if not light_names.is_empty():
 		for found in root.find_children("*", "Node3D", true, false):
@@ -689,6 +703,27 @@ static func _rest_alpha(mi: MeshInstance3D) -> float:
 	return 1.0
 
 
+# Notes the colour of mesh `m`, if it is a lamp of SIGNALS or the sheet of glow around one.
+static func _mark_signal(m: Dictionary) -> void:
+	var node_name: String = m["name"]
+	if SIGNALS.has(node_name):
+		m["signal"] = SIGNALS[node_name]
+	elif SIGNALS.has(node_name.trim_suffix(GLOW_SHEET)):
+		m["signal_sheet"] = SIGNALS[node_name.trim_suffix(GLOW_SHEET)]
+
+
+## The glow that the clips give mesh `m`, `glow` (w 1 when they key one), in the colour of its lamp.
+static func signal_glow(m: Dictionary, glow: Vector4) -> Vector4:
+	if m.has("signal"):
+		var c: Vector3 = m["signal"]
+		return Vector4(glow.x * c.x, glow.y * c.y, glow.z * c.z, glow.w)
+	if m.has("signal_sheet"):
+		# The shader shows such a sheet 1 + glow times as bright as its picture, and the files have a glow of 1.
+		var c: Vector3 = (m["signal_sheet"] as Vector3).max(Vector3.ZERO) * 2.0 * SIGNAL_GLOW - Vector3.ONE
+		return Vector4(c.x, c.y, c.z, 1.0)
+	return glow
+
+
 static func _drive_mesh(m: Dictionary, tr: Dictionary, time: float) -> void:
 	var mi: MeshInstance3D = m["mi"]
 	var glow := Vector4(0.0, 0.0, 0.0, 0.0)
@@ -705,6 +740,7 @@ static func _drive_mesh(m: Dictionary, tr: Dictionary, time: float) -> void:
 			var base := Vector3(glow.x, glow.y, glow.z) if glow.w > 0.0 else _static_glow(mi)
 			var c := base.lerp(Vector3(lip.x, lip.y, lip.z), lip.w)
 			glow = Vector4(c.x, c.y, c.z, 1.0)
+		glow = signal_glow(m, glow)
 	var last_glow: Vector4 = m["glow"]
 	if glow != last_glow:
 		mi.set_instance_shader_parameter("fx_glow", glow)

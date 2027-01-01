@@ -45,6 +45,7 @@ serde_json = "1"
 [dev-dependencies]
 cotoroid-content = { path = "../../crates/cotoroid-content" }
 cotoroid-ncs = { path = "../../crates/cotoroid-ncs" }
+cotoroid-nsc = { path = "../../crates/cotoroid-nsc" }
 cotoroid-playtest = { path = "../../crates/cotoroid-playtest" }
 cotoroid-rules = { path = "../../crates/cotoroid-rules" }
 tempfile = "3"

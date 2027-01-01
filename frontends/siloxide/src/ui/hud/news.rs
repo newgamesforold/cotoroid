@@ -37,6 +37,7 @@ pub struct News {
 
 impl News {
     fn add(&mut self, text: &str, color: Color) {
+        // None is dropped: those that find no room wait for one.
         self.count += 1;
         self.lines.push_back(Line {
             number: self.count,
@@ -44,13 +45,11 @@ impl News {
             color,
             left: SECONDS.max(text.chars().count() as f32 / READ) + FADE,
         });
-        while self.lines.len() > MOST {
-            self.lines.pop_front();
-        }
     }
 
     fn pass_time(&mut self, delta: f32) {
-        for line in &mut self.lines {
+        // The time of one that waits has not begun.
+        for line in self.lines.iter_mut().take(MOST) {
             line.left -= delta;
         }
         self.lines.retain(|line| line.left > 0.0);
@@ -110,7 +109,7 @@ pub fn lines() -> Element<Follow> {
             let is_world = shown(tree) == Shown::World;
             let news = tree.resource::<News>().filter(|_| is_world);
             let lines = news.map(|news| news.lines.iter());
-            let lines = lines.into_iter().flatten();
+            let lines = lines.into_iter().flatten().take(MOST);
             lines
                 .map(|line| (line.number, line.text.clone(), line.color))
                 .collect::<Vec<_>>()
@@ -156,15 +155,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_last_lines_are_kept_and_they_go() {
+    fn lines_that_find_no_room_wait_their_turn() {
         let mut news = News::default();
         for text in ["a", "b", "c", "d", "e"] {
             news.add(text, COLORS.text);
         }
-        assert_eq!(news.lines.len(), MOST);
-        assert_eq!(news.lines[0].text, "b");
+        assert_eq!(news.lines.len(), 5);
         news.pass_time(SECONDS);
-        assert_eq!(news.lines.len(), MOST);
+        assert_eq!(news.lines.len(), 5);
+        news.pass_time(FADE);
+        assert_eq!(news.lines.len(), 1);
+        assert_eq!(news.lines[0].text, "e");
+        news.pass_time(SECONDS);
         news.pass_time(FADE);
         assert!(news.lines.is_empty());
         news.add(&"long ".repeat(28), COLORS.text);

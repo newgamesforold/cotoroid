@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What scripts ask for: beams between two people, models, and shields that soak up harm.
 
-use crate::fx_stage::{Stage, effect};
+use crate::fx_stage::{Stage, effect, power};
 use cotoroid_protocol::{
     CoreEvent, DamageCause, EffectDuration, EffectEnd, EffectKind, PresentationChange,
 };
+use cotoroid_siloxide::area::cast::Cast;
 use siloxide::prelude::*;
 
 type Checked = Result<(), BoxError>;
@@ -137,5 +138,150 @@ fn a_shield_lights_up_where_it_soaks_harm_up_and_goes_when_it_ends() -> Checked 
     stage.robot.wait(1.5)?;
     assert!(!stage.effects().shields.covers(player));
     assert_eq!(stage.effects().shields.count(), 0);
+    Ok(())
+}
+
+/// Every effect of someone is taken off again.
+const REMOVE: &str = "effect e = GetFirstEffect(OBJECT_SELF); while (GetIsEffectValid(e)) { \
+    RemoveEffect(OBJECT_SELF, e); e = GetFirstEffect(OBJECT_SELF); }";
+
+fn apply(stage: &mut Stage, by: usize, effect_of: &str) -> Checked {
+    stage.script(
+        by,
+        &format!("ApplyEffectToObject(DURATION_TYPE_PERMANENT, {effect_of}, OBJECT_SELF);"),
+    )
+}
+
+fn visual(name: &str) -> String {
+    format!("EffectVisualEffect({})", effect(name))
+}
+
+#[test]
+fn a_lasting_beam_with_the_name_of_a_power_stays_as_long_as_its_effect() -> Checked {
+    let mut stage = Stage::new()?;
+    let [player, other] = stage.pair();
+    let beam = effect("VFX_BEAM_LIGHTNING_DARK_L");
+    stage.script(
+        other,
+        &format!(
+            "ApplyEffectToObject(DURATION_TYPE_PERMANENT, EffectBeam({beam}, OBJECT_SELF, 0), GetFirstPC());"
+        ),
+    )?;
+    stage.robot.wait(3.0)?;
+    assert_eq!(stage.effects().visuals.count()[2], 1);
+    stage.show_anew();
+    stage.robot.wait(3.0)?;
+    assert_eq!(stage.effects().visuals.count()[2], 1, "gone after a load");
+    assert_eq!(stage.effects().powers.count(), [0, 0], "drawn twice");
+    stage.script(player, REMOVE)?;
+    stage.robot.wait(0.2)?;
+    assert_eq!(stage.effects().visuals.count()[2], 0);
+    Ok(())
+}
+
+#[test]
+fn a_lasting_hold_of_a_script_wears_the_shell_of_its_row() -> Checked {
+    let mut stage = Stage::new()?;
+    let [_, other] = stage.pair();
+    apply(&mut stage, other, &visual("VFX_DUR_HOLD"))?;
+    stage.robot.wait(3.0)?;
+    assert_eq!(stage.effects().shells(), 1);
+    stage.script(other, REMOVE)?;
+    stage.robot.wait(0.2)?;
+    assert_eq!(stage.effects().shells(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_look_of_a_power_that_a_script_asked_for_is_there_again_after_a_load() -> Checked {
+    let mut stage = Stage::new()?;
+    let [_, other] = stage.pair();
+    // Twice: there is one look, for as long as either lasts.
+    apply(&mut stage, other, &visual("VFX_DUR_KNIGHTS_SPEED"))?;
+    apply(&mut stage, other, &visual("VFX_DUR_KNIGHTS_SPEED"))?;
+    stage.robot.wait(3.0)?;
+    assert_eq!(stage.effects().powers.count(), [1, 1]);
+    stage.show_anew();
+    stage.robot.wait(3.0)?;
+    assert_eq!(stage.effects().powers.count(), [1, 1]);
+    assert_eq!(stage.effects().visuals.count(), [0, 0, 0], "drawn twice");
+    stage.script(other, REMOVE)?;
+    stage.robot.wait(0.2)?;
+    assert_eq!(stage.effects().powers.count()[1], 0);
+    Ok(())
+}
+
+#[test]
+fn the_same_look_put_on_again_and_again_is_drawn_once() -> Checked {
+    let mut stage = Stage::new()?;
+    let [_, other] = stage.pair();
+    for _ in 0..3 {
+        apply(&mut stage, other, &visual("VFX_IMP_THING"))?;
+    }
+    assert_eq!(stage.effects().visuals.count()[0], 1);
+    // The one that is drawn goes: the next one takes it over.
+    stage.script(
+        other,
+        "RemoveEffect(OBJECT_SELF, GetFirstEffect(OBJECT_SELF));",
+    )?;
+    stage.robot.wait(0.5)?;
+    assert_eq!(stage.effects().visuals.count()[0], 1);
+    stage.show_anew();
+    stage.robot.wait(1.0)?;
+    assert_eq!(stage.effects().visuals.count()[0], 1, "after a load");
+    stage.script(other, REMOVE)?;
+    stage.robot.wait(0.5)?;
+    assert_eq!(stage.effects().visuals.count()[0], 0);
+    Ok(())
+}
+
+#[test]
+fn a_cure_looks_like_the_power_only_where_the_power_is_its_cause() -> Checked {
+    let mut stage = Stage::new()?;
+    let [_, other] = stage.pair();
+    let entity = stage.id(other);
+    let cure = |spell| PresentationChange::VisualEffectOnObject {
+        effect: effect("VFX_IMP_CURE"),
+        entity,
+        permanent: false,
+        ticks: 0,
+        kept: None,
+        spell,
+        creator: None,
+    };
+    stage.present(cure(None));
+    stage.robot.wait(0.1)?;
+    assert_eq!(stage.effects().powers.count()[0], 0);
+    stage.present(cure(Some(power("CURE"))));
+    stage.robot.wait(0.1)?;
+    assert_eq!(stage.effects().powers.count()[0], 1);
+    Ok(())
+}
+
+#[test]
+fn a_beam_reaches_something_that_has_no_model() -> Checked {
+    let mut stage = Stage::new()?;
+    let [player, _] = stage.pair();
+    let cast = stage.robot.tree().resource::<Cast>().ok_or("no cast")?;
+    let bare = (cast.members.iter())
+        .position(|member| member.id.is_some() && member.body.is_none())
+        .ok_or("everything has a model")?;
+    let (source, target) = (stage.id(bare), stage.id(player));
+    stage.present(PresentationChange::Beam {
+        effect: effect("VFX_BEAM_COLD_RAY"),
+        source,
+        target,
+        body_part: 0,
+        miss: false,
+        permanent: false,
+        ticks: 60,
+        kept: None,
+        spell: None,
+        creator: None,
+    });
+    stage.robot.wait(0.5)?;
+    // Besides the piece that counts it, there is the one that draws it.
+    assert!(stage.effects().count()[0] > 1, "nothing is seen");
+    assert_eq!(stage.effects().visuals.count()[1], 1);
     Ok(())
 }

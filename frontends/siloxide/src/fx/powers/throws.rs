@@ -106,6 +106,7 @@ fn leave(scene: &mut Scene<'_>, power: &Power, caster: usize) {
     let lamp = scene.lamp(scene.root, hand, lighter(color, 0.2), 1.2, 3.0);
     if let Some(weapon) = weapon {
         scene.tree.set_visible(weapon, false);
+        scene.thrown.insert(caster);
     }
     let side = move |scene: &mut Scene<'_>, to: Vec3| {
         let way = (to - scene.spot(caster, Spot::Right)).with_y(0.0);
@@ -157,6 +158,7 @@ fn leave(scene: &mut Scene<'_>, power: &Power, caster: usize) {
             for node in [glow, tether, Some(lamp)].into_iter().flatten() {
                 scene.tree.free(node);
             }
+            scene.thrown.remove(&caster);
             // The weapon can be another one by now, but the hand is never left empty.
             let now = scene
                 .member(caster)

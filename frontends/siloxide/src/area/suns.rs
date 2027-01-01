@@ -3,18 +3,20 @@
 //! map, and some only who moves. They are always lit, and the more of their light arrives, the less is needed of the light that
 //! keeps people from looking flat.
 
-use siloxide::asset::Aabb;
+use siloxide::asset::{Aabb, AlphaMode};
+use siloxide::gpu::Cull;
 use siloxide::prelude::*;
 use siloxide::render::LightKind;
 use siloxide::world::{LampKind, LampWeight};
 
 use super::cast::Part;
 use super::light::{
-    ACTOR_LAMP_DECAY, ACTORS, MAX_MULTIPLIER, SUNLIT, fitted_energy, linear, luminance,
-    original_strength,
+    ACTOR_LAMP_DECAY, ACTORS, BAKED, FLOOR, MAX_MULTIPLIER, SUNLIT, fitted_energy, linear,
+    luminance, original_strength,
 };
-use super::materials::{is_light_mapped, notes};
+use super::materials::{is_glow, is_light_mapped, notes};
 use super::models::Lamp;
+use super::shadows;
 
 /// A lamp that lights the rooms and reaches so far, in metres, is a sun.
 const SUN_RADIUS: f32 = 1000.0;
@@ -95,18 +97,25 @@ impl Suns {
             }
         }
         let mut out = Self::default();
+        let has_suns = lamps.iter().any(|(_, _, own)| *own == Kind::Sun);
+        let (ground, baked) = grounds(tree, rooms);
+        for floor in &ground {
+            if let Some(mesh) = tree.get_mut::<Mesh3d>(floor.node) {
+                // The lamps near it reach sunlit ground as they reach the other rooms.
+                if has_suns {
+                    mesh.instance.layers = BAKED | SUNLIT;
+                } else {
+                    mesh.instance.layers |= FLOOR;
+                }
+            }
+            if has_suns && floor.is_solid {
+                shadows::shade(tree, floor.node, floor.cull);
+            }
+        }
         if lamps.is_empty() {
             return out;
         }
-        let has_suns = lamps.iter().any(|(_, _, own)| *own == Kind::Sun);
-        let (ground, baked) = grounds(tree, rooms);
-        if has_suns {
-            for (node, _) in &ground {
-                if let Some(mesh) = tree.get_mut::<Mesh3d>(*node) {
-                    mesh.instance.layers = SUNLIT;
-                }
-            }
-        }
+        let ground: Vec<(NodeId, Aabb)> = ground.iter().map(|it| (it.node, it.bounds)).collect();
         let whole = |parts: &[(NodeId, Aabb)]| {
             let all = parts.iter().map(|(_, bounds)| *bounds);
             all.reduce(Aabb::union).map(|bounds| bounds.center())
@@ -195,10 +204,21 @@ impl Suns {
     }
 }
 
-/// The meshes of the rooms without a light map that are not the sky, and those with one, with their bounds in the world.
-type Grounds = Vec<(NodeId, Aabb)>;
+/// A mesh of a room without a light map.
+#[derive(Debug, Clone, Copy)]
+struct Floor {
+    node: NodeId,
+    bounds: Aabb,
+    /// Nothing is seen through it.
+    is_solid: bool,
+    cull: Cull,
+}
 
-fn grounds(tree: &Tree, rooms: &[&Part]) -> (Grounds, Grounds) {
+/// Meshes with a light map, with their bounds in the world.
+type Baked = Vec<(NodeId, Aabb)>;
+
+/// The meshes of the rooms without a light map that are not the sky, and those with one.
+fn grounds(tree: &Tree, rooms: &[&Part]) -> (Vec<Floor>, Baked) {
     let (mut ground, mut baked) = (Vec::new(), Vec::new());
     for room in rooms {
         let model = &room.model.model.model;
@@ -215,8 +235,17 @@ fn grounds(tree: &Tree, rooms: &[&Part]) -> (Grounds, Grounds) {
             let bounds = bounds.transformed(&tree.global_transform(node));
             if has_light {
                 baked.push((node, bounds));
-            } else if !glows {
-                ground.push((node, bounds));
+            } else if !glows && !material.is_some_and(is_glow) {
+                ground.push(Floor {
+                    node,
+                    bounds,
+                    is_solid: material.is_none_or(|it| it.alpha == AlphaMode::Opaque),
+                    cull: if material.is_some_and(|it| it.double_sided) {
+                        Cull::None
+                    } else {
+                        Cull::Back
+                    },
+                });
             }
         }
     }

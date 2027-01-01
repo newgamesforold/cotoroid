@@ -595,6 +595,9 @@ pub fn attach(tree: &mut Tree, node: NodeId, model: &AreaModel, layers: u32) {
         layers,
         shadow: ShadowCasting::Off,
         margin: reach,
+        // Emitters are put in order by where they stand. The middle of their puffs moves as these are born and die, and two
+        // sheets of smoke would keep changing places.
+        sort_by_origin: true,
         ..Instance::new(mesh, material)
     };
     for batch in &effects.batches {

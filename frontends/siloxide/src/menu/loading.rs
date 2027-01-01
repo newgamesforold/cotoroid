@@ -16,6 +16,8 @@ use super::{begin, failed, read, title, to_title};
 use crate::area::View;
 use crate::play::Play;
 use crate::saving::{self, Checking, Reading, Wanted};
+use crate::story::film;
+use crate::ui;
 use crate::ui::backdrop::{self, Bay};
 use crate::ui::theme::SIZE;
 
@@ -154,8 +156,9 @@ impl Behavior for Loader {
         let Some(checking) = tree.remove_resource::<Checking>() else {
             return false;
         };
-        if let Some(why) = &checking.why {
-            failed(tree, why);
+        match &checking.why {
+            Some(why) => failed(tree, why),
+            None => let_go(tree),
         }
         true
     }
@@ -225,6 +228,9 @@ impl Loader {
     fn settle(&mut self, tree: &Tree, delta: f32) {
         let play = tree.resource::<Play>();
         let tick = play.map_or(0, |play| play.stepper.tick().0);
+        // A film holds the world and covers the screen. The wait for the first picture begins after it.
+        let is_film = film::is_showing(tree)
+            || play.is_some_and(|play| play.stepper.movie_current().is_some());
         self.state = match self.state {
             State::Away => State::Away,
             State::Working => {
@@ -235,6 +241,11 @@ impl Loader {
                     frames: 0,
                 }
             }
+            State::Settling { .. } if is_film => State::Settling {
+                since: tick,
+                seconds: 0.0,
+                frames: 0,
+            },
             State::Settling {
                 since,
                 seconds,
@@ -385,8 +396,22 @@ fn load_as(tree: &mut Tree, file: &str, mode: LoadMode, checked: Option<CheckedF
 /// Find out how a save fits the content that is there now. `why` is said if that leaves nothing to choose.
 fn check(tree: &mut Tree, file: &str, why: Option<SessionError>) {
     match saving::place(tree).and_then(|config| Checking::start(config, file, why)) {
-        Ok(checking) => _ = tree.insert_resource(checking),
+        Ok(checking) => {
+            tree.insert_resource(checking);
+            // The game that goes on waits, as it does while a save is read.
+            if let Some(play) = tree.resource_mut::<Play>() {
+                play.stepper.set_inventory_open(true);
+            }
+        }
         Err(error) => failed(tree, &error),
+    }
+}
+
+/// Nothing was loaded after all: the game that waited goes on, unless a page is open over it.
+fn let_go(tree: &mut Tree) {
+    let is_page = ui::page(tree).is_some();
+    if let Some(play) = tree.resource_mut::<Play>() {
+        play.stepper.set_inventory_open(is_page);
     }
 }
 
@@ -500,6 +525,7 @@ fn ask(tree: &mut Tree, file: String, check: &SaveCheck, checked: Option<Checked
                 load_as(tree, &file, mode, checked.take());
             }
         })
+        .on(|tree, _, _: &Canceled| let_go(tree))
         .on(move |tree, _, _: &DialogAction| {
             if let Some(mode) = own {
                 load_as(tree, &other, mode, None);

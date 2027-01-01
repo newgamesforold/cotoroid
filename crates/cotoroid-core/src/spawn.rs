@@ -602,6 +602,18 @@ impl World {
         self.objects.plot = Arc::new(plot);
     }
 
+    /// **Test-only.** Loads the compiled script `bytes` as `name`, for a tool that sets up a scene. Returns whether it is one,
+    /// and there is none of that name yet.
+    #[doc(hidden)]
+    pub fn test_add_script(&mut self, name: &str, bytes: &[u8]) -> bool {
+        let Ok(program) = cotoroid_ncs::vm::Program::from_bytes(name, bytes) else {
+            return false;
+        };
+        self.script.as_deref_mut().is_some_and(|script| {
+            Arc::make_mut(&mut script.engine).add_program(name, Arc::new(program))
+        })
+    }
+
     /// **Test-only.** Runs the loaded script `name` with `target` as
     /// `OBJECT_SELF` at the start of tick `tick` (before the tick's commands),
     /// as if a hook had fired it. For runs of content scripts the chain of

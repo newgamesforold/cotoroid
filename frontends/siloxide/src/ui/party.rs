@@ -64,15 +64,11 @@ fn companions(tree: &Tree) -> Option<(Vec<Companion>, PartySelectionView)> {
     let (play, screens) = (tree.resource::<Play>()?, tree.resource::<Screens>()?);
     let view = play.stepper.party_screen_view()?;
     let companions = view.slots.iter().map(|slot| {
-        let face = slot
-            .template
-            .as_deref()
-            .and_then(|template| play.audio.template_face(template));
         let name = play.stepper.companion_first_name(slot.npc);
         Companion {
             npc: slot.npc,
             name: name.unwrap_or_else(|| format!("Companion {}", slot.npc + 1)),
-            portrait: face.and_then(|face| face.portrait),
+            portrait: portrait_of(play, slot.npc, slot.template.as_deref()),
             is_forced: slot.forced,
             is_selectable: slot.selectable,
             is_chosen: slot.forced || screens.picks.chosen.contains(&slot.npc),
@@ -81,6 +77,17 @@ fn companions(tree: &Tree) -> Option<(Vec<Companion>, PartySelectionView)> {
         }
     });
     Some((companions.collect(), view))
+}
+
+/// The face of the companion in a place of the party's table, as dark as they have become. What they look like stands in
+/// where this area does not have their template. The usual face is looked up once and kept.
+fn portrait_of(play: &Play, npc: i32, template: Option<&str>) -> Option<String> {
+    let looks = play.stepper.companion_body(npc).map(|(row, _)| row);
+    let usual = play.portrait(template.map(str::to_owned), looks.unwrap_or(-1), false)?;
+    let stage = play.stepper.companion_alignment(npc);
+    let stage = stage.map_or(0, cotoroid_core::alignment::dark_stage);
+    let dark = play.audio.dark_looks().portrait(&usual, stage);
+    Some(dark.map(str::to_owned).unwrap_or(usual))
 }
 
 fn is_smart(tree: &Tree) -> bool {

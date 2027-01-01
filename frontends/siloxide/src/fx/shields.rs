@@ -7,7 +7,6 @@ use cotoroid_protocol::CoreEvent;
 use glam::Vec4;
 use siloxide::prelude::*;
 use siloxide::render::{Material, MaterialId, Value};
-use siloxide::world::{LookId, Rig};
 
 use super::bursts::Spray;
 use super::kit::{Kit, Paint, shader};
@@ -48,7 +47,8 @@ struct Shield {
     effect: u64,
     soaks: Soaks,
     material: siloxide::render::MaterialId,
-    on: Option<(NodeId, LookId)>,
+    /// The meshes that it is on.
+    on: Vec<NodeId>,
     age: f32,
     /// How long it has been going.
     going: Option<f32>,
@@ -102,14 +102,19 @@ impl Shields {
         own.any(|shield| shield.going.is_none())
     }
 
-    /// What a kept effect soaks, if it is a shield.
+    /// What a kept effect soaks, if it is a shield. `permanent` counts for one that was there before.
     #[must_use]
-    pub fn known(&self, scene: &Scene<'_>, index: usize, effect: u64) -> Option<Soaks> {
+    pub fn known(
+        &self,
+        scene: &Scene<'_>,
+        index: usize,
+        effect: u64,
+        permanent: bool,
+    ) -> Option<Soaks> {
         let known = self.known.get(&effect).copied();
         known.or_else(|| {
             let stepper = &scene.play.stepper;
             let mask = stepper.force_shield_mask(stepper.entity_id(index)?, effect)?;
-            let permanent = false;
             Some(Soaks { mask, permanent })
         })
     }
@@ -200,7 +205,7 @@ impl Shields {
             effect,
             soaks,
             material,
-            on: None,
+            on: Vec::new(),
             age: 0.0,
             going: None,
             hits: Vec::new(),
@@ -229,22 +234,8 @@ impl Shields {
 
 /// Keep it on the body that someone has now.
 fn follow(scene: &mut Scene<'_>, shield: &mut Shield, is_over: bool) {
-    let member = scene.member(shield.index);
-    let body = member.and_then(|member| Some(member.body.as_ref()?.node));
-    let body = body.filter(|_| !is_over);
-    if shield.on.map(|(node, _)| node) != body {
-        if let Some((node, look)) = shield.on.take()
-            && let Some(rig) = scene.tree.get_mut::<Rig>(node)
-        {
-            rig.looks.end(look, 0.0);
-        }
-        if let Some(node) = body
-            && let Some(rig) = scene.tree.get_mut::<Rig>(node)
-        {
-            shield.on = Some((node, rig.looks.add(shield.material, 0.0)));
-        }
-    }
-    if shield.on.is_none() {
+    scene.cover(shield.index, shield.material, &mut shield.on, is_over);
+    if shield.on.is_empty() {
         return;
     }
     let height = scene.height(shield.index);

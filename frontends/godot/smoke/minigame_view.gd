@@ -313,6 +313,22 @@ func _run() -> void:
 	unseen.free()
 	seen.free()
 
+	# The start lights shine in their own colours; the files have them nearly white.
+	for lamp in MESH_FX.SIGNALS:
+		var own := {"name": lamp}
+		var sheet := {"name": lamp + MESH_FX.GLOW_SHEET}
+		MESH_FX._mark_signal(own)
+		MESH_FX._mark_signal(sheet)
+		var lit := MESH_FX.signal_glow(own, Vector4(1.0, 1.0, 1.0, 1.0))
+		var color: Vector3 = MESH_FX.SIGNALS[lamp]
+		_check(Vector3(lit.x, lit.y, lit.z).is_equal_approx(color), "%s is lit in its colour: %s" % [lamp, lit])
+		_check(MESH_FX.signal_glow(own, Vector4.ZERO) == Vector4.ZERO, "%s is dark until a clip lights it" % lamp)
+		var around := MESH_FX.signal_glow(sheet, Vector4.ZERO)
+		_check(around.w == 1.0 and around.x >= -1.0 and around.y >= -1.0 and around.z >= -1.0, "the glow round %s has its colour: %s" % [lamp, around])
+	var other := {"name": "fuellight"}
+	MESH_FX._mark_signal(other)
+	_check(MESH_FX.signal_glow(other, Vector4(1.0, 1.0, 1.0, 1.0)) == Vector4(1.0, 1.0, 1.0, 1.0), "nothing else is coloured")
+
 	# Effects: a shot, a bullet that hit, a craft destroyed, a pad used; counted by the effects node, never decided by it.
 	world.bullets = [{"id": 9, "shooter": 1, "bank": 0, "position": PackedInt64Array([0, 10000, 0])}]
 	world.tick = 14
