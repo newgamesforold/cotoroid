@@ -3,7 +3,8 @@
 // two circles in it. The shape is that of section 4 in `specs/ui-design-language.md`.
 
 struct Backdrop {
-    // The size of the window, how far the bay is moved as a share of the height, and whether there is one.
+    // The size of the window, how far the bay is moved as a share of the height, and what is drawn: 0 the display, 1 with the bay, 2
+    // closed in, or 3 a box of it, for which the third is how round its corners are.
     about: vec4f,
     // Whether the crescent on the right is lit, how far the middles of the circles are from the middle of the bay, and how wide the
     // crescents are in the middle.
@@ -63,6 +64,14 @@ fn fs(in: CanvasIn) -> @location(0) vec4f {
     let glow = max(ring * 0.24, max(marks, low) * 0.2);
     color = mix(color, backdrop.line.rgb, glow);
 
+    if (backdrop.about.w > 2.5) {
+        let round = backdrop.about.z;
+        let past = abs(in.uv - 0.5) * size - size * 0.5 + round;
+        let edge = length(max(past, vec2f(0.0))) + min(max(past.x, past.y), 0.0) - round;
+        let pixel = max(fwidth(edge), 1e-5);
+        color = mix(color, backdrop.line.rgb, line(edge + pixel, 2.0 * pixel, pixel));
+        return vec4f(color, 1.0) * (1.0 - smoothstep(-pixel, 0.0, edge)) * in.color.a;
+    }
     if (backdrop.about.w > 1.5) {
         // The display has closed in from above and below, and the world is between two circles.
         let edges = backdrop.bay[0];

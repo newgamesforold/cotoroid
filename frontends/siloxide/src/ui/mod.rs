@@ -549,6 +549,22 @@ fn before(page: Page) -> Option<Page> {
 
 /// A framed box in the middle, in front of a darkened world.
 pub(crate) fn modal(style: &str, width: f32, content: Element<Column>) -> Element<Center> {
+    over_all(
+        panel()
+            .style(style)
+            .min_width(width)
+            .child(content.child(hints::in_box())),
+    )
+}
+
+/// The same for content that has panels of its own.
+pub(crate) fn modal_of_panels(width: f32, content: Element<Column>) -> Element<Center> {
+    over_all(content.min_width(width).child(hints::in_box()))
+}
+
+/// Something in the middle of the window on a piece of the lit display, with everything else dimmed.
+fn over_all(content: impl Into<Child>) -> Element<Center> {
+    let edge = kit::u(0.8);
     center()
         .fill()
         .mouse(MouseFilter::Stop)
@@ -559,10 +575,12 @@ pub(crate) fn modal(style: &str, width: f32, content: Element<Column>) -> Elemen
                 .fill_rect(everything, Color::rgba(0, 0, 0, 153));
         })
         .child(
-            panel()
-                .style(style)
-                .min_width(width)
-                .child(content.child(hints::in_box())),
+            margin(edge)
+                .mouse(MouseFilter::Pass)
+                .draw(move |tree, _, painter| {
+                    backdrop::paint_box(tree, painter, theme::BROAD + edge * 0.5);
+                })
+                .child(content),
         )
 }
 

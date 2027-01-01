@@ -52,7 +52,7 @@ fn watch(tree: &Tree) -> Option<Shown> {
     } else {
         Odds::default()
     };
-    let room = Room::of(tree.ui_size());
+    let room = Room::now(tree);
     Some(Shown {
         target,
         odds,

@@ -117,7 +117,7 @@ impl Face {
         self.under(tree, size, 0.0)
     }
 
-    /// The same under so much room, in which are how many there are and what it is for.
+    /// The same under so much room, in which is what it is for. How many there are stands over the picture.
     #[must_use]
     pub fn under(&self, tree: &Tree, size: Vec2, head: f32) -> Element<ButtonBox> {
         let face = self.clone();
@@ -127,9 +127,10 @@ impl Face {
         } else {
             u(1.2)
         };
-        let free = size.y - line - u(0.3);
+        let number = if face.count.is_empty() { 0.0 } else { u(1.3) };
+        let free = size.y - line - number - u(0.3);
         let icon = free.min(size.x * 0.84);
-        let down = u(0.2) + (free - icon) / 2.0;
+        let down = u(0.2) + number + (free - icon) / 2.0;
         let from = Vec2::new((size.x - icon) / 2.0, head + down);
         let place = Rect {
             min: from,
@@ -145,24 +146,23 @@ impl Face {
                 bottom_left: u(0.85),
             };
             let mut room = painter.rect();
-            // The words may reach a little over the sides of a narrow slot.
-            let mut top = room.min.y + (head - u(2.7)).max(0.0) / 2.0;
-            for (text, high, style) in [
-                (&face.count, u(1.4), "HudName"),
-                (&face.what, u(1.3), "HudCaption"),
-            ] {
-                if head > 0.0 {
-                    let place = Rect {
-                        min: Vec2::new(room.min.x - u(0.3), top),
-                        max: Vec2::new(room.max.x + u(0.3), top + high),
-                    };
-                    write(painter, place, text, style, face.alpha());
-                }
-                top += high;
+            if head > 0.0 {
+                let over = Rect {
+                    min: Vec2::new(room.min.x - u(0.1), room.min.y + head - u(1.75)),
+                    max: Vec2::new(room.max.x + u(0.1), room.min.y + head - u(0.35)),
+                };
+                write(painter, over, &face.what, "HudNumber", face.alpha());
             }
             room.min.y += head;
             face.body(painter, room, radius);
             face.initial(painter, place, &initial);
+            if number > 0.0 {
+                let place = Rect {
+                    min: Vec2::new(room.min.x + 2.0, room.min.y + u(0.25)),
+                    max: Vec2::new(room.max.x - 2.0, room.min.y + u(0.25) + number),
+                };
+                write(painter, place, &face.count, "HudName", face.alpha());
+            }
             let foot = room.max.y - u(0.1);
             let place = Rect {
                 min: Vec2::new(room.min.x + 2.0, foot - line),
@@ -303,7 +303,7 @@ pub fn bar(room: Room) -> Element<Follow> {
             let Some(shown) = shown else {
                 return Child::from(plain().untouchable());
             };
-            let mut line = row().gap(room.between);
+            let mut line = row().gap(room.between_actions());
             for (place, slot) in shown.slots.iter().enumerate() {
                 line = line.child(slot_of(tree, place, slot, shown, room.slot));
             }
@@ -483,7 +483,7 @@ pub fn things() -> Element<Follow> {
             // Sneaking takes a stealth field generator.
             let stealth = fight.stealth.filter(|(is_on, can, _)| *is_on || *can);
             Some(Things {
-                room: Room::of(tree.ui_size()),
+                room: Room::now(tree),
                 keys: fight
                     .kinds
                     .iter()
@@ -503,48 +503,55 @@ pub fn things() -> Element<Follow> {
             if count == 0 {
                 return Child::from(plain().untouchable());
             }
-            // They stand in line with the slots of the actions, as large as those.
-            let mut room = shown.room;
-            let most = (room.inner() + room.between) / count as f32 - room.between;
+            let room = shown.room;
+            let inner = room.inner();
+            let most = (inner + room.between) / count as f32 - room.between;
             if most > u(LEAST) {
-                room.capsule = most.min(room.slot.x);
-                let slot = Vec2::new(room.capsule, room.slot.y);
-                let head = room.foot - room.top - u(1.0) - slot.y;
+                // They end where the slots of the actions do. Each has its word over it, and a number more in it.
+                let high = room.foot - room.top - u(1.0);
+                let wide = (most - u(0.3)).clamp(u(LEAST), u(MOST));
+                let slot = Vec2::new(wide, (high - u(1.75)).min(wide * 1.6));
+                let head = high - slot.y;
                 let whole = Vec2::new(slot.x, slot.y + head);
-                return in_panel(tree, shown, room, (count, whole), move |face, tree| {
+                let gap = room.spread(inner, count, slot.x);
+                return in_panel(tree, shown, (count, whole, gap), move |face, tree| {
                     face.under(tree, slot, head)
                 });
             }
             // In a small window there is no room for that, and more than four are in two rows.
             let rows = if count > 4 { 2 } else { 1 };
             let columns = count.div_ceil(rows);
-            let wide = room.capsule * 4.0 + room.between * 3.0;
-            let each = (wide + room.between) / columns.max(3) as f32 - room.between;
-            room.capsule = each.min(u(6.2));
+            let wide = (inner + room.between) / columns.max(3) as f32 - room.between;
             let high =
                 (room.foot - room.top - u(1.0) - room.between * (rows - 1) as f32) / rows as f32;
-            let size = Vec2::new(room.capsule, high.min(u(5.2)));
-            in_panel(tree, shown, room, (columns, size), move |face, tree| {
-                face.tile(tree, size)
-            })
+            let size = Vec2::new(wide.min(u(6.2)), high.min(u(5.2)));
+            in_panel(
+                tree,
+                shown,
+                (columns, size, room.between),
+                move |face, tree| face.tile(tree, size),
+            )
         },
     )
 }
 
 /// The narrowest slot that has its words over it.
-const LEAST: f32 = 2.4;
+const LEAST: f32 = 2.1;
+/// The widest slot of a thing.
+const MOST: f32 = 4.0;
 
-/// The panel with everything that is at hand, each as `draw` has it. So many of them are beside each other, and so large.
+/// The panel with everything that is at hand, each as `draw` has it. So many of them are beside each other, so large, and with so
+/// much between them.
 fn in_panel(
     tree: &Tree,
     shown: &Things,
-    room: Room,
-    (columns, size): (usize, Vec2),
+    (columns, size, gap): (usize, Vec2, f32),
     draw: impl Fn(&Face, &Tree) -> Element<ButtonBox>,
 ) -> Child {
+    let room = shown.room;
     let mut table = grid(columns)
-        .gap(room.between, room.between)
-        .align_x(Align::End)
+        .gap(gap, room.between)
+        .align_x(Align::Center)
         .align_y(Align::Center);
     for (kind, key) in shown.kinds.iter().zip(&shown.keys) {
         table = table.child(kind_of(tree, kind, key, shown.armed, size, &draw));
@@ -552,7 +559,7 @@ fn in_panel(
     if let Some((is_on, why)) = shown.stealth {
         table = table.child(stealth(tree, is_on, why, &shown.stealth_key, &draw));
     }
-    let spot = room.things(columns);
+    let spot = room.things();
     let panel = spot.panel("HudSheet", 0.0, beside(room.pad, table));
     around().put(&spot, panel).into()
 }
@@ -617,9 +624,7 @@ fn kind_of(
     if thing.count != kind.total {
         tip.push(format!("{} of {} such things", thing.count, kind.total));
     }
-    if thing.is_mine() {
-        tip.push("Click to lay it where you stand".to_owned());
-    } else if thing.is_hostile {
+    if thing.is_hostile {
         tip.push("Click to aim".to_owned());
     } else if !thing.is_self_only {
         tip.push("Right click to give it to someone in the party".to_owned());

@@ -12,7 +12,8 @@
 //! installed count for nothing and are not listed.
 
 use super::ItemId;
-use super::properties::Family;
+use super::properties::{ARMOUR_DEX_BONUS, Family, LIMIT_ABILITY, LIMIT_GENDER, LIMIT_MEMBER};
+use super::propnames::PropertyWords;
 use crate::world::World;
 
 /// The figures of one item.
@@ -47,6 +48,76 @@ pub struct ItemCard {
     /// worse; having the property is bad), 0 when unknown or neutral. Lets a
     /// screen compare two items without reading the wording.
     pub property_signs: Vec<i8>,
+    /// What each line of `properties` is made of (same length and order), for
+    /// a screen with words of its own.
+    pub property_parts: Vec<PropertyParts>,
+}
+
+/// What a property does, for a screen that says it in its own words.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PropertyKind {
+    AbilityBonus,
+    AbilityPenalty,
+    Defence,
+    DefencePenalty,
+    DefenceAgainstAlignment,
+    DefenceAgainstRace,
+    Enhancement,
+    Attack,
+    AttackPenalty,
+    AttackAgainstAlignment,
+    AttackAgainstRace,
+    Damage,
+    DamagePenalty,
+    DamageAgainstAlignment,
+    DamageAgainstRace,
+    DamageOnCritical,
+    /// A share of a type of damage that is taken away.
+    DamageImmunity,
+    /// So much of a type of damage is taken away from each hit.
+    DamageResistance,
+    Immunity,
+    ForceResistance,
+    /// Saves against a cause, and one of the three saves (or all).
+    SaveAgainst,
+    SaveAgainstPenalty,
+    Save,
+    SavePenalty,
+    Skill,
+    SkillPenalty,
+    BlasterDeflection,
+    Regeneration,
+    ForceRegeneration,
+    Keen,
+    OnHit,
+    Feat,
+    NeedsFeat,
+    NeedsAlignment,
+    NeedsClass,
+    NeedsRace,
+    NeedsGender,
+    /// Only for one person.
+    NeedsPerson,
+    NeedsAbility,
+    DexterityCap,
+    /// What it does when it is used.
+    Use,
+    /// What kind of mine it is.
+    Trap,
+    /// Anything else. The words of the game say what.
+    #[default]
+    Other,
+}
+
+/// One property, part by part.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PropertyParts {
+    pub kind: PropertyKind,
+    /// The row of the table of what it is about, whose names are in `words`.
+    pub subtype: i32,
+    /// The number of its value, without a sign.
+    pub amount: Option<i32>,
+    pub words: PropertyWords,
 }
 
 impl World {
@@ -105,18 +176,133 @@ impl World {
                 Some(Family::AcPenalty) => card.defence_bonus -= magnitude,
                 _ => {}
             }
-            if let Some(line) = self.property_text(
+            if let Some(words) = self.property_words(
                 p.name,
                 p.subtype,
                 p.cost_table.unwrap_or(-1),
                 p.cost_value.unwrap_or(-1),
             ) {
-                card.properties.push(line);
+                card.properties.push(words.line());
+                card.property_parts.push(PropertyParts {
+                    kind: self.property_kind(p.name),
+                    subtype: p.subtype,
+                    amount: self.prop_value(p).map(i32::abs),
+                    words,
+                });
                 card.property_signs
                     .push(property_direction(self.prop_family(p.name)));
             }
         }
         card
+    }
+
+    /// What kind of property a row of `itempropdef.2da` is.
+    #[must_use]
+    pub fn property_kind(&self, id: i32) -> PropertyKind {
+        /// What only KotOR II has.
+        const SECOND: [(i32, PropertyKind); 4] = [
+            (LIMIT_GENDER, PropertyKind::NeedsGender),
+            (LIMIT_MEMBER, PropertyKind::NeedsPerson),
+            (ARMOUR_DEX_BONUS, PropertyKind::DexterityCap),
+            (LIMIT_ABILITY, PropertyKind::NeedsAbility),
+        ];
+        if let Some(kind) = self.prop_family(id).and_then(PropertyKind::of) {
+            return kind;
+        }
+        let own = KINDS
+            .iter()
+            .find(|(name, value, _)| self.script_constant(name, *value) == id)
+            .map(|(_, _, kind)| *kind);
+        let second = || {
+            let found = SECOND.iter().find(|(row, _)| *row == id);
+            found.map(|(_, kind)| *kind)
+        };
+        own.or_else(second).unwrap_or_default()
+    }
+}
+
+/// Kinds of property that the equip code has no family for: the script
+/// constant, its value, and the kind.
+const KINDS: [(&str, i32, PropertyKind); 16] = {
+    use PropertyKind::*;
+    [
+        (
+            "ITEM_PROPERTY_AC_BONUS_VS_ALIGNMENT_GROUP",
+            2,
+            DefenceAgainstAlignment,
+        ),
+        (
+            "ITEM_PROPERTY_AC_BONUS_VS_RACIAL_GROUP",
+            4,
+            DefenceAgainstRace,
+        ),
+        ("ITEM_PROPERTY_BONUS_FEAT", 9, Feat),
+        ("ITEM_PROPERTY_ACTIVATE_ITEM", 10, Use),
+        (
+            "ITEM_PROPERTY_DAMAGE_BONUS_VS_ALIGNMENT_GROUP",
+            12,
+            DamageAgainstAlignment,
+        ),
+        (
+            "ITEM_PROPERTY_DAMAGE_BONUS_VS_RACIAL_GROUP",
+            13,
+            DamageAgainstRace,
+        ),
+        ("ITEM_PROPERTY_KEEN", 28, Keen),
+        ("ITEM_PROPERTY_ON_HIT_PROPERTIES", 32, OnHit),
+        (
+            "ITEM_PROPERTY_ATTACK_BONUS_VS_ALIGNMENT_GROUP",
+            39,
+            AttackAgainstAlignment,
+        ),
+        (
+            "ITEM_PROPERTY_ATTACK_BONUS_VS_RACIAL_GROUP",
+            40,
+            AttackAgainstRace,
+        ),
+        (
+            "ITEM_PROPERTY_USE_LIMITATION_ALIGNMENT_GROUP",
+            43,
+            NeedsAlignment,
+        ),
+        ("ITEM_PROPERTY_USE_LIMITATION_CLASS", 44, NeedsClass),
+        ("ITEM_PROPERTY_USE_LIMITATION_RACIAL_TYPE", 45, NeedsRace),
+        ("ITEM_PROPERTY_TRAP", 46, Trap),
+        ("ITEM_PROPERTY_MASSIVE_CRITICALS", 49, DamageOnCritical),
+        ("ITEM_PROPERTY_USE_LIMITATION_FEAT", 57, NeedsFeat),
+    ]
+};
+
+impl PropertyKind {
+    fn of(family: Family) -> Option<Self> {
+        Some(match family {
+            Family::AbilityBonus => Self::AbilityBonus,
+            Family::AbilityPenalty => Self::AbilityPenalty,
+            Family::AcBonus => Self::Defence,
+            Family::AcPenalty => Self::DefencePenalty,
+            Family::Enhancement => Self::Enhancement,
+            Family::AttackBonus => Self::Attack,
+            Family::AttackPenalty => Self::AttackPenalty,
+            Family::DamageBonus => Self::Damage,
+            Family::DamagePenalty => Self::DamagePenalty,
+            Family::SaveElement => Self::SaveAgainst,
+            Family::SaveSpecific => Self::Save,
+            Family::SaveElementPenalty => Self::SaveAgainstPenalty,
+            Family::SaveSpecificPenalty => Self::SavePenalty,
+            Family::SkillBonus => Self::Skill,
+            Family::SkillPenalty => Self::SkillPenalty,
+            Family::Immunity => Self::Immunity,
+            Family::DamageImmunity => Self::DamageImmunity,
+            Family::DamageResistance => Self::DamageResistance,
+            Family::ForceResistance => Self::ForceResistance,
+            // The decrease kind adds its value to the roll, like the increase.
+            Family::BlasterDeflection | Family::BlasterDeflectionDecrease => {
+                Self::BlasterDeflection
+            }
+            Family::Regeneration => Self::Regeneration,
+            Family::ForceRegeneration => Self::ForceRegeneration,
+            Family::TrueSeeing | Family::Disguise => return None,
+        })
     }
 }
 

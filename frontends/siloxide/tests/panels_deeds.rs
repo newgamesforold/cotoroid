@@ -144,14 +144,14 @@ fn is_laid(robot: &mut Robot) -> Checked {
 }
 
 #[test]
-fn a_mine_is_laid_from_the_bar() -> Checked {
+fn mines_are_not_among_what_is_quickly_at_hand() -> Checked {
     let (_content, mut robot) = alone(SMALL)?;
     give_mines(&mut robot)?;
-    assert_eq!(count_of_mines(&mut robot), 2);
     // The bar is there while the weapons are drawn.
     robot.press("KeyX")?.expect("Edit the action bar")?;
-    robot.click("Mine")?;
-    is_laid(&mut robot)
+    assert!(!robot.sees("Mine"));
+    assert_eq!(count_of_mines(&mut robot), 2);
+    Ok(())
 }
 
 #[test]

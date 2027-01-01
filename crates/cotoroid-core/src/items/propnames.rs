@@ -45,6 +45,35 @@ pub struct PropNames {
     costs: BTreeMap<i32, Vec<Option<u32>>>,
 }
 
+/// What the game's own tables say about a property, part by part.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PropertyWords {
+    /// What the property is called.
+    pub name: String,
+    /// What it is about, such as a skill or a type of damage.
+    pub of: Option<String>,
+    /// The label of its value.
+    pub value: Option<String>,
+}
+
+impl PropertyWords {
+    /// All of it in one line: the name, then `: ` and what it is about, then
+    /// `, ` (or `: ` when it is about nothing) and the value.
+    #[must_use]
+    pub fn line(&self) -> String {
+        let parts: Vec<&str> = [&self.of, &self.value]
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        if parts.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{}: {}", self.name, parts.join(", "))
+        }
+    }
+}
+
 fn strref_column(table: &TwoDa) -> Vec<Option<u32>> {
     (0..table.row_count().min(MAX_TABLE_ROWS))
         .map(|row| strref_cell(table, row, "name"))
@@ -139,11 +168,36 @@ impl PropNames {
 }
 
 impl World {
-    /// A property as one line of text: its name, then `: ` and the
-    /// subtype's name, then `, ` (or `: ` when there is no subtype) and the
-    /// value's label, each part left out when the tables or the talk table do
-    /// not give it. `None` without a name (a frontend shows the ids). Query
-    /// answers only.
+    /// A property in words: its name, the kind it is about and its value, each
+    /// left out when the tables or the talk table do not give it. `None`
+    /// without a name (a frontend shows the ids). Query answers only.
+    #[must_use]
+    pub(crate) fn property_words(
+        &self,
+        property: i32,
+        subtype: i32,
+        cost_table: i32,
+        cost_value: i32,
+    ) -> Option<PropertyWords> {
+        let names = self.items.stat.table.names();
+        let talk = self.talk.as_deref()?;
+        let say = |r: Option<u32>| {
+            r.and_then(|r| talk.text(r))
+                .map(|t| t.trim().to_owned())
+                .filter(|t| !t.is_empty())
+        };
+        Some(PropertyWords {
+            name: say(names.name(property))?,
+            of: (subtype >= 0)
+                .then(|| say(names.subtype(property, subtype)))
+                .flatten(),
+            value: (cost_table >= 0 && cost_value >= 0)
+                .then(|| say(names.cost(cost_table, cost_value)))
+                .flatten(),
+        })
+    }
+
+    /// A property as one line of text ([`PropertyWords::line`]).
     #[must_use]
     pub(crate) fn property_text(
         &self,
@@ -152,33 +206,7 @@ impl World {
         cost_table: i32,
         cost_value: i32,
     ) -> Option<String> {
-        let names = self.items.stat.table.names();
-        let talk = self.talk.as_deref()?;
-        let say = |r: Option<u32>| {
-            r.and_then(|r| talk.text(r))
-                .map(|t| t.trim().to_owned())
-                .filter(|t| !t.is_empty())
-        };
-        let mut text = say(names.name(property))?;
-        let sub = if subtype >= 0 {
-            say(names.subtype(property, subtype))
-        } else {
-            None
-        };
-        let value = if cost_table >= 0 && cost_value >= 0 {
-            say(names.cost(cost_table, cost_value))
-        } else {
-            None
-        };
-        let had_subtype = sub.is_some();
-        if let Some(s) = sub {
-            text.push_str(": ");
-            text.push_str(&s);
-        }
-        if let Some(v) = value {
-            text.push_str(if had_subtype { ", " } else { ": " });
-            text.push_str(&v);
-        }
-        Some(text)
+        self.property_words(property, subtype, cost_table, cost_value)
+            .map(|words| words.line())
     }
 }

@@ -16,16 +16,16 @@ use crate::ui::theme::{self, COLORS, box_style, draw_box};
 /// The widest that the answers are, and the room beside them for what can be pressed, in heights of the letters.
 const WIDE: f32 = 54.0;
 const BESIDE: f32 = 10.8;
-/// How wide a subtitle is at most, in heights of its own letters. That is about sixty of them.
-const LINE: f32 = 31.0;
+/// How large the letters of a subtitle are, whatever is said, and how wide it is at most in heights of them. That is about 75 letters,
+/// so that nearly all lines are no more than three high.
+const SPOKEN: f32 = 1.3;
+const LINE: f32 = 39.0;
 /// How far the upper edge of the answers rises in the middle.
 const RISE: f32 = 0.5;
 /// How much of the picture's height the answers and the subtitle take at most. What does not fit is scrolled to, so that
 /// whoever speaks is never hidden.
 const MOST: f32 = 0.24;
 const MOST_SAID: f32 = 0.17;
-/// A subtitle with more letters than this is smaller and wider, so that it has fewer lines. So is one over answers.
-const LONG: usize = 130;
 
 /// How the player wants to read, and how large the window is.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -122,15 +122,16 @@ fn told(talk: NodeId, text: &str, reading: Reading) -> Element<Panel> {
         )
 }
 
-/// A check that an answer is about, with what one has for it.
-fn chip(tag: &Tag, reading: Reading) -> Element<Panel> {
+/// A check that an answer is about. It is grey once the answer was given.
+fn chip(tag: &Tag, is_spent: bool, reading: Reading) -> Element<Panel> {
     let pad = Sides::symmetric(u(0.45), u(0.05));
-    let look = box_style(u(0.3), COLORS.key, tag.color);
+    let color = if is_spent { COLORS.dimmed() } else { tag.color };
+    let look = box_style(u(0.3), COLORS.key, color);
     panel()
         .look(Style::new().body(State::Normal, StyleBox::flat(look, pad)))
         .untouchable()
         .align_y(Align::Start)
-        .child(reading.words(&tag.text(), "Strong", 1.0).ink(tag.color))
+        .child(reading.words(&tag.name, "Strong", 1.0).ink(color))
 }
 
 /// Who speaks, and what they say, without more behind it than the letters need.
@@ -166,14 +167,8 @@ pub fn subtitle(talk: NodeId, line: &Line, reading: Reading) -> Element<Column> 
     let (said, help) = explained(&line.text);
     let runs = pieces(said, None);
     let runs = runs.into_iter().map(|run| run.align(Align::Center));
-    // It was heard by the time that one answers, and the answers need room.
-    let is_small = said.chars().count() > LONG || (line.awaits_reply && line.replies.len() > 1);
-    let (size, wide) = if is_small {
-        (reading.size(1.2), LINE * 1.3)
-    } else {
-        (reading.size(1.5), LINE)
-    };
-    let wide = (size * wide).min(reading.window.x - u(3.0));
+    let size = reading.size(SPOKEN);
+    let wide = (size * LINE).min(reading.window.x - u(3.0));
     let pad = Sides::symmetric(u(0.8), u(0.15));
     let look = Style::new()
         .size(size)
@@ -286,7 +281,7 @@ pub fn around([left, top, right, bottom]: [f32; 4]) -> Element<Margin> {
     })
 }
 
-/// An answer: its number, its words, and at the right what is known about it.
+/// An answer: its number and its words, which are grey if it was given before.
 fn reply(
     talk: NodeId,
     line: &Line,
@@ -298,7 +293,7 @@ fn reply(
     // What one does and does not say has the colour of such things, and no brackets.
     let deed = note(&own.text).filter(|_| own.tag.is_none());
     let color = match (is_spent, deed) {
-        (true, _) => COLORS.text_2,
+        (true, _) => COLORS.dimmed(),
         (false, Some(_)) => COLORS.label,
         (false, None) => COLORS.text,
     };
@@ -307,15 +302,19 @@ fn reply(
         None => explained(&own.text),
     };
     let mut answer = pieces(said, Some(place));
+    if is_spent {
+        answer.iter_mut().for_each(|run| run.color = None);
+    }
     if let Some(help) = help {
-        let small = |run: Run| run.size(size * 0.85).color(COLORS.label);
+        let ink = if is_spent { color } else { COLORS.label };
+        let small = |run: Run| run.size(size * 0.85).color(ink);
         answer.push(Run::new("   "));
         answer.extend(pieces(help, Some(place)).into_iter().map(small));
     }
-    let mut words = row()
+    let words = row()
         .gap(u(0.7))
         .expand_x()
-        .children(own.tag.iter().map(|tag| chip(tag, reading)))
+        .children(own.tag.iter().map(|tag| chip(tag, is_spent, reading)))
         .child(
             rich_text("")
                 .runs(answer)
@@ -323,10 +322,6 @@ fn reply(
                 .untouchable()
                 .expand_x(),
         );
-    if is_spent {
-        let beside = reading.words("Asked before", "Caption", 1.0);
-        words = words.child(beside.align_y(Align::Center));
-    }
     let left = u(2.7);
     let pad = [left, u(0.22), u(0.8), u(0.22)];
     let content = around(pad).expand_x().child(words);
@@ -334,7 +329,11 @@ fn reply(
     let row = button_box(content.untouchable())
         .style("Bare")
         .name(&format!("reply {number}"))
-        .label(&format!("{number} {}", own.text))
+        .label(&format!(
+            "{number} {}{}",
+            own.text,
+            if is_spent { ", asked before" } else { "" }
+        ))
         .expand_x()
         .focus(FocusMode::All)
         .disabled(!line.awaits_reply)

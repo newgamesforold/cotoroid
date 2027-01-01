@@ -145,7 +145,7 @@ pub fn bubble() -> Element<Follow> {
             let now = shown(tree);
             let line = tree.resource::<Bark>()?.line.as_ref();
             let line = line.filter(|_| is_seen(now))?;
-            let room = Room::of(tree.ui_size());
+            let room = Room::now(tree);
             Some((
                 line.who.clone(),
                 line.text.clone(),

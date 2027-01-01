@@ -4,6 +4,7 @@
 use siloxide::prelude::*;
 
 use super::{Shelf, change, emptied, slot_title, take_off, use_up, wear};
+use crate::menu::pad::uses_pad;
 use crate::play::Play;
 use crate::ui::bay::Frame;
 use crate::ui::item_tip::About;
@@ -55,7 +56,10 @@ fn shown(tree: &Tree) -> Option<Shown> {
     let returned = returned.filter_map(|slot| shelf.worn_in(*slot));
     Some(Shown {
         id,
-        about: About::thing(play, Some(member), thing, slot, other),
+        about: About {
+            names_all: uses_pad(tree),
+            ..About::thing(play, Some(member), thing, slot, other)
+        },
         icon: thing.icon.clone(),
         model: match worn {
             Some((slot, _)) => thing_model::of(play, member, slot, thing),

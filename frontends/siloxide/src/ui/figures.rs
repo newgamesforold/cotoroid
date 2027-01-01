@@ -4,6 +4,8 @@
 
 use cotoroid_core::items::card::ItemCard;
 use cotoroid_core::items::weapon_total::WeaponTotal;
+pub use cotoroid_frontend::item_effects::{Effect, Turn};
+use cotoroid_frontend::item_effects::{compared as effects_compared, effects_beside_figures};
 use cotoroid_frontend::item_text::{damage_type_text, wielder_text};
 
 /// A thing with its numbers.
@@ -12,15 +14,6 @@ pub struct Figures {
     pub card: ItemCard,
     /// What a weapon does in the hand of whoever would hold it.
     pub total: Option<WeaponTotal>,
-}
-
-/// Whether a change is for the better.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Turn {
-    Better,
-    #[default]
-    Same,
-    Worse,
 }
 
 /// One line of numbers.
@@ -34,13 +27,6 @@ pub struct Fact {
     pub average: Option<String>,
     /// The difference to what is worn, in words. Empty if there is none.
     pub change: String,
-    pub turn: Turn,
-}
-
-/// A property of a thing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Property {
-    pub text: String,
     pub turn: Turn,
 }
 
@@ -280,86 +266,27 @@ fn cap(cap: Option<i32>, worn: Option<Option<i32>>) -> Fact {
     }
 }
 
-/// A line that ends with a number, as its words and that number.
-fn split(line: &str) -> Option<(&str, i32)> {
-    let line = line.trim_end();
-    let digits = line.trim_end_matches(|letter: char| letter.is_ascii_digit());
-    if digits.len() == line.len() {
-        return None;
-    }
-    let words = digits.strip_suffix(['+', '-']).unwrap_or(digits);
-    let value = line.get(words.len()..)?.parse().ok()?;
-    Some((words, value))
-}
-
-/// The properties of a thing against those of what is worn: which are new, changed and lost. The core says of each
-/// whether more of it is better.
+/// What a thing does beside its numbers, and how that differs from what is worn if that is of the same kind.
 #[must_use]
-pub fn properties(card: &ItemCard, worn: &ItemCard) -> Vec<Property> {
-    let sign = |card: &ItemCard, place: usize| card.property_signs.get(place).copied().unwrap_or(0);
-    let mut left: Vec<usize> = (0..worn.properties.len()).collect();
-    let mut found = Vec::new();
-    for (place, text) in card.properties.iter().enumerate() {
-        let is_bad = sign(card, place) < 0;
-        if let Some(same) = left.iter().position(|one| worn.properties[*one] == *text) {
-            left.remove(same);
-            found.push(Property {
-                text: text.clone(),
-                turn: Turn::Same,
-            });
-            continue;
-        }
-        let own = split(text);
-        let like = own.and_then(|(words, _)| {
-            left.iter().position(|one| {
-                split(&worn.properties[*one]).is_some_and(|(other, _)| other == words)
-            })
-        });
-        let (Some((_, now)), Some(like)) = (own, like) else {
-            found.push(Property {
-                text: format!("{text}  (new)"),
-                turn: if is_bad { Turn::Worse } else { Turn::Better },
-            });
-            continue;
-        };
-        let was = split(&worn.properties[left.remove(like)]).map_or(0, |(_, was)| was);
-        let (more, less) = if is_bad {
-            (was.abs(), now.abs())
-        } else {
-            (now, was)
-        };
-        found.push(Property {
-            text: format!("{text}  (was {was})"),
-            turn: match more.cmp(&less) {
-                std::cmp::Ordering::Greater => Turn::Better,
-                std::cmp::Ordering::Equal => Turn::Same,
-                std::cmp::Ordering::Less => Turn::Worse,
-            },
-        });
+pub fn effects(card: &ItemCard, worn: Option<&ItemCard>) -> Vec<Effect> {
+    match worn {
+        Some(worn) => effects_compared(card, worn),
+        None => effects_beside_figures(card),
     }
-    found.extend(left.into_iter().map(|place| Property {
-        text: format!("{}  (lost)", worn.properties[place]),
-        turn: if sign(worn, place) < 0 {
-            Turn::Better
-        } else {
-            Turn::Worse
-        },
-    }));
-    found
 }
 
 /// Only what is different `after` from `before`, for a thing that is to be altered.
 #[must_use]
-pub fn changes(after: &Figures, before: &Figures) -> (Vec<Fact>, Vec<Property>) {
+pub fn changes(after: &Figures, before: &Figures) -> (Vec<Fact>, Vec<Effect>) {
     let was = facts(before, None);
     let mut now = facts(after, Some(before));
     now.retain(|fact| {
         let same = was.iter().find(|was| was.name == fact.name);
         !fact.change.is_empty() || same.is_none_or(|was| was.text != fact.text)
     });
-    let mut properties = properties(&after.card, &before.card);
-    properties.retain(|property| property.turn != Turn::Same);
-    (now, properties)
+    let mut effects = effects(&after.card, Some(&before.card));
+    effects.retain(|effect| effect.turn != Turn::Same);
+    (now, effects)
 }
 
 #[cfg(test)]
@@ -420,47 +347,10 @@ mod tests {
     }
 
     #[test]
-    fn properties_are_new_changed_or_lost() {
-        let card = |lines: &[(&str, i8)]| ItemCard {
-            properties: lines.iter().map(|(line, _)| (*line).to_owned()).collect(),
-            property_signs: lines.iter().map(|(_, sign)| *sign).collect(),
-            ..ItemCard::default()
-        };
-        let found = properties(
-            &card(&[
-                ("Strength +3", 1),
-                ("Attack penalty -2", -1),
-                ("Keen", 1),
-                ("Same", 0),
-            ]),
-            &card(&[
-                ("Strength +1", 1),
-                ("Attack penalty -4", -1),
-                ("Same", 0),
-                ("Slow", -1),
-            ]),
-        );
-        let lines: Vec<_> = found
-            .iter()
-            .map(|found| (found.text.as_str(), found.turn))
-            .collect();
-        assert_eq!(
-            lines,
-            [
-                ("Strength +3  (was 1)", Turn::Better),
-                ("Attack penalty -2  (was -4)", Turn::Better),
-                ("Keen  (new)", Turn::Better),
-                ("Same", Turn::Same),
-                ("Slow  (lost)", Turn::Better),
-            ]
-        );
-    }
-
-    #[test]
     fn a_change_names_only_what_is_different() {
-        let (facts, properties) = changes(&weapon(1, 2), &weapon(1, 1));
+        let (facts, effects) = changes(&weapon(1, 2), &weapon(1, 1));
         let names: Vec<_> = facts.iter().map(|fact| fact.name).collect();
         assert_eq!(names, ["Attack"]);
-        assert_eq!(properties, []);
+        assert_eq!(effects, []);
     }
 }

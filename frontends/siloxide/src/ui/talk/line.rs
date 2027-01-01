@@ -24,18 +24,6 @@ const PART: &str = "k_repair_part";
 pub struct Tag {
     pub name: String,
     pub color: Color,
-    /// How well whoever answers knows it.
-    pub value: Option<i32>,
-}
-
-impl Tag {
-    /// The check with what one has for it.
-    pub fn text(&self) -> String {
-        self.value.map_or_else(
-            || self.name.clone(),
-            |value| format!("{} {value}", self.name),
-        )
-    }
 }
 
 /// One of the answers.
@@ -74,57 +62,73 @@ pub struct Line {
     pub means: String,
 }
 
-/// What a check can be about, in small letters, and where the leader's own number for it is.
+/// What a check is about, which gives it its colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Own {
-    Skill(&'static str),
-    /// Its place among the six.
-    Ability(usize),
-    Nothing,
+enum Check {
+    Persuasion,
+    /// A lie or a threat.
+    Deceit,
+    Force,
+    Machines,
+    /// Another skill, or an attribute.
+    Own,
 }
 
-const CHECKS: [(&str, Own); 31] = [
-    ("persuade", Own::Skill("persuade")),
-    ("lie", Own::Skill("persuade")),
-    ("bribe", Own::Skill("persuade")),
-    ("threat", Own::Skill("persuade")),
-    ("intimidate", Own::Skill("persuade")),
-    ("computer", Own::Skill("computeruse")),
-    ("computers", Own::Skill("computeruse")),
-    ("computer skill", Own::Skill("computeruse")),
-    ("computer use", Own::Skill("computeruse")),
-    ("repair", Own::Skill("repair")),
-    ("repair droid", Own::Skill("repair")),
-    ("droid skill", Own::Skill("repair")),
-    ("awareness", Own::Skill("awareness")),
-    ("demolitions", Own::Skill("demolitions")),
-    ("security", Own::Skill("security")),
-    ("stealth", Own::Skill("stealth")),
-    ("treat injury", Own::Skill("treatinjury")),
-    ("strength", Own::Ability(0)),
-    ("dexterity", Own::Ability(1)),
-    ("constitution", Own::Ability(2)),
-    ("intelligence", Own::Ability(3)),
-    ("wisdom", Own::Ability(4)),
-    ("charisma", Own::Ability(5)),
-    ("force persuade", Own::Nothing),
-    ("force persuasion", Own::Nothing),
-    ("dominate mind", Own::Nothing),
-    ("battle meditation", Own::Nothing),
-    ("beast control", Own::Nothing),
-    ("insight", Own::Nothing),
-    ("willpower", Own::Nothing),
-    ("sonic sensor", Own::Nothing),
+impl Check {
+    fn color(self) -> Color {
+        match self {
+            Self::Persuasion => COLORS.persuasion,
+            Self::Deceit => COLORS.worse,
+            Self::Force => COLORS.force,
+            Self::Machines => COLORS.better,
+            Self::Own => COLORS.label,
+        }
+    }
+}
+
+/// The checks that the games name, in small letters.
+const CHECKS: [(&str, Check); 31] = [
+    ("persuade", Check::Persuasion),
+    ("bribe", Check::Persuasion),
+    ("lie", Check::Deceit),
+    ("threat", Check::Deceit),
+    ("intimidate", Check::Deceit),
+    ("force persuade", Check::Force),
+    ("force persuasion", Check::Force),
+    ("dominate mind", Check::Force),
+    ("battle meditation", Check::Force),
+    ("beast control", Check::Force),
+    ("insight", Check::Force),
+    ("willpower", Check::Force),
+    ("computer", Check::Machines),
+    ("computers", Check::Machines),
+    ("computer skill", Check::Machines),
+    ("computer use", Check::Machines),
+    ("sonic sensor", Check::Machines),
+    ("repair", Check::Own),
+    ("repair droid", Check::Own),
+    ("droid skill", Check::Own),
+    ("awareness", Check::Own),
+    ("demolitions", Check::Own),
+    ("security", Check::Own),
+    ("stealth", Check::Own),
+    ("treat injury", Check::Own),
+    ("strength", Check::Own),
+    ("dexterity", Check::Own),
+    ("constitution", Check::Own),
+    ("intelligence", Check::Own),
+    ("wisdom", Check::Own),
+    ("charisma", Check::Own),
 ];
 
-/// What the words in brackets name, if all of them are checks.
-fn check(name: &str) -> Option<Own> {
+/// What the words in brackets name first, if all of them are checks.
+fn check(name: &str) -> Option<Check> {
     let name = name.to_lowercase();
     let parts = name.split(['/', ',', '+']).map(|part| {
         let found = CHECKS.iter().find(|(own, _)| *own == part.trim());
         found.map(|(_, own)| *own)
     });
-    let parts: Option<Vec<Own>> = parts.collect();
+    let parts: Option<Vec<Check>> = parts.collect();
     parts?.first().copied()
 }
 
@@ -148,13 +152,12 @@ fn split_tag(text: &str) -> (Option<Tag>, &str) {
     let color = match (outcome(name), check(name)) {
         (Some(true), _) => COLORS.better,
         (Some(false), _) => COLORS.worse,
-        (None, Some(_)) => COLORS.label,
+        (None, Some(check)) => check.color(),
         (None, None) => return (None, text),
     };
     let tag = Tag {
         name: name.trim_end_matches(['.', '!']).to_owned(),
         color,
-        value: None,
     };
     (Some(tag), rest.trim())
 }
@@ -236,18 +239,6 @@ fn leaders(stepper: &Stepper, skill: &str) -> Option<i32> {
     found.map(|own| own.value)
 }
 
-/// The leader's own number for a check that a line names.
-fn value(stepper: &Stepper, name: &str) -> Option<i32> {
-    match check(name)? {
-        Own::Skill(skill) => leaders(stepper, skill),
-        Own::Ability(place) => {
-            let sheet = stepper.character_sheet(stepper.leader_id()?)?;
-            sheet.abilities.get(place).map(|own| own.effective)
-        }
-        Own::Nothing => None,
-    }
-}
-
 /// How many things help with it, and the leader's skill.
 fn means(stepper: &Stepper, owner: ScriptObject) -> String {
     let kind = match owner {
@@ -300,14 +291,11 @@ pub fn line(play: &Play) -> Option<Line> {
             reply_display_text(resolved, reply.text.strref)
         };
         // A computer shows its answers as they are.
-        let (mut tag, words) = if is_terminal {
+        let (tag, words) = if is_terminal {
             (None, text.as_str())
         } else {
             split_tag(&text)
         };
-        if let Some(tag) = &mut tag {
-            tag.value = value(stepper, &tag.name);
-        }
         Reply {
             tag,
             text: words.to_owned(),
@@ -362,6 +350,10 @@ mod tests {
         let (tag, rest) = split_tag("[Persuade] Let me pass.");
         assert_eq!(tag.map(|tag| tag.name).as_deref(), Some("Persuade"));
         assert_eq!(rest, "Let me pass.");
+        let color = |name: &str| split_tag(&format!("[{name}] Hm.")).0.map(|tag| tag.color);
+        assert_eq!(color("Persuade/Lie"), Some(COLORS.persuasion));
+        assert_eq!(color("Force Persuade"), Some(COLORS.force));
+        assert_eq!(color("Lie"), Some(COLORS.worse));
         for name in [
             "Awareness",
             "Persuade/Lie",

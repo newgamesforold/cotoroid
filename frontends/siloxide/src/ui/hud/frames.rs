@@ -52,14 +52,13 @@ impl Frame {
 
 pub fn party() -> Element<Follow> {
     follow(
-        |tree| (watch(tree), Room::of(tree.ui_size())),
+        |tree| (watch(tree), Room::now(tree)),
         |tree, (frames, room)| {
             if frames.is_empty() {
                 return Child::from(plain().untouchable());
             }
-            let room = &room.of_party(frames.len());
-            let spot = room.party(frames.len());
-            let mut faces = row().gap(0.0);
+            let spot = room.party();
+            let mut faces = row().gap(0.0).align_x(Align::Center);
             let mut over = row().gap(0.0).mouse(MouseFilter::Ignore);
             // If one of them does something, the faces of all make room for it.
             let has_lines = frames.iter().any(|frame| !frame.does().is_empty());

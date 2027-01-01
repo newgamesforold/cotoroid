@@ -32,7 +32,10 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
   - With a gamepad, the shoulder buttons turn through one strip of pages, pressing a thing leads to its button and back, X takes off what a slot holds, and powers that cannot be used now can be read about.
   - Pages and the fight fill a screen of 21:9, and fit 16:10 and 4:3 screens and an interface scale of 150%. On a wider screen they keep to the middle.
   - Weapons can be cut down to lightsabers, melee weapons, pistols, rifles or heavy weapons, in the pack, in stores and when you choose one for a hand.
-  - In conversations, checks such as Persuade are tags before the answer, with your number for it, and what the game explains or describes in brackets no longer looks like speech. A click on a subtitle goes on to the next line.
+  - In conversations, checks such as Persuade are coloured tags before the answer, and what the game explains or describes in brackets no longer looks like speech. A click on a subtitle goes on to the next line.
+  - What an item does is said in few words, such as "+2 Strength" or "Resists 10 cold and fire damage", and alike properties share a line. Pointing at "Blocks 7 Force powers" names them.
+  - Subtitles always have the same size. Answers that you gave before are grey.
+  - The quick items are larger, with the number in the slot. Antidotes are with the medpacs, mines are laid from the pack, and weapons built into a droid have a slot while the droid leads. The panels at the foot of a fight have the same gaps between them and use the width of the screen.
   - The list of movies has the games' own names for them, "Continue" says the run, the place and the time in full, and a close-up of a new character is no longer cut off above the button for the light.
   - The list of mods has more rows, and says what each mod is in plain words. In a swoop race the hull and the speed are at the left edge, clear of the lamps for the start.
 - In KotOR II, a companion you play as during a scene keeps their name and portrait in the interface. They were "Companion" with a number.

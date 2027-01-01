@@ -115,7 +115,7 @@ pub fn line() -> Element<Follow> {
             let fight = tree.resource::<Fight>().filter(|fight| fight.is_played)?;
             let hint = tree.resource::<ControlHint>()?;
             let alpha = (hint.alpha * 255.0) as u8;
-            let room = Room::of(tree.ui_size());
+            let room = Room::now(tree);
             // Over the plan, if that is there.
             let foot = if fight.presence > 0.0 {
                 room.top - u(0.5)
