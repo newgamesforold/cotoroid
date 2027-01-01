@@ -214,6 +214,7 @@ fn load(robot: &mut Robot, save: &Path, out: &Path) -> Result<(), BoxError> {
             return Err("the save does not fit this content".into());
         }
         if clock.elapsed() > PATIENCE {
+            robot.save_picture(out.join("not-loaded.png"))?;
             return Err("the save is not loaded".into());
         }
         robot.wait(0.1)?;

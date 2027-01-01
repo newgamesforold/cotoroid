@@ -15,6 +15,12 @@
 //! trace 6 name                  for 6 seconds a line for each frame in which a film, the loading screen, a page or the camera's owner
 //!                                changed, with a picture of it. A film is skipped after nine seconds
 //! enter module 6 name           go there, and `trace` from that moment on
+//! aims                           look with the mouse from now on, and print whom it means
+//! orders                         print what the leader has been told to do
+//! guard 60 5 name                look at each frame for so many seconds, going on to the next line after 5: nobody is drawn at the origin of the
+//!                                area or out of their scene, nobody jumps within a shot, and no shot lasts for one or two frames only
+//! frames 12 name                 a picture of each of the next frames
+//! record 5 name                  write down what is heard for so many seconds (name.wav), and print how loud each half second is
 //! state words                    print whether the game is stopped, by what, and who leads
 //! join 1 tag                     whoever has this tag joins the party in that place
 //! cost shade                     how long the graphics card takes for a frame with and without the meshes of this name
@@ -31,11 +37,13 @@ use cotoroid_protocol::Position;
 use cotoroid_resources::ResourceType;
 use cotoroid_siloxide::area::cast::Cast;
 use cotoroid_siloxide::menu::loading;
+use cotoroid_siloxide::people::OnStage;
 use cotoroid_siloxide::play::Play;
 use cotoroid_siloxide::story::film;
 use cotoroid_siloxide::ui::{Shown, shown};
 use siloxide::asset::Transform;
 use siloxide::prelude::*;
+use siloxide::settings::SettingsTree;
 use siloxide::testing::{Robot, RobotError};
 use siloxide::world::Rooms3d;
 
@@ -436,6 +444,167 @@ fn trace(robot: &mut Robot, out: &Path, seconds: f32, name: &str) -> Result<(), 
     std::fs::write(out.join(format!("{name}.txt")), text).map_err(wrong)
 }
 
+/// Where everybody who can be seen is, by their hips, and whether the core and the picture have them in a scene.
+struct Seen {
+    at: Vec3,
+    of_core: Vec3,
+    is_staged: bool,
+    is_on_stage: bool,
+}
+
+fn everybody(robot: &mut Robot) -> BTreeMap<usize, Seen> {
+    let tree = robot.tree();
+    let Some(cast) = tree.resource::<Cast>().cloned() else {
+        return BTreeMap::new();
+    };
+    let on_stage = tree.resource::<OnStage>().map(|stage| stage.0.clone());
+    let on_stage = on_stage.unwrap_or_default();
+    let mut seen = BTreeMap::new();
+    for (index, member) in cast.members.iter().enumerate() {
+        let Some(body) = member.body.as_ref().filter(|_| member.id.is_some()) else {
+            continue;
+        };
+        let names = ["torso_g", "torsoupr_g", "pelvis_g"];
+        let Some(hips) = names.iter().find_map(|name| body.bone(tree, name)) else {
+            continue;
+        };
+        if !tree.visible(hips) {
+            continue;
+        }
+        let at = Vec3::from(tree.global_transform(hips).translation);
+        let Some(play) = tree.resource::<Play>() else {
+            break;
+        };
+        if !play.stepper.entity_alive(index) {
+            continue;
+        }
+        seen.insert(
+            index,
+            Seen {
+                at,
+                of_core: play.position(index),
+                is_staged: play.stepper.entity_is_staged(index),
+                is_on_stage: on_stage.contains(&index),
+            },
+        );
+    }
+    seen
+}
+
+fn guard(robot: &mut Robot, out: &Path, rest: &str) -> Result<(), RobotError> {
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let &[seconds, line_for, name] = &words[..] else {
+        return Err(wrong("guard 60 5 name"));
+    };
+    let frames = (seconds.parse::<f32>().map_err(wrong)? * 60.0) as u32;
+    let line_for = (line_for.parse::<f32>().map_err(wrong)? * 60.0) as u32;
+    let (mut before, mut module, mut line) = (BTreeMap::<usize, Seen>::new(), String::new(), None);
+    let (mut shot, mut shot_since, mut line_since, mut asked) = (0, 0, 0, 0);
+    let (mut text, mut pictures, mut staged, mut shots) = (String::new(), 0, 0, 0);
+    for number in 0..frames {
+        robot.frame()?;
+        let is_covered = loading::is_covering(robot.tree()) || film::is_showing(robot.tree());
+        let now = everybody(robot);
+        let (own_module, tick, own_shot, own_line, asks) = with_game(robot, |play| {
+            let stepper = &play.stepper;
+            Some((
+                play.module()
+                    .map(|one| one.module.clone())
+                    .unwrap_or_default(),
+                stepper.tick().0,
+                stepper.camera_shot_serial(),
+                stepper
+                    .dialogue()
+                    .map(|talk| (talk.conversation, talk.entry)),
+                stepper.dialogue_awaiting_reply(),
+            ))
+        })?;
+        if own_module != module || is_covered {
+            module = own_module;
+            before.clear();
+            (shot, shot_since, line_since) = (own_shot, number, number);
+        }
+        let mut wrongs = Vec::new();
+        for (index, one) in &now {
+            staged += u32::from(one.is_staged);
+            let flat = |place: Vec3| Vec2::new(place.x, place.z).length();
+            if flat(one.at) < 0.2 && one.at.y.abs() < 2.0 && flat(one.of_core) > 1.0 {
+                wrongs.push(format!(
+                    "#{index} at the origin, the core has it at {}",
+                    one.of_core
+                ));
+            }
+            if one.is_staged != one.is_on_stage {
+                wrongs.push(format!(
+                    "#{index} staged {} drawn so {}",
+                    one.is_staged, one.is_on_stage
+                ));
+            }
+            if let Some(old) = before.get(index)
+                && own_shot == shot
+                && old.at.distance(one.at) > 1.0
+                && old.of_core.distance(one.of_core) < 1.0
+            {
+                wrongs.push(format!("#{index} jumps from {} to {}", old.at, one.at));
+            }
+        }
+        if own_shot != shot {
+            shots += 1;
+            if number - shot_since <= 2 && number > 2 {
+                wrongs.push(format!("a shot of {} frames", number - shot_since));
+            }
+            (shot, shot_since) = (own_shot, number);
+        }
+        if !is_covered && !wrongs.is_empty() {
+            _ = writeln!(
+                text,
+                "{module} frame {number} tick {tick} {own_line:?}: {}",
+                wrongs.join("; ")
+            );
+            if pictures < 12 {
+                robot.save_picture(out.join(format!("{name}-{number:05}.png")))?;
+                pictures += 1;
+            }
+        }
+        before = now;
+        if own_line != line {
+            (line, line_since) = (own_line, number);
+        }
+        asked = if asks { asked + 1 } else { 0 };
+        if asked > 60 {
+            robot.press("Digit1")?;
+            asked = 0;
+        } else if is_covered && number % 240 == 239 {
+            robot.press("Escape")?;
+        } else if line.is_some() && number - line_since > line_for {
+            robot.press("Space")?;
+            line_since = number;
+        }
+    }
+    println!(
+        "{name}: {} frames with something wrong, {staged} staged people-frames, {shots} shots, now in {module}",
+        text.lines().count()
+    );
+    std::fs::write(out.join(format!("{name}.txt")), text).map_err(wrong)
+}
+
+/// Two channels of 16 bits, at the rate of the mixer.
+fn write_sound(file: &Path, heard: &[i16]) -> std::io::Result<()> {
+    let size = heard.len() as u32 * 2;
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend((size + 36).to_le_bytes());
+    bytes.extend(b"WAVEfmt ");
+    bytes.extend(16u32.to_le_bytes());
+    bytes.extend([1, 0, 2, 0]);
+    bytes.extend(48_000u32.to_le_bytes());
+    bytes.extend(192_000u32.to_le_bytes());
+    bytes.extend([4, 0, 16, 0]);
+    bytes.extend(b"data");
+    bytes.extend(size.to_le_bytes());
+    bytes.extend(heard.iter().flat_map(|one| one.to_le_bytes()));
+    std::fs::write(file, bytes)
+}
+
 pub fn film_commands(robot: &mut Robot, out: PathBuf) {
     robot.command("pause", |robot, how| {
         let paused = how.trim() == "on";
@@ -445,6 +614,46 @@ pub fn film_commands(robot: &mut Robot, out: PathBuf) {
         })?;
         robot.pass(0.1)?;
         Ok(())
+    });
+    let folder = out.clone();
+    robot.command("guard", move |robot, rest| guard(robot, &folder, rest));
+    let folder = out.clone();
+    robot.command("frames", move |robot, rest| {
+        let (count, name) = rest
+            .split_once(' ')
+            .ok_or_else(|| wrong("frames 12 name"))?;
+        for number in 0..count.parse::<u32>().map_err(wrong)? {
+            robot.save_picture(folder.join(format!("{name}-{number:03}.png")))?;
+            let page = shown(robot.tree());
+            with_game(robot, |play| {
+                let stepper = &play.stepper;
+                let camera = stepper.control().camera;
+                let shot = stepper.camera_shot_serial();
+                println!(
+                    "{name}-{number:03}: tick {} {page:?} {camera:?} shot {shot}",
+                    stepper.tick().0
+                );
+                Some(())
+            })?;
+            robot.frame()?;
+        }
+        Ok(())
+    });
+    let folder = out.clone();
+    robot.command("record", move |robot, rest| {
+        let (seconds, name) = rest.split_once(' ').ok_or_else(|| wrong("record 5 name"))?;
+        let seconds: f32 = seconds.parse().map_err(wrong)?;
+        let mut heard = Vec::new();
+        let mut line = String::new();
+        for _ in 0..(seconds * 2.0) as u32 {
+            robot.record_sound().wait(0.5)?;
+            let sound = robot.recorded_sound();
+            let loudest = sound.iter().flatten().fold(0.0, |a: f32, b| a.max(b.abs()));
+            _ = write!(line, " {loudest:.3}");
+            heard.extend(sound.iter().flatten().map(|one| (one * 32767.0) as i16));
+        }
+        println!("{name} loudest in each half second:{line}");
+        write_sound(&folder.join(format!("{name}.wav")), &heard).map_err(wrong)
     });
     let folder = out.clone();
     robot.command("trace", move |robot, rest| {
@@ -500,6 +709,34 @@ pub fn party_commands(robot: &mut Robot) {
         })?;
         robot.pass(0.5)?;
         Ok(())
+    });
+    robot.command("aims", |robot, _| {
+        cotoroid_siloxide::menu::aim::allow(robot.tree(), true);
+        robot
+            .tree()
+            .defer(|tree| tree.set_setting("controls.style", "mouse_look"));
+        robot.wait(0.3)?;
+        let view = robot
+            .tree()
+            .resource::<cotoroid_siloxide::area::View>()
+            .cloned();
+        println!(
+            "mouse {:?}, hovered {:?}, selected {:?}",
+            robot.game().window().mouse_mode(),
+            view.as_ref().and_then(|view| view.hovered),
+            view.as_ref().and_then(|view| view.selected),
+        );
+        Ok(())
+    });
+    robot.command("orders", |robot, _| {
+        with_game(robot, |play| {
+            let rows = play.stepper.combat_status();
+            let leader = rows.into_iter().find(|row| row.leader)?;
+            let all = leader.current.iter().chain(&leader.orders);
+            let all: Vec<String> = all.map(|action| action.kind.to_owned()).collect();
+            println!("orders: {all:?}");
+            Some(())
+        })
     });
     robot.command("hovers", |robot, rest| {
         let &[x, y] = &numbers(rest)[..] else {
