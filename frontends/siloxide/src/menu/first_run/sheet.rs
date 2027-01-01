@@ -8,9 +8,6 @@ use super::Step;
 use crate::ui::kit::u;
 use crate::ui::theme::{COLORS, THIN};
 
-/// The widest that the lines of a page get.
-const WIDTH: f32 = 54.0;
-
 /// A page of the setup.
 pub struct Sheet {
     heading: String,
@@ -61,7 +58,7 @@ impl Sheet {
                 label(&self.about)
                     .style("Second")
                     .wrap(Wrap::WordSmart)
-                    .max_width(u(WIDTH)),
+                    .expand_x(),
             )
             .child(separator(Axis::X));
         let mut beside_bar = margin(0.0).expand_x();

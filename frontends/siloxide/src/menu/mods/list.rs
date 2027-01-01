@@ -183,7 +183,7 @@ fn line(own: &Mod, at: usize, count: usize, mods: &Mods, place: &Place) -> Eleme
         .child(grip)
         .child(tick)
         .child(open)
-        .child(label(&own.kind).style("Faint").align_y(Align::Center))
+        .child(label(own.kind()).style("Faint").align_y(Align::Center))
         .children(own.badges.iter().map(badge))
         .child(step("Up", false, at == 0))
         .child(step("Down", true, at + 1 == count));

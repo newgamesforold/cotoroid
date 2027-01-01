@@ -119,17 +119,20 @@ impl Creation {
 /// one.
 fn read(tree: &Tree) -> Option<CreationData> {
     let profile = tree.resource::<Title>()?.profile.as_ref()?;
-    let config = options(tree).config;
-    let config = resolve_config(config.as_deref(), Path::new("."), &profile.profile).ok();
-    let talk = config.and_then(|config| {
-        let content = config.active_profile();
-        let bytes = content.talk_table_bytes().ok()??;
-        let hide = content.game().traits().braces_hold_notes;
-        Some(TalkTable::parse(bytes).ok()?.hiding_notes(hide))
-    });
-    CreationData::load(&profile.audio.manager, talk)
+    CreationData::load(&profile.audio.manager, talk(tree))
         .inspect_err(|error| log::warn!("no character can be made: {error}"))
         .ok()
+}
+
+/// The texts of the game that the title is about.
+pub fn talk(tree: &Tree) -> Option<TalkTable> {
+    let profile = tree.resource::<Title>()?.profile.as_ref()?;
+    let config = options(tree).config;
+    let config = resolve_config(config.as_deref(), Path::new("."), &profile.profile).ok()?;
+    let content = config.active_profile();
+    let bytes = content.talk_table_bytes().ok()??;
+    let hide = content.game().traits().braces_hold_notes;
+    Some(TalkTable::parse(bytes).ok()?.hiding_notes(hide))
 }
 
 /// Begin to make a character over the title. Returns whether that can be done with this content.
@@ -393,13 +396,13 @@ fn point_at(tree: &mut Tree, class: usize) {
 }
 
 /// Where the character stands: in the middle of the bay, as far up and down as the panels beside it.
-fn standing(room_below: f32) -> Spot {
-    Spot::straight(move |frame| {
+fn standing() -> Spot {
+    Spot::straight(|frame| {
         let middle = frame.middle().x;
         let half = ((EDGE - frame.beyond()).max(0.2) * frame.height()).min(0.32 * frame.height());
         Rect {
             min: Vec2::new(middle - half, frame.top()),
-            max: Vec2::new(middle + half, frame.foot() - u(room_below)),
+            max: Vec2::new(middle + half, frame.foot()),
         }
     })
 }

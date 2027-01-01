@@ -43,7 +43,7 @@ pub fn page() -> Element<Plain> {
         // The character stays when something is chosen, and only its clothes change.
         .child(
             around()
-                .put(&standing(0.0), stage::figure())
+                .put(&standing(), stage::figure(0.0))
                 .fill()
                 .mouse(MouseFilter::Ignore),
         )
@@ -54,13 +54,18 @@ fn words(tree: &mut Tree, seen: Option<&Seen>) -> Element<Plain> {
     let Some((classes, pointed, gender, _, is_pad)) = seen else {
         return plain();
     };
+    let feats = get(tree, |creation| {
+        let of = |class: &Class| View::of(creation.build.data(), &creation.as_class(class.row));
+        let feats = classes.iter().map(|class| of(class).granted_feats.len());
+        feats.collect::<Vec<_>>()
+    });
     let (left, right) = (
         beside(Side::Left, &[1.0], 0),
         beside(Side::Right, &[1.0], 0),
     );
     let mut body = around().put(
         &left,
-        left.panel("Sheet", u(0.7), list(classes, *pointed, *gender)),
+        left.panel("Sheet", u(0.7), list(classes, &feats, *pointed, *gender)),
     );
     if let Some(class) = classes.get(*pointed) {
         body = body.put(&right, right.panel("Sheet", u(0.7), about(class)));
@@ -81,7 +86,7 @@ fn words(tree: &mut Tree, seen: Option<&Seen>) -> Element<Plain> {
 }
 
 /// Man or woman, and below that the classes.
-fn list(classes: &[Class], pointed: usize, gender: i32) -> Element<Column> {
+fn list(classes: &[Class], feats: &[usize], pointed: usize, gender: i32) -> Element<Column> {
     let genders = row()
         .gap(u(0.4))
         .children([(FEMALE, "Female"), (MALE, "Male")].map(|(own, name)| {
@@ -98,7 +103,7 @@ fn list(classes: &[Class], pointed: usize, gender: i32) -> Element<Column> {
     let cards = classes
         .iter()
         .enumerate()
-        .map(|(at, class)| card(class, at, at == pointed));
+        .map(|(at, class)| card(class, feats[at], at, at == pointed));
     column()
         .gap(u(0.4))
         .child(genders)
@@ -112,13 +117,12 @@ fn list(classes: &[Class], pointed: usize, gender: i32) -> Element<Column> {
 }
 
 /// The name of a class and its numbers. All of it can be pressed.
-fn card(class: &Class, at: usize, is_pointed: bool) -> Element<ButtonBox> {
+fn card(class: &Class, feats: usize, at: usize, is_pointed: bool) -> Element<ButtonBox> {
     let color = if is_pointed {
         COLORS.highlight
     } else {
         COLORS.text
     };
-    let feats = class.granted_feats;
     let numbers = format!(
         "Vitality {} per level\n{feats} starting {}\n{} skill points, then {} per level",
         class.hit_die,

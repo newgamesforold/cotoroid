@@ -189,9 +189,9 @@ fn the_title_comes_after_its_films_and_shows_them_again() -> Checked {
     let tree = robot.tree();
     let focused = tree.focused().map(|node| tree.name(node).to_owned());
     assert_eq!(focused.as_deref(), Some("New Game"));
-    robot.click("Movies")?.expect("leclogo")?;
+    robot.click("Movies")?.expect("LucasArts")?;
     look(&mut robot, "films")?;
-    robot.click("legal")?;
+    robot.click("Legal notice")?;
     wait_for(&mut robot, Part::Film)?;
     robot
         .press("Escape")?
@@ -204,7 +204,7 @@ fn the_title_comes_after_its_films_and_shows_them_again() -> Checked {
     // Once is enough, unless the player wants them every time.
     let mut robot = install.robot()?;
     robot.wait_until("the title", is_ready)?;
-    robot.click("Movies")?.expect("legal")?;
+    robot.click("Movies")?.expect("Legal notice")?;
     Ok(())
 }
 

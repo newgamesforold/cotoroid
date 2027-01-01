@@ -6,7 +6,7 @@
 //! which it then takes the place of.
 
 pub mod aim;
-mod creation;
+pub(crate) mod creation;
 pub mod first_run;
 mod folder;
 mod game_files;

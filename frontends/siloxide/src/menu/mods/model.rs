@@ -54,6 +54,19 @@ pub struct Mod {
 }
 
 impl Mod {
+    /// What kind it is, in the player's words.
+    #[must_use]
+    pub fn kind(&self) -> &str {
+        match self.kind.as_str() {
+            "patcher" => "installer",
+            "patcher-multi" => "installer with choices",
+            "loose" => "files",
+            "loose-groups" => "files with choices",
+            "unknown" => "not recognised",
+            other => other,
+        }
+    }
+
     /// Whether it can be turned on and off at all.
     #[must_use]
     pub fn can_be_enabled(&self) -> bool {

@@ -72,7 +72,7 @@ fn about(mods: &Mods, content: Element<Column>) -> Element<Column> {
             COLORS.text_2,
         ));
     };
-    let mut parts = vec![own.kind.clone()];
+    let mut parts = vec![own.kind().to_owned()];
     let badges = own.badges.iter().map(|badge| {
         if badge.detail.is_empty() {
             badge.badge.clone()

@@ -6,6 +6,7 @@ use siloxide::prelude::*;
 
 use super::film;
 use super::seen::{self, Seen, Startup};
+use super::titles;
 use crate::menu::{self, title::Title};
 use crate::settings;
 use crate::ui::backdrop;
@@ -61,8 +62,9 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
         .map(|seen| seen.list(&game).to_vec())
         .unwrap_or_default();
     let is_empty = names.is_empty();
+    let titles = titles::read(tree);
     let entries = names.into_iter().enumerate().map(|(place, name)| {
-        button(&name)
+        button(titles.get(&name).unwrap_or(&name))
             .style("Entry")
             .name(&format!("film {name}"))
             .text_align(Align::Start)

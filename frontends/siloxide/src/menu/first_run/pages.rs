@@ -262,7 +262,7 @@ fn graphics(tree: &mut Tree) -> Sheet {
     };
     let chosen = *run.preset.get_or_insert(suggested);
     let kind = match card.kind {
-        AdapterKind::Discrete => "graphics card",
+        AdapterKind::Discrete => "",
         AdapterKind::Integrated => "built into the processor",
         AdapterKind::Software => "drawn by the processor",
         AdapterKind::Other => "",
