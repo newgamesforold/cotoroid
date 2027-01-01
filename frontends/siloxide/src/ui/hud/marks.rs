@@ -10,7 +10,7 @@ use cotoroid_frontend::stepper::StrikeWatch;
 use cotoroid_protocol::EntityKind;
 use glam::Vec4;
 use siloxide::asset::{MeshData, Transform};
-use siloxide::canvas::Outline;
+use siloxide::canvas::{BoxStyle, Outline};
 use siloxide::gpu::Cull;
 use siloxide::pictures::NamedPicture;
 use siloxide::prelude::*;
@@ -42,9 +42,9 @@ const RINGS: [f32; 2] = [0.45, 1.6];
 /// A picture that belongs to a place on the floor is this high over it.
 const FLOOR_ICON: f32 = 1.2;
 const DISC: f32 = 2.3 * SIZE;
-/// How wide the arch over an enemy is and how much it rises, and the same for the target.
-const ARCH: Vec2 = Vec2::new(2.1 * SIZE, 0.28 * SIZE);
-const ARCH_ON: Vec2 = Vec2::new(4.1 * SIZE, 0.55 * SIZE);
+/// How wide the bar over an enemy is in the world, in metres, and the narrowest and the widest it gets on the screen.
+const BAR: f32 = 0.7;
+const BARS: [f32; 2] = [1.8 * SIZE, 5.0 * SIZE];
 /// How far apart the dots of a line are.
 const DOTS: f32 = 0.55 * SIZE;
 /// The name of what the mouse is on keeps this far from the edges.
@@ -574,7 +574,7 @@ fn draw(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
         }
     }
     let mut taken: Vec<Rect> = Vec::new();
-    // What is over the arch of someone has to leave it its room.
+    // What is over the bar of someone has to leave it its room.
     let mut heads: BTreeMap<usize, f32> = BTreeMap::new();
     for bar in &drawn.bars {
         let Some(at) = view.camera.project(bar.top, size) else {
@@ -584,7 +584,11 @@ fn draw(tree: &Tree, node: NodeId, painter: &mut Painter<'_>) {
         if !bar.is_target && !on_screen(view, bar.top, size, closed) {
             continue;
         }
-        heads.insert(bar.index, draw_health(painter, at, bar));
+        // As far from the camera as they are, and a metre to the side.
+        let side = view.camera.placed().transform_vector3(Vec3::X);
+        let beside = view.camera.project(bar.top + side, size);
+        let metre = beside.map_or(0.0, |beside| beside.distance(at));
+        heads.insert(bar.index, draw_health(painter, at, metre, bar));
     }
     for badges in &drawn.badges {
         let Some(at) = view.camera.project(badges.top, size) else {
@@ -654,25 +658,34 @@ fn apart(mut room: Rect, taken: &[Rect]) -> Rect {
     room
 }
 
-/// The arch over an enemy. The one of the target is larger, with a pointer. Returns where it ends above.
-fn draw_health(painter: &mut Painter<'_>, at: Vec2, bar: &Health) -> f32 {
-    let size = if bar.is_target { ARCH_ON } else { ARCH };
-    let thick = SIZE * if bar.is_target { 0.34 } else { 0.24 };
-    let min = at - Vec2::new(size.x / 2.0, size.y + SIZE * 0.2);
+/// How wide and how high the bar over an enemy is, where a metre has `metre` pixels. It gets smaller with the distance as they do,
+/// but only as far as it can still be read, and close by it does not cover them.
+fn bar_size(metre: f32, is_target: bool) -> Vec2 {
+    let larger = if is_target { 1.25 } else { 1.0 };
+    let wide = (metre * BAR).clamp(BARS[0], BARS[1]) * larger;
+    Vec2::new(wide, (wide * 0.1).max(SIZE * 0.26))
+}
+
+/// The bar over an enemy, with its lower edge at `at`. The one of the target is larger, with a pointer. Returns where it ends
+/// above.
+fn draw_health(painter: &mut Painter<'_>, at: Vec2, metre: f32, bar: &Health) -> f32 {
+    let size = bar_size(metre, bar.is_target);
+    let min = at - Vec2::new(size.x / 2.0, size.y);
     let place = Rect {
         min,
         max: min + size,
     };
     // Something dark behind it, so that it can be seen before any picture.
-    let behind = thick + SIZE * if bar.is_lit { 0.5 } else { 0.26 };
+    let behind = SIZE * if bar.is_lit { 0.2 } else { 0.1 };
     let color = if bar.is_lit {
         COLORS.highlight
     } else {
         Color::rgba(0, 0, 0, 204)
     };
-    kit::arch(painter.canvas, place, 0.0, behind, color);
-    kit::arch(painter.canvas, place, bar.share, thick, COLORS.track_hud);
-    let mut top = min.y - behind / 2.0;
+    let edge = BoxStyle::new(color);
+    painter.canvas.styled_box(place.inset(-behind), &edge);
+    kit::health(painter.canvas, place, bar.share, COLORS.track_hud);
+    let mut top = min.y - behind;
     if bar.is_target {
         let (half, high) = (SIZE * 0.62, SIZE * 0.72);
         let tip = Vec2::new(at.x, top - 1.0);
@@ -787,5 +800,15 @@ mod tests {
         let moved = apart(room, &[other, far]);
         assert_eq!((moved.min.y, moved.max.y), (68.0, 108.0));
         assert_eq!(apart(room, &[far]), room);
+    }
+
+    #[test]
+    fn bars_get_smaller_with_the_distance_within_bounds() {
+        let wide = |metre| bar_size(metre, false).x;
+        // Twice as far away is half as wide.
+        let far = BARS[0] * 1.1 / BAR;
+        assert!((wide(far * 2.0) - 2.0 * wide(far)).abs() < 0.01);
+        assert_eq!((wide(1.0), wide(5000.0)), (BARS[0], BARS[1]));
+        assert!(bar_size(far, true).x > wide(far));
     }
 }
