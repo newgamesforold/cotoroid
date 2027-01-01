@@ -19,7 +19,7 @@ use cotoroid_resources::ResourceManager;
 use serde_json::Value;
 use siloxide::asset::{
     Clip, GltfError, Job, JobError, Loader, LoopMode, Meeting, Moment, Reach, Skeleton, StandIn,
-    Track, TrackValues, Transform,
+    Transform,
 };
 use siloxide::prelude::*;
 use siloxide::world::{Meeting3d, Rig};
@@ -440,44 +440,6 @@ fn at(elapsed: f32, length: f32, repeats: bool) -> f32 {
     }
 }
 
-/// A clip under another name, in which every bone that it leaves alone keeps the place, turn and size that it has at a time of the
-/// clip before it. Some clips of the games name nobody's place, because nobody moves: they would be at the origin of the area.
-fn going_on(clip: &Clip, name: &str, before: Option<(&Clip, f32)>) -> Clip {
-    let mut clip = Clip {
-        name: name.to_owned(),
-        ..clip.clone()
-    };
-    let Some((before, time)) = before else {
-        return clip;
-    };
-    let mut kept = Vec::new();
-    for track in &before.tracks {
-        let is_driven = clip.tracks.iter().any(|own| {
-            own.target == track.target
-                && std::mem::discriminant(&own.values) == std::mem::discriminant(&track.values)
-        });
-        if is_driven {
-            continue;
-        }
-        let mut now = Transform::IDENTITY;
-        track.apply(time, None, &mut now);
-        let values = match &track.values {
-            TrackValues::Translation(_) => TrackValues::Translation(vec![now.translation]),
-            TrackValues::Rotation(_) => TrackValues::Rotation(vec![now.rotation]),
-            TrackValues::Scale(_) => TrackValues::Scale(vec![now.scale]),
-            TrackValues::Property(..) | TrackValues::Share(..) => continue,
-        };
-        kept.push(Track {
-            target: track.target.clone(),
-            times: vec![0.0],
-            values,
-            step: false,
-        });
-    }
-    clip.tracks.extend(kept);
-    clip
-}
-
 /// Bring a head or a body to where the scene is.
 fn drive(
     tree: &mut Tree,
@@ -491,15 +453,11 @@ fn drive(
         return;
     };
     let player = &mut rig.player;
-    let is_on = player.layers().any(|layer| layer == LAYER);
-    let now = is_on.then(|| player.layer(LAYER)).and_then(|layer| {
-        let time = layer.position();
-        Some((layer.current()?.name.clone(), time))
-    });
-    if now.as_ref().is_none_or(|(now, _)| now != name) {
-        let before = now.and_then(|(now, time)| Some((Arc::clone(player.clip(&now)?), time)));
-        let before = before.as_ref().map(|(clip, time)| (&**clip, *time));
-        player.insert(Arc::new(going_on(clip, name, before)));
+    if player.clip(name).is_none() {
+        player.insert(Arc::new(Clip {
+            name: name.to_owned(),
+            ..Clip::clone(clip)
+        }));
     }
     let mode = if view.looping {
         LoopMode::Loop
@@ -523,6 +481,8 @@ fn drive(
         // From one clip to the next it goes over, but a scene begins and ends with a cut.
         let how = siloxide::asset::Play {
             fade: if is_first { 0.0 } else { blend_into(clip) },
+            // Some clips of the games name nobody's place, because nobody moves: they would be at the origin of the area.
+            keeps: true,
             ..Default::default()
         };
         _ = layer.play_with(name, how);
@@ -570,48 +530,5 @@ fn leave(tree: &mut Tree, actor: &Actor) {
             rig.player.remove_layer(LAYER);
             rig.stand_in = None;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn track(target: &str, times: &[f32], values: TrackValues) -> Track {
-        Track {
-            target: target.to_owned(),
-            times: times.to_vec(),
-            values,
-            step: false,
-        }
-    }
-
-    fn clip(name: &str, tracks: Vec<Track>) -> Clip {
-        Clip {
-            name: name.to_owned(),
-            duration: 2.0,
-            tracks,
-            ..Clip::default()
-        }
-    }
-
-    #[test]
-    fn what_a_clip_leaves_alone_stays_where_the_clip_before_had_it() {
-        let walk = TrackValues::Translation(vec![Vec3::ZERO, Vec3::X * 4.0]);
-        let nod = TrackValues::Rotation(vec![Quat::from_rotation_x(0.3)]);
-        let before = clip(
-            "one",
-            vec![track("root", &[0.0, 2.0], walk), track("neck", &[0.0], nod)],
-        );
-        let other = TrackValues::Rotation(vec![Quat::IDENTITY]);
-        let next = clip("two", vec![track("neck", &[0.0], other.clone())]);
-
-        let held = going_on(&next, "scene/two", Some((&before, 1.0)));
-        assert_eq!(held.name, "scene/two");
-        assert_eq!(held.tracks.len(), 2);
-        assert_eq!(held.tracks[0].values, other, "the clip's own comes first");
-        let place = TrackValues::Translation(vec![Vec3::X * 2.0]);
-        assert_eq!(held.tracks[1], track("root", &[0.0], place));
-        assert_eq!(going_on(&next, "two", None), next);
     }
 }

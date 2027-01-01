@@ -194,6 +194,8 @@ fn begin(arguments: &Arguments, out: &Path) -> Result<Robot, BoxError> {
         ..config()
     };
     let (audio, sound) = Audio::offline(48_000);
+    // As players hear it.
+    audio.set_limiter(Some(siloxide::audio::HardLimiterSettings::default()));
     let game = Headless::new(config, |context| {
         Game::new(context, audio, |tree, fonts| launch(tree, fonts, options))
     })?;

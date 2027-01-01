@@ -15,6 +15,7 @@ const AT_ONCE: Play = Play {
     fade: 0.0,
     speed: 1.0,
     in_step: false,
+    ..Play::DEFAULT
 };
 
 /// Each clip runs on a layer of its own, unless it moves something that another one moves: then it takes that one's place.
