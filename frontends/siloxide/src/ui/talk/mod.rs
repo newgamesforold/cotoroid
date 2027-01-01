@@ -3,6 +3,7 @@
 //! and what an answer does.
 
 mod carried;
+pub mod console;
 mod line;
 mod spoken;
 mod terminal;
@@ -63,6 +64,8 @@ pub fn takes_escape(tree: &Tree) -> bool {
 struct Talk {
     /// How long it has been there.
     age: f32,
+    /// How long the lamps of a computer have been going. They go on from one line to the next.
+    lit: f32,
     /// How long the answers have been there.
     waited: f32,
     node: Option<u64>,
@@ -86,6 +89,9 @@ impl Behavior for Talk {
     fn process(&mut self, tree: &mut Tree, own: NodeId, delta: f32) {
         self.appear(tree, own, delta);
         self.used_escape = false;
+        if !super::moves_less(tree) {
+            self.lit += delta;
+        }
         let Some(line) = tree.resource::<Play>().and_then(line) else {
             return;
         };
@@ -312,7 +318,13 @@ pub fn panel() -> Element<Plain> {
             };
             let shown = follow(watch, move |tree, (line, is_typing, reading, is_pad)| {
                 if line.is_terminal {
-                    Child::from(terminal::terminal(talk, line, (*is_typing, *is_pad), tree))
+                    Child::from(terminal::terminal(
+                        talk,
+                        line,
+                        reading.window,
+                        (*is_typing, *is_pad),
+                        tree,
+                    ))
                 } else {
                     shown(talk, line, *reading, *is_pad).into()
                 }
