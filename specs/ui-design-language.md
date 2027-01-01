@@ -106,10 +106,10 @@ So 720p at 150% is 20 (the same as 1080p at 100%) and 4K at 75% is 30. Width nev
 - The gap between two neighbouring arcs holds the crescent and the character's curved bars. It is the same width all the way round.
 - A panel that touches the bay takes its slanted edge from the circle. Its other edges are straight, and only the outer corners of a whole group are rounded, by about `1.5u`. Tiles within the group meet with square corners and a gap of `0.4u`.
 - **Outlines** are `0.1u` wide in `LINE`. The chosen thing's outline is `0.15u` to `0.2u` in `HIGHLIGHT`.
-- **Bars are curved** where they belong to a person or a creature:
+- **Bars are curved** where they stand beside a figure or a face, and straight over an enemy:
   - beside the character: along the bay's edge, vitality on the left and Force on the right;
   - round a portrait: two short arcs, vitality on the left and Force on the right;
-  - over an enemy and in the target panel: a shallow arch, high in the middle.
+  - over an enemy and in the target panel: a plain straight bar. The one over an enemy gets smaller with the distance as the enemy does, between `1.8u` and `5u` wide.
 - **People are circles.** A face is centred in its circle and fills most of it.
 - No drop shadows, no glow, no scan lines, and no ornament that looks like a control.
 
@@ -204,10 +204,10 @@ Character creation, and later anything of the same kind. The dark bay widens to 
 
 - **The bottom row.** The panels in the two corners are as wide as each other, and as wide as the party or the quick items need. The plan and the actions have all the room between them, with the same gap on both sides. On a wide screen the members, the quick items and the actions stand further apart. With large letters the display closes in as far as the panels go, so that none of them reaches into the picture.
 - **Over the enemies.** Enemies have no letters or numbers of their own, so any number of them can be shown.
-  - The target has a pointer in the highlight colour and a full health arch.
+  - The target has a pointer in the highlight colour and a larger health bar.
   - The player's planned actions stand over whom they are aimed at, as icons in order, each with its number in the plan. The one happening now has a highlight rim.
   - A companion's action stands on their line. When the companion is off screen, it stands over their target with their face on it.
-  - Everyone else has a short, thin health arch and nothing more.
+  - Everyone else has a thin health bar and nothing more.
   - Pointing at an action in the plan lights up whom it is aimed at.
 - The small map gives way to the fight. Any pause closes the display, also without an enemy.
 - **What it is doing** has three lines: whom the enemy is attacking, with their face; the effects on it; and the sum behind the chance to hit. Passing effects come first with the time they have left. Permanent ones, which mostly come from equipment, follow as **Always: …**. The player can open the full sum with one key.
@@ -306,7 +306,7 @@ Until a screen is converted it keeps the earlier look whole. No screen mixes the
 ## 13. Open questions
 
 1. **Action icons.** The game's own icons stay for now. A redraw comes later and has to keep their character; plain line art was tried and rejected.
-2. **Large fights.** The labels were tried with six enemies. If more get crowded, the thin arches of unhurt enemies go first.
+2. **Large fights.** The labels were tried with six enemies. If more get crowded, the thin bars of unhurt enemies go first.
 3. **Who needs help.** Red arcs always look red. A person in danger needs to stand out at a glance (principle 14) without words.
 4. **Larger text.** The principles ask for text at twice the desk size with nothing cut off; Interface scale stops at 150%. At 150% on a 4:3 screen, names on the tiles are cut short.
 5. **The Godot frontend** has none of this yet.
