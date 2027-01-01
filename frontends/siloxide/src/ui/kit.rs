@@ -2,6 +2,8 @@
 //! Small things of which the screens are made (section 7 of `specs/ui-design-language.md`): bars, caps for keys, tiles, rows and
 //! faces. A screen draws none of these itself.
 
+use std::rc::Rc;
+
 use siloxide::canvas::{BoxStyle, Corners, TextLayout, TextStyle};
 use siloxide::prelude::*;
 use siloxide::ui::Metric;
@@ -487,10 +489,27 @@ pub fn fitted<W: siloxide::ui::Widget>(
     element: Element<W>,
     wanted: impl Fn(&Tree) -> Vec2 + 'static,
 ) -> Element<W> {
-    element.behavior(Fitted(Box::new(wanted)))
+    let wanted = Rc::new(wanted);
+    let first = Rc::clone(&wanted);
+    element
+        // From the first picture on: what is made again while it is shown would be too small for a frame.
+        .then(move |tree, node| set_least_size(tree, node, first(tree)))
+        .behavior(Fitted(wanted))
 }
 
-struct Fitted(Box<dyn Fn(&Tree) -> Vec2>);
+/// To change a control costs a new layout, even if it is as it was.
+fn set_least_size(tree: &mut Tree, node: NodeId, wanted: Vec2) {
+    let has = tree
+        .get::<siloxide::ui::Control>(node)
+        .map(|control| control.min_size);
+    if has != Some(wanted)
+        && let Some(control) = tree.control(node)
+    {
+        control.min_size = wanted;
+    }
+}
+
+struct Fitted(Rc<dyn Fn(&Tree) -> Vec2>);
 
 impl std::fmt::Debug for Fitted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -501,15 +520,7 @@ impl std::fmt::Debug for Fitted {
 impl Behavior for Fitted {
     fn process(&mut self, tree: &mut Tree, node: NodeId, _: f32) {
         let wanted = (self.0)(tree);
-        let has = tree
-            .get::<siloxide::ui::Control>(node)
-            .map(|control| control.min_size);
-        // To change a control costs a new layout, even if it is as it was.
-        if has != Some(wanted)
-            && let Some(control) = tree.control(node)
-        {
-            control.min_size = wanted;
-        }
+        set_least_size(tree, node, wanted);
     }
 }
 

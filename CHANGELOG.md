@@ -17,9 +17,12 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - KotOR I: Affect Mind and Dominate Mind are no longer on the action bar, in its picker or on the gamepad's Force wheel. They only work in conversations, where nothing changes. A slot of your own bar that held one is now free ([ADR-0047](docs/adr/0047-combat-orders.md) amendment 8).
 - KotOR II: an item that is named after your character shows the name, no longer the placeholder `<FullName>`.
 - Both games: when the camera shakes, the whole picture moves. In conversations the characters shook, while the room behind them hardly moved ([ADR-0029](docs/adr/0029-presentation-state.md) amendment 33).
+- Both games: a save made in an area that a mod adds can be loaded while the mods are off. The game asks, and offers to load it with its mods. It said only that the module is missing ([ADR-0031](docs/adr/0031-cotoroid-save-format.md) amendment 52).
 
 ### For contributors
 
+- In the Siloxide frontend, pointing at another save on the page for loading no longer shows the page with another layout for a moment. The same goes for everything else that is made again at a size that depends on the window.
+- In the Siloxide frontend, a run that you delete or rename on the page for loading changes in the list at once. The old one stayed until you left the page.
 - In the Siloxide frontend, the loading page no longer flashes up between a film and the first picture after it, as before the main character wakes on the Endar Spire.
 - In the Siloxide frontend, the last picture of a cutscene stays for up to a fifth of a second, so that the game as it is played no longer flashes up before a scene that follows at once, as when Trask comes in.
 - In the Siloxide frontend, the mouse does nothing while another program has the focus. Crossing the window with the pointer turned the camera, and the wheel zoomed.

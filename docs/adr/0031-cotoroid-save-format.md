@@ -582,3 +582,7 @@ Decision 5 ("no migration between format or protocol versions") and the "Consequ
 - **Decision.** `Conversations` (`world_save/content.rs`, held by the restore's `KitCache`) keeps every conversation of one restore: parsed once for the files it is made of (as amendment 34's shared builds: the same provider wins every key), and looked up once per module. The exact restore, the search for the saved version, the closing step (`module::close_brought_forward`) and the party kits all take it from there. A kit still records every file of its conversation as its own.
 - **Measured.** The check before a load (`saves cotoroid bench-load --fit`), three at a time: 38 kept modules 431 s -> 23 s, 36 kept 382 s -> 20 s, 18 kept 134 s -> 9 s. Nine saves of both games gave the same world hash, list of changes and counts before and after.
 - **Tests.** `world_save::content::shared_builds_tests::a_conversation_is_parsed_once_for_the_files_it_is_made_of`; the `bring_forward` tests of `cotoroid_saves`.
+
+## Amendment 52 (2027-01-01): a missing module is changed content
+
+A save whose current module, or one it keeps, is not in the run's content was refused outright, with the words of the failed load. A mod that adds a module makes such saves, and they were refused whenever the mods were off. The check of amendment 26 now counts a missing module as content that cannot be brought forward, so the player is asked, and the save's own content is offered if it can be opened. Nothing about the save file changes.
