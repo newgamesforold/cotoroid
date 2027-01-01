@@ -5,6 +5,7 @@ use crate::common::install::Install;
 use crate::common::{Content, Loads};
 use crate::common::{connect, tap};
 use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::saving;
 use cotoroid_siloxide::ui::{self, Page, Shown};
 use siloxide::input::{Key, PadButton};
 use siloxide::prelude::*;
@@ -204,5 +205,63 @@ fn the_rows_of_the_page_for_saving_have_buttons_for_the_mouse() -> Checked {
     let page = tree.find_anywhere(tree.root(), "save page");
     let page = page.ok_or("the page is left")?;
     assert!(find_save(tree, page).is_none(), "the row is still there");
+    Ok(())
+}
+
+#[test]
+fn a_run_that_is_deleted_or_renamed_changes_in_the_list_at_once() -> Checked {
+    let install = Install::of(Content::hall()?)?;
+    let mut robot = install.robot()?;
+    robot.expect("New Game")?.wait_for_title()?;
+    start(&mut robot)?;
+    robot.press("F5")?.wait(0.5)?;
+    let save = saving::list(robot.tree())?.pop().ok_or("no save")?;
+    drop(robot);
+    // Three more runs, so that the list of runs stays when one of them is gone.
+    let mut folders = vec![install.saves()];
+    let mut own = None;
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder)? {
+            let path = entry?.path();
+            if path.is_dir() && path.ends_with(&save.run) {
+                own = Some(path);
+            } else if path.is_dir() {
+                folders.push(path);
+            }
+        }
+    }
+    let own = own.ok_or("no folder of the run")?;
+    for name in ["Ana", "Bo", "Cy"] {
+        let copy = own.with_file_name(name);
+        std::fs::create_dir(&copy)?;
+        for entry in std::fs::read_dir(&own)? {
+            let entry = entry?;
+            std::fs::copy(entry.path(), copy.join(entry.file_name()))?;
+        }
+    }
+
+    let mut robot = install.robot()?;
+    robot.expect("New Game")?.wait_for_title()?;
+    robot.click("Load")?.wait(0.5)?;
+    let focus = |robot: &mut Robot, name: &str| -> Checked {
+        let tree = robot.tree();
+        let row = tree.find_anywhere(tree.root(), name).ok_or("no row")?;
+        tree.grab_focus(row);
+        Ok(())
+    };
+    focus(&mut robot, "run Bo")?;
+    robot.press("Delete")?.wait(0.3)?;
+    robot.click("#dialog > Delete")?.wait(0.3)?;
+    robot.expect_gone("#run Bo")?;
+    robot.expect("#run Ana")?.expect("#run Cy")?;
+    let tree = robot.tree();
+    let focused = tree.focused().map(|node| tree.name(node).to_owned());
+    let is_run = focused.is_some_and(|name| name.starts_with("run "));
+    assert!(is_run, "the keys and the gamepad have lost their place");
+
+    focus(&mut robot, "run Cy")?;
+    robot.press("F2")?.wait(0.3)?;
+    robot.type_text("Dee")?.press("Enter")?.wait(0.3)?;
+    robot.expect_gone("#run Cy")?.expect("#run Dee")?;
     Ok(())
 }

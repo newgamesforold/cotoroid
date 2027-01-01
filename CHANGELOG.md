@@ -20,6 +20,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ### For contributors
 
+- In the Siloxide frontend, a run that you delete or rename on the page for loading changes in the list at once. The old one stayed until you left the page.
 - In the Siloxide frontend, the loading page no longer flashes up between a film and the first picture after it, as before the main character wakes on the Endar Spire.
 - In the Siloxide frontend, the last picture of a cutscene stays for up to a fifth of a second, so that the game as it is played no longer flashes up before a scene that follows at once, as when Trask comes in.
 - In the Siloxide frontend, the mouse does nothing while another program has the focus. Crossing the window with the pointer turned the camera, and the wheel zoomed.
