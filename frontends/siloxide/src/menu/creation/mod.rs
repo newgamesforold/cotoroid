@@ -7,7 +7,7 @@ mod build;
 mod classes;
 mod code;
 mod editor;
-mod parts;
+pub(crate) mod parts;
 mod sections;
 mod stage;
 mod view;
@@ -207,6 +207,13 @@ fn icon(tree: &Tree, name: &str) -> Option<(TextureId, Vec2)> {
     let mut pictures = creation.pictures.borrow_mut();
     pictures.insert(name.to_owned(), picture);
     picture
+}
+
+/// The file of a picture, for what shows pictures by their name.
+fn icon_file(tree: &Tree, name: &str) -> Option<String> {
+    let profile = tree.resource::<Title>()?.profile.as_ref()?;
+    let file = profile.audio.icon_file(&profile.cache_dir, name)?;
+    Some(file.to_string_lossy().into_owned())
 }
 
 fn go_to(tree: &mut Tree, section: Section) {
@@ -443,7 +450,10 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
         .name("creation")
         .mouse(MouseFilter::Stop)
         .hold_focus()
-        .child(backdrop::with_bay(|_| Bay::EMPTY))
+        .child(backdrop::with_bay(|tree| Bay {
+            shift: editor::shift(tree),
+            ..Bay::EMPTY
+        }))
         .child(
             follow(
                 |tree| {

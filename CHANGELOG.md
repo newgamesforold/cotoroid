@@ -25,7 +25,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - In the Siloxide frontend, the mouse does nothing while another program has the focus. Crossing the window with the pointer turned the camera, and the wheel zoomed.
 - In the Siloxide frontend, the search in the pack, in stores and among the saves forgives typing errors if nothing fits without them. Home, End and Space scroll the messages as well. The page for loading fits into small windows with a large interface; its key hints were outside.
 - In the Siloxide frontend, both games have a new look on every screen ([specs/ui-design-language.md](specs/ui-design-language.md)):
-  - A lit display lies behind the panels, blue and gold in KotOR I, green and bone white in KotOR II, and whoever or whatever a page is about stands in a dark bay in the middle. Worn items are shown as they are, faces are in circles with vitality and Force round them, and one colour marks what is chosen.
+  - A lit display lies behind the panels, blue and gold in KotOR I, green and yellow in KotOR II, and whoever or whatever a page is about stands in a dark bay in the middle. Worn items are shown as they are, faces are in circles with vitality and Force round them, and one colour marks what is chosen.
   - Conversations are subtitles with a slim panel of answers below, which together take less than half of the picture, however long the texts are.
   - In a fight, your plan stands over the enemies as icons with numbers. While the game is paused the display closes in, with what happened in the last round, what your target is doing, and lines from your companions to whom they attack.
   - The pack and the stores can be searched and sorted, and say what each thing changes against what you wear. The messages are in plain words. Each setting is explained in one place.
@@ -36,6 +36,10 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
   - What an item does is said in few words, such as "+2 Strength" or "Resists 10 cold and fire damage", and alike properties share a line. Pointing at "Blocks 7 Force powers" names them.
   - Subtitles always have the same size. Answers that you gave before are grey.
   - The quick items are larger, with the number in the slot. Antidotes are with the medpacs, mines are laid from the pack, and weapons built into a droid have a slot while the droid leads. The panels at the foot of a fight have the same gaps between them and use the width of the screen.
+  - Feats and Force powers are boards that show what leads to what, when a level is taken and when a character is made. Dark and light side have their colours.
+  - The pages of the character, the powers and the party are laid out anew: larger figures, a scale between the dark side and the light side, all eight skills at once with ranks, bonus and total, and hints on what each saving throw is against. Powers can be read for everyone in the party.
+  - The party selection shows those who come along as they stand there, and has a button to remove each of them.
+  - Numbers are changed with a minus and a plus in arrows, as in the original games.
   - The list of movies has the games' own names for them, "Continue" says the run, the place and the time in full, and a close-up of a new character is no longer cut off above the button for the light.
   - The list of mods has more rows, and says what each mod is in plain words. In a swoop race the hull and the speed are at the left edge, clear of the lamps for the start.
 - In KotOR II, a companion you play as during a scene keeps their name and portrait in the interface. They were "Companion" with a number.

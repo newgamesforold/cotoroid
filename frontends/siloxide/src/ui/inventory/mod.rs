@@ -757,7 +757,7 @@ fn figure_of() -> Element<Around> {
     );
     around()
         .put(&people::standing(), people::closer(who).name("figure"))
-        .put(&people::bars(), name.untouchable())
+        .put(&people::title(), name.untouchable())
         .behavior(Follows {
             wanted: 0.0,
             from: 0.0,

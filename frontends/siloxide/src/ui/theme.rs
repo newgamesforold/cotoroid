@@ -324,6 +324,10 @@ fn theme(fonts: &mut Fonts, own: &Letters, palette: &Palette) -> Theme {
         pressable(small_button, palette, normal, ROUND, small),
     );
 
+    // A "−" or a "+" in the shape of an arrow.
+    let sign = Style::of("Choice").font(own.bold).size(SIZE * 1.3);
+    theme.set("Arrow", pressable(sign, palette, normal, 0.0, tight));
+
     let framed = |fill, line, margin: f32| {
         let margin = Sides::all(margin * SIZE);
         Style::of("Panel").body(State::Normal, boxed(fill, line, ROUND, margin))
@@ -357,6 +361,19 @@ fn theme(fonts: &mut Fonts, own: &Letters, palette: &Palette) -> Theme {
     theme.set("TableOn", framed(palette.cell, palette.highlight, 1.0));
     theme.set("SkyFrame", framed(none, palette.line, 1.0));
     theme.set("Badge", framed(palette.key, palette.line, 0.15));
+    theme.set(
+        "Field",
+        framed(palette.key, palette.line.with_alpha(120), 0.1),
+    );
+    // One of the places in the party.
+    theme.set(
+        "Place",
+        framed(
+            palette.cell.with_alpha(120),
+            palette.line.with_alpha(90),
+            0.7,
+        ),
+    );
     theme.set("Entry", framed(palette.cell, none, 0.3));
     theme.set("Chosen", framed(palette.chosen, palette.highlight, 0.3));
     theme.set("ChosenCard", framed(palette.cell, palette.highlight, 0.9));
@@ -433,6 +450,10 @@ fn write(theme: &mut Theme, own: &Letters, palette: &Palette) {
     theme.set("Heading", words(title, text).font(own.strong));
     theme.set("Value", words(value, text).font(own.bold));
     theme.set("Spoken", words(line, text).font(own.ordinary));
+    theme.set("Figure", words(1.35, text).font(own.bold));
+    theme.set("Row", words(1.35, text).font(own.medium));
+    theme.set("Node", words(1.0, text).font(own.medium));
+    theme.set("SmallNode", words(0.84, text).font(own.medium));
     theme.set("Item", words(item, text).font(own.medium));
     theme.set("Subheading", words(heading, label).font(own.medium));
     theme.set("Ordinary", words(body, text));
@@ -489,7 +510,7 @@ mod tests {
     fn the_colours_are_those_of_the_game_that_is_shown() {
         assert_eq!(COLORS.highlight, Color::rgb(255, 164, 0));
         WORN.set(Light::Second);
-        assert_eq!(COLORS.highlight, Color::rgb(205, 204, 179));
+        assert_eq!(COLORS.highlight, Color::rgb(255, 224, 92));
         WORN.set(Light::First);
     }
 }
