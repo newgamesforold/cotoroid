@@ -70,10 +70,20 @@ pub fn is_freed(tree: &Tree) -> bool {
     tree.resource::<Aim>().is_some_and(|aim| aim.is_freed)
 }
 
+/// Whether the player is in another program. The pointer may cross the window on its way there, which means nothing.
+fn is_away(tree: &Tree) -> bool {
+    tree.resource::<Window>()
+        .is_some_and(|window| !window.is_focused())
+}
+
 /// The point of the window, in pixels, with which the player points at the world: the mouse, or the middle in its place.
+/// The mouse points at nothing while the player is in another program.
 pub fn pointer(tree: &Tree) -> Option<Vec2> {
     if is_soft(tree) {
         return Some(tree.resource::<Window>()?.size() / 2.0);
+    }
+    if is_away(tree) {
+        return None;
     }
     tree.resource::<Input>()?.pointer()
 }
@@ -222,8 +232,16 @@ struct Looker {
 }
 
 impl Behavior for Looker {
-    /// While the mouse is held, nothing of it is for the interface.
+    /// While the mouse is held, nothing of it is for the interface. While the player is in another program, its movements and its
+    /// wheel are for nobody. Buttons are let through: those held are let go of just after the window has lost the focus.
     fn input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
+        let is_movement = matches!(
+            event,
+            InputEvent::MouseMotion { .. } | InputEvent::Wheel { .. }
+        );
+        if is_movement && is_away(tree) {
+            return true;
+        }
         // A menu that this click has opened is not for the rest of it: letting go would choose what happens to be below the
         // pointer, which is free again.
         if let InputEvent::MouseButton {
