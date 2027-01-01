@@ -14,11 +14,6 @@ use crate::ui::wares::{comparison, main_button, told};
 use crate::ui::{hud, icons};
 use cotoroid_protocol::ItemId;
 
-/// How wide the model of the thing is beside its words.
-const PICTURE: f32 = 11.0;
-/// The same where the page is not wide.
-const SMALL_PICTURE: f32 = 6.0;
-
 /// All that the card shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Shown {
@@ -154,16 +149,11 @@ fn narrowly(tree: &mut Tree, shown: &Shown) -> Element<Column> {
 
 fn filled(tree: &mut Tree, shown: &Shown) -> Element<Row> {
     let mut all = row().gap(u(1.0));
-    let is_narrow = Frame::of(tree.ui_size()).is_narrow();
-    let wide = u(if is_narrow { SMALL_PICTURE } else { PICTURE });
-    let picture: Option<Child> = match &shown.model {
-        Some(model) => Some(thing_model::view(model).min_size(wide, 0.0).into()),
-        None => icons::icon(tree, shown.icon.as_deref(), u(4.6)).map(|icon| {
-            let place = center().min_size(wide, 0.0);
-            place.child(icon).into()
-        }),
-    };
-    all = all.children(picture);
+    all = all.children(thing_model::picture(
+        tree,
+        shown.model.as_ref(),
+        shown.icon.as_deref(),
+    ));
     // A long text never pushes the buttons out of the page.
     let words = column().expand().child(caption(shown)).child(
         scroll_down()

@@ -10,9 +10,12 @@ use siloxide::asset::Transform;
 use siloxide::prelude::*;
 use siloxide::{ModelView, ModelViewElement, model_view};
 
+use super::bay::Frame;
 use super::figure::{self, Look, Trial, look_of, with_models};
 use super::goods::Class;
+use super::icons;
 use super::inventory::Thing;
+use super::kit::u;
 use crate::area::models::{AreaModel, Asked};
 use crate::play::Play;
 
@@ -82,6 +85,22 @@ fn bare(look: Look) -> Look {
         left: None,
         ..look
     }
+}
+
+/// How wide the picture is beside the words of a card, and the same where the page is not wide.
+const PICTURE: f32 = 11.0;
+const SMALL_PICTURE: f32 = 6.0;
+
+/// The picture of a thing for the left end of a card: its model, or else its icon.
+#[must_use]
+pub fn picture(tree: &Tree, model: Option<&Model>, icon: Option<&str>) -> Option<Child> {
+    let is_narrow = Frame::of(tree.ui_size()).is_narrow();
+    let wide = u(if is_narrow { SMALL_PICTURE } else { PICTURE });
+    if let Some(model) = model {
+        return Some(view(model).min_size(wide, 0.0).into());
+    }
+    let icon = icons::icon(tree, icon, u(4.6))?;
+    Some(center().min_size(wide, 0.0).child(icon).into())
 }
 
 /// The model in a view of its own, which fills the room it gets.
