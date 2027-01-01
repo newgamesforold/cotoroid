@@ -556,7 +556,13 @@ fn details() -> Element<Follow> {
                 .gap(SIZE * 0.6)
                 .expand_x()
                 .child(shot(tree, Some(&save.file), picture_size))
-                .child(label(&save.name).style("Item").ellipsis().expand_x())
+                .child(
+                    label(&save.name)
+                        .style("Item")
+                        .name("about")
+                        .ellipsis()
+                        .expand_x(),
+                )
                 .child(facts(save, *is_short));
             if !save.can_load() {
                 let why = format!("✗ {}", save.refusal);

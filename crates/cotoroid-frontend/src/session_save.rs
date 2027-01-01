@@ -14,9 +14,9 @@ use cotoroid_core::world_save::{
 };
 use cotoroid_core::{LoadOptions, ManagerModuleSource, TalkTable, load_from_save};
 use cotoroid_resources::{
-    CliOverrides, ContentProfile, ResRef, ResolvedConfig, ResourceManager, StackOptions,
-    find_config_file, home_from_env, installed_config_file, load_config_file, main_checkout,
-    process_env, resolve_in,
+    CliOverrides, ContentProfile, ResRef, ResolvedConfig, ResourceError, ResourceManager,
+    StackOptions, find_config_file, home_from_env, installed_config_file, load_config_file,
+    main_checkout, process_env, resolve_in,
 };
 pub use cotoroid_save::native::container::read_header;
 use cotoroid_save::native::{EXTENSION, NativeHeader, NativeSave, runs};
@@ -328,8 +328,30 @@ fn fit_of_observed(
             Some(report) => (SaveFit::Forward(report), Some(Box::new(r))),
             None => (SaveFit::Exact, None),
         },
-        Err(RestoreError::Unsafe(items)) => (SaveFit::Unsafe(items), None),
-        Err(e) => (SaveFit::Refused(format!("{} ({})", e, e.code())), None),
+        Err(e) => (misfit(e), None),
+    }
+}
+
+/// What a save is that could be brought forward by neither trial. A module it
+/// was in that the content does not have is content that changed (a mod that
+/// is off), so that the save's own content is offered.
+fn misfit(error: RestoreError) -> SaveFit {
+    match error {
+        RestoreError::Unsafe(items) => SaveFit::Unsafe(items),
+        RestoreError::Content {
+            what: "module",
+            name,
+            detail,
+        } => SaveFit::Unsafe(vec![missing_module(name, detail)]),
+        e => SaveFit::Refused(format!("{} ({})", e, e.code())),
+    }
+}
+
+fn missing_module(name: String, why: String) -> UnsafeItem {
+    UnsafeItem {
+        kind: "module".to_owned(),
+        name,
+        why,
     }
 }
 
@@ -451,21 +473,32 @@ pub fn check_saved_observed(
     let content = cfg.active_profile();
     let (mut manager, _) =
         ResourceManager::open_profile(&content, StackOptions::default()).map_err(error)?;
+    let mut missing = None;
     if !save.header.module.is_empty() {
         let module = ResRef::new(&save.header.module).map_err(error)?;
-        manager.set_module_by_name(Some(&module)).map_err(error)?;
+        match manager.set_module_by_name(Some(&module)) {
+            Ok(_) => {}
+            Err(e @ ResourceError::ModuleNotFound(_)) => {
+                missing = Some(missing_module(save.header.module.clone(), e.to_string()));
+            }
+            Err(e) => return Err(error(e)),
+        }
     }
     let talk = profile_talk_table(&content)?;
     let profile = content.id.to_string();
     let current_set = content.mod_set_fingerprint();
-    let (fit, restored) = fit_of_observed(
-        &save,
-        &mut manager,
-        &profile,
-        talk.clone(),
-        exact.as_mut(),
-        forward.as_mut(),
-    );
+    let (fit, restored) = match missing {
+        // No trial can build it.
+        Some(item) => (SaveFit::Unsafe(vec![item]), None),
+        None => fit_of_observed(
+            &save,
+            &mut manager,
+            &profile,
+            talk.clone(),
+            exact.as_mut(),
+            forward.as_mut(),
+        ),
+    };
     let own = own_content(cfg, &save.header, &content)
         .map(|c| content_words(c.id.as_str(), c.mod_set_fingerprint().as_deref()))
         .map_err(|e| e.0);
@@ -2390,6 +2423,28 @@ mod bring_forward_tests {
         header.mod_set = None;
         let err = own_content(&cfg, &header, &modded).expect_err("tool profile");
         assert!(err.0.contains("not a content profile"), "{err}");
+    }
+
+    /// A module that a mod adds is missing while the mods are off: the player
+    /// is asked, so that the save's own content can be chosen.
+    #[test]
+    fn a_missing_module_is_changed_content_and_no_refusal() {
+        let content = |what| RestoreError::Content {
+            what,
+            name: "extra".into(),
+            detail: "not there".into(),
+        };
+        match misfit(content("module")) {
+            SaveFit::Unsafe(items) => {
+                assert_eq!(items.len(), 1);
+                assert_eq!((&*items[0].kind, &*items[0].name), ("module", "extra"));
+            }
+            other => panic!("not asked: {other:?}"),
+        }
+        assert!(matches!(
+            misfit(content("fingerprint")),
+            SaveFit::Refused(_)
+        ));
     }
 
     #[test]

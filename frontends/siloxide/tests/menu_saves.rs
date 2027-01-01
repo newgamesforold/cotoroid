@@ -5,6 +5,7 @@ use crate::common::Content;
 use crate::common::Loads;
 use crate::common::install::Install;
 use cotoroid_protocol::{CoreEvent, Tick};
+use cotoroid_save::native::{NativeHeader, NativeSave};
 use cotoroid_siloxide::menu::loading;
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::Play;
@@ -109,6 +110,27 @@ fn a_game_that_should_not_save_by_itself_does_not() -> Checked {
     Ok(())
 }
 
+/// Change what the header of every save says.
+fn change_headers(install: &Install, change: impl Fn(&mut NativeHeader)) -> Checked {
+    let mut folders = vec![install.saves()];
+    let mut found = false;
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|ending| ending == "cotsav") {
+                let mut save = NativeSave::read(&path)?;
+                change(&mut save.header);
+                save.write(&path)?;
+                found = true;
+            }
+        }
+    }
+    assert!(found, "no save");
+    Ok(())
+}
+
 /// The save that a tool or another installation made: its header names other content than what is played.
 fn save_of_other_content(install: &Install, robot: &mut Robot) -> Result<String, BoxError> {
     robot.press("F5")?;
@@ -119,25 +141,7 @@ fn save_of_other_content(install: &Install, robot: &mut Robot) -> Result<String,
         .into_iter()
         .next()
         .ok_or("no save")?;
-    let mut folders = vec![install.saves()];
-    let (own, changed) = (b"k1-vanilla", b"k1-patched");
-    let mut found = false;
-    while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(folder)? {
-            let path = entry?.path();
-            if path.is_dir() {
-                folders.push(path);
-                continue;
-            }
-            let mut bytes = std::fs::read(&path)?;
-            if let Some(at) = bytes.windows(own.len()).position(|part| part == own) {
-                bytes[at..at + own.len()].copy_from_slice(changed);
-                std::fs::write(&path, bytes)?;
-                found = true;
-            }
-        }
-    }
-    assert!(found, "no save names its content");
+    change_headers(install, |header| header.profile = "k1-patched".to_owned())?;
     Ok(save.file)
 }
 
@@ -162,5 +166,78 @@ fn the_world_waits_while_a_save_of_other_content_is_checked() -> Checked {
     robot.press("Escape")?;
     assert!(robot.tree().resource::<saving::Checking>().is_none());
     assert!(!held(&mut robot), "the world is left held");
+    Ok(())
+}
+
+#[test]
+fn a_save_in_an_area_that_the_content_lacks_asks_what_to_do() -> Checked {
+    let install = Install::of(Content::hall()?)?;
+    let mut robot = robot(&install, false)?;
+    let file = save_of_other_content(&install, &mut robot)?;
+    change_headers(&install, |header| header.module = "gone".to_owned())?;
+    loading::load(robot.tree(), &file);
+    robot.wait_until("the question", |robot| robot.tree().is_modal())?;
+    robot.expect("Other content")?;
+    robot.press("Escape")?;
+    Ok(())
+}
+
+/// Where the parts of the page for loading are that do not depend on which save is pointed at.
+fn layout(tree: &Tree) -> Result<Vec<Rect>, BoxError> {
+    let page = tree
+        .find_anywhere(tree.root(), "load page")
+        .ok_or("no page")?;
+    let button = tree.find_anywhere(page, "load").ok_or("no button")?;
+    let search = tree.find_anywhere(page, "search").ok_or("no search")?;
+    let mut nodes = vec![button, search];
+    let below = tree.descendants(page).into_iter();
+    nodes.extend(below.filter(|node| tree.name(*node).ends_with(".cotsav")));
+    let rects = nodes.into_iter().map(|node| tree.rect(node));
+    rects
+        .map(|rect| rect.ok_or_else(|| "it has no place".into()))
+        .collect()
+}
+
+#[test]
+fn pointing_at_another_save_moves_nothing_on_the_page() -> Checked {
+    let install = Install::of(Content::hall()?)?;
+    let mut robot = robot(&install, false)?;
+    for name in ["one", "two"] {
+        saving::save(robot.tree(), name)?;
+    }
+    drop(robot);
+    let mut robot = install.robot()?;
+    robot.expect("New Game")?.wait_for_title()?;
+    robot.click("Load")?.wait(0.5)?;
+    let before = layout(robot.tree())?;
+    assert_eq!(before.len(), 4, "two saves");
+    let tree = robot.tree();
+    let below = tree.descendants(tree.root()).into_iter();
+    let rows: Vec<_> = below
+        .filter(|node| tree.name(*node).ends_with(".cotsav"))
+        .collect();
+    // The interface is laid out larger than the window of these tests.
+    let scale = robot.picture()?.width as f32 / robot.tree().ui_size().x;
+    for row in [3, 2, 3] {
+        robot.hover_at(before[row].center() * scale)?;
+        for frame in 0..5 {
+            assert_eq!(layout(robot.tree())?, before, "row {row}, frame {frame}");
+            robot.frame()?;
+        }
+        let tree = robot.tree();
+        let name = tree.name(rows[row - 2]).to_owned();
+        let name = name
+            .trim_start_matches("Unnamed/")
+            .trim_end_matches(".cotsav");
+        let about = tree
+            .find_anywhere(tree.root(), "about")
+            .ok_or("no details")?;
+        let shown = tree.get::<Label>(about).map(|label| label.text.clone());
+        assert_eq!(
+            shown.as_deref(),
+            Some(name),
+            "the mouse did not reach the row"
+        );
+    }
     Ok(())
 }
