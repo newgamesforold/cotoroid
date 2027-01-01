@@ -29,6 +29,7 @@ pub mod footsteps;
 pub mod gait_speeds;
 pub mod galaxy_layout;
 pub mod game_files;
+pub mod growth;
 pub mod head_track;
 pub mod held_item_clips;
 pub mod input;

@@ -19,7 +19,7 @@ What makes it ours:
 2. **Light behind the controls, dark behind the subject.** The lit display lies under the panels. The character, or whatever the screen is about, stands in a dark bay.
 3. **The subject comes first.** It has room round it, and nothing overlaps it.
 4. **One highlight colour a game**, and it only ever means "this one".
-5. **The same shapes in both games, in different light**: blue and gold in KotOR I, green and bone white in KotOR II.
+5. **The same shapes in both games, in different light**: blue and gold in KotOR I, green and yellow in KotOR II.
 
 The background is drawn, so it uses no game textures. The game's own art is for things: item models, icons and faces.
 
@@ -41,11 +41,13 @@ A screen names tokens, never raw colours. The game being played picks the column
 | `TEXT` | `#F4FBFF` | `#F3FFFB` | Names, values, reading text |
 | `TEXT_2` | `#D3EBFD` | `#CDF5E8` | Secondary lines |
 | `LABEL` | `#B4DAF5` | `#A9E8D5` | Labels, headings of small panels, tabs at rest in KotOR II |
-| `HIGHLIGHT` | `#FFA400` | `#CDCCB3` | The current choice |
+| `HIGHLIGHT` | `#FFA400` | `#FFE05C` | The current choice |
 | `ON_HIGHLIGHT` | `#231500` | `#241A05` | Text on a filled highlight |
-| `CHOSEN` | `#3A2600` | `#2B3E33` | Fill behind a chosen row or slot |
+| `CHOSEN` | `#3A2600` | `#45430E` | Fill behind a chosen row or slot |
 | `VITALITY` | `#FF6558` | `#FF6E5F` | Health, the player's and enemies' |
 | `FORCE` | `#7FDCFF` | `#86F5D3` | Force |
+| `DARK_SIDE` | `#FF7870` | `#FF7C74` | What belongs to the dark side: the heading, the frames and the lines between its powers |
+| `LIGHT_SIDE` | `#A8D8FF` | `#9CD4FF` | The same for the light side |
 | `TRACK` | `#01081A` | `#010D09` | The empty part of a bar beside the dark bay |
 | `TRACK_HUD` | `#0F2C52` | `#0C3A2D` | The empty part of a bar on a `HUD` panel |
 | `BETTER`, `WORSE` | `#7DFF95`, `#FFAB9F` | `#CEFF8C`, `#FFB5A8` | A comparison, always with an arrow and a word |
@@ -164,6 +166,14 @@ Character, level-up, inventory, journal, map, store, upgrade bench, party select
 
 **The whole pack** is a list first, so nobody stands there. It has three columns: the kinds with their counts and the party on the left, the list from top to foot in the middle (15 rows at a time), and the chosen item on the right with its model, its numbers against those in use, and the main button. Page Up, Page Down, Home and End go through the list. Choosing a kind puts the arrow keys on the list. Under Weapons, once chosen, are their families. Where the kinds stand in one line, as in a store or a small window, the families take the place of the other kinds, and All leads back.
 
+**About someone.** The name stands over the model, and below the feet is a curved scale from the dark side to the light side with a mark where they are. Everyone is drawn at one scale, so a tall companion looks tall. The page of the character has the abilities on the left and the defence, the attack, the saving throws and all eight skills on the right. Ranks, bonus and total of a skill are columns, as base, modifier and score of an ability are. The page of the powers has the list on the left and what the chosen one does on the right, and no skills.
+
+**The party** stands side by side, with name, level, vitality and Force over each and the buttons for the behaviour in a fight below, under that heading and with a line that says what the chosen one does. Where a party is chosen, those who come along stand in three places, each with a **Remove** button unless the story wants them, and the companions are in one row below. Nobody is shown before all of the first ones can be, so that they don't come one after the other.
+
+**What leads to what.** Feats and powers are a board of chains, each from the left to the right with arrows between. Known is filled and has a tick, what can be chosen has an outline, the chosen one has the highlight, and the rest is faint and says in its tooltip what it needs. Powers are in three groups: dark side, universal, light side, in their colours. The board takes the place of the model. What the one that is pointed at does stands below it or beside it.
+
+**No scroll bars where it can be helped.** At 100% the pages about someone and the steps of a level fit without one, except the longest lists of powers and feats.
+
 **A workspace whose subject is not a person** puts its subject in the bay instead: the map, the chart of the galaxy, the item on the bench. The journal and the message log have none, and are panels on the lit display. So are the settings, the mods and the setup.
 
 **From a list to what can be done.** The buttons of the card stand apart from the list, so the focus needs a way between them. Pressing a row, or going right from it, leads to the card's main button; left or up leads back to the same row.
@@ -228,6 +238,8 @@ All come from the kit, so a screen never draws its own.
 | Empty slot | The same tile with a line icon of what goes there. Line icons are for empty slots only |
 | List row | Picture, name, then the columns, all in one line. In a tight window a second line under the name says what has no column. Chosen: `CHOSEN` fill and outline |
 | Column heading | Sorts when pressed; the sorted one is in the highlight colour with an arrow |
+| Number to change | An arrow to the left with a minus, the number in a box, an arrow to the right with a plus, everywhere. What a step costs is said once, over the rows or in a column of its own |
+| Board of chains | See "What leads to what" in section 6 |
 | Filter | A word and a count. The one in use has a highlight outline |
 | Comparison | **Now** and **With this**, and the difference with an arrow and a word |
 | Portrait | A circle with the two arcs, the name below. The current person has a highlight ring |

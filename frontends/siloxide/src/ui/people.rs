@@ -4,12 +4,13 @@
 
 use cotoroid_protocol::EntityId;
 use siloxide::ModelViewElement;
+use siloxide::asset::Aabb;
 use siloxide::prelude::*;
 
 use super::backdrop::{self, Bay};
 use super::bay::{self, Around, Frame, RAIL, Side, Spot};
 use super::figure::{figure, look_of};
-use super::kit::{self, Curves, face, share, u};
+use super::kit::{self, Curves, Ink, face, share, u};
 use super::theme::COLORS;
 use super::{Screens, hud, member};
 use crate::play::Play;
@@ -23,9 +24,12 @@ pub fn pad() -> f32 {
     u(1.1)
 }
 
-/// How the left side is shared out: who it is, two parts of the page's own and the party.
-pub const LEFT: [f32; 4] = [8.0, 11.9, 11.9, 10.4];
-pub const LEFT_TIGHT: [f32; 4] = [10.2, 9.4, 9.4, 12.0];
+/// How the left side is shared out: two parts of the page's own and the party.
+pub const LEFT: [f32; 3] = [16.2, 16.2, 10.4];
+pub const LEFT_TIGHT: [f32; 3] = [14.5, 14.5, 12.0];
+/// How much of the bay whoever stands in it leaves free: for their name over them, and for the scale of their alignment below.
+const NAME: [f32; 2] = [5.4, 3.4];
+const SCALE: f32 = 3.4;
 
 /// Where the parts `from` to `to` of the left side are.
 #[must_use]
@@ -83,19 +87,47 @@ pub fn by_room(build: fn(&mut Tree, bool) -> Element<Around>) -> Element<Follow>
     )
 }
 
+/// The name of whoever stands in the bay, at its head.
+#[must_use]
+pub fn title() -> Spot {
+    Spot::straight(|frame| {
+        let (top, middle) = (frame.top(), frame.middle().x);
+        // Inside the bars, which come together towards the top.
+        let half = frame.right_at(RAIL, 0.0, top + u(0.4)) - middle - u(0.9);
+        Rect {
+            min: Vec2::new(middle - half, top),
+            max: Vec2::new(middle + half, top + name_room(frame)),
+        }
+    })
+}
+
+fn name_room(frame: &Frame) -> f32 {
+    u(NAME[usize::from(frame.is_tight())])
+}
+
 /// Where somebody stands in the bay.
 #[must_use]
 pub fn standing() -> Spot {
-    Spot::straight(|frame| {
+    standing_over(0.0)
+}
+
+/// The same over the scale of the alignment.
+#[must_use]
+pub fn standing_on_scale() -> Spot {
+    standing_over(SCALE - 0.6)
+}
+
+fn standing_over(below: f32) -> Spot {
+    Spot::straight(move |frame| {
         let middle = frame.middle();
         Rect {
             min: Vec2::new(
                 frame.left_at(bay::EDGE, 0.0, middle.y) + u(1.0),
-                frame.top() + u(3.0),
+                frame.top() + name_room(frame) - u(0.4),
             ),
             max: Vec2::new(
                 frame.right_at(bay::EDGE, 0.0, middle.y) - u(1.0),
-                frame.foot() + u(0.6),
+                frame.foot() + u(0.6 - below),
             ),
         }
     })
@@ -110,10 +142,21 @@ pub fn body(whose: Whose) -> Element<View> {
     .name("figure")
 }
 
-/// Someone who stands in the bay, a little larger than the room that a view leaves around what it shows.
+/// Someone who stands in the bay, a little larger than the room that a view leaves around what it shows, and at the same scale
+/// as everyone else: whoever is small is so beside the others, and what they hold does not make them smaller.
 #[must_use]
 pub fn closer(who: Element<View>) -> Element<View> {
     who.margins(-0.08, -0.08, -0.08, -0.08)
+        .model_view(|view| view.frame = Some(standing_room()))
+}
+
+/// What of the space around someone is shown, in metres: as high as most of them are, with a little over the head.
+#[must_use]
+pub fn standing_room() -> Aabb {
+    Aabb {
+        min: Vec3::new(-0.3, 0.0, -0.3),
+        max: Vec3::new(0.3, 2.0, 0.3),
+    }
 }
 
 /// The display behind the page, with the bars of whoever it is about along the bay.
@@ -163,17 +206,18 @@ pub fn who(whose: Whose) -> Element<Follow> {
         },
         |_, who| {
             let (name, level, is_tight) = who.clone().unwrap_or_default();
-            // Where there is little room, the letters are smaller: two classes take two lines, and the panel holds them.
             let (style, under) = if is_tight {
                 ("Heading", "Caption")
             } else {
                 ("Person", "Second")
             };
+            let in_middle = |words: Element<Label>| words.ellipsis().text_align(Align::Center);
             column()
-                .gap(u(0.1))
-                .align_y(Align::Center)
-                .child(label(&name).style(style).ellipsis().name("person"))
-                .child(label(&level).style(under).wrap(Wrap::WordSmart).expand_x())
+                .untouchable()
+                .child(in_middle(
+                    label(&name).style(style).shrink_to(0.6).name("person"),
+                ))
+                .child(in_middle(label(&level).style(under).shrink_to(0.75)))
         },
     )
 }
@@ -182,7 +226,7 @@ pub fn who(whose: Whose) -> Element<Follow> {
 #[must_use]
 pub fn bars() -> Spot {
     Spot::straight(|frame| {
-        let top = frame.top() + u(1.0);
+        let top = frame.top() + name_room(frame) + u(if frame.is_tight() { 1.3 } else { 0.4 });
         let middle = frame.middle().x;
         // Inside the bars, which come together towards the top.
         let half = frame.right_at(RAIL, 0.0, top + u(0.6)) - middle - u(1.1);
@@ -208,21 +252,21 @@ pub fn vitals(whose: Whose) -> Element<Follow> {
         },
         |_, vitals| {
             let ([vitality, force], is_narrow) = vitals.unwrap_or_default();
-            // Where the bay has little width, the one is under the other.
+            // Where the bay has little width, the curves beside them say which is which.
             if is_narrow {
-                let line = |name: &str, (now, most): (i32, i32)| {
-                    label(&format!("{name} {now} / {most}"))
+                let figure = |name: &str, (now, most): (i32, i32), color: Color| {
+                    label(&format!("{now} / {most}"))
                         .style("Strong")
-                        .wrap(Wrap::Word)
-                        .max_lines(1)
-                        .shrink_to(0.6)
-                        .text_align(Align::Center)
+                        .ink(color)
+                        .tooltip(name)
                 };
-                let mut lines = column().untouchable().child(line("Vitality", vitality));
+                let mut line = row()
+                    .child(figure("Vitality", vitality, COLORS.vitality))
+                    .child(spacer());
                 if force.1 > 0 {
-                    lines = lines.child(line("Force", force));
+                    line = line.child(figure("Force", force, COLORS.force));
                 }
-                return Child::from(lines);
+                return Child::from(line);
             }
             let part = |name: &str, (now, most): (i32, i32), align: Align| {
                 column()
@@ -249,6 +293,152 @@ pub fn vitals(whose: Whose) -> Element<Follow> {
             line.into()
         },
     )
+}
+
+/// Where the scale of the alignment is: under the feet of whoever stands in the bay.
+#[must_use]
+pub fn scale() -> Spot {
+    Spot::straight(|frame| {
+        let middle = frame.middle().x;
+        let bay = frame.right_at(RAIL, 0.0, frame.foot()) - middle - u(0.8);
+        let half = bay.min(u(10.5));
+        Rect {
+            min: Vec2::new(middle - half, frame.foot() - u(SCALE)),
+            max: Vec2::new(middle + half, frame.foot() + u(0.5)),
+        }
+    })
+}
+
+/// How far someone has gone to either side of the Force, on a curve from the dark to the light.
+#[must_use]
+pub fn alignment(whose: Whose) -> Element<Follow> {
+    follow(
+        move |tree| {
+            let play = tree.resource::<Play>()?;
+            let sheet = play.stepper.character_sheet(whose(tree)?)?;
+            Some((sheet.alignment, sheet.mastery.map(|mastery| mastery.word())))
+        },
+        |_, known| {
+            let Some((value, mastery)) = *known else {
+                return Child::from(plain().untouchable());
+            };
+            let side = match value {
+                ..=40 => "Dark side",
+                60.. => "Light side",
+                _ => "Neither side",
+            };
+            let more = mastery
+                .and_then(hud::alignment::mastery)
+                .unwrap_or_default();
+            let tip =
+                format!("Alignment {value} of 100: 0 is the dark side, 100 the light side. {more}");
+            plain()
+                .tooltip(tip.trim())
+                .label(&format!("Alignment {value}, {side}"))
+                .name("alignment")
+                .mouse(MouseFilter::Pass)
+                .draw(move |_, _, painter| curve(painter, value))
+                .into()
+        },
+    )
+}
+
+/// Draw the scale: short strokes side by side, bright from the middle to where the character is.
+fn curve(painter: &mut Painter<'_>, value: i32) {
+    const STROKES: i32 = 40;
+    /// How far up its ends are.
+    const RISE: f32 = 1.0;
+    let room = painter.rect();
+    let half = room.size().x / 2.0;
+    let rise = u(RISE);
+    let radius = (half * half + rise * rise) / (2.0 * rise);
+    let low = room.min.y + u(1.7);
+    let center = Vec2::new(room.center().x, low - radius);
+    let at = |share: f32| {
+        let across = (share * 2.0 - 1.0) * half;
+        let down = (radius * radius - across * across).max(0.0).sqrt();
+        center + Vec2::new(across, down)
+    };
+    let here = value.clamp(0, 100) as f32 / 100.0;
+    let grey = COLORS.text_2;
+    for stroke in 0..STROKES {
+        let share = (stroke as f32 + 0.5) / STROKES as f32;
+        let side = if share < 0.5 {
+            COLORS.dark_side
+        } else {
+            COLORS.light_side
+        };
+        let color = grey.mix(side, ((share - 0.5).abs() * 2.6).min(1.0));
+        let (least, most) = (here.min(0.5), here.max(0.5));
+        let is_lit = (least..=most).contains(&share);
+        let point = at(share);
+        let out = (point - center).normalize_or_zero();
+        let long = u(if is_lit { 0.62 } else { 0.4 });
+        let color = color.with_alpha(if is_lit { 255 } else { 150 });
+        painter
+            .canvas
+            .line(point - out * long, point + out * long, u(0.24), color);
+    }
+    // Where they are, with the number over it.
+    let point = at(here);
+    let size = u(0.5);
+    let side = match value {
+        ..=40 => COLORS.dark_side,
+        60.. => COLORS.light_side,
+        _ => COLORS.text,
+    };
+    let mark = [
+        point + Vec2::new(0.0, -size * 1.5),
+        point + Vec2::new(size, 0.0),
+        point + Vec2::new(0.0, size * 1.5),
+        point + Vec2::new(-size, 0.0),
+    ];
+    painter.canvas.fill_polygon(&mark, COLORS.text);
+    painter.canvas.stroke_polygon(&mark, u(0.14), COLORS.key);
+    let words = |painter: &mut Painter<'_>,
+                 from: f32,
+                 text: &str,
+                 style: &str,
+                 color: Color,
+                 align: Align| {
+        let mut letters = kit::letters(painter, style);
+        letters.color = color;
+        let line = Rect {
+            min: Vec2::new(room.min.x, from),
+            max: Vec2::new(room.max.x, from + u(1.5)),
+        };
+        painter.text_in(line, text, letters, align);
+    };
+    let below = low + u(0.6);
+    let [dark, light] = if room.size().x < u(15.0) {
+        ["Dark", "Light"]
+    } else {
+        ["Dark side", "Light side"]
+    };
+    words(
+        painter,
+        below,
+        &value.to_string(),
+        "Item",
+        side,
+        Align::Center,
+    );
+    words(
+        painter,
+        below,
+        dark,
+        "Strong",
+        COLORS.dark_side,
+        Align::Start,
+    );
+    words(
+        painter,
+        below,
+        light,
+        "Strong",
+        COLORS.light_side,
+        Align::End,
+    );
 }
 
 /// Everyone in the party, to look at another one.
@@ -349,7 +539,7 @@ mod tests {
     #[test]
     fn the_parts_of_the_left_side_are_below_each_other() {
         for window in WINDOWS {
-            let parts = [left(0, 0), left(1, 2), left(3, 3)].map(|spot| spot.place(window));
+            let parts = [left(0, 0), left(1, 1), left(2, 2)].map(|spot| spot.place(window));
             assert!(parts.windows(2).all(|two| two[0].max.y < two[1].min.y));
             assert_eq!(parts[0].min.y, Frame::of(window).top());
         }

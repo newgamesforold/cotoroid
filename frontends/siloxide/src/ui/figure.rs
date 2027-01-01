@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use cotoroid_core::items::slots;
+use cotoroid_frontend::creation::PreviewBody;
 use cotoroid_protocol::{EntityId, ItemId};
 use siloxide::asset::{LoopMode, Transform};
 use siloxide::prelude::*;
@@ -104,6 +105,48 @@ pub fn look_of(play: &Play, id: EntityId, trial: Option<Trial>) -> Option<Look> 
         right,
         left,
     })
+}
+
+/// What someone who is not in the area looks like, by the name of their models. Nobody of them holds anything.
+#[must_use]
+pub fn look_of_body(play: &Play, body: &PreviewBody) -> Look {
+    let has = |name: &String| play.models.contains_key(&name.to_ascii_lowercase());
+    let some = |name: &String| (!name.is_empty()).then(|| name.to_ascii_lowercase());
+    let own = if has(&body.model) || body.fallback_model.is_empty() {
+        &body.model
+    } else {
+        &body.fallback_model
+    };
+    Look {
+        body: own.to_ascii_lowercase(),
+        cloth: some(&body.texture).and_then(|name| cloth_file(&play.cache_dir, &name)),
+        head: some(&body.head),
+        ..Look::default()
+    }
+}
+
+/// Whether everything that someone looks like can be shown in the same frame. What cannot is being read from now on.
+pub fn is_ready(tree: &mut Tree, look: &Look) -> bool {
+    let parts = [
+        Some(&look.body),
+        look.head.as_ref(),
+        look.mask.as_ref(),
+        look.right.as_ref(),
+        look.left.as_ref(),
+    ];
+    let pictures = [look.cloth.as_ref(), look.face.as_ref()];
+    // Nobody waits for what can never come.
+    with_models(tree, |models, tree| {
+        let mut is_ready = true;
+        for name in parts.into_iter().flatten() {
+            is_ready &= !matches!(models.ask(tree, name), Asked::Wait);
+        }
+        for path in pictures.into_iter().flatten() {
+            is_ready &= !matches!(models.ask_picture(tree, path), AskedPicture::Wait);
+        }
+        is_ready
+    })
+    .unwrap_or(true)
 }
 
 /// The models of those who are shown in pages. A resource of the tree, there once one was looked at.

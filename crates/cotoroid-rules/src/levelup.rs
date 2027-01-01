@@ -1022,6 +1022,33 @@ impl RulesTables {
         (root, u32::try_from(ancestors.len()).unwrap_or(u32::MAX))
     }
 
+    /// The powers that the `prerequisites` column of `spell` names itself, for a screen that draws what leads to what. They are
+    /// ascending, without `spell`.
+    #[must_use]
+    pub fn power_needs(&self, spell: SpellId) -> Vec<i32> {
+        let own = i32::try_from(spell.0).unwrap_or(-1);
+        let text = self
+            .spells
+            .get(spell)
+            .and_then(|row| row.extra.get("prerequisites")?.as_deref());
+        let mut needs: Vec<i32> = text
+            .into_iter()
+            .flat_map(|text| text.split('_'))
+            .filter_map(|part| i32::try_from(crate::cell::parse_int(part.trim())?).ok())
+            .filter(|need| *need >= 0 && *need != own)
+            .collect();
+        needs.sort_unstable();
+        needs.dedup();
+        needs
+    }
+
+    /// The character level at which `class` can learn `spell`, if the table names one.
+    #[must_use]
+    pub fn power_level(&self, class: ClassId, spell: SpellId) -> Option<i64> {
+        let column = self.power_level_column(class)?;
+        crate::cell::parse_int(self.spells.get(spell)?.extra.get(&column)?.as_deref()?)
+    }
+
     /// The powers the `prerequisites` column of `spell` names, and those
     /// powers' own prerequisites, and so on (ascending, without `spell`
     /// itself; a cycle ends where it closes).

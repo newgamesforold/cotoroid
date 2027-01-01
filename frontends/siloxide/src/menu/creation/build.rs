@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use cotoroid_frontend::creation::{CreationData, Draft};
+use cotoroid_frontend::growth::Growth;
 
 use super::view::{Class, Portrait, View};
 
@@ -480,6 +481,21 @@ impl Build {
     #[must_use]
     pub fn has_feat(&self, row: i32) -> bool {
         self.view.chosen_feats.contains(&row)
+    }
+
+    /// Every feat that the class can have at some level, with what leads to it, its name and its picture.
+    #[must_use]
+    pub fn feat_growth(&self) -> Vec<(Growth, String, String)> {
+        let own = self.view.granted_feats.iter().chain(&self.view.feats);
+        let known: Vec<i32> = own.map(|feat| feat.row).collect();
+        self.data.feat_growth(self.view.class, &known)
+    }
+
+    /// The name of a feat and what it does.
+    #[must_use]
+    pub fn about_feat(&self, row: i32) -> (String, String) {
+        let text = self.data.feat_description(row).unwrap_or_default();
+        (self.data.feat_name(row), text)
     }
 
     /// Take a feat. If there is only one to choose it replaces that. Otherwise it is taken or given back, and once all

@@ -24,15 +24,6 @@ pub fn tidy(text: &str) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
-/// The one line of a description that a list has room for: the first that is neither a heading nor a mere value.
-#[must_use]
-pub fn summary_of(text: &str) -> &str {
-    let mut lines = text.lines().map(str::trim);
-    lines
-        .find(|line| line.chars().count() > 24 && !line.ends_with(':'))
-        .unwrap_or_default()
-}
-
 /// The name of a feat for a list. "Weapon Proficiency: Blasters" is only "Blasters" there, and "Armor Proficiency: Heavy"
 /// is "Heavy Armor".
 #[must_use]
@@ -184,85 +175,6 @@ fn head(painter: &mut Painter<'_>, middle: Vec2, size: f32) {
     );
 }
 
-/// What can be done with a feat.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Standing {
-    /// It comes with the class.
-    Granted,
-    Open,
-    Chosen,
-    Refused,
-}
-
-/// A feat with its sign, its name and a line about it.
-pub fn feat(
-    name: &str,
-    below: &str,
-    sign: Option<TextureId>,
-    standing: Standing,
-) -> Element<ButtonBox> {
-    let is_granted = standing == Standing::Granted;
-    let height = u(if is_granted { 2.2 } else { 3.3 });
-    let side = height - u(0.6);
-    let color = match standing {
-        Standing::Chosen => COLORS.highlight,
-        Standing::Open | Standing::Granted => COLORS.text,
-        Standing::Refused => COLORS.dimmed(),
-    };
-    let picture = plain()
-        .mouse(MouseFilter::Ignore)
-        .min_size(side, side)
-        .align_y(Align::Center)
-        .draw(move |_, _, painter| {
-            let rect = painter.rect();
-            if let Some(sign) = sign {
-                let alpha = if standing == Standing::Refused {
-                    115
-                } else {
-                    255
-                };
-                let whole = Rect {
-                    min: Vec2::ZERO,
-                    max: Vec2::ONE,
-                };
-                let tint = Color::WHITE.with_alpha(alpha);
-                painter.canvas.image_region(sign, rect, whole, tint);
-            }
-        });
-    let mut words = column()
-        .gap(0.0)
-        .expand_x()
-        .align_y(Align::Center)
-        .child(label(name).look(Style::new().text(color)).ellipsis());
-    if !below.is_empty() {
-        let color = if standing == Standing::Refused {
-            COLORS.worse
-        } else {
-            COLORS.text_2
-        };
-        let below = label(below)
-            .style("Faint")
-            .look(Style::new().text(color))
-            .ellipsis();
-        words = words.child(below);
-    }
-    let gap = plain().min_size(u(0.1), 0.0);
-    let mut all = row().gap(u(0.6)).child(gap).child(picture).child(words);
-    if is_granted {
-        let granted = label("Granted").style("Caption").align_y(Align::Center);
-        all = all.child(granted).child(plain().min_size(u(0.1), 0.0));
-    }
-    let own = row_box(all, standing == Standing::Chosen, false)
-        .label(name)
-        .min_height(height)
-        .expand_x();
-    if is_granted {
-        own.focus(FocusMode::None)
-    } else {
-        own
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,15 +185,6 @@ mod tests {
         assert_eq!(list_name("Armor Proficiency: Heavy"), "Heavy Armor");
         assert_eq!(list_name("Toughness"), "Toughness");
         assert_eq!(list_name("Armor Proficiency:"), "Armor Proficiency:");
-    }
-
-    #[test]
-    fn the_line_about_a_feat_is_its_first_sentence() {
-        let text =
-            "Prerequisites:\nlevel 4\nThe character can hit twice as often as before.\nMore.";
-        let first = "The character can hit twice as often as before.";
-        assert_eq!(summary_of(text), first);
-        assert_eq!(summary_of("short"), "");
     }
 
     #[test]

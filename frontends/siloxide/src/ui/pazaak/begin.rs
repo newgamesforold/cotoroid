@@ -7,6 +7,7 @@ use siloxide::prelude::*;
 
 use super::cards::{Face, Kind, place};
 use super::{Choices, choices, grouped, middle, send, sides};
+use crate::ui::arrows::{arrow, between};
 use crate::ui::bay::{Around, Put, around};
 use crate::ui::kit::Ink;
 use crate::ui::kit::u;
@@ -67,28 +68,20 @@ fn stake(view: &PazaakView, chosen: &Choices, held: &[PazaakCard]) -> Element<Co
         .child(label("Before the match").style("Heading"))
         .child(section_title("Stake"));
     if most > 0 {
-        let step = |sign: &str, to: u32| {
-            button(sign)
-                .name(if to > stake {
-                    "stake more"
-                } else {
-                    "stake less"
-                })
-                .style("SmallButton")
-                .min_size(u(2.0), u(2.0))
-                .align_y(Align::Center)
+        let step = |is_more: bool, to: u32| {
+            arrow(is_more)
+                .name(if is_more { "stake more" } else { "stake less" })
+                .label(if is_more { "stake more" } else { "stake less" })
                 .disabled(to == stake)
                 .on_press(set(to))
         };
-        let number = label(&stake.to_string())
-            .style("Heading")
-            .align_x(Align::Center)
-            .name("stake");
-        let steps = row()
-            .gap(u(0.8))
-            .child(step("\u{2212}", stake.saturating_sub(1).max(least)))
-            .child(center().min_size(u(5.0), 0.0).child(number))
-            .child(step("+", stake.saturating_add(1).min(most)));
+        let steps = between(
+            step(false, stake.saturating_sub(1).max(least)),
+            &stake.to_string(),
+            false,
+            step(true, stake.saturating_add(1).min(most)),
+        )
+        .name("stake");
         let quick = quick_stakes(most).into_iter().map(|to| {
             let name = if to == most {
                 format!("Max {to}")
