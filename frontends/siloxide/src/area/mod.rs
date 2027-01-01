@@ -985,7 +985,7 @@ impl Area {
 
     fn tell(&mut self, tree: &mut Tree, play: &Play, models: &Models) {
         let stepper = &play.stepper;
-        let pointer = tree.resource::<Input>().and_then(Input::pointer);
+        let pointer = aim::pointer(tree);
         let hovered = pointer.filter(|_| self.is_ready && play.takes_world_input());
         let is_soft = aim::is_soft(tree);
         let middle = tree.resource::<Window>().map(|window| window.size() / 2.0);

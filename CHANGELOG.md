@@ -20,6 +20,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ### For contributors
 
+- In the Siloxide frontend, the mouse does nothing while another program has the focus. Crossing the window with the pointer turned the camera, and the wheel zoomed.
 - In the Siloxide frontend, the search in the pack, in stores and among the saves forgives typing errors if nothing fits without them. Home, End and Space scroll the messages as well. The page for loading fits into small windows with a large interface; its key hints were outside.
 - In the Siloxide frontend, both games have a new look on every screen ([specs/ui-design-language.md](specs/ui-design-language.md)):
   - A lit display lies behind the panels, blue and gold in KotOR I, green and bone white in KotOR II, and whoever or whatever a page is about stands in a dark bay in the middle. Worn items are shown as they are, faces are in circles with vitality and Force round them, and one colour marks what is chosen.

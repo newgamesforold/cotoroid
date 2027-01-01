@@ -18,7 +18,7 @@ use cotoroid_siloxide::ui::hud::bar::{Deed, Slot};
 use cotoroid_siloxide::ui::hud::fight::{Fight, visible_enemies};
 use cotoroid_siloxide::ui::hud::{menu, slots};
 use siloxide::app::MouseMode;
-use siloxide::input::{Key, MouseButton, PadAxis, PadButton};
+use siloxide::input::{Key, Modifiers, MouseButton, PadAxis, PadButton};
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -739,6 +739,48 @@ fn look_at(robot: &mut Robot, content: &common::Content, index: usize, high: f32
         off.length() < 6.0
     })?;
     robot.wait(0.1)?;
+    Ok(())
+}
+
+#[test]
+fn the_mouse_does_nothing_while_the_player_is_in_another_program() -> Checked {
+    fn eye(robot: &mut Robot) -> Result<Vec3, BoxError> {
+        robot.wait(0.3)?;
+        let view = robot.tree().resource::<View>().ok_or("no view")?;
+        Ok(Vec3::from(view.camera.transform.translation))
+    }
+    fn stir(robot: &mut Robot, delta: Vec2, lines: f32) {
+        let position = Vec2::splat(200.0);
+        let modifiers = Modifiers::default();
+        robot.game().event(InputEvent::MouseMotion {
+            position,
+            delta,
+            modifiers,
+        });
+        robot.game().wheel(position, Vec2::new(0.0, lines));
+    }
+    let (_content, mut robot, _) = field_behind()?;
+    for looks in [true, false] {
+        if looks {
+            look_with_mouse(&mut robot)?;
+        } else {
+            aim::allow(robot.tree(), false);
+        }
+        robot.wait(1.0)?;
+        robot.game().event(InputEvent::Focus(false));
+        let before = eye(&mut robot)?;
+        stir(&mut robot, Vec2::new(150.0, 0.0), 3.0);
+        let away = eye(&mut robot)?;
+        assert!(before.distance(away) < 0.01, "{before} became {away}");
+        if !looks {
+            assert_eq!(aim::pointer(robot.tree()), None);
+        }
+        robot.game().event(InputEvent::Focus(true));
+        // The wheel works in both, so it shows that the mouse counts again.
+        stir(&mut robot, Vec2::new(150.0, 0.0), -3.0);
+        let back = eye(&mut robot)?;
+        assert!(before.distance(back) > 0.1, "{before} stayed {back}");
+    }
     Ok(())
 }
 
