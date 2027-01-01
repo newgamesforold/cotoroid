@@ -162,7 +162,7 @@ pub fn page(tree: &mut Tree) -> Element<Center> {
         },
         |tree, run| match run {
             Some(Some(run)) => saves_of(tree, run),
-            _ => all_runs(tree),
+            _ => all_runs(),
         },
     );
     let news = follow(
@@ -192,48 +192,67 @@ fn note(text: &str) -> Element<Label> {
     label(text).wrap(Wrap::WordSmart).style("Faint").expand_x()
 }
 
-fn all_runs(tree: &mut Tree) -> Element<Column> {
-    let runs = tree
-        .resource::<Browser>()
-        .map(|browser| runs(&browser.saves))
-        .unwrap_or_default();
-    let rows = runs.into_iter().enumerate().map(|(place, run)| {
-        let words = two_lines(run.title(), None, &run.details(), "Faint");
-        let folder = run.folder.clone();
-        let row = button_box(words)
-            .style("Line")
-            .name(&format!("run {}", run.folder))
-            .label(run.title())
-            .expand_x()
-            .min_height(ROW)
-            .on_press(move |tree, _| {
-                change(tree, |browser| {
-                    browser.run = Some(folder.clone());
-                    browser.news.clear();
-                });
-            })
-            .then(move |tree, node| {
-                if place == 0 {
-                    tree.defer(move |tree| tree.grab_focus(node));
-                }
-            });
-        let line = siloxide::prelude::row().gap(6.0).expand_x().child(row);
-        if run.folder.is_empty() {
-            line
-        } else {
-            deeds(line, Thing::Run(run))
-        }
-    });
+fn all_runs() -> Element<Column> {
+    let mut before: Vec<Run> = Vec::new();
+    // Looked at again after one was renamed or deleted.
+    let rows = follow(
+        |tree| {
+            tree.resource::<Browser>()
+                .map(|browser| runs(&browser.saves))
+                .unwrap_or_default()
+        },
+        move |_, runs| {
+            let focused = first_change(&before, runs);
+            before.clone_from(runs);
+            let rows = runs.iter().enumerate();
+            let rows = rows.map(|(place, run)| run_row(run, place == focused));
+            column().gap(4.0).expand_x().children(rows)
+        },
+    );
     column()
         .gap(8.0)
         .child(note(
             "Your runs, newest first. Choose one to see its saves.",
         ))
-        .child(fitted(
-            scroll_down().child(column().gap(4.0).expand_x().children(rows)),
-            |tree| Vec2::new(0.0, list_height(tree)),
-        ))
+        .child(fitted(scroll_down().child(rows.expand_x()), |tree| {
+            Vec2::new(0.0, list_height(tree))
+        }))
         .child(row_end().child(back_button(step_back)))
+}
+
+/// The place of the run that was renamed, or that came to where one was deleted. The first in a new list.
+fn first_change(before: &[Run], now: &[Run]) -> usize {
+    let same = before.iter().zip(now);
+    let same = same.take_while(|(old, new)| old.folder == new.folder);
+    same.count().min(now.len().saturating_sub(1))
+}
+
+fn run_row(run: &Run, is_focused: bool) -> Element<Row> {
+    let words = two_lines(run.title(), None, &run.details(), "Faint");
+    let folder = run.folder.clone();
+    let button = button_box(words)
+        .style("Line")
+        .name(&format!("run {}", run.folder))
+        .label(run.title())
+        .expand_x()
+        .min_height(ROW)
+        .on_press(move |tree, _| {
+            change(tree, |browser| {
+                browser.run = Some(folder.clone());
+                browser.news.clear();
+            });
+        })
+        .then(move |tree, node| {
+            if is_focused {
+                tree.defer(move |tree| tree.grab_focus(node));
+            }
+        });
+    let line = row().gap(6.0).expand_x().child(button);
+    if run.folder.is_empty() {
+        line
+    } else {
+        deeds(line, Thing::Run(run.clone()))
+    }
 }
 
 /// Where the buttons that leave a page are: under its list.
