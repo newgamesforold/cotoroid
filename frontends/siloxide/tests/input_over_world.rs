@@ -226,6 +226,44 @@ fn a_key_that_closes_a_window_does_not_pause_the_game() -> Checked {
     Ok(())
 }
 
+/// Turns the wheel in a corner and in the middle of the window. Returns how far that moved the camera, in metres.
+fn zoomed(robot: &mut Robot, size: Vec2, lines: f32) -> Result<f32, BoxError> {
+    fn eye(robot: &mut Robot) -> Result<Vec3, BoxError> {
+        robot.wait(0.3)?;
+        let view = robot.tree().resource::<View>().ok_or("no view")?;
+        Ok(Vec3::from(view.camera.transform.translation))
+    }
+    let before = eye(robot)?;
+    for at in [Vec2::splat(3.0), size / 2.0] {
+        robot.game().wheel(at, Vec2::new(0.0, lines));
+    }
+    Ok(before.distance(eye(robot)?))
+}
+
+#[test]
+fn the_wheel_moves_the_camera_only_while_nothing_is_open() -> Checked {
+    // A room in which no wall holds the camera where it is.
+    let content = common::Content::of(TestModule::new().files(), None)?;
+    let mut robot = content.robot()?;
+    robot.wait(1.0)?;
+    for (key, page) in [
+        ("KeyI", Page::Inventory),
+        ("KeyJ", Page::Journal),
+        ("KeyM", Page::Map),
+        ("Escape", Page::Pause),
+    ] {
+        robot.press(key)?.wait(0.3)?;
+        assert_eq!(shown(robot.tree()), Shown::Page(page));
+        let moved = zoomed(&mut robot, content.size, -3.0)?;
+        assert!(moved < 0.01, "{page:?}: the camera moved {moved} m");
+        robot.press("Escape")?.wait(0.3)?;
+        assert_eq!(shown(robot.tree()), Shown::World);
+    }
+    let moved = zoomed(&mut robot, content.size, -3.0)?;
+    assert!(moved > 0.1, "the wheel does nothing in the world: {moved}");
+    Ok(())
+}
+
 #[test]
 fn a_window_at_the_start_of_a_race_holds_it_until_it_is_closed() -> Checked {
     let (opens, files) = lesson()?;

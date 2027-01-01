@@ -16,6 +16,7 @@ use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::menu::pad::Pad;
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::ui::hud::fight::{Fight, visible_enemies};
+use cotoroid_siloxide::ui::hud::minimap;
 use cotoroid_siloxide::ui::{self, Page, Shown};
 use siloxide::app::{Folders, WindowMode};
 use siloxide::input::{Key, PadAxis, PadButton};
@@ -504,6 +505,10 @@ fn closeness(robot: &mut Robot) -> Result<f32, BoxError> {
     let tree = robot.tree();
     let node = tree.find_anywhere(tree.root(), "area map");
     let node = node.ok_or("no map")?;
+    closeness_of(tree, node)
+}
+
+fn closeness_of(tree: &Tree, node: NodeId) -> Result<f32, BoxError> {
     let room = tree.rect(node).ok_or("not placed")?.size();
     let map = tree.get::<MapView>(node).ok_or("no map")?;
     let middle = room / 2.0;
@@ -551,6 +556,29 @@ fn the_map_is_zoomed_with_keys_and_the_triggers() -> Checked {
     assert!(after > before, "{after} {before}");
     robot.push_pad(PadAxis::LeftTrigger, 1.0, 1.0)?;
     assert!((closeness(&mut robot)? - whole).abs() < 1e-3);
+    Ok(())
+}
+
+#[test]
+fn the_wheel_goes_closer_to_the_small_map_upwards_and_away_from_it_downwards() -> Checked {
+    fn seen(robot: &mut Robot) -> Result<f32, BoxError> {
+        robot.wait(0.1)?;
+        let tree = robot.tree();
+        let (map, _) = tree.iter::<MapView>().next().ok_or("no small map")?;
+        closeness_of(tree, map)
+    }
+    let (content, mut robot) = mapped()?;
+    robot.wait(0.5)?;
+    // The place is in units of the interface, the mouse in pixels.
+    let room = robot.tree().ui_size();
+    let at = minimap::place(room).center() / room * content.size;
+    let first = seen(&mut robot)?;
+    robot.wheel_at(at, -1.0)?;
+    let near = seen(&mut robot)?;
+    assert!(near > first * 1.1, "{first} became {near}");
+    robot.wheel_at(at, 1.0)?;
+    let back = seen(&mut robot)?;
+    assert!(back < near / 1.1, "{near} became {back}");
     Ok(())
 }
 
