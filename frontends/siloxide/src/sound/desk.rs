@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use siloxide::audio::{Bus, HeardFrom, Looping, Spatial, Voice, VoiceGroup};
+use siloxide::audio::{
+    Bus, EffectId, HardLimiter, HardLimiterSettings, HeardFrom, Looping, Spatial, Voice, VoiceGroup,
+};
 use siloxide::prelude::*;
 
 use crate::play::Play;
@@ -132,6 +134,8 @@ pub struct Desk {
     /// The sounds of the world.
     pub effects: Bus,
     interface: Bus,
+    /// Many loud sounds at once are more than a device can play. This turns them down together, where they would crackle.
+    limiter: EffectId,
     /// What was read, or that it could not be.
     files: BTreeMap<String, Option<Sound>>,
 }
@@ -159,6 +163,7 @@ impl Desk {
             interface: under("interface", &levels[3]),
             levels,
             game,
+            limiter: (audio.master()).add_effect(HardLimiter::new(HardLimiterSettings::default())),
             audio,
             files: BTreeMap::new(),
         }
@@ -174,6 +179,7 @@ impl Desk {
             &self.game,
         ];
         own.into_iter().chain(&self.levels).for_each(Bus::remove);
+        self.audio.master().remove_effect(self.limiter);
     }
 
     pub fn set_volumes(&self, volumes: &Volumes) {
@@ -310,5 +316,31 @@ mod tests {
         assert!(!desk.game.is_paused() && !desk.interface.is_paused());
         desk.hold(false, true);
         assert!(desk.game.is_paused() && !desk.interface.is_paused());
+    }
+
+    #[test]
+    fn many_loud_sounds_at_once_are_no_louder_than_a_device_can_play() {
+        let (audio, mut offline) = Audio::offline(48_000);
+        let desk = Desk::new(audio.clone());
+        let tone = |at: u16| [(f32::from(at) * 0.05).sin() * 0.9; 2];
+        let sound = Sound::from_frames(48_000, (0..48_000).map(tone).collect());
+        for bus in [&desk.voices, &desk.music, &desk.effects] {
+            audio.play_with(
+                &sound,
+                PlayOptions {
+                    bus: Some(bus.clone()),
+                    ..PlayOptions::default()
+                },
+            );
+        }
+        // The limiter itself is let in over the first moments.
+        let heard = offline.render(24_000);
+        let loudest = heard[4800..]
+            .iter()
+            .flatten()
+            .fold(0.0, |a: f32, b| a.max(b.abs()));
+        assert!((0.5..=1.0).contains(&loudest), "{loudest}");
+        desk.close();
+        assert!(audio.master().effects().is_empty());
     }
 }
