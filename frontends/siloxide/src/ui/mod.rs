@@ -148,8 +148,15 @@ pub fn shown(tree: &Tree) -> Shown {
     if is_reading || !tree.resource::<View>().is_some_and(|view| view.ready) {
         return Shown::Loading;
     }
-    // A game that is over can still be exchanged for one that was saved.
-    if let Some(page @ (Page::Load | Page::Pause)) = screens.page {
+    // The pause menu and what it leads to are over anything, such as a conversation or the end of a game that can still be
+    // exchanged for one that was saved.
+    let pause_pages = |page| {
+        matches!(
+            page,
+            Page::Pause | Page::Save | Page::Load | Page::Settings | Page::Report
+        )
+    };
+    if let Some(page) = screens.page.filter(|page| pause_pages(*page)) {
         return Shown::Page(page);
     }
     if stepper.player_dead() || stepper.game_ended() {
@@ -411,8 +418,11 @@ impl Behavior for Interface {
     /// list has closed with it, or a wait for a key or a button has taken it.
     fn unhandled_input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
         let input = tree.resource::<Input>();
-        let close = input.and_then(|input| input.actions.matches("close_panel", event));
-        self.closes |= close.is_some_and(|close| close.pressed && !close.repeat);
+        // In a conversation the same key has the name that skipping has.
+        self.closes |= ["close_panel", "skip_cutscene"].iter().any(|name| {
+            let close = input.and_then(|input| input.actions.matches(name, event));
+            close.is_some_and(|close| close.pressed && !close.repeat)
+        });
         false
     }
 
@@ -443,7 +453,7 @@ impl Behavior for Interface {
         if page.is_some() && !matches!(shown, Shown::Page(_) | Shown::Loading) {
             open(tree, None);
         }
-        let may_pause = matches!(shown, Shown::World | Shown::Minigame);
+        let may_pause = matches!(shown, Shown::World | Shown::Minigame | Shown::Talk);
         if std::mem::take(&mut self.pauses) && may_pause {
             open(tree, Some(Page::Pause));
             return;
@@ -477,6 +487,11 @@ impl Behavior for Interface {
             // What was to be used on someone is put down first.
             Shown::World if closes && hud::fight::disarm(tree) => {}
             Shown::World | Shown::Minigame if closes => {
+                report::look(tree);
+                self.pauses = true;
+            }
+            // Where the key skips nothing of the conversation, it opens the menu.
+            Shown::Talk if closes && !crate::story::skip::takes_escape(tree) => {
                 report::look(tree);
                 self.pauses = true;
             }

@@ -13,8 +13,8 @@ use siloxide::ui::Canceled;
 
 use super::{Part, Telling, tells};
 use crate::play::Play;
-use crate::ui::icons;
 use crate::ui::theme::SIZE;
+use crate::ui::{self, icons};
 
 const WIDTH: f32 = 28.0 * SIZE;
 /// The side of the picture beside a message.
@@ -151,8 +151,6 @@ fn lesson(play: &Play, window: i32) -> Vec<String> {
 struct Windows {
     waiting: VecDeque<Message>,
     open: Option<NodeId>,
-    /// The game waited already when the first one opened, so it goes on waiting after the last.
-    was_held: bool,
     game: u64,
 }
 
@@ -192,7 +190,6 @@ impl Behavior for Windows {
             if !tells(tree, Part::Window)
                 && let Some(play) = tree.resource_mut::<Play>()
             {
-                self.was_held = play.stepper.inventory_open();
                 play.stepper.set_inventory_open(true);
                 play.controller.release_all();
             }
@@ -201,9 +198,11 @@ impl Behavior for Windows {
             self.open = Some(window);
         }
         let is_telling = self.open.is_some() || !self.waiting.is_empty();
+        // A page or a race that is being read holds the game for itself, and lets it go itself.
         if !is_telling
             && tells(tree, Part::Window)
-            && !self.was_held
+            && ui::page(tree).is_none()
+            && !crate::minigame::is_loading(tree)
             && let Some(play) = tree.resource_mut::<Play>()
         {
             play.stepper.set_inventory_open(false);

@@ -16,6 +16,7 @@ use super::emitters::{Controllers, Kind, LEAST_ALPHA, Peaks};
 use super::light;
 use super::materials::notes;
 use super::models::Lamp;
+use super::signals;
 
 /// The clip that a model shows when nothing else plays.
 const DEFAULT: &str = "default";
@@ -323,9 +324,10 @@ fn mesh_tracks(target: &str, changes: &Changes) -> Vec<Track> {
         ));
     }
     if let Some(keys) = changes.get("selfillumcolor") {
+        let light = signals::of_mesh(target);
         let values = keys.times.iter().map(|time| {
             let color = Vec3::from_array(std::array::from_fn(|column| keys.at(*time, column)));
-            Amount::Three(color)
+            Amount::Three(color * light)
         });
         tracks.push(track(
             target,

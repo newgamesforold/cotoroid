@@ -29,6 +29,7 @@ pub mod rooms;
 pub mod shadows;
 pub mod shake;
 pub mod shot;
+mod signals;
 pub mod sky;
 pub mod sprites;
 pub mod suns;
@@ -54,7 +55,10 @@ use crate::menu::{aim, pad};
 use crate::people;
 use crate::play::{Play, from_core};
 use crate::settings;
-use crate::ui::hud;
+use crate::story;
+use crate::ui::hud::commands::Use;
+use crate::ui::hud::fight::Fight;
+use crate::ui::{self, Shown, hud};
 use actors::{Actor, Scene, set_layers};
 use borrow::Borrowing;
 use cast::{Cast, Member, Part, Place};
@@ -108,6 +112,9 @@ pub struct View {
     pub selected: Option<EntityId>,
     /// There are bars above and below the picture.
     pub letterbox: bool,
+    /// The keys and buttons of the world are not for it now: something lies over it, or has until this frame, so that the key
+    /// that closed it does nothing else.
+    pub keys_held: bool,
 }
 
 /// A room, once its model is there.
@@ -130,7 +137,7 @@ pub const SCREEN: &str = "world picture";
 pub struct Area {
     /// Everything that belongs to the present module.
     stage: NodeId,
-    /// The rooms, whose time stands still while the game does.
+    /// The rooms.
     hall: NodeId,
     camera: NodeId,
     screen: NodeId,
@@ -164,8 +171,8 @@ pub struct Area {
     curve: Option<SharedPicture>,
     orbit: Orbit,
     director: shot::Director,
-    /// Where the camera and the leader were when the content took the camera.
-    before_shot: Option<(Orbit, Vec3)>,
+    /// Where the camera was when the content took it, who led then, and where.
+    before_shot: Option<(Orbit, Option<usize>, Vec3)>,
     /// A minigame has the camera.
     is_away: bool,
     /// How often a script has turned the camera.
@@ -173,7 +180,11 @@ pub struct Area {
     /// Which game this is, and which of its modules.
     module_serial: Option<(u64, u64)>,
     is_ready: bool,
+    /// Nothing lay over the world when the frame before ended.
+    was_clear: bool,
     compiling: Compiling,
+    /// What the shaders' time stays at while the game's clock stands.
+    held_at: Option<f64>,
 }
 
 /// Add the area of the game that is being played under `parent`. Needs the resource [`Play`].
@@ -232,7 +243,9 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
         facing_serial: 0,
         module_serial: None,
         is_ready: false,
+        was_clear: false,
         compiling: Compiling::default(),
+        held_at: None,
     };
     tree.attach(node, area);
     Ok(node)
@@ -252,9 +265,15 @@ fn player_camera() -> Camera {
 
 impl Behavior for Area {
     fn process(&mut self, tree: &mut Tree, _: NodeId, delta: f32) {
+        // Both have to be asked for while the game is where everyone finds it.
+        let keys_held = !(self.was_clear && is_clear(tree));
+        if let Some(view) = tree.resource_mut::<View>() {
+            view.keys_held = keys_held;
+        }
         tree.with_resource::<Play, _>(|play, tree| {
             tree.with_resource::<Models, _>(|models, tree| self.show(tree, play, models, delta));
         });
+        self.was_clear = is_clear(tree);
     }
 
     fn unhandled_input(&mut self, tree: &mut Tree, _: NodeId, event: &InputEvent) -> bool {
@@ -299,6 +318,107 @@ impl Behavior for Area {
     }
 }
 
+/// A companion this much nearer the camera than the leader, along its view, takes no click and no hover, in metres: they
+/// walk between the two and would take what is meant for what lies past them.
+const NEAR_FOLLOWER: f32 = 0.5;
+/// A body of the party hides a point if it is this far before it, in metres.
+const COVERS: f32 = 0.3;
+
+/// Those of the party whom the mouse and the aim look through: the companions who walk before the leader, and in a fight
+/// everyone of the party who cannot be attacked, unless something is about to be given to one of them.
+#[must_use]
+pub fn looked_through(tree: &Tree, stepper: &Stepper) -> Vec<EntityId> {
+    let (Some(cast), Some(leader)) = (tree.resource::<Cast>(), stepper.leader_id()) else {
+        return Vec::new();
+    };
+    let camera = tree.global_transform(cast.camera);
+    let (_, turn, eye) = camera.to_scale_rotation_translation();
+    let ahead = turn * Vec3::NEG_Z;
+    let depth = |id: EntityId| {
+        let holder = cast.members.get(stepper.index_of(id)?)?.holder;
+        let feet = Vec3::from(tree.global_transform(holder).translation);
+        Some((feet + Vec3::Y * TARGET_HEIGHT - eye).dot(ahead))
+    };
+    // A camera of the content may look from anywhere.
+    let nearest = depth(leader)
+        .filter(|_| stepper.control().camera != CameraOwner::Content)
+        .map(|depth| depth - NEAR_FOLLOWER);
+    let fights = tree.resource::<Fight>().is_some_and(|fight| {
+        let armed = fight.armed.as_ref().map(|armed| armed.what);
+        !matches!(armed, Some(Use::Give(_))) && fight.rows.iter().any(|row| row.in_combat)
+    });
+    let attacks = |id| {
+        let index = stepper.index_of(id);
+        index.is_some_and(|index| stepper.is_attackable(index))
+    };
+    let party = stepper.control().party.iter().copied();
+    party
+        .filter(|id| {
+            let in_the_way = nearest
+                .zip(depth(*id))
+                .is_some_and(|(nearest, own)| *id != leader && own < nearest);
+            in_the_way || (fights && !attacks(*id))
+        })
+        .collect()
+}
+
+/// Whether the body of someone of the party stands between the camera and a point. `except` is the one whose point it is.
+#[must_use]
+pub fn party_covers(
+    tree: &Tree,
+    stepper: &Stepper,
+    through: &[EntityId],
+    except: usize,
+    point: Vec3,
+) -> bool {
+    let Some(cast) = tree.resource::<Cast>() else {
+        return false;
+    };
+    let eye = Vec3::from(tree.global_transform(cast.camera).translation);
+    let (ray, distance) = Ray::between(eye, point);
+    if distance <= COVERS {
+        return false;
+    }
+    let bodies: Vec<NodeId> = stepper
+        .control()
+        .party
+        .iter()
+        .filter(|id| !through.contains(id))
+        .filter_map(|id| stepper.index_of(*id))
+        .filter(|index| *index != except && stepper.entity_alive(*index))
+        .filter_map(|index| Some(cast.members.get(index)?.body.as_ref()?.node))
+        .collect();
+    let look = Pick {
+        ray,
+        max_distance: distance - COVERS,
+        room: 0.0,
+    };
+    let met = tree.pick_models(cast.stage, &look);
+    met.iter().any(|one| {
+        let mut above = std::iter::once(one.node).chain(tree.ancestors(one.node));
+        above.any(|node| bodies.contains(&node))
+    })
+}
+
+/// Keep the time that shaders see where it was when the hold began. The camera is in the same world and goes on, so the world
+/// as a whole cannot be held. The engine still adds this frame to the time before it draws, which is taken off here.
+fn hold_time(tree: &mut Tree, world: NodeId, since: &mut Option<f64>, held: bool, delta: f32) {
+    if held {
+        let at = *since.get_or_insert_with(|| tree.world_time(world));
+        tree.set_world_time(world, at - f64::from(delta));
+    } else {
+        *since = None;
+    }
+}
+
+/// Whether nothing lies over the world: no page, conversation, film, message, question or menu.
+fn is_clear(tree: &Tree) -> bool {
+    ui::shown(tree) == Shown::World
+        && !story::holds_keys(tree)
+        && !tree.is_modal()
+        && !hud::menu::is_open(tree)
+}
+
 /// Have the keys do what they do in the world, in a conversation or in a race.
 fn choose_keys(tree: &mut Tree, play: &Play) {
     let Some(input) = tree.resource_mut::<Input>() else {
@@ -336,16 +456,23 @@ impl Area {
         }
         let serial = (play.game, play.stepper.module_serial());
         if self.module_serial != Some(serial) {
-            // A game starts its own sounds.
-            if self
+            let is_same_game = self
                 .module_serial
-                .is_some_and(|(game, _)| game == play.game)
-            {
+                .is_some_and(|(game, _)| game == play.game);
+            // A game starts its own sounds.
+            if is_same_game {
                 play.enter_module();
             }
             self.module_serial = Some(serial);
             self.enter(tree, play, models);
+            // A new module counts the camera orders of its scripts from nothing, so one that was given on the way in is yet
+            // to be obeyed. Those that a save remembers have been.
+            self.facing_serial = match is_same_game {
+                true => 0,
+                false => play.stepper.snapshot().presentation.camera.facing_serial,
+            };
         }
+        self.hold_world(tree, play, delta);
         // While something is loading, no time goes by.
         let delta = if self.is_ready { delta } else { 0.0 };
         {
@@ -423,6 +550,7 @@ impl Area {
         }
         self.hall = tree.spawn_3d(self.stage, "rooms", Transform::default());
         self.rooms.clear();
+        self.held_at = None;
         self.room_loops.clear();
         self.actors.clear();
         self.borrowing.forget();
@@ -457,7 +585,6 @@ impl Area {
         }));
         self.apply_tiers(tree, play);
         self.orbit.set_style(module.lighting.camera_style.as_ref());
-        self.facing_serial = play.stepper.snapshot().presentation.camera.facing_serial;
         self.go_behind(play);
     }
 
@@ -585,6 +712,14 @@ impl Area {
         self.orbit.go_behind(facing.unwrap_or(0.0) as f32);
     }
 
+    /// Keep everything of the world still while the game's clock stands: models, particles and what shaders move. The camera
+    /// and the interface go on. People do not freeze for the moment that a line waits for its voice.
+    fn hold_world(&mut self, tree: &mut Tree, play: &Play, delta: f32) {
+        let held = play.stepper.clock_is_held() && !play.stepper.awaits_voice();
+        tree.set_node_speed(self.stage, if held { 0.0 } else { 1.0 });
+        hold_time(tree, self.stage, &mut self.held_at, held, delta);
+    }
+
     fn show_rooms(&mut self, tree: &mut Tree, play: &Play, models: &mut Models) {
         for (index, room) in self.rooms.iter_mut().enumerate() {
             if room.is_asked {
@@ -613,8 +748,6 @@ impl Area {
             self.sights.add(tree, self.stage, index, node, loops);
             room.model = Some(Part { node, model });
         }
-        let held = play.stepper.clock_is_held();
-        tree.set_node_speed(self.hall, if held { 0.0 } else { 1.0 });
         for wanted in &play.stepper.snapshot().presentation.room_animations {
             if self.room_loops.get(&wanted.room) == Some(&wanted.animation) {
                 continue;
@@ -685,7 +818,7 @@ impl Area {
         let was_shot = self.before_shot.is_some();
         let (shot, near) = if let Some(camera) = directed {
             if self.before_shot.is_none() {
-                self.before_shot = Some((self.orbit, leader.unwrap_or(Vec3::ZERO)));
+                self.before_shot = Some((self.orbit, play.focus(), leader.unwrap_or(Vec3::ZERO)));
             }
             let (_, rotation, place) = camera.transform.to_scale_rotation_translation();
             let fov_y = match camera.projection {
@@ -700,8 +833,9 @@ impl Area {
             self.follow = None;
             (Shot::Still(framing), camera.near)
         } else {
-            if let Some((orbit, stood)) = self.before_shot.take() {
-                if leader.is_some_and(|leader| leader.distance(stood) <= STAYED) {
+            if let Some((orbit, who, stood)) = self.before_shot.take() {
+                let stayed = leader.is_some_and(|leader| leader.distance(stood) <= STAYED);
+                if stayed && play.focus() == who {
                     self.orbit = orbit;
                 } else {
                     self.go_behind(play);
@@ -750,7 +884,8 @@ impl Area {
 
     /// Hand the keys that are held to the core.
     fn steer(&mut self, tree: &mut Tree, play: &mut Play, delta: f32) {
-        let takes_input = play.takes_world_input();
+        let keys_held = tree.resource::<View>().is_some_and(|view| view.keys_held);
+        let takes_input = !keys_held && play.takes_world_input();
         choose_keys(tree, play);
         let Some(input) = tree.resource_mut::<Input>() else {
             return;
@@ -782,7 +917,7 @@ impl Area {
             let paused = play.stepper.tactical_pause();
             play.stepper.set_tactical_pause(!paused);
         }
-        if play.stepper.control().camera != CameraOwner::Content {
+        if !keys_held && play.stepper.control().camera != CameraOwner::Content {
             self.orbit.yaw += f32::from(play.controller.camera_yaw_sign()) * KEY_TURN * delta;
         }
         let held = play.stepper.clock_is_held();
@@ -831,6 +966,7 @@ impl Area {
         let solid = shut.as_ref().and_then(|met| self.owner(tree, met.node));
         let shut = shut.map_or(f32::INFINITY, |met| met.hit.distance);
         let followers = |id: EntityId| stepper.control().party.contains(&id);
+        let through = looked_through(tree, stepper);
         // A force field lets the camera through. So it is meant only if the leader looks through it too, at what is behind it.
         let leader = stepper
             .leader_index()
@@ -872,6 +1008,9 @@ impl Area {
             let Some(id) = stepper.entity_id(index) else {
                 continue;
             };
+            if through.contains(&id) {
+                continue;
+            }
             // Those who follow the leader stand in the way more often than they are meant.
             if !followers(id) {
                 return field_before(&fields, found.point).or(Some(id));
@@ -985,7 +1124,7 @@ impl Area {
 
     fn tell(&mut self, tree: &mut Tree, play: &Play, models: &Models) {
         let stepper = &play.stepper;
-        let pointer = tree.resource::<Input>().and_then(Input::pointer);
+        let pointer = aim::pointer(tree);
         let hovered = pointer.filter(|_| self.is_ready && play.takes_world_input());
         let is_soft = aim::is_soft(tree);
         let middle = tree.resource::<Window>().map(|window| window.size() / 2.0);
@@ -1113,4 +1252,55 @@ fn start_script_loop(tree: &mut Tree, node: NodeId, number: i32) {
         ..Default::default()
     };
     _ = rig.player.layer("script").play_with(&name, at_once);
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+
+    struct Holder {
+        since: Option<f64>,
+        held: bool,
+    }
+
+    impl Behavior for Holder {
+        fn process(&mut self, tree: &mut Tree, node: NodeId, delta: f32) {
+            hold_time(tree, node, &mut self.since, self.held, delta);
+        }
+    }
+
+    #[test]
+    fn shaders_see_the_same_time_in_every_frame_of_a_pause() -> Result<(), BoxError> {
+        let mut robot = siloxide::testing::Robot::new(crate::config(), |tree, _| {
+            let root = tree.root();
+            let node = tree.spawn_3d(root, "holder", Transform::default());
+            tree.insert(node, Camera3d(player_camera()));
+            let screen = tree.spawn(node, "screen");
+            tree.insert(screen, Screen3d::new(node));
+            let (since, held) = (None, false);
+            tree.attach(node, Holder { since, held });
+            Ok(())
+        })?;
+        let mut shown = |held: bool, step: f32| -> Result<f64, BoxError> {
+            let tree = robot.tree();
+            let node = tree.find(tree.root(), "holder").ok_or("no holder")?;
+            tree.behavior_mut::<Holder>(node).ok_or("no holder")?.held = held;
+            robot.game().delta = step;
+            robot.frame()?;
+            Ok(robot.tree().world_time(node))
+        };
+        shown(false, 0.02)?;
+        let before = shown(false, 0.02)?;
+        assert!(before > 0.0);
+        for step in [0.02, 0.1, 0.005] {
+            let now = shown(true, step)?;
+            assert!((now - before).abs() < 1e-6, "{before} became {now}");
+        }
+        let after = shown(false, 0.02)?;
+        assert!(
+            (after - before - 0.02).abs() < 1e-6,
+            "{before} went on to {after}"
+        );
+        Ok(())
+    }
 }

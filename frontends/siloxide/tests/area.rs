@@ -5,7 +5,11 @@ use crate::common;
 use crate::common::Loads;
 use std::time::Duration;
 
+use crate::scripts_common::{E, TestModule, act, d, s};
+use crate::transition_common;
+use cotoroid_core::script::ScriptMode;
 use cotoroid_core::synthetic::{ROOM_MODELS, module_files};
+use cotoroid_frontend::stepper::facing_to_yaw;
 use cotoroid_protocol::{Position, Tick};
 use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::area::models::{Asked, Models};
@@ -178,5 +182,44 @@ fn a_room_without_a_model_is_in_the_log() -> Checked {
     assert!(heard.iter().any(|line| line.contains(&wanted)), "{heard:?}");
     // One room is not to be seen, so it is not missing.
     assert!(!heard.iter().any(|line| line.contains("****")), "{heard:?}");
+    Ok(())
+}
+
+#[test]
+fn a_camera_order_of_the_script_that_runs_on_arrival_is_obeyed() -> Checked {
+    let mut module = TestModule::new();
+    let go = d("StartNewModule", vec![s(transition_common::MOD_B), s("")]);
+    let later = d("DelayCommand", vec![E::F(1.0), act(vec![go])]);
+    module.script("syn_start", vec![later]);
+    module.on_module_load("syn_start");
+    let mut next = transition_common::module_b();
+    next.script("syn_turn", vec![d("SetCameraFacing", vec![E::F(200.0)])]);
+    next.on_module_load("syn_turn");
+    let content = common::Content::of(module.files(), None)?;
+    let mut robot = content.robot()?;
+    let source = transition_common::source(&module, &next, ScriptMode::Strict);
+    let play = robot.tree().resource_mut::<Play>().ok_or("no game")?;
+    play.stepper.world.attach_module_source(source);
+    // Several ticks a frame: the order is given in the frame in which the module changes.
+    robot.game().delta = 8.0 / 60.0;
+    let serial = |robot: &mut Robot| {
+        let play = robot.tree().resource::<Play>();
+        play.map(|play| play.stepper.module_serial())
+    };
+    let first = serial(&mut robot);
+    robot.wait_until("the module anew", |robot| serial(robot) != first)?;
+    robot.wait_until("the area", |robot| {
+        let view = robot.tree().resource::<View>();
+        view.is_some_and(|view| view.ready)
+    })?;
+    robot.wait(0.5)?;
+    let camera = robot.tree().resource::<View>().ok_or("no view")?.camera;
+    let ahead = camera.transform.matrix3 * glam::Vec3A::NEG_Z;
+    let yaw = (-ahead.x).atan2(-ahead.z);
+    let play = robot.tree().resource::<Play>().ok_or("no game")?;
+    let told = play.stepper.snapshot().presentation.camera.facing;
+    let wanted = facing_to_yaw(told.ok_or("no order")?) as f32;
+    let off = (yaw - wanted).sin().atan2((yaw - wanted).cos());
+    assert!(off.abs() < 0.1, "the camera looks {off} rad off");
     Ok(())
 }

@@ -382,6 +382,14 @@ impl Content {
         Ok(fs::write(file, content.to_bytes()?)?)
     }
 
+    /// Add one more file to the module, or put another in its place.
+    pub fn add(&self, name: &str, bytes: &[u8]) -> Result<(), BoxError> {
+        Ok(fs::write(
+            self.dir.path().join("content").join(name),
+            bytes,
+        )?)
+    }
+
     /// Change the walkmesh of a room, such as `syn_r0.wok`. Nothing else is drawn for it.
     pub fn change_floor(
         &self,

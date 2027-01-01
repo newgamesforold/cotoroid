@@ -20,6 +20,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ### For contributors
 
+- In the Siloxide frontend, the mouse does nothing while another program has the focus. Crossing the window with the pointer turned the camera, and the wheel zoomed.
 - In the Siloxide frontend, the search in the pack, in stores and among the saves forgives typing errors if nothing fits without them. Home, End and Space scroll the messages as well. The page for loading fits into small windows with a large interface; its key hints were outside.
 - In the Siloxide frontend, both games have a new look on every screen ([specs/ui-design-language.md](specs/ui-design-language.md)):
   - A lit display lies behind the panels, blue and gold in KotOR I, green and bone white in KotOR II, and whoever or whatever a page is about stands in a dark bay in the middle. Worn items are shown as they are, faces are in circles with vitality and Force round them, and one colour marks what is chosen.
@@ -38,6 +39,14 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 - In the Siloxide frontend, "Take all" in an open container shows its key, or its button if a gamepad was used last, as in the Godot frontend.
 - The builds that `tooling/new-worktree.sh` starts in the background run at a lower priority and wait while a merge gate runs. `--siloxide` builds only the CLI, for work on the Siloxide frontend alone.
 - In the Siloxide frontend, the scene behind the main menu of both games has its smoke, its mist on the floor and its faint falling motes, as in the Godot frontend. They were missing. Its colours and light are right too: the wall glows by itself in place of a blue light on it, and the light behind whoever stands there draws their edges. The characters that you choose from in a new game are lit from the side, no longer flat from the front.
+- The start lights of a swoop race shine bright red, amber and green, in both games and both frontends. They were nearly white.
+- In the Siloxide frontend, faults that the Godot frontend once had too are gone:
+  - Effects: what a script puts on someone or something lasts as long as it should and is back after a load or a change of area, such as the arcs at South Beach. The same look many times over is drawn once. Shields and the looks of powers and poisons leave weapons uncovered. A thrown lightsaber is not in the hand as well.
+  - The world: people have shadows on sand and other ground in the sun, and lamps light it. The start lights of a race light up one after the other. In a tactical pause everything stands still, also grass, water and smoke. Smoke no longer flickers, such as that behind the main menu.
+  - Keys: Escape opens the pause menu in a conversation where there is nothing to skip. Space, Tab and the other keys of the world do nothing behind a page, a film or a message.
+  - The party: a companion before the leader no longer takes the pointer, nor does the party in a fight. Party selection shows every companion's face, and the dark side on it.
+  - Conversations: calls, and what a deed did to your side of the Force, can be read during them, and several follow one another. Actors are in their place from the first picture of a scene. Whoever a scene leaves where they were stays there, such as General Dodonna's hologram aboard the Ebon Hawk before the last battle: for one line she was gone.
+  - Sound: only a film is heard while one is shown, and the music of a conversation that begins on arrival plays. Loud moments no longer crackle: the sound as a whole is turned down for as long as it is louder than can be played.
 - In the Siloxide frontend, much of what was missing beside the Godot frontend is there:
   - In the world, things that offer nothing take no click, and what has no shape of its own borrows that of the body or ladder beside it. The camera follows the leader's turn after a scene. Sheets of light and mist fade where they meet a surface. The glowing shells of some effects are drawn, and Affliction looks like poison. An area is not heard under its loading screen.
   - Lines said in passing by a conversation are written as well as heard, and called-out lines stay as long as the voice. Companions say when an attack is wasted, and the controls are explained for a while. "Level up" beside a portrait opens that character's page. The settings for the frame counter and for status effects on characters work.

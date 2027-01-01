@@ -4,13 +4,16 @@
 // Each file of tests uses some of it.
 #![allow(dead_code)]
 
-mod content;
+pub mod content;
 
 pub use content::content;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use cotoroid_nsc::IncludeResolver;
 use cotoroid_protocol::{CoreEvent, EntityId, PresentationChange, Tick};
+use cotoroid_resources::ResourceType;
 use cotoroid_siloxide::area::cast::Cast;
 use cotoroid_siloxide::area::tiers::{Level, Tiers};
 use cotoroid_siloxide::fx::Effects;
@@ -24,7 +27,7 @@ use crate::common::Content;
 const PICTURES: &str = "COTOROID_FX_PICTURES";
 
 /// The visual effects of the content. Their places are their numbers.
-pub const EFFECTS: [&str; 18] = [
+pub const EFFECTS: [&str; 20] = [
     "VFX_FNF_GRENADE_FRAGMENTATION",
     "VFX_FNF_GRENADE_THERMAL",
     "VFX_FNF_GRENADE_PLASMA",
@@ -43,6 +46,8 @@ pub const EFFECTS: [&str; 18] = [
     "VFX_DUR_KNIGHTS_SPEED",
     "VFX_IMP_THING",
     "VFX_DUR_SHELL",
+    "VFX_DUR_HOLD",
+    "VFX_IMP_CURE",
 ];
 
 /// The powers of the content and their sides. Their places are their numbers.
@@ -101,6 +106,15 @@ pub fn power(name: &str) -> i32 {
 pub fn effect(name: &str) -> i32 {
     let place = EFFECTS.iter().position(|own| own.contains(name));
     place.expect("an effect") as i32
+}
+
+/// The list of what scripts can call, and what they include.
+struct Sources<'a>(&'a Play);
+
+impl IncludeResolver for Sources<'_> {
+    fn resolve(&self, name: &str) -> Option<Vec<u8>> {
+        self.0.audio.read(name, ResourceType::Nss).ok().flatten()
+    }
 }
 
 pub struct Stage {
@@ -200,6 +214,34 @@ impl Stage {
             .tree()
             .resource_mut::<Effects>()
             .expect("effects")
+    }
+
+    /// Forget what is shown of lasting things, so that it is shown as after a load.
+    pub fn show_anew(&mut self) {
+        let effects = self.effects_mut();
+        effects.visuals.forget();
+        effects.powers.forget();
+    }
+
+    /// Run a line of NWScript as someone, so that the core really has the effects of it.
+    pub fn script(&mut self, by: usize, code: &str) -> Result<(), BoxError> {
+        static SCRIPTS: AtomicUsize = AtomicUsize::new(0);
+        let play = self.play_mut();
+        let sources = Sources(play);
+        let words = IncludeResolver::resolve(&sources, "nwscript").ok_or("no nwscript")?;
+        let words = cotoroid_ncs::nss::parse(&words)?;
+        let source = format!("void main() {{ {code} }}\n");
+        let name = format!("stage{:06}", SCRIPTS.fetch_add(1, Ordering::Relaxed));
+        let options = cotoroid_nsc::Options { name: name.clone() };
+        let bytes = cotoroid_nsc::compile(source.as_bytes(), &sources, &words, &options)?;
+        let tick = play.stepper.tick().0 + 1;
+        if !play.stepper.world.test_add_script(&name, &bytes)
+            || !play.stepper.force_script(tick, &name, Some(by))
+        {
+            return Err("the script does not run".into());
+        }
+        self.robot.wait(0.2)?;
+        Ok(())
     }
 
     /// Save what is seen now, if someone wants to look at it.

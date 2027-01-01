@@ -859,7 +859,16 @@ fn attack(player: &mut Player, id: EntityId, deed: Deed) -> Result {
         }
         _ if matches!(deed, Deed::Power(_)) => return Err("the power is not on the bar".into()),
         // The usual attack does it too.
-        _ => player.click()?,
+        _ => {
+            player.click()?;
+            // The clock may have stopped by itself right then, and a click then only chooses.
+            if player.shown() == Shown::World && player.play()?.stepper.tactical_pause() {
+                player.go_on()?;
+                if reach(player, id, 12)?.is_some() {
+                    player.click()?;
+                }
+            }
+        }
     }
     player.until("the attack is ordered", 2.0, |player| {
         let is_it = |command: &CoreCommand| {

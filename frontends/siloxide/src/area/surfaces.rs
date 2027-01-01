@@ -63,6 +63,8 @@ struct CycleNotes {
 #[serde(default)]
 struct NodeNotes {
     mesh: MeshNotes,
+    /// The values of the node's controllers that stay as they are.
+    static_controllers: BTreeMap<String, Vec<f32>>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -161,18 +163,23 @@ pub struct Own {
     pub illum: Vec3,
     /// How far its picture moves, and how it wobbles.
     pub scroll: Vec4,
+    /// It is not seen until a clip fades it in, such as the lamps that count down to a race.
+    pub is_unseen: bool,
 }
 
 impl Own {
     #[must_use]
     pub fn of(extras: Option<&str>) -> Self {
-        let mesh = notes::<NodeNotes>(extras).mesh;
+        let all = notes::<NodeNotes>(extras);
+        let alpha = all.static_controllers.get("alpha");
+        let mesh = all.mesh;
         let scroll = mesh.uv_animation.unwrap_or_default();
         // The converter turns the pictures of the files upside down, as glTF has them.
         let [across, down] = scroll.direction;
         Self {
             illum: Vec3::from(mesh.self_illum.unwrap_or_default()).max(Vec3::ZERO),
             scroll: Vec4::new(across, -down, scroll.jitter, scroll.jitter),
+            is_unseen: alpha.is_some_and(|alpha| alpha.first().is_some_and(|alpha| *alpha <= 0.0)),
         }
     }
 }
@@ -457,6 +464,17 @@ mod tests {
             extras: Some(format!(r#"{{"kotor":{{"surface":{{{surface}}}{rest}}}}}"#)),
             ..ModelMaterial::default()
         }
+    }
+
+    #[test]
+    fn a_mesh_whose_alpha_stays_at_nothing_is_unseen_until_a_clip_shows_it() {
+        let own = |statics: &str| {
+            let extras = format!(r#"{{"kotor":{{"static_controllers":{{{statics}}}}}}}"#);
+            Own::of(Some(&extras)).is_unseen
+        };
+        assert!(own(r#""alpha":[0.0]"#));
+        assert!(!own(r#""alpha":[0.4]"#));
+        assert!(!own(r#""selfillumcolor":[0.0,0.0,0.0]"#));
     }
 
     fn plain(material: &ModelMaterial) -> Features {

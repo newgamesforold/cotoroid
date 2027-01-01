@@ -33,6 +33,10 @@ pub const CASTERS: u32 = 16;
 /// the light of their room.
 const FILLED: u32 = 32;
 const HALF_FILLED: u32 = 64;
+/// Floors of rooms without light maps, which take the soft patch under someone's feet.
+pub const FLOOR: u32 = 128;
+/// The sheet over sunlit ground that only a shadow darkens.
+pub const SHADE: u32 = 256;
 
 /// Things without a light map.
 pub const THINGS: u32 = ACTORS | FILLED;

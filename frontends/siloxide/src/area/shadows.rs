@@ -6,11 +6,12 @@
 //! soft dark patch as well.
 
 use siloxide::asset::{Ray, Transform};
+use siloxide::gpu::Cull;
 use siloxide::prelude::*;
-use siloxide::render::{Light, Shadow};
-use siloxide::world::SoftShadow3d;
+use siloxide::render::{Light, Material, RenderError, Shadow, ShadowCasting, SurfaceShader};
+use siloxide::world::{SharedMaterial, SoftShadow3d};
 
-use super::light::{BAKED, CASTERS, SHADED};
+use super::light::{BAKED, CASTERS, FLOOR, SHADE, SHADED};
 use super::orbit::ROOM;
 use super::room_light::{CEILING, CHEST, Person};
 use super::tiers::{Level, Tiers};
@@ -203,6 +204,7 @@ impl Shadows {
         tiers: &Tiers,
         delta: f32,
     ) {
+        show_shade(tree, tiers.at_least(Level::Full));
         if !tiers.at_least(Level::Full) {
             if let Some(node) = self.node.take() {
                 tree.free(node);
@@ -302,13 +304,90 @@ fn sun() -> Light {
         ..Shadow::default()
     };
     Light {
-        layers: SHADED,
+        layers: SHADED | SHADE,
         specular: 0.0,
         baked: true,
         fog_energy: 0.0,
         ..Light::directional(Vec3::NEG_Z, Vec3::ONE, 1.0)
     }
     .with_shadow(shadow)
+}
+
+/// Sunlit ground has no baked light for a shadow to take from. So a sheet lies on it that is white, which changes nothing,
+/// but where a shadow takes its share. No lamp lights it.
+const SHEET: &str = "
+render_mode blend_mul, depth_draw_never, fog_disabled, specular_disabled, diffuse_lambert;
+
+fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
+    s.albedo = vec3f(1.0);
+    s.baked = vec3f(1.0);
+    s.roughness = 1.0;
+    s.specular = 0.0;
+}
+
+fn light(l: LightIn, out: ptr<function, LightOut>) {}
+";
+/// Before the other see-through things, which lie on the ground and are not darkened with it.
+const SHEET_PRIORITY: i8 = -20;
+
+/// One that marks such a sheet.
+#[derive(Debug, Clone, Copy)]
+struct Sheet;
+
+/// The materials of the sheets, one for each way to leave out sides. A resource of the tree.
+#[derive(Debug, Default)]
+struct Sheets(Vec<(Cull, SharedMaterial)>);
+
+/// Lay such a sheet on a mesh of the ground.
+pub fn shade(tree: &mut Tree, ground: NodeId, cull: Cull) {
+    let Some(mesh) = tree.get::<Mesh3d>(ground).map(|own| own.instance.mesh) else {
+        return;
+    };
+    let known = tree.resource::<Sheets>().and_then(|sheets| {
+        let mut sheets = sheets.0.iter();
+        sheets.find(|(own, _)| *own == cull)
+    });
+    let material = match known {
+        Some((_, known)) => known.id(),
+        None => match sheet(tree, cull) {
+            Ok(material) => {
+                let id = material.id();
+                if tree.resource::<Sheets>().is_none() {
+                    tree.insert_resource(Sheets::default());
+                }
+                if let Some(sheets) = tree.resource_mut::<Sheets>() {
+                    sheets.0.push((cull, material));
+                }
+                id
+            }
+            Err(error) => {
+                log::error!("could not lay shadows on the ground: {error}");
+                return;
+            }
+        },
+    };
+    let node = tree.spawn_3d(ground, "shade", Transform::default());
+    let mut own = Mesh3d::new(mesh, material);
+    own.instance.layers = SHADE;
+    own.instance.shadow = ShadowCasting::Off;
+    tree.insert(node, own);
+    tree.insert(node, Sheet);
+    tree.set_visible(node, false);
+}
+
+fn sheet(tree: &mut Tree, cull: Cull) -> Result<SharedMaterial, RenderError> {
+    let mut material = Material::new(&SurfaceShader::new("shade on the ground", SHEET)?);
+    material.state.cull = cull;
+    material.priority = SHEET_PRIORITY;
+    tree.share_material(material)
+}
+
+fn show_shade(tree: &mut Tree, is_shown: bool) {
+    let sheets = tree.iter::<Sheet>().map(|(node, _)| node);
+    let wrong = sheets.filter(|node| tree.visible(*node) != is_shown);
+    for node in wrong.collect::<Vec<_>>() {
+        tree.set_visible(node, is_shown);
+    }
 }
 
 /// Lay a soft dark patch under someone's feet, or change the one that is there.
@@ -325,7 +404,7 @@ pub fn lay_patch(tree: &mut Tree, body: NodeId, tiers: &Tiers) {
         .find(|node| tree.get::<SoftShadow3d>(*node).is_some());
     let node = match own {
         Some(node) => node,
-        None if strength > 0.0 => match tree.add_soft_shadow(body, BAKED) {
+        None if strength > 0.0 => match tree.add_soft_shadow(body, BAKED | FLOOR) {
             Some(node) => node,
             None => return,
         },

@@ -18,11 +18,13 @@ use cotoroid_protocol::{EntityId, StagedActorView};
 use cotoroid_resources::ResourceManager;
 use serde_json::Value;
 use siloxide::asset::{
-    Clip, GltfError, Job, Loader, LoopMode, Meeting, Moment, Reach, Skeleton, StandIn, Transform,
+    Clip, GltfError, Job, JobError, Loader, LoopMode, Meeting, Moment, Reach, Skeleton, StandIn,
+    Transform,
 };
 use siloxide::prelude::*;
 use siloxide::world::{Meeting3d, Rig};
 
+use crate::area::View;
 use crate::area::cast::{Cast, Part};
 use crate::files;
 use crate::play::Play;
@@ -115,17 +117,29 @@ impl Reading {
     /// What was read. `None` as long as it is being read.
     fn poll(&mut self) -> Option<&Option<Arc<Script>>> {
         if let Self::Now(job) = self {
-            let script = job
-                .poll()?
-                .inspect_err(|error| log::warn!("the clips of a scene: {error}"))
-                .ok()
-                .flatten();
-            *self = Self::Done(script.map(Arc::new));
+            let script = job.poll()?;
+            self.settle(Some(script));
         }
         match self {
             Self::Done(script) => Some(script),
             Self::Now(_) => None,
         }
+    }
+
+    /// Wait until it has been read.
+    fn wait(&mut self) {
+        if let Self::Now(job) = std::mem::replace(self, Self::Done(None)) {
+            self.settle(job.wait());
+        }
+    }
+
+    fn settle(&mut self, read: Option<Result<Option<Script>, JobError>>) {
+        let script = read.and_then(|read| {
+            read.inspect_err(|error| log::warn!("the clips of a scene: {error}"))
+                .ok()
+                .flatten()
+        });
+        *self = Self::Done(script.map(Arc::new));
     }
 }
 
@@ -169,6 +183,8 @@ enum Wanted {
 pub struct Scenes {
     loader: Option<Loader>,
     variants: Variants,
+    /// What is not read yet is waited for.
+    waits: bool,
     /// The content of the present module, for the threads that convert clips.
     content: Option<Arc<ResourceManager>>,
     scripts: BTreeMap<Wanted, Reading>,
@@ -248,6 +264,11 @@ impl Scenes {
             let reading = self.begin_to_read(play, &wanted);
             self.scripts.insert(wanted.clone(), reading);
         }
+        if self.waits
+            && let Some(reading @ Reading::Now(_)) = self.scripts.get_mut(&wanted)
+        {
+            reading.wait();
+        }
         self.scripts.get_mut(&wanted)?.poll()?.clone()
     }
 
@@ -278,6 +299,9 @@ impl Scenes {
     }
 
     pub fn update(&mut self, tree: &mut Tree, node: NodeId, play: &Play) {
+        // Nearly everything was read with the module. The rest, such as for someone who came later, is waited for, or they
+        // would stand about somewhere else when the scene begins. While a module is read, the loading screen waits.
+        self.waits = tree.resource::<View>().is_some_and(|view| view.ready);
         let stepper = &play.stepper;
         let staged = (0..stepper.entity_count()).filter_map(|index| {
             let view = stepper.entity_staged_view(index)?;
@@ -290,10 +314,15 @@ impl Scenes {
                 on_stage.insert(*index);
             }
         }
-        self.actors.retain(|_, actor| {
+        self.actors.retain(|id, actor| {
             let stays = on_stage.contains(&actor.index);
-            if !stays {
+            // Whoever has been taken away leaves a body that fades where the scene had it, so its clip stays.
+            if !stays && stepper.entity_alive(actor.index) {
                 leave(tree, actor);
+                // The area has left them at the origin for the clip of this frame, which they turn out not to have.
+                if stepper.entity_is_staged(actor.index) {
+                    put_back(tree, play, *id, actor.index);
+                }
             }
             stays
         });
@@ -360,6 +389,14 @@ impl Scenes {
         for (part, clip) in head.into_iter().chain([(body, own)]) {
             let is_first = !actor.nodes.contains(&Some(part.node));
             drive(tree, &part, &name, &clip, view, is_first);
+        }
+        // A head that the scene had until now, and has no clip for any more, goes back to what it does otherwise.
+        for node in actor.nodes.iter().flatten() {
+            if !nodes.contains(&Some(*node))
+                && let Some(rig) = tree.get_mut::<Rig>(*node)
+            {
+                rig.player.remove_layer(LAYER);
+            }
         }
         actor.nodes = nodes;
         if is_new && let Some(spatial) = tree.get_mut::<Spatial>(member.holder) {
@@ -444,6 +481,8 @@ fn drive(
         // From one clip to the next it goes over, but a scene begins and ends with a cut.
         let how = siloxide::asset::Play {
             fade: if is_first { 0.0 } else { blend_into(clip) },
+            // Some clips of the games name nobody's place, because nobody moves: they would be at the origin of the area.
+            keeps: true,
             ..Default::default()
         };
         _ = layer.play_with(name, how);
@@ -462,6 +501,25 @@ fn drive(
         layer.pause();
     } else {
         layer.resume();
+    }
+}
+
+/// Put someone where the core has them.
+fn put_back(tree: &mut Tree, play: &Play, id: EntityId, index: usize) {
+    let Some(holder) = tree
+        .resource::<Cast>()
+        .and_then(|cast| cast.find(id))
+        .map(|member| member.holder)
+    else {
+        return;
+    };
+    let yaw = play.stepper.interpolated_yaw(index, 1.0).unwrap_or(0.0) as f32;
+    if let Some(spatial) = tree.get_mut::<Spatial>(holder) {
+        spatial.local = Transform {
+            translation: play.position(index),
+            rotation: Quat::from_rotation_y(yaw),
+            ..Transform::IDENTITY
+        };
     }
 }
 

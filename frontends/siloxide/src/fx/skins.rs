@@ -4,7 +4,6 @@
 use glam::Vec4;
 use siloxide::prelude::*;
 use siloxide::render::{Material, MaterialId, Value};
-use siloxide::world::{LookId, Rig};
 
 use super::kit::{Kit, shader};
 use super::palette::{DARK_INK, FORCE_CORE, FORCE_RIM, Side};
@@ -153,8 +152,8 @@ struct Worn {
     index: usize,
     skin: Skin,
     material: MaterialId,
-    /// The body that it is on, and its name there.
-    on: Option<(NodeId, LookId)>,
+    /// The meshes that it is on.
+    on: Vec<NodeId>,
     age: f32,
     /// How much is there, and how that changes in a second.
     there: f32,
@@ -223,7 +222,7 @@ impl Scene<'_> {
             index,
             skin,
             material,
-            on: None,
+            on: Vec::new(),
             age: 0.0,
             there: 0.0,
             speed: 1.0 / comes.max(0.01),
@@ -311,23 +310,8 @@ impl Scene<'_> {
 
     /// Keep it on the body that someone has now, and tell its shader how things are.
     fn follow(&mut self, worn: &mut Worn, is_over: bool) {
-        let body = self
-            .member(worn.index)
-            .and_then(|member| Some(member.body.as_ref()?.node))
-            .filter(|_| !is_over);
-        if worn.on.map(|(node, _)| node) != body {
-            if let Some((node, look)) = worn.on.take()
-                && let Some(rig) = self.tree.get_mut::<Rig>(node)
-            {
-                rig.looks.end(look, 0.0);
-            }
-            if let Some(node) = body
-                && let Some(rig) = self.tree.get_mut::<Rig>(node)
-            {
-                worn.on = Some((node, rig.looks.add(worn.material, 0.0)));
-            }
-        }
-        if worn.on.is_none() {
+        self.cover(worn.index, worn.material, &mut worn.on, is_over);
+        if worn.on.is_empty() {
             return;
         }
         let (height, head) = self.stature(worn.index);

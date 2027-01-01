@@ -12,7 +12,7 @@ use crate::ui::inventory::{Thing, thing};
 use crate::ui::item_tip::About;
 use crate::ui::kit::{Ink, u};
 use crate::ui::theme::COLORS;
-use crate::ui::{container, wares};
+use crate::ui::{container, icons, wares};
 
 /// What is looked at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,7 +143,7 @@ fn list(tree: &Tree, tab: Tab, shop: Option<&Shop>) -> Child {
         return plain().into();
     };
     if tab == Tab::Create {
-        recipes(play, craft).into()
+        recipes(tree, play, craft).into()
     } else {
         breakdown(tree, play, craft).into()
     }
@@ -161,7 +161,7 @@ fn looking(line: Element<ButtonBox>, look: Look) -> Element<ButtonBox> {
         .on_press(move |tree, _| set(tree))
 }
 
-fn recipes(play: &Play, craft: &CraftScreenView) -> Element<Column> {
+fn recipes(tree: &Tree, play: &Play, craft: &CraftScreenView) -> Element<Column> {
     let kind = pieces(craft);
     let rows = craft.recipes.iter().filter(|recipe| recipe.template_known);
     let rows: Vec<_> = rows
@@ -190,10 +190,13 @@ fn recipes(play: &Play, craft: &CraftScreenView) -> Element<Column> {
                 .tooltip(&why)
                 .align_y(Align::Center)
                 .on_press(move |tree, _| wish(tree, deed, doubt.clone()));
+            let icon = play.stepper.template_icon_resref(&recipe.template);
+            let mut words = row().gap(u(0.9)).expand_x();
+            if let Some(icon) = icons::icon(tree, icon.as_deref(), u(2.0)) {
+                words = words.child(icon);
+            }
             let line = margin(u(0.4)).expand_x().child(
-                row()
-                    .gap(u(0.9))
-                    .expand_x()
+                words
                     .child(
                         label(&name)
                             .style("Strong")

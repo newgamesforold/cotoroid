@@ -93,6 +93,12 @@ impl Effects {
         self.struck.push(at);
     }
 
+    /// Whether what someone holds in the right hand is in the air.
+    #[must_use]
+    pub fn is_thrown(&self, index: usize) -> bool {
+        self.shared.thrown.contains(&index)
+    }
+
     /// How many coats lie over bodies, such as those of powers and conditions.
     #[must_use]
     pub fn skins(&self) -> usize {
@@ -180,7 +186,7 @@ impl Effects {
                     powers.see(scene, &[]);
                     BTreeSet::new()
                 };
-                visuals.see(scene, shields, (&events, &taken));
+                visuals.see(scene, shields, powers, (&events, &taken));
                 shields.advance(scene);
                 detonations.advance(scene);
                 conditions.see(scene, &events);
@@ -216,10 +222,21 @@ impl Behavior for Showing {
                 };
                 if tree.resource::<View>().is_some_and(|view| view.ready) {
                     effects.frame(tree, play, &cast, delta);
+                } else if let Some(arrived) = arrived(&play.events) {
+                    // It is shown once the area is there.
+                    effects.extra = arrived.to_vec();
                 }
             });
         });
     }
+}
+
+/// What happened in another area after the party came there, if it did so now: a frame can take in more than one step of
+/// the game.
+fn arrived(events: &[CoreEvent]) -> Option<&[CoreEvent]> {
+    let came = |event: &CoreEvent| matches!(event, CoreEvent::ModuleChanged { .. });
+    let place = events.iter().rposition(came)?;
+    events.get(place + 1..)
 }
 
 /// Prepare the letters of the numbers, once for as long as the program runs.
@@ -235,4 +252,45 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<(), BoxError> {
     let node = tree.spawn(parent, "effects");
     tree.attach(node, Showing);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cotoroid_protocol::{
+        EntityId, Facing, Position, PresentationChange, Tick, TransitionSource,
+    };
+
+    #[test]
+    fn what_happens_after_the_party_arrives_is_kept_for_the_new_area() {
+        let changed = CoreEvent::ModuleChanged {
+            tick: Tick(1),
+            source: TransitionSource::Door,
+            from: "there".into(),
+            module: "here".into(),
+            area: "here".into(),
+            reentered: false,
+            waypoint: "in".into(),
+            arrival: Position::new(0, 0, 0),
+            facing: Facing(0),
+        };
+        let later = CoreEvent::Presentation {
+            tick: Tick(2),
+            change: PresentationChange::VisualEffectOnObject {
+                effect: 1,
+                entity: EntityId {
+                    index: 1,
+                    generation: 0,
+                },
+                permanent: false,
+                ticks: 0,
+                kept: None,
+                spell: None,
+                creator: None,
+            },
+        };
+        assert_eq!(arrived(std::slice::from_ref(&later)), None);
+        let events = [later.clone(), changed, later.clone()];
+        assert_eq!(arrived(&events), Some(std::slice::from_ref(&later)));
+    }
 }

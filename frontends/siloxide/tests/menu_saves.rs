@@ -108,3 +108,59 @@ fn a_game_that_should_not_save_by_itself_does_not() -> Checked {
     assert!(names(&mut robot)?.is_empty());
     Ok(())
 }
+
+/// The save that a tool or another installation made: its header names other content than what is played.
+fn save_of_other_content(install: &Install, robot: &mut Robot) -> Result<String, BoxError> {
+    robot.press("F5")?;
+    robot.wait_until("the save", |robot| {
+        names(robot).is_ok_and(|names| !names.is_empty())
+    })?;
+    let save = saving::list(robot.tree())?
+        .into_iter()
+        .next()
+        .ok_or("no save")?;
+    let mut folders = vec![install.saves()];
+    let (own, changed) = (b"k1-vanilla", b"k1-patched");
+    let mut found = false;
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let mut bytes = std::fs::read(&path)?;
+            if let Some(at) = bytes.windows(own.len()).position(|part| part == own) {
+                bytes[at..at + own.len()].copy_from_slice(changed);
+                std::fs::write(&path, bytes)?;
+                found = true;
+            }
+        }
+    }
+    assert!(found, "no save names its content");
+    Ok(save.file)
+}
+
+#[test]
+fn the_world_waits_while_a_save_of_other_content_is_checked() -> Checked {
+    let install = Install::of(Content::hall()?)?;
+    let mut robot = robot(&install, false)?;
+    let file = save_of_other_content(&install, &mut robot)?;
+    robot.wait(0.5)?;
+    let held = |robot: &mut Robot| {
+        let play = robot.tree().resource::<Play>();
+        play.is_some_and(|play| play.stepper.clock_is_held())
+    };
+    assert!(!held(&mut robot));
+    loading::load(robot.tree(), &file);
+    assert!(
+        robot.tree().resource::<saving::Checking>().is_some(),
+        "not checked"
+    );
+    assert!(held(&mut robot), "the world goes on behind the cover");
+    // Given up, and the game goes on.
+    robot.press("Escape")?;
+    assert!(robot.tree().resource::<saving::Checking>().is_none());
+    assert!(!held(&mut robot), "the world is left held");
+    Ok(())
+}

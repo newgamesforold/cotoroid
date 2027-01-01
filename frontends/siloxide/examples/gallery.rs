@@ -33,6 +33,8 @@
 //! over               the page for when a game is over
 //! ```
 //!
+//! `support/staging.rs` has more, to bring a scene of the story about and to film it.
+//!
 //! Without a save it begins a new game in `--module`, or shows the title if there is none. The folder has to be outside the
 //! repository: the pictures show the game. A save is only read; what the program writes itself goes into the folder.
 
@@ -55,6 +57,9 @@ use siloxide::input::{PadAxis, PadButton, PadId};
 use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
 use siloxide::testing::{Robot, RobotError};
+
+#[path = "support/staging.rs"]
+mod staging;
 
 /// Reading a save, and bringing it forward to other content, takes no longer than this.
 const PATIENCE: Duration = Duration::from_secs(900);
@@ -109,6 +114,10 @@ fn main() -> Result<(), BoxError> {
     let ear = LogEar::new();
     let mut robot = begin(&arguments, &out)?;
     commands(&mut robot);
+    staging::commands(&mut robot, out.clone());
+    staging::film_commands(&mut robot, out.clone());
+    staging::check_commands(&mut robot);
+    staging::party_commands(&mut robot);
     let result = play(&mut robot, &arguments, &out, &script);
     if result.is_err() {
         robot.save_picture(out.join("wrong.png"))?;
@@ -186,6 +195,8 @@ fn begin(arguments: &Arguments, out: &Path) -> Result<Robot, BoxError> {
         ..config()
     };
     let (audio, sound) = Audio::offline(48_000);
+    // As players hear it.
+    audio.set_limiter(Some(siloxide::audio::HardLimiterSettings::default()));
     let game = Headless::new(config, |context| {
         Game::new(context, audio, |tree, fonts| launch(tree, fonts, options))
     })?;
@@ -206,6 +217,7 @@ fn load(robot: &mut Robot, save: &Path, out: &Path) -> Result<(), BoxError> {
             return Err("the save does not fit this content".into());
         }
         if clock.elapsed() > PATIENCE {
+            robot.save_picture(out.join("not-loaded.png"))?;
             return Err("the save is not loaded".into());
         }
         robot.wait(0.1)?;
@@ -229,6 +241,9 @@ fn load(robot: &mut Robot, save: &Path, out: &Path) -> Result<(), BoxError> {
 fn arrive(robot: &mut Robot) -> Result<(), BoxError> {
     let patience = std::mem::replace(&mut robot.patience, PATIENCE);
     robot.wait_until("the area", |robot| {
+        if film::is_showing(robot.tree()) {
+            _ = robot.press("Escape");
+        }
         let tree = robot.tree();
         tree.resource::<View>().is_some_and(|view| view.ready) && !menu::loading::is_covering(tree)
     })?;
@@ -272,9 +287,11 @@ fn commands(robot: &mut Robot) {
             .split_once(' ')
             .ok_or_else(|| wrong("set name value"))?;
         let (name, value) = (name.to_owned(), value.to_owned());
-        robot
-            .tree()
-            .defer(move |tree| tree.set_setting(&name, value.as_str()));
+        robot.tree().defer(move |tree| match value.as_str() {
+            "true" => tree.set_setting(&name, true),
+            "false" => tree.set_setting(&name, false),
+            other => tree.set_setting(&name, other),
+        });
         robot.wait(0.3)?;
         Ok(())
     });

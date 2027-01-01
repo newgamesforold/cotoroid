@@ -6,6 +6,7 @@ use cotoroid_protocol::{
     ActionId, CastFailure, CoreEvent, EffectDuration, EffectEnd, EffectKind, SaveKind, SaveResult,
     Tick,
 };
+use cotoroid_siloxide::area::cast::Cast;
 use siloxide::asset::EmitterShape;
 use siloxide::prelude::*;
 use siloxide::world::Particles3d;
@@ -318,5 +319,30 @@ fn whoever_is_afflicted_looks_poisoned_as_well() -> Checked {
     assert_eq!((plague.0, affliction.0), (1, 2));
     // The drops are those of the condition: a box of them round the chest.
     assert_eq!((plague.1, affliction.1), (0, 1));
+    Ok(())
+}
+
+#[test]
+fn a_thrown_blade_is_not_in_the_hand_at_the_same_time() -> Checked {
+    let mut stage = Stage::new()?;
+    let [player, other] = stage.pair();
+    let cast = stage.robot.tree().resource::<Cast>().ok_or("no cast")?;
+    let weapon = cast.members[other].hands[0].as_ref();
+    let weapon = weapon.map(|hand| hand.node).ok_or("nothing is held")?;
+    let own = Use {
+        name: "LIGHT_SABER_THROW",
+        caster: other,
+        target: player,
+        action: 9,
+    };
+    begin(&mut stage, &own);
+    stage.robot.pass(0.42)?;
+    for _ in 0..4 {
+        stage.robot.pass(0.03)?;
+        assert!(!stage.robot.tree().visible(weapon), "two blades");
+    }
+    land(&mut stage, &own);
+    stage.robot.wait(3.0)?;
+    assert!(stage.robot.tree().visible(weapon), "the hand stays empty");
     Ok(())
 }

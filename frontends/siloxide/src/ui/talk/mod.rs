@@ -35,7 +35,30 @@ struct Said {
     text: String,
 }
 
-/// Listens to the keys while someone talks, and remembers what was said.
+/// What was heard in the conversation that goes on. A resource of the tree, so that it outlasts the panel, which goes while a
+/// page is over it.
+#[derive(Debug, Default)]
+struct Memory {
+    /// The panel that is there now.
+    panel: Option<NodeId>,
+    /// The game and the conversation of all this.
+    serial: (u64, u64),
+    /// The lines that were shown before.
+    seen: BTreeSet<u64>,
+    /// The screens of a computer that were answered, by their words and answers: each visit is a line of its own.
+    screens: BTreeSet<String>,
+    history: Vec<Said>,
+}
+
+/// Whether Escape puts something away in the conversation itself: what was said, or the rest of a text that is being typed.
+#[must_use]
+pub fn takes_escape(tree: &Tree) -> bool {
+    let panel = tree.resource::<Memory>().and_then(|memory| memory.panel);
+    let talk = panel.and_then(|panel| tree.behavior::<Talk>(panel));
+    talk.is_some_and(|talk| talk.used_escape || talk.shows_history || talk.is_typing())
+}
+
+/// Listens to the keys while someone talks.
 #[derive(Debug, Default)]
 struct Talk {
     /// How long it has been there.
@@ -43,11 +66,13 @@ struct Talk {
     /// How long the answers have been there.
     waited: f32,
     node: Option<u64>,
-    /// The lines that were shown before, and whether this is one of them. Then no key can be meant for another line.
-    seen: BTreeSet<u64>,
+    /// This line was shown before. Then no key can be meant for another one.
     is_known: bool,
-    history: Vec<Said>,
     shows_history: bool,
+    /// Escape has put something away in this frame.
+    used_escape: bool,
+    /// The first frame of the panel is over. A key that was pressed then has closed what was over the conversation.
+    has_listened: bool,
     /// The text that appears letter by letter, how many letters it has, and how many are shown.
     typed_on: Option<NodeId>,
     letters: usize,
@@ -60,6 +85,7 @@ struct Talk {
 impl Behavior for Talk {
     fn process(&mut self, tree: &mut Tree, own: NodeId, delta: f32) {
         self.appear(tree, own, delta);
+        self.used_escape = false;
         let Some(line) = tree.resource::<Play>().and_then(line) else {
             return;
         };
@@ -73,7 +99,7 @@ impl Behavior for Talk {
         }
         self.carry(tree, &line);
         self.type_on(tree, delta);
-        if crate::story::holds_keys(tree) {
+        if !std::mem::replace(&mut self.has_listened, true) || crate::story::holds_keys(tree) {
             return;
         }
         let Some(input) = tree.resource::<Input>() else {
@@ -91,9 +117,11 @@ impl Behavior for Talk {
             self.shows_history = !self.shows_history;
         } else if aborts && self.shows_history {
             self.shows_history = false;
+            self.used_escape = true;
         } else if looks_back && !line.is_terminal && !self.shows_history {
             self.shows_history = true;
         } else if self.is_typing() && (goes_on || aborts || number.is_some()) {
+            self.used_escape = aborts;
             self.show_all(tree);
         } else if let Some(place) = number.filter(|_| !self.shows_history) {
             self.answer(tree, place);
@@ -116,11 +144,31 @@ impl Talk {
     }
 
     /// Another line is spoken.
-    fn begin(&mut self, tree: &Tree, line: &Line) {
+    fn begin(&mut self, tree: &mut Tree, line: &Line) {
         self.node = Some(line.node);
-        self.is_known = !self.seen.insert(line.node);
-        if !line.text.is_empty() {
-            self.remember(Some(line.speaker.clone()), line.text.clone());
+        let serial = tree.resource::<Play>().map_or(0, |play| play.game);
+        let serial = (serial, line.conversation);
+        let screen = line.is_terminal.then(|| {
+            let replies = line.replies.iter().map(|reply| reply.text.as_str());
+            std::iter::once(line.text.as_str())
+                .chain(replies)
+                .collect::<Vec<_>>()
+                .join("\n")
+        });
+        if let Some(memory) = tree.resource_mut::<Memory>() {
+            if memory.serial != serial {
+                (memory.serial, memory.history) = (serial, Vec::new());
+                (memory.seen, memory.screens) = Default::default();
+            }
+            let is_new = memory.seen.insert(line.node);
+            self.is_known = !is_new
+                || screen
+                    .as_ref()
+                    .is_some_and(|screen| memory.screens.contains(screen));
+            // A line that the panel has shown before a page covered it is not said a second time.
+            if is_new && !line.text.is_empty() {
+                remember(tree, Some(line.speaker.clone()), line.text.clone());
+            }
         }
         let types = tree
             .resource::<Choices>()
@@ -135,14 +183,14 @@ impl Talk {
     }
 
     /// Follow the voice of an earlier line.
-    fn carry(&mut self, tree: &Tree, line: &Line) {
+    fn carry(&mut self, tree: &mut Tree, line: &Line) {
         let spoken = tree
             .resource::<Spoken>()
             .and_then(|spoken| spoken.line.as_ref());
         let voice = spoken.and_then(|voice| Some((voice.node?.0, voice.position, voice.length)));
         let texts = (&*line.speaker, &*line.whole, &*line.text);
         if let Some((who, text)) = self.carried.update(voice, line.node, texts) {
-            self.remember(Some(who), text);
+            remember(tree, Some(who), text);
         }
     }
 
@@ -205,10 +253,17 @@ impl Talk {
         let Some(reply) = line.replies.get(place) else {
             return;
         };
+        if line.is_terminal
+            && let Some(memory) = tree.resource_mut::<Memory>()
+        {
+            let replies = line.replies.iter().map(|reply| reply.text.as_str());
+            let words = std::iter::once(line.text.as_str()).chain(replies);
+            memory.screens.insert(words.collect::<Vec<_>>().join("\n"));
+        }
         if !reply.is_wordless {
             let tag = reply.tag.as_ref();
             let tag = tag.map_or_else(String::new, |tag| format!("[{}] ", tag.name));
-            self.remember(None, tag + &reply.text);
+            remember(tree, None, tag + &reply.text);
         }
         self.waited = 0.0;
         let sent = with_play(tree, |play| Some(play.stepper.select_reply(place as u32)));
@@ -216,12 +271,14 @@ impl Talk {
             log::warn!("the answer could not be given: {error:?}");
         }
     }
+}
 
-    fn remember(&mut self, who: Option<String>, text: String) {
-        if self.history.len() == HISTORY {
-            self.history.remove(0);
+fn remember(tree: &mut Tree, who: Option<String>, text: String) {
+    if let Some(memory) = tree.resource_mut::<Memory>() {
+        if memory.history.len() == HISTORY {
+            memory.history.remove(0);
         }
-        self.history.push(Said { who, text });
+        memory.history.push(Said { who, text });
     }
 }
 
@@ -233,6 +290,12 @@ pub fn panel() -> Element<Plain> {
         .mouse(MouseFilter::Ignore)
         .then(|tree, talk| {
             tree.attach(talk, Talk::default());
+            if tree.resource::<Memory>().is_none() {
+                tree.insert_resource(Memory::default());
+            }
+            if let Some(memory) = tree.resource_mut::<Memory>() {
+                memory.panel = Some(talk);
+            }
             let watch = move |tree: &Tree| {
                 let mut line = tree.resource::<Play>().and_then(line).unwrap_or_default();
                 let own = tree.behavior::<Talk>(talk);
@@ -263,7 +326,8 @@ pub fn panel() -> Element<Plain> {
 fn shown(talk: NodeId, line: &Line, reading: Reading, is_pad: bool) -> Element<Follow> {
     let watch = move |tree: &Tree| {
         let talk = tree.behavior::<Talk>(talk)?;
-        talk.shows_history.then(|| talk.history.clone())
+        let memory = tree.resource::<Memory>()?;
+        talk.shows_history.then(|| memory.history.clone())
     };
     let line = line.clone();
     follow(watch, move |_, said| {

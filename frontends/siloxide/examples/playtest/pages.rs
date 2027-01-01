@@ -10,8 +10,11 @@ use cotoroid_protocol::{
     CoreEvent, DefaultAction, EntityId, EntityKind, GalaxyMapView, ItemId, MinigameKind,
     PartyStance, PazaakStage, PlanetView,
 };
+use cotoroid_siloxide::area::View;
 use cotoroid_siloxide::minigame;
 use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::ui::hud::bar::Deed;
+use cotoroid_siloxide::ui::hud::fight::Fight;
 use cotoroid_siloxide::ui::inventory::name_of;
 use cotoroid_siloxide::ui::{Page, Shown};
 use siloxide::input::{PadAxis, PadButton};
@@ -186,7 +189,7 @@ pub fn wear(player: &mut Player, item: ItemId, slot: u8) -> Result {
     let name = called(player.play()?, item)?;
     open_pack(player)?;
     player.press_line("#pack", &name)?;
-    if player.robot.sees("cannot equip this") {
+    if player.robot.sees("cannot wear this") {
         player.close()?;
         return Err(NotRun::because(format!("{name} cannot be worn")));
     }
@@ -631,6 +634,21 @@ fn companions_orders(player: &mut Player, places: &Places) -> Result {
     }
     let enemy = player.point_at_enemy(enemy, &enemies)?;
     player.click()?;
+    if player.style == Style::MouseLook {
+        // While one plans, a click only chooses the enemy, for what the bar is asked for next.
+        let chosen = player.robot.tree().resource::<View>();
+        let chosen = chosen.and_then(|view| view.selected);
+        if chosen.is_none() || chosen != player.play()?.stepper.entity_id(enemy) {
+            return Err("a click while planning does not choose the enemy".into());
+        }
+        let slots = player.robot.tree().resource::<Fight>();
+        let place = slots.and_then(|fight| {
+            let mut slots = fight.slots.iter();
+            slots.position(|slot| slot.is_usable && slot.deed == Some(Deed::Attack))
+        });
+        let place = place.ok_or("the attack is not on the bar")?;
+        player.key(&format!("action_bar_{}", place + 1))?;
+    }
     player.robot.wait(0.3)?;
     let of = |player: &mut Player, who: Option<usize>| -> Result<bool> {
         let rows = player.play()?.stepper.combat_status();

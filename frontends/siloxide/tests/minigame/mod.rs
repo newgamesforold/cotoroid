@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Plays a race and a turret game, which are made by [`made`].
 
-mod made;
+pub(crate) mod made;
 
 use crate::common;
 use crate::common::{connect, tap};

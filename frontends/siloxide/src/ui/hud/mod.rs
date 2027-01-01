@@ -52,6 +52,8 @@ pub(crate) use news::tell;
 
 /// How much of the height each bar takes above and below a scene.
 pub const BAR: f32 = 0.12;
+/// So long do they take to slide in or out, in seconds.
+const SLIDE: f32 = 0.5;
 /// How far everything is from the edges of the window.
 const MARGIN: f32 = 0.6 * SIZE;
 /// The right button is only held to look around if the mouse moves further than this, in pixels.
@@ -221,14 +223,31 @@ pub(crate) fn powers_on_bar(tree: &Tree) -> Vec<bool> {
     slots.unwrap_or_default().iter().map(is_power).collect()
 }
 
+/// Move the bars of a scene in or out, as far as time has gone.
+fn slide_bars(tree: &mut Tree, delta: f32) {
+    let is_wanted = tree.resource::<View>().is_some_and(|view| view.letterbox);
+    let step = if tree.comfort().less_motion {
+        1.0
+    } else {
+        delta / SLIDE
+    };
+    if let Some(fight) = tree.resource_mut::<Fight>() {
+        let wanted = f32::from(u8::from(is_wanted));
+        fight.letterbox += (wanted - fight.letterbox).clamp(-step, step);
+    }
+}
+
 /// The bars above and below a scene.
 fn draw_bars(tree: &Tree, _: Node, painter: &mut Painter<'_>) {
     painter.redraw_in(0.0);
-    if tree.resource::<View>().is_none_or(|view| !view.letterbox) {
+    let share = tree
+        .resource::<Fight>()
+        .map_or(0.0, |fight| fight.letterbox);
+    if share <= 0.0 {
         return;
     }
     let everything = painter.rect();
-    let high = everything.size().y * BAR;
+    let high = everything.size().y * BAR * share;
     let Rect { min, max } = everything;
     let (above, below) = (
         Vec2::new(max.x, min.y + high),
@@ -261,13 +280,16 @@ fn draw_fade(tree: &Tree, _: Node, painter: &mut Painter<'_>) {
     }
 }
 
-/// What a deed did to the leader's side of the Force, below the middle of the picture.
+/// What a deed did to the leader's side of the Force: below the middle of the picture, and in a conversation, whose panel is
+/// there, above it.
 fn draw_cue(tree: &Tree, _: Node, painter: &mut Painter<'_>) {
-    let cue = tree
-        .resource::<Fight>()
-        .and_then(|fight| fight.cue.as_ref());
+    let fight = tree.resource::<Fight>().filter(|fight| fight.sees_cue);
+    let cue = fight.and_then(|fight| fight.cue.as_ref());
     painter.redraw_in(if cue.is_some() { 0.0 } else { 0.1 });
-    let Some(cue) = cue else { return };
+    let Some((fight, cue)) = fight.zip(cue) else {
+        return;
+    };
+    let height = if fight.is_played { 0.72 } else { BAR / 2.0 };
     let size = painter.size();
     let share = (cue.left / 0.5).clamp(0.0, 1.0);
     let alpha = (share * 255.0) as u8;
@@ -275,7 +297,7 @@ fn draw_cue(tree: &Tree, _: Node, painter: &mut Painter<'_>) {
     style.size = SIZE * 1.2;
     style.color = COLORS.highlight.with_alpha(alpha);
     let style = style.with_outline(2.0, Color::BLACK.with_alpha(alpha));
-    let room = Rect::from_center(size * Vec2::new(0.5, 0.72), Vec2::new(size.x, SIZE * 2.0));
+    let room = Rect::from_center(size * Vec2::new(0.5, height), Vec2::new(size.x, SIZE * 2.0));
     painter.text_in(room, &cue.text, style, Align::Center);
 }
 
@@ -314,7 +336,9 @@ impl Behavior for Hud {
                 recent.hear(&play.stepper, serial, &play.events);
             }
         });
-        let is_played = shown(tree) == Shown::World;
+        let now = shown(tree);
+        let is_played = now == Shown::World;
+        slide_bars(tree, delta);
         hints::update(tree, delta);
         if !is_played {
             // Another area is read, someone talks, or a page is open.
@@ -324,6 +348,7 @@ impl Behavior for Hud {
             tree.with_resource::<Bars, _>(|bars, tree| {
                 tree.with_resource::<Play, _>(|play, tree| {
                     fight.is_played = is_played;
+                    fight.sees_cue = matches!(now, Shown::World | Shown::Talk);
                     fight.update(tree, play, bars, delta);
                 });
             });
@@ -332,6 +357,7 @@ impl Behavior for Hud {
             .resource::<Fight>()
             .is_some_and(|fight| fight.is_played)
             && !crate::story::holds_keys(tree)
+            && !tree.resource::<View>().is_some_and(|view| view.keys_held)
         {
             tree.with_resource::<Chart, _>(|chart, tree| {
                 tree.with_resource::<Play, _>(|play, tree| chart.update(tree, play, delta, false));
@@ -426,6 +452,23 @@ fn click(tree: &mut Tree, hud: Node, at: Vec2, modifiers: Modifiers) -> bool {
     let is_enemy = tree
         .resource::<Play>()
         .is_some_and(|play| play.stepper.is_attackable(index));
+    // While one plans with mouse look and the game stands still, a click only chooses the enemy for the next order.
+    let plans = aim::looks(tree)
+        && tree
+            .resource::<Input>()
+            .is_some_and(|input| !input.last_used().is_pad())
+        && tree
+            .resource::<Play>()
+            .is_some_and(|play| play.stepper.tactical_pause());
+    if is_enemy && plans && !is_order && !modifiers.ctrl {
+        let id = tree
+            .resource::<Play>()
+            .and_then(|play| play.stepper.entity_id(index));
+        if let Some(view) = tree.resource_mut::<View>() {
+            view.selected = id;
+        }
+        return true;
+    }
     if is_enemy && modifiers.ctrl {
         return menu::offer_attack(tree, hud, index, place);
     }

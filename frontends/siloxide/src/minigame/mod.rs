@@ -175,7 +175,9 @@ impl Minigames {
                 return;
             }
             let page = tree.resource::<Screens>().and_then(Screens::page);
-            play.stepper.set_inventory_open(page.is_some());
+            // A window with something to read that is up holds it still.
+            let is_told = crate::story::tells(tree, crate::story::Part::Window);
+            play.stepper.set_inventory_open(page.is_some() || is_told);
             session.stage = Stage::new(tree, &session.scene);
             session.take_camera(tree);
         }

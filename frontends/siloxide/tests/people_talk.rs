@@ -4,14 +4,18 @@
 use crate::common;
 use crate::common::Content;
 use crate::dialogue_common::{
-    conversation, creature, embedded, entry, link, module_with, player, two_step,
+    conversation, creature, embedded, entry, link, module_with, player, start_from_creature,
+    two_step,
 };
 use crate::interact_common;
+use crate::look_support::add_file;
+use crate::party_common;
 use crate::people_stage::{ARM, OPENS, PALM, actor, beep, dress, handshake, unseen};
-use crate::scripts_common::TestModule;
+use crate::scripts_common::{E, TestModule, act, call, d, s};
 use cotoroid_formats::dlg::{Dlg, DlgAnim, DlgStunt};
 use cotoroid_formats::gff::{ResRef, Value};
 use cotoroid_formats::lip::{Lip, LipKeyframe};
+use cotoroid_formats::mdl::synthetic::{SynController, SynNode};
 use cotoroid_frontend::stepper::VoicesAhead;
 use cotoroid_protocol::EntityId;
 use cotoroid_siloxide::area::cast::{Cast, Member};
@@ -307,5 +311,388 @@ fn hands_meet(is_converted: bool) -> Checked {
     robot.wait(0.2)?;
     let hips = bone(&mut robot, creature(), "hips")?;
     assert!(hips.distance(Vec3::new(2.0, 1.0, 0.9)) < 0.01, "{hips}");
+    Ok(())
+}
+
+#[test]
+fn whoever_speaks_without_a_model_is_framed_where_they_stand() -> Checked {
+    let mut module = stage(&two_step());
+    // A speaker shot, close on the one who talks.
+    let mut dlg = two_step();
+    dlg.entries[0].camera_angle = Some(1);
+    module.file(
+        &format!("{}.dlg", crate::dialogue_common::DLG),
+        crate::dialogue_common::bytes(&dlg),
+    );
+    let mut content = unseen(Content::dressed(module.files(), "1")?);
+    content.lose(common::hall::BODY)?;
+    content.allowed.push("has no model");
+    let mut robot = content.robot_covered(|_| {})?;
+    robot.wait_until("the talk", |robot| {
+        let play = robot.tree().resource::<Play>();
+        play.is_some_and(|play| play.stepper.dialogue_active())
+    })?;
+    robot.wait(0.3)?;
+    let cast = robot.tree().resource::<Cast>().ok_or("no cast")?.clone();
+    let speaker = cast.find(creature()).ok_or("no speaker")?.clone();
+    assert!(speaker.body.is_none());
+    let tree = robot.tree();
+    let at = Vec3::from(tree.global_transform(speaker.holder).translation);
+    let eye = Vec3::from(tree.global_transform(cast.camera).translation);
+    // Half a metre before a point just above where they stand.
+    let away = eye.distance(at + Vec3::Y * 0.1);
+    assert!(away < 0.8, "{away} m away");
+    Ok(())
+}
+
+#[test]
+fn after_a_scene_in_which_the_lead_changes_the_camera_goes_behind_the_new_leader() -> Checked {
+    let mut dlg = two_step();
+    dlg.entries[1].script = Some(ResRef::new("syn_lead"));
+    let mut module = stage(&dlg);
+    party_common::add_creature(&mut module, "syn_friend", [0.6, 0.0, 0.0]);
+    module.script("syn_lead", vec![d("SetPartyLeader", vec![E::I(2)])]);
+    let friend = call("GetObjectByTag", vec![s("syn_friend")]);
+    let mut begin = vec![d("AddPartyMember", vec![E::I(2), friend])];
+    // The player looks another way than their character before the talk.
+    let later = |seconds, what| d("DelayCommand", vec![E::F(seconds), act(what)]);
+    begin.push(later(0.5, vec![d("SetCameraFacing", vec![E::F(200.0)])]));
+    begin.push(later(1.0, start_from_creature(crate::dialogue_common::DLG)));
+    module.script("syn_start", begin);
+    let (_content, mut robot) = robot(&module)?;
+    let ahead = |robot: &mut Robot| -> Result<Vec3, BoxError> {
+        let tree = robot.tree();
+        let camera = tree.resource::<Cast>().ok_or("no cast")?.camera;
+        let (_, turn, _) = tree
+            .global_transform(camera)
+            .to_scale_rotation_translation();
+        let ahead = turn * Vec3::NEG_Z;
+        Ok(Vec3::new(ahead.x, 0.0, ahead.z).normalize_or_zero())
+    };
+    let play = |robot: &mut Robot| {
+        robot
+            .tree()
+            .resource::<Play>()
+            .map(|play| play.stepper.dialogue_active())
+    };
+    robot.wait(0.8)?;
+    let before = ahead(&mut robot)?;
+    robot.wait_until("the talk", |robot| play(robot) == Some(true))?;
+    robot.wait_until("the replies", |robot| {
+        let play = robot.tree().resource::<Play>();
+        play.is_some_and(|play| play.stepper.dialogue_awaiting_reply())
+    })?;
+    robot.wait(0.5)?;
+    robot.press("Digit1")?;
+    robot.wait_until("the end of it", |robot| {
+        if let Some(play) = robot.tree().resource_mut::<Play>() {
+            _ = play.stepper.skip_node();
+        }
+        play(robot) == Some(false)
+    })?;
+    robot.wait(0.3)?;
+    let leads = &robot.tree().resource::<Play>().ok_or("no game")?.stepper;
+    assert_ne!(leads.leader_id(), leads.player_id());
+    let after = ahead(&mut robot)?;
+    let turned = before.angle_between(after).to_degrees();
+    assert!(turned > 20.0, "only {turned} degrees");
+    Ok(())
+}
+
+/// Whether the head of the creature has the layer of a scene.
+fn head_is_staged(robot: &mut Robot) -> Option<bool> {
+    let head = member(robot, creature()).ok()?.head?;
+    let rig = robot.tree().get::<Rig>(head.node)?;
+    Some(rig.player.layers().any(|layer| layer == "scene"))
+}
+
+/// The scene of [`scene_of_two_lines`], once its second line is there.
+fn second_line_without_a_clip(of: &str) -> Result<(Content, Robot), BoxError> {
+    let (content, mut robot) = scene_of_two_lines(of)?;
+    robot.wait_until("the scene", |robot| {
+        let stage = robot.tree().resource::<OnStage>();
+        stage.is_some_and(|stage| !stage.0.is_empty())
+    })?;
+    robot.wait_until("the head in the scene", |robot| {
+        head_is_staged(robot) == Some(true)
+    })?;
+    // The view of the creature's clip changes with the second line.
+    let mut frames = 0;
+    while staged_clip(&mut robot).as_deref() != Some("cut002w") {
+        robot.frame()?;
+        frames += 1;
+        assert!(frames < 2000, "the second line never comes");
+    }
+    Ok((content, robot))
+}
+
+/// The clip that the scene has for the creature now.
+fn staged_clip(robot: &mut Robot) -> Option<String> {
+    let play = robot.tree().resource::<Play>()?;
+    let index = play.stepper.index_of(creature())?;
+    play.stepper.entity_staged_view(index)?.clip.clone()
+}
+
+/// Nobody knows before the talk begins whose clips it needs.
+#[test]
+fn whoever_talks_is_in_the_scene_from_its_first_frame() -> Checked {
+    let (_content, mut robot) = scene_of_two_lines("neither")?;
+    assert!(staged_clip(&mut robot).is_none(), "it has begun already");
+    let mut frames = 0;
+    while staged_clip(&mut robot).is_none() {
+        robot.frame()?;
+        frames += 1;
+        assert!(frames < 2000, "the scene never comes");
+    }
+    let stage = robot.tree().resource::<OnStage>().ok_or("no stage")?;
+    assert!(!stage.0.is_empty());
+    Ok(())
+}
+
+const STILL: &str = "still";
+
+/// A scene of two lines for the creature alone, whose second line names a second clip. The file with its clips for one
+/// of the models has only the first. With [`STILL`] in place of a model, the second moves nothing but the jaw and an arm.
+fn scene_of_two_lines(of: &str) -> Result<(Content, Robot), BoxError> {
+    let lines = [1200, 1201].map(|clip| {
+        let mut line = entry(embedded("Well met."), vec![]);
+        line.anims = vec![DlgAnim {
+            participant: Some("SYN_CREATURE".to_owned()),
+            animation: Some(clip),
+            ..DlgAnim::default()
+        }];
+        line
+    });
+    let [mut first, second] = lines;
+    first.reply_links = Some(vec![link(0)]);
+    let mut dlg = conversation(
+        vec![first, second],
+        vec![crate::dialogue_common::reply(None, vec![link(1)])],
+        vec![link(0)],
+    );
+    dlg.header.animated_cut = Some(1);
+    dlg.stunts = vec![DlgStunt {
+        participant: Some("SYN_CREATURE".to_owned()),
+        stunt_model: Some(ResRef::new("syn_sa")),
+        ..DlgStunt::default()
+    }];
+    let mut module = stage(&dlg);
+    // The area is there before the talk begins.
+    let talk = act(start_from_creature(crate::dialogue_common::DLG));
+    module.script("syn_start", vec![d("DelayCommand", vec![E::F(1.5), talk])]);
+    let scene = |clips: &[&str]| {
+        let mut model = actor("syn_sa", ARM);
+        let place = [1.0, 3.0, 0.9];
+        // The scene moves the jaw too, which is on the head.
+        model.add(SynNode::dummy("jaw", Some(0)));
+        model.add(SynNode::dummy("rarm", Some(1)));
+        model.animations = clips
+            .iter()
+            .map(|clip| {
+                let is_still = of == STILL && *clip == "cut002w";
+                let mut clip = handshake(clip, "syn_sa", place, false);
+                let turned = SynController {
+                    type_id: 20,
+                    column_count: 4,
+                    times: vec![0.0],
+                    values: vec![0.0, 0.0, 0.0, 1.0],
+                };
+                if is_still {
+                    // Of the body, only an arm. The hips have its place.
+                    for node in clip.nodes.iter_mut().filter(|node| node.0 == "hips") {
+                        node.2.clear();
+                    }
+                    let arm = vec![turned.clone()];
+                    clip.nodes.push(("rarm".to_owned(), Some(1), arm));
+                }
+                clip.nodes.push(("jaw".to_owned(), Some(0), vec![turned]));
+                clip
+            })
+            .collect();
+        model.build()
+    };
+    let (mdl, mdx) = scene(&["cut001w", "cut002w"]);
+    module.file("syn_sa.mdl", mdl.clone());
+    module.file("syn_sa.mdx", mdx.clone());
+    let content = unseen(Content::dressed(module.files(), "1")?);
+    let (short_mdl, short_mdx) = scene(&["cut001w"]);
+    for model in [common::hall::BODY, common::hall::HEAD] {
+        let short = model == of;
+        add_file(
+            &content,
+            "syn_sa.mdl",
+            if short { &short_mdl } else { &mdl },
+        )?;
+        add_file(
+            &content,
+            "syn_sa.mdx",
+            if short { &short_mdx } else { &mdx },
+        )?;
+        content.stage(model, "syn_sa")?;
+    }
+    add_file(&content, "syn_sa.mdl", &mdl)?;
+    add_file(&content, "syn_sa.mdx", &mdx)?;
+    let robot = content.robot()?;
+    Ok((content, robot))
+}
+
+#[test]
+fn someone_without_the_next_clip_of_a_scene_is_never_seen_at_the_origin() -> Checked {
+    let (_content, mut robot) = second_line_without_a_clip(common::hall::BODY)?;
+    let stage = robot.tree().resource::<OnStage>().ok_or("no stage")?;
+    assert!(stage.0.is_empty());
+    let holder = member(&mut robot, creature())?.holder;
+    let at = Vec3::from(robot.tree().global_transform(holder).translation);
+    assert!(at.length() > 1.0, "{at}");
+    Ok(())
+}
+
+/// Some clips of the games name nobody's place, because nobody moves.
+#[test]
+fn whoever_a_clip_of_a_scene_leaves_alone_stays_where_the_clip_before_had_them() -> Checked {
+    let (_content, mut robot) = second_line_without_a_clip(STILL)?;
+    let place = Vec3::new(1.0, 3.0, 0.9);
+    for _ in 0..30 {
+        robot.frame()?;
+        assert_eq!(staged_clip(&mut robot).as_deref(), Some("cut002w"));
+        let hips = bone(&mut robot, creature(), "hips")?;
+        assert!(hips.distance(place) < 0.1, "{hips}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_head_without_the_next_clip_of_a_scene_is_let_go() -> Checked {
+    let (_content, mut robot) = second_line_without_a_clip(common::hall::HEAD)?;
+    robot.frame()?;
+    assert_eq!(head_is_staged(&mut robot), Some(false));
+    Ok(())
+}
+
+/// Whoever dies in a scene and is taken away leaves a body behind that fades where it was.
+#[test]
+fn a_body_that_goes_in_the_middle_of_a_scene_stays_where_the_scene_had_it() -> Checked {
+    let (_content, mut robot) = second_line_without_a_clip("neither")?;
+    robot.frame()?;
+    let body = member(&mut robot, creature())?.body.ok_or("no body")?;
+    let hips = |robot: &mut Robot| {
+        let tree = robot.tree();
+        let node = body.bone(tree, "hips")?;
+        Some(Vec3::from(tree.global_transform(node).translation))
+    };
+    let before = hips(&mut robot).ok_or("no hips")?;
+    assert!(before.distance(Vec3::new(1.0, 0.9, -3.0)) < 0.1, "{before}");
+    let play = robot.tree().resource_mut::<Play>().ok_or("no game")?;
+    play.stepper.world.test_set_max_hit_points(creature(), 10);
+    assert!(play.stepper.world.set_test_hit_points(creature(), -20));
+    robot.wait(0.1)?;
+    let play = robot.tree().resource_mut::<Play>().ok_or("no game")?;
+    play.stepper.world.destroy_entity(creature());
+    robot.wait(0.3)?;
+    let after = hips(&mut robot).ok_or("the body is gone")?;
+    assert!(after.distance(before) < 0.1, "from {before} to {after}");
+    Ok(())
+}
+
+/// A shot of those who talk is chosen from where they are, which a scene says only with the clips of the same frame.
+#[test]
+fn a_shot_of_speakers_in_a_scene_never_frames_where_they_stood_before_it() -> Checked {
+    let mut line = entry(embedded("Well met."), vec![]);
+    line.camera_angle = Some(1);
+    line.anims = vec![DlgAnim {
+        participant: Some("SYN_CREATURE".to_owned()),
+        animation: Some(1200),
+        ..DlgAnim::default()
+    }];
+    let mut dlg = conversation(vec![line], vec![], vec![link(0)]);
+    dlg.header.animated_cut = Some(1);
+    dlg.stunts = vec![DlgStunt {
+        participant: Some("SYN_CREATURE".to_owned()),
+        stunt_model: Some(ResRef::new("syn_sa")),
+        ..DlgStunt::default()
+    }];
+    let mut module = stage(&dlg);
+    // The conversation begins once everything is there.
+    module.script(
+        "syn_start",
+        vec![d(
+            "DelayCommand",
+            vec![
+                E::F(1.0),
+                act(start_from_creature(crate::dialogue_common::DLG)),
+            ],
+        )],
+    );
+    // Far from where the creature stands.
+    let place = [9.0, 9.0, 0.9];
+    let mut model = actor("syn_sa", ARM);
+    model.animations = vec![handshake("cut001w", "syn_sa", place, false)];
+    let (mdl, mdx) = model.build();
+    module.file("syn_sa.mdl", mdl);
+    module.file("syn_sa.mdx", mdx);
+    let content = unseen(Content::dressed(module.files(), "1")?);
+    content.stage(common::hall::BODY, "syn_sa")?;
+    let mut robot = content.robot()?;
+    let eye = |robot: &mut Robot| {
+        let tree = robot.tree();
+        let camera = tree.resource::<Cast>().map(|cast| cast.camera);
+        camera.map(|camera| Vec3::from(tree.global_transform(camera).translation))
+    };
+    let before = eye(&mut robot).ok_or("no camera")?;
+    let mark = Vec3::new(9.0, 0.9, -9.0);
+    let mut arrived = false;
+    for _ in 0..300 {
+        robot.frame()?;
+        let now = eye(&mut robot).ok_or("no camera")?;
+        let there = now.distance(mark) < 3.0;
+        arrived |= there;
+        assert!(
+            there || now.distance(before) < 0.1,
+            "the camera is at {now}, which frames neither"
+        );
+        if arrived {
+            break;
+        }
+    }
+    assert!(arrived, "the scene is never shown");
+    Ok(())
+}
+
+#[test]
+fn the_camera_stays_when_one_of_those_who_talk_has_been_taken_away() -> Checked {
+    let mut dlg = two_step();
+    dlg.entries[0].camera_angle = Some(1);
+    // Someone other than the one whose conversation it is says the line.
+    dlg.entries[0].speaker = Some("SYN_FRIEND".to_owned());
+    let mut module = stage(&dlg);
+    party_common::add_creature(&mut module, "syn_friend", [2.0, 3.0, 0.0]);
+    let (_content, mut robot) = robot(&module)?;
+    robot.wait_until("the replies", |robot| {
+        let play = robot.tree().resource::<Play>();
+        play.is_some_and(|play| play.stepper.dialogue_awaiting_reply())
+    })?;
+    robot.wait(0.3)?;
+    let eye = |robot: &mut Robot| {
+        let tree = robot.tree();
+        let camera = tree.resource::<Cast>().map(|cast| cast.camera);
+        camera.map(|camera| Vec3::from(tree.global_transform(camera).translation))
+    };
+    let before = eye(&mut robot).ok_or("no camera")?;
+    let play = robot.tree().resource_mut::<Play>().ok_or("no game")?;
+    let speaker = play
+        .stepper
+        .dialogue()
+        .and_then(|talk| talk.speaker)
+        .ok_or("nobody speaks")?;
+    assert_ne!(speaker, creature());
+    // Whoever dies and is taken away leaves the body to fade, and is nowhere.
+    play.stepper.world.test_set_max_hit_points(speaker, 10);
+    assert!(play.stepper.world.set_test_hit_points(speaker, -20));
+    robot.wait(0.1)?;
+    let play = robot.tree().resource_mut::<Play>().ok_or("no game")?;
+    play.stepper.world.destroy_entity(speaker);
+    robot.wait(0.3)?;
+    let after = eye(&mut robot).ok_or("no camera")?;
+    assert!(after.distance(before) < 0.1, "from {before} to {after}");
     Ok(())
 }
