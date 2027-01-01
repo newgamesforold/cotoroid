@@ -337,7 +337,8 @@ impl Behavior for Hud {
             }
         });
         let now = shown(tree);
-        let is_played = now == Shown::World;
+        let lingers = tree.resource::<View>().is_some_and(|view| view.lingers);
+        let is_played = now == Shown::World && !lingers;
         slide_bars(tree, delta);
         hints::update(tree, delta);
         if !is_played {

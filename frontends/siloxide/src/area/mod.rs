@@ -88,6 +88,9 @@ const KEY_TURN: f32 = 1.8;
 const MOUSE_TURN: f32 = 0.01;
 /// How far beside something small one may click, in pixels.
 const PICK_ROOM: f32 = 6.0;
+/// How long the last picture of a cutscene stays, in seconds. A script often begins the next scene a tenth of a second after
+/// the last one, and the game as it is played is not to flash up between the two.
+const LINGER: f32 = 0.2;
 /// If the leader ends a conversation this near to where it began, the camera goes back to where it was.
 const STAYED: f32 = 1.0;
 
@@ -112,6 +115,8 @@ pub struct View {
     pub selected: Option<EntityId>,
     /// There are bars above and below the picture.
     pub letterbox: bool,
+    /// The last picture of a cutscene still stands, as another may follow at once.
+    pub lingers: bool,
     /// The keys and buttons of the world are not for it now: something lies over it, or has until this frame, so that the key
     /// that closed it does nothing else.
     pub keys_held: bool,
@@ -173,6 +178,8 @@ pub struct Area {
     director: shot::Director,
     /// Where the camera was when the content took it, who led then, and where.
     before_shot: Option<(Orbit, Option<usize>, Vec3)>,
+    /// How long the last picture of a cutscene may still stand, in seconds.
+    linger: f32,
     /// A minigame has the camera.
     is_away: bool,
     /// How often a script has turned the camera.
@@ -239,6 +246,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
         orbit: Orbit::default(),
         director: shot::Director::default(),
         before_shot: None,
+        linger: 0.0,
         is_away: false,
         facing_serial: 0,
         module_serial: None,
@@ -461,7 +469,15 @@ impl Area {
                 false => play.stepper.snapshot().presentation.camera.facing_serial,
             };
         }
-        self.hold_world(tree, play);
+        let lingers = self.lingers(play, delta);
+        if let Some(view) = tree.resource_mut::<View>() {
+            view.lingers = lingers;
+        }
+        self.hold_world(tree, play, lingers);
+        if lingers {
+            // Everyone may already be where they are after the scene, and the camera behind the leader.
+            return;
+        }
         // While something is loading, no time goes by.
         let delta = if self.is_ready { delta } else { 0.0 };
         {
@@ -701,10 +717,26 @@ impl Area {
         self.orbit.go_behind(facing.unwrap_or(0.0) as f32);
     }
 
-    /// Keep everything of the world still while the game's clock stands: models, particles and what shaders move. The camera
-    /// and the interface go on. People do not freeze for the moment that a line waits for its voice.
-    fn hold_world(&mut self, tree: &mut Tree, play: &Play) {
-        let held = play.stepper.clock_is_held() && !play.stepper.awaits_voice();
+    /// Whether the last picture of a cutscene stays for this frame. Only one whose camera followed a clip does: after any other
+    /// conversation the player goes on at once.
+    fn lingers(&mut self, play: &Play, delta: f32) -> bool {
+        let stepper = &play.stepper;
+        if self.is_ready && shot::is_animated(stepper) {
+            self.linger = LINGER;
+            return false;
+        }
+        let is_between = self.is_ready
+            && !stepper.dialogue_active()
+            && !stepper.minigame_open()
+            && !stepper.clock_is_held();
+        self.linger = if is_between { self.linger - delta } else { 0.0 };
+        self.linger > 0.0
+    }
+
+    /// Keep everything of the world still while the game's clock stands, or the last picture of a scene: models, particles and
+    /// what shaders move. While the clock stands, the camera and the interface go on. People do not freeze for the moment that a line waits for its voice.
+    fn hold_world(&mut self, tree: &mut Tree, play: &Play, lingers: bool) {
+        let held = lingers || play.stepper.clock_is_held() && !play.stepper.awaits_voice();
         tree.set_node_speed(self.stage, if held { 0.0 } else { 1.0 });
         if held {
             let now = tree.world_time(self.stage);
