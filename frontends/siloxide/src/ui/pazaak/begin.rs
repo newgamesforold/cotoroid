@@ -6,7 +6,7 @@ use cotoroid_protocol::{PazaakCard, PazaakView};
 use siloxide::prelude::*;
 
 use super::cards::{Face, Kind, place};
-use super::{Choices, choices, middle, send, sides};
+use super::{Choices, choices, grouped, middle, send, sides};
 use crate::ui::bay::{Around, Put, around};
 use crate::ui::kit::Ink;
 use crate::ui::kit::u;
@@ -109,7 +109,8 @@ fn stake(view: &PazaakView, chosen: &Choices, held: &[PazaakCard]) -> Element<Co
     let note = if most > 0 {
         format!(
             "From 1 to {most}. The call allows {} and you have {} credits.",
-            view.max_wager, view.credits
+            grouped(view.max_wager),
+            grouped(view.credits)
         )
     } else {
         "No stake on this match.".to_owned()

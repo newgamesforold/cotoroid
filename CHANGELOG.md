@@ -32,6 +32,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
   - Weapons can be cut down to lightsabers, melee weapons, pistols, rifles or heavy weapons, in the pack, in stores and when you choose one for a hand.
   - In conversations, checks such as Persuade are tags before the answer, with your number for it, and what the game explains or describes in brackets no longer looks like speech. A click on a subtitle goes on to the next line.
   - The list of movies has the games' own names for them, "Continue" says the run, the place and the time in full, and a close-up of a new character is no longer cut off above the button for the light.
+  - The list of mods has more rows, and says what each mod is in plain words. In a swoop race the hull and the speed are at the left edge, clear of the lamps for the start.
 - In KotOR II, a companion you play as during a scene keeps their name and portrait in the interface. They were "Companion" with a number.
 - The notice for a save from an older version no longer names save schemas.
 - The Linux package no longer names whoever built it: its archive had the user name beside every file. `tooling/check-release.py` looks through the finished files of a release for names, home folders, notes in pictures and game files, and compares their checksums, versions and tag ([Releasing](docs/RELEASING.md)).

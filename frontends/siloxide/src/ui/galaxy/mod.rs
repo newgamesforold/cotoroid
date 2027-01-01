@@ -281,15 +281,19 @@ fn tile(
     } else {
         COLORS.text
     };
-    let mut words = column()
-        .expand_x()
-        .align_y(Align::Center)
-        .child(label(&planet.name).ellipsis().ink(color).expand_x());
     let state = match (is_here, planet.is_locked) {
         (true, _) => Some(("Current", COLORS.label)),
         (_, true) => Some(("Locked", COLORS.text_2)),
         _ => None,
     };
+    let name = label(&planet.name).ink(color).expand_x();
+    // A long name has the second line if nothing else is there.
+    let name = if state.is_some() {
+        name.ellipsis()
+    } else {
+        name.wrap(Wrap::WordSmart).max_lines(2)
+    };
+    let mut words = column().expand_x().align_y(Align::Center).child(name);
     if let Some((state, color)) = state {
         words = words.child(label(state).style("Caption").ink(color));
     }

@@ -219,22 +219,22 @@ fn numbers() -> Element<Follow> {
             let tutorial = label("Tutorial match").style("Faint");
             head = head.child(tutorial.align_y(Align::Center));
         }
-        head.children(
-            [
-                ("Set", view.set.to_string()),
-                ("Stake", view.wager.to_string()),
-                ("Credits", grouped(view.credits)),
-                ("Opponent deck", view.opponent_deck.to_string()),
-            ]
-            .map(|(name, value)| {
-                let name_label = label(name).style("Caption");
-                row()
-                    .gap(u(0.4))
-                    .name(name)
-                    .child(name_label.align_y(Align::Center))
-                    .child(label(&value).style("Name"))
-            }),
-        )
+        // Before the match there is neither.
+        let has_begun = view.set > 0;
+        let of_match = [
+            ("Set", view.set.to_string()),
+            ("Stake", grouped(view.wager)),
+        ];
+        let credits = ("Credits", grouped(view.credits));
+        let numbers = of_match.into_iter().filter(|_| has_begun);
+        head.children(numbers.chain([credits]).map(|(name, value)| {
+            let name_label = label(name).style("Caption");
+            row()
+                .gap(u(0.4))
+                .name(name)
+                .child(name_label.align_y(Align::Center))
+                .child(label(&value).style("Name"))
+        }))
     })
 }
 

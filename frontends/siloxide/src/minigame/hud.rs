@@ -19,6 +19,7 @@ const FLASH_ALPHA: f32 = 0.28;
 pub struct Readout {
     /// The models are still being read.
     pub is_loading: bool,
+    is_race: bool,
     hull: [i32; 2],
     is_shielded: bool,
     lines: Vec<(String, bool)>,
@@ -83,6 +84,7 @@ pub fn update(
     tree.insert_resource(Flash(flash));
     let readout = Readout {
         is_loading: false,
+        is_race: view.kind == MinigameKind::Race,
         hull: [view.craft.hit_points, view.craft.max_hit_points.max(1)],
         is_shielded: view.craft.invulnerable,
         lines: lines(view),
@@ -116,6 +118,12 @@ pub fn screen() -> Element<Follow> {
                 return Child::from(plain().untouchable());
             }
             let everything = plain().name("minigame").untouchable();
+            // The instruments of a race are along the top, with the lamps for the start.
+            let corner = if readout.is_race {
+                Place::Left
+            } else {
+                Place::TopLeft
+            };
             everything
                 .draw(|tree, _, painter| {
                     let red = tree.resource::<Flash>().map_or(0.0, |flash| flash.0);
@@ -129,7 +137,7 @@ pub fn screen() -> Element<Follow> {
                         painter.redraw_in(0.0);
                     }
                 })
-                .child(plate(readout).place(Place::TopLeft, 1.2 * SIZE))
+                .child(plate(readout).place(corner, 1.2 * SIZE))
                 .children(readout.notice.as_ref().map(|notice| {
                     let text = label(notice).name("notice").style("Warning");
                     panel()
