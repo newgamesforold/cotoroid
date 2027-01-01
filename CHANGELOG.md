@@ -21,6 +21,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ### For contributors
 
+- In the Siloxide frontend, hair, robes and capes no longer bounce about. Locks of hair swing by themselves, hang down when the head tilts, trail behind in a run, keep their length and stay out of the head. Before, each was one stiff piece that took every jolt of a run in full.
 - In the Siloxide frontend, pointing at another save on the page for loading no longer shows the page with another layout for a moment. The same goes for everything else that is made again at a size that depends on the window.
 - In the Siloxide frontend, a run that you delete or rename on the page for loading changes in the list at once. The old one stayed until you left the page.
 - In the Siloxide frontend, the loading page no longer flashes up between a film and the first picture after it, as before the main character wakes on the Endar Spire.

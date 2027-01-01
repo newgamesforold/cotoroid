@@ -1,29 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Hair, straps, robes and flags that swing on what they hang on.
 //!
-//! The files say for each point how free it is, and for each mesh how far it may go, how tight it is, and how fast it swings
-//! (ADR-0004). The engine swings it like a pendulum around what holds it.
+//! The files say for each point how free it is, and for each mesh how far it may go and how tight it is (ADR-0004). How it moves is
+//! in [`locks`](super::locks). Each guide there is a bone of the mesh, and its points follow the three nearest.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use glam::Affine3A;
 use serde::Deserialize;
-use siloxide::asset::{Model, ModelNode, Swing};
+use siloxide::asset::{Model, ModelNode, Skeleton};
 use siloxide::prelude::*;
-use siloxide::world::Swing3d;
+use siloxide::world::Bones3d;
 
+use super::locks::{Core, Feel, Layout, Locks};
 use super::materials::notes;
 use super::tiers::Tiers;
 
-/// The files let hair swing by two centimetres. This makes more of it.
-const GAIN: f32 = 3.0;
-/// The least and the furthest that something swings, in metres.
-const LEAST: f32 = 0.004;
+/// What goes less far than this stays as it is, in metres.
+const LEAST: f32 = 0.0013;
+/// No point goes further than this, in metres.
 const FURTHEST: f32 = 0.6;
-/// What moves faster than this was put somewhere else, in metres per second.
-const JUMP: f32 = 25.0;
-/// The air goes along with whoever wears it but for this share.
-const STILL_AIR: f32 = 0.07;
+/// What is thicker than this is no head or body that something could go into, in metres.
+const THICKEST: f32 = 0.8;
 
 /// What a mesh's `extras.kotor` says.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -43,344 +42,198 @@ struct MeshNotes {
 struct Dangly {
     displacement: f32,
     tightness: f32,
-    period: f32,
     weight_attribute: Option<String>,
 }
 
-/// How something swings.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Spring {
-    /// How far, in metres.
-    radius: f32,
-    /// How often in a second.
-    frequency: f32,
-    damping: f32,
-}
-
-impl Spring {
-    fn of(dangly: &Dangly) -> Self {
-        let tight = dangly.tightness.clamp(0.0, 12.0);
-        let period = dangly.period.clamp(0.0, 12.0);
-        Self {
-            radius: (dangly.displacement * GAIN).clamp(0.0, FURTHEST),
-            frequency: (0.9 + 0.22 * tight + 0.12 * period).clamp(1.0, 3.5),
-            damping: (0.28 + 0.035 * tight).clamp(0.28, 0.7),
-        }
-    }
-}
-
 /// A mesh that hangs loose.
-#[derive(Debug, Clone)]
-pub struct Loose {
-    swing: Swing,
-    spring: Spring,
-    /// The middle of what holds it, in its own space.
-    held_at: Vec3,
-}
-
-/// Whether the mesh of a node hangs loose.
-#[must_use]
-pub fn is_loose(node: &ModelNode) -> bool {
-    freed(node).is_some()
-}
+pub type Loose = Arc<Layout>;
 
 /// What the file says about how the mesh of a node swings, if it does.
-fn freed(node: &ModelNode) -> Option<Spring> {
+fn freed(node: &ModelNode) -> Option<Dangly> {
     let dangly = notes::<Notes>(node.extras.as_deref()).mesh.dangly?;
-    let spring = Spring::of(&dangly);
     // Where the converter knows no numbers for the points, the mesh stays as it is.
     let has_numbers = dangly.weight_attribute.as_deref() == Some("TEXCOORD_2");
-    (has_numbers && node.skin.is_none() && spring.radius >= LEAST).then_some(spring)
+    (has_numbers && node.skin.is_none() && dangly.displacement >= LEAST).then_some(dangly)
+}
+
+/// How free a point is whose number in the file is this: a strand bends more towards its end.
+fn freedom(number: f32) -> f32 {
+    let number = number.clamp(0.0, 1.0);
+    number * (1.0 + number) / 2.0
 }
 
 /// Free the points of the meshes that hang loose. Returns how each swings, by the place of its node. This comes before the model
 /// goes to the GPU.
 pub fn loosen(model: &mut Model) -> BTreeMap<usize, Loose> {
+    let all = model.nodes.iter().enumerate();
+    let all = all.filter_map(|(index, node)| Some((index, node.mesh?, freed(node)?)));
+    let all: Vec<(usize, usize, Dangly)> = all.collect();
+    if all.is_empty() {
+        return BTreeMap::new();
+    }
+    let skeleton = Skeleton::new(model);
+    let core = core(model, &skeleton);
     let mut swings = BTreeMap::new();
-    for (index, node) in model.nodes.iter().enumerate() {
-        let Some((spring, mesh)) = freed(node).zip(node.mesh) else {
+    for (index, mesh, dangly) in all {
+        let Some(mesh) = model.meshes.get_mut(mesh) else {
             continue;
         };
-        let parts = model.meshes.get_mut(mesh);
-        for part in parts.into_iter().flat_map(|mesh| &mut mesh.primitives) {
-            let numbers = part.mesh.custom[0].clone();
-            if numbers.len() != part.mesh.positions.len() {
-                continue;
+        let (mut points, mut free) = (Vec::new(), Vec::new());
+        for part in &mesh.primitives {
+            let numbers = &part.mesh.custom[0];
+            if numbers.len() == part.mesh.positions.len() {
+                points.extend(part.mesh.positions.iter().map(|point| Vec3::from(*point)));
+                free.extend(numbers.iter().map(|number| freedom(number[0])));
             }
-            let free = |index: usize| {
-                let own = numbers[index][0].clamp(0.0, 1.0);
-                own * (1.0 + own) / 2.0
-            };
-            let mesh = Arc::make_mut(&mut part.mesh);
-            mesh.set_freedom(|index, _| free(index));
-            swings
-                .entry(index)
-                .or_insert_with(|| loose(Swing::of(mesh), spring, &mesh.positions, &mesh.weights));
         }
+        let back = skeleton.rest_global(index).inverse();
+        let core = core.map(|core| Core {
+            from: back.transform_point3(core.from),
+            to: back.transform_point3(core.to),
+        });
+        let up = back.transform_vector3(Vec3::Y).normalize_or(Vec3::Y);
+        let (far, tight) = (dangly.displacement, dangly.tightness);
+        let layout = Layout::new(&points, &free, far, tight, core, up, Feel::USUAL);
+        if layout.is_empty() {
+            continue;
+        }
+        for part in &mut mesh.primitives {
+            let numbers = part.mesh.custom[0].clone();
+            let count = part.mesh.positions.len();
+            let mesh = Arc::make_mut(&mut part.mesh);
+            // The first bone is what holds it.
+            (mesh.joints, mesh.weights) = (0..count)
+                .map(|index| {
+                    let free = numbers.get(index).map_or(0.0, |number| freedom(number[0]));
+                    let [a, b, c] = layout.shares(Vec3::from(mesh.positions[index]));
+                    let bone = |(guide, _): (usize, f32)| guide as u16 + 1;
+                    (
+                        [0, bone(a), bone(b), bone(c)],
+                        [1.0 - free, a.1 * free, b.1 * free, c.1 * free],
+                    )
+                })
+                .unzip();
+        }
+        swings.insert(index, Arc::new(layout));
     }
     swings
 }
 
-fn loose(mut swing: Swing, spring: Spring, points: &[[f32; 3]], weights: &[[f32; 4]]) -> Loose {
-    // How far the freest point is from what holds the mesh: the files give the way it may go in metres.
-    let mean = |side: usize| {
-        let sum = points
+/// The head or body of a model, which is the largest of its meshes that do not hang loose, as it stands at rest.
+fn core(model: &Model, skeleton: &Skeleton) -> Option<Core> {
+    let solid = model.nodes.iter().enumerate().filter_map(|(index, node)| {
+        let mesh = model.meshes.get(node.mesh?)?;
+        let count: usize = mesh
+            .primitives
             .iter()
-            .zip(weights)
-            .fold((Vec3::ZERO, 0.0), |sum, (point, weights)| {
-                let share = weights[side].powi(4);
-                (sum.0 + Vec3::from(*point) * share, sum.1 + share)
+            .map(|one| one.mesh.positions.len())
+            .sum();
+        freed(node).is_none().then_some((count, index, node, mesh))
+    });
+    let (_, index, node, mesh) = solid.max_by_key(|(count, ..)| *count)?;
+    let own = skeleton.rest_global(index);
+    let bones: Option<Vec<Affine3A>> =
+        node.skin
+            .and_then(|skin| model.skins.get(skin))
+            .map(|skin| {
+                let bones = skin.joints.iter().zip(&skin.inverse_bind);
+                bones
+                    .map(|(joint, inverse)| {
+                        skeleton.rest_global(*joint) * Affine3A::from_mat4(*inverse)
+                    })
+                    .collect()
             });
-        if sum.1 > 0.0 {
-            sum.0 / sum.1
-        } else {
-            Vec3::ZERO
-        }
-    };
-    let held_at = mean(0);
-    let length = held_at.distance(mean(1)).max(0.02);
-    let loose = &mut swing.loose;
-    loose.frequency = spring.frequency;
-    loose.damping = spring.damping;
-    loose.drag = 2.0 * spring.damping * std::f32::consts::TAU * spring.frequency * STILL_AIR;
-    loose.gravity = Vec3::ZERO;
-    loose.limit = (spring.radius / length).atan();
-    loose.jump = JUMP / 60.0;
-    Loose {
-        swing,
-        spring,
-        held_at,
-    }
+    let points = mesh.primitives.iter().flat_map(|part| {
+        let bones = bones.as_ref();
+        part.mesh
+            .positions
+            .iter()
+            .enumerate()
+            .map(move |(index, point)| {
+                let joint = part
+                    .mesh
+                    .joints
+                    .get(index)
+                    .zip(part.mesh.weights.get(index));
+                let joint = joint.and_then(|(joints, weights)| {
+                    let first = (0..4).max_by(|a, b| weights[*a].total_cmp(&weights[*b]))?;
+                    bones?.get(usize::from(joints[first]))
+                });
+                joint.unwrap_or(&own).transform_point3(Vec3::from(*point))
+            })
+    });
+    let around = siloxide::asset::Aabb::around(points)?;
+    let (middle, size) = ((around.min + around.max) / 2.0, around.max - around.min);
+    // Arms that are stretched out do not make a body thicker.
+    let half = size.x.min(size.z) / 2.0;
+    let line = Vec3::Y * (size.y / 2.0 - half).max(0.0);
+    (half * 2.0 <= THICKEST).then_some(Core {
+        from: middle - line,
+        to: middle + line,
+    })
 }
 
-/// How strongly something flutters. It does so only while it swings: nothing here is moved by wind.
-///
-/// The engine turns the whole mesh and does not say how fast. So the same spring is worked out here once more, for one point of it.
+/// How a mesh in the scene swings, for when the player lets things swing again.
 #[derive(Debug, Clone)]
-struct Flutter {
-    spring: Spring,
-    held_at: Vec3,
-    /// Where what holds it was, how fast that was, and how fast it got faster.
-    last: Option<Vec3>,
-    speed: Vec3,
-    push: Vec3,
-    /// How far its free end is from where it hangs at rest, and how fast that is.
-    offset: Vec3,
-    offset_speed: Vec3,
-    phase: f32,
-    /// From 0 to 1.
-    strength: f32,
-}
-
-/// How far something flutters at most, as a share of how far it swings.
-const FLUTTER: f32 = 0.05;
-/// It does so when it swings with this share of its fastest.
-const FLUTTER_FULL: f32 = 0.25;
-/// In radians a second.
-const FLUTTER_SPEED: f32 = 3.1;
-/// How long it takes until it flutters or no longer does, in seconds.
-const FLUTTER_SECONDS: f32 = 0.3;
-/// Weaker than this, it is still.
-const FLUTTER_LEAST: f32 = 0.01;
-/// What holds it moves unevenly from frame to frame, which this evens out, in seconds.
-const PUSH_SECONDS: f32 = 0.05;
-const PUSH_MOST: f32 = 60.0;
-const PUSH_SHARE: f32 = 0.2;
-/// The longest step of the spring, and the longest frame that counts, in seconds.
-const STEP: f32 = 1.0 / 90.0;
-const LONGEST: f32 = 0.05;
-
-impl Flutter {
-    fn new(loose: &Loose, phase: f32) -> Self {
-        Self {
-            spring: loose.spring,
-            held_at: loose.held_at,
-            last: None,
-            speed: Vec3::ZERO,
-            push: Vec3::ZERO,
-            offset: Vec3::ZERO,
-            offset_speed: Vec3::ZERO,
-            phase,
-            strength: 0.0,
-        }
-    }
-
-    /// Go on for some seconds. `held` is where what holds it is now.
-    fn go_on(&mut self, held: Vec3, seconds: f32) {
-        let last = self.last.replace(held).unwrap_or(held);
-        if seconds <= 0.0 || seconds > LONGEST {
-            (self.speed, self.push) = (Vec3::ZERO, Vec3::ZERO);
-            return;
-        }
-        let speed = (held - last) / seconds;
-        if speed.length() > JUMP {
-            // It was put somewhere else.
-            (self.speed, self.push) = (Vec3::ZERO, Vec3::ZERO);
-            (self.offset, self.offset_speed) = (Vec3::ZERO, Vec3::ZERO);
-            self.strength = 0.0;
-            return;
-        }
-        let reaches = |time: f32| 1.0 - (-seconds / time).exp();
-        let push = ((speed - self.speed) / seconds).clamp_length_max(PUSH_MOST);
-        self.push = self.push.lerp(push, reaches(PUSH_SECONDS));
-        self.speed = speed;
-        let turns = self.spring.frequency * std::f32::consts::TAU;
-        let brake = 2.0 * self.spring.damping * turns;
-        let steps = (seconds / STEP).ceil();
-        let step = seconds / steps;
-        for _ in 0..steps as usize {
-            let pull = -self.push * PUSH_SHARE
-                - speed * brake * STILL_AIR
-                - self.offset * turns * turns
-                - self.offset_speed * brake;
-            self.offset_speed += pull * step;
-            self.offset += self.offset_speed * step;
-        }
-        self.offset = self.offset.clamp_length_max(self.spring.radius * 1.5);
-        let fast = FLUTTER_FULL * self.spring.radius * turns;
-        let wanted = (self.offset_speed.length() / fast).min(1.0);
-        self.strength += (wanted - self.strength) * reaches(FLUTTER_SECONDS);
-        self.phase = (self.phase + FLUTTER_SPEED * seconds) % (std::f32::consts::TAU * 50.0);
-    }
-
-    /// How far it flutters, in metres, and how far that has gone on, for the shader.
-    fn shown(&self) -> Vec2 {
-        if self.strength < FLUTTER_LEAST {
-            return Vec2::ZERO;
-        }
-        Vec2::new(self.spring.radius * FLUTTER * self.strength, self.phase)
-    }
-}
-
-/// Let everything that swings flutter a little.
-pub fn flutter(tree: &mut Tree, delta: f32) {
-    let all: Vec<NodeId> = tree.iter::<Flutter>().map(|(node, _)| node).collect();
-    for node in all {
-        if !tree.is_shown(node) {
-            continue;
-        }
-        let (place, seconds) = (tree.global_transform(node), delta * tree.speed_at(node));
-        let Some(own) = tree.get_mut::<Flutter>(node) else {
-            continue;
-        };
-        let before = own.shown();
-        own.go_on(place.transform_point3(own.held_at), seconds);
-        let now = own.shown();
-        if now != before
-            && let Some(mesh) = tree.get_mut::<Mesh3d>(node)
-        {
-            mesh.set_value("flutter", now);
-        }
-    }
-}
-
-/// How far a mesh may turn, for when the player lets things swing again.
-#[derive(Debug, Clone, Copy)]
-struct Limit(f32);
+struct Hangs(Loose);
 
 /// Let a mesh in the scene swing.
 pub fn hang(tree: &mut Tree, node: NodeId, loose: &Loose) {
-    let limit = loose.swing.loose.limit;
-    // Two of them do not flutter in step.
-    let phase = tree.iter::<Flutter>().count() as f32 * 2.4;
-    tree.insert(node, Flutter::new(loose, phase));
-    let mut own = loose.swing.clone();
-    if !Tiers::read(tree).swings {
-        own.loose.limit = 0.0;
-    }
-    tree.insert(node, Swing3d::new(own));
-    tree.insert(node, Limit(limit));
+    let swings = Tiers::read(tree).swings;
+    tree.insert(node, bones(loose, swings));
+    tree.insert(node, Hangs(Arc::clone(loose)));
     if let Some(mesh) = tree.get_mut::<Mesh3d>(node) {
         mesh.instance.margin = mesh.instance.margin.max(FURTHEST);
     }
 }
 
+fn bones(layout: &Loose, swings: bool) -> Bones3d {
+    let bones = Bones3d::new(layout.len() + 1);
+    if !swings {
+        return bones;
+    }
+    let (layout, mut locks) = (Arc::clone(layout), Locks::new(layout));
+    bones.with_bend(move |place, seconds, bones| {
+        locks.go_on(&layout, place, seconds);
+        for (bone, offset) in bones.iter_mut().skip(1).zip(locks.offsets(&layout)) {
+            *bone = Affine3A::from_translation(offset);
+        }
+    })
+}
+
 /// Let everything swing, or hang stiffly.
 pub fn set_all(tree: &mut Tree, swings: bool) {
-    let all: Vec<(NodeId, f32)> = tree
-        .iter::<Limit>()
-        .map(|(node, limit)| (node, limit.0))
-        .collect();
-    for (node, limit) in all {
-        if let Some(own) = tree.get_mut::<Swing3d>(node) {
-            own.swing.loose.limit = if swings { limit } else { 0.0 };
-        }
-        if !swings && let Some(mesh) = tree.get_mut::<Mesh3d>(node) {
-            mesh.set_value("flutter", Vec2::ZERO);
+    let all = tree.iter::<Hangs>();
+    let all: Vec<(NodeId, Loose)> = all.map(|(node, own)| (node, own.0.clone())).collect();
+    for (node, loose) in all {
+        let is_so = tree
+            .get::<Bones3d>(node)
+            .is_some_and(|own| own.bend.is_some() == swings);
+        if !is_so {
+            tree.insert(node, bones(&loose, swings));
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use siloxide::asset::{MeshData, ModelMesh, ModelNode, Primitive};
+    use siloxide::asset::{MeshData, ModelMesh, Primitive};
 
     use super::*;
 
-    #[test]
-    fn a_tight_mesh_swings_fast_and_not_far() {
-        let spring = |displacement, tightness| {
-            Spring::of(&Dangly {
-                displacement,
-                tightness,
-                ..Dangly::default()
-            })
-        };
-        let (soft, tight) = (spring(0.05, 1.0), spring(0.05, 10.0));
-        assert!(soft.frequency < tight.frequency && soft.damping < tight.damping);
-        assert!((soft.radius - 0.15).abs() < 1e-6);
-        assert_eq!(spring(5.0, 1.0).radius, FURTHEST);
-    }
-
-    #[test]
-    fn it_flutters_only_while_it_swings() {
-        let loose = Loose {
-            swing: Swing::new(Vec3::ZERO, Vec3::NEG_Y),
-            spring: Spring {
-                radius: 0.06,
-                frequency: 1.5,
-                damping: 0.3,
-            },
-            held_at: Vec3::ZERO,
-        };
-        let mut own = Flutter::new(&loose, 0.0);
-        let frame = 1.0 / 60.0;
-        for _ in 0..60 {
-            own.go_on(Vec3::ONE, frame);
-        }
-        assert_eq!(own.shown(), Vec2::ZERO, "nobody moves");
-        let mut most: f32 = 0.0;
-        for step in 0..60 {
-            let at = (step as f32 * frame * 6.0).sin() * 0.3;
-            own.go_on(Vec3::new(1.0 + at, 1.0, 1.0), frame);
-            most = most.max(own.shown().x);
-        }
-        assert!(most > 0.0005 && most <= 0.06 * FLUTTER, "{most}");
-        let held = own.shown();
-        own.go_on(Vec3::ONE, 0.0);
-        assert_eq!(own.shown(), held, "the clock is held");
-        for _ in 0..600 {
-            own.go_on(Vec3::ONE, frame);
-        }
-        assert_eq!(own.shown(), Vec2::ZERO, "it has come to rest");
-        own.go_on(Vec3::ONE * 50.0, frame);
-        assert_eq!(own.shown(), Vec2::ZERO, "it was put somewhere else");
-    }
-
-    #[test]
-    fn points_are_as_free_as_the_file_says() {
+    fn hair(extras: &str) -> Model {
         let mesh = MeshData {
-            positions: vec![[0.0; 3], [0.0, -0.5, 0.0]],
+            positions: vec![[0.0; 3], [0.0, -0.2, 0.0]],
             custom: [vec![[0.0; 4], [1.0, 0.0, 0.0, 0.0]], vec![], vec![]],
             ..MeshData::default()
         };
-        let extras = r#"{"kotor":{"mesh":{"dangly":{"displacement":0.02,"tightness":2.0,"period":1.0,"weight_attribute":"TEXCOORD_2"}}}}"#;
-        let mut model = Model {
+        Model {
             nodes: vec![ModelNode {
                 mesh: Some(0),
                 extras: Some(extras.into()),
                 ..ModelNode::default()
             }],
+            roots: vec![0],
             meshes: vec![ModelMesh {
                 primitives: vec![Primitive {
                     mesh: mesh.into(),
@@ -390,11 +243,29 @@ mod tests {
                 ..ModelMesh::default()
             }],
             ..Model::default()
-        };
+        }
+    }
+
+    #[test]
+    fn points_are_as_free_as_the_file_says() {
+        let extras = r#"{"kotor":{"mesh":{"dangly":{"displacement":0.02,"tightness":2.0,"period":1.0,"weight_attribute":"TEXCOORD_2"}}}}"#;
+        let mut model = hair(extras);
         let swings = loosen(&mut model);
-        let own = &swings[&0].swing.loose;
-        assert!((own.limit - 0.12_f32.atan()).abs() < 1e-4, "{}", own.limit);
-        let weights = &model.meshes[0].primitives[0].mesh.weights;
-        assert_eq!((weights[0][1], weights[1][1]), (0.0, 1.0));
+        assert_eq!(swings[&0].len(), 1);
+        let mesh = &model.meshes[0].primitives[0].mesh;
+        assert_eq!((mesh.weights[0][0], mesh.weights[1][0]), (1.0, 0.0));
+        assert_eq!((mesh.joints[1][1], mesh.weights[1][1]), (1, 1.0));
+    }
+
+    #[test]
+    fn what_has_no_numbers_or_goes_nowhere_stays_as_it_is() {
+        for dangly in [
+            r#"{"displacement":0.02,"tightness":2.0}"#,
+            r#"{"displacement":0.0,"tightness":2.0,"weight_attribute":"TEXCOORD_2"}"#,
+        ] {
+            let mut model = hair(&format!(r#"{{"kotor":{{"mesh":{{"dangly":{dangly}}}}}}}"#));
+            assert!(loosen(&mut model).is_empty());
+            assert!(model.meshes[0].primitives[0].mesh.joints.is_empty());
+        }
     }
 }

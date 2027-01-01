@@ -12,7 +12,7 @@ use siloxide::asset::{MeshData, Transform};
 use siloxide::prelude::*;
 use siloxide::render::PackedMesh;
 use siloxide::testing::Robot;
-use siloxide::world::{Outline3d, Rig, Swing3d};
+use siloxide::world::{Bones3d, Outline3d, Rig};
 
 type Checked = Result<(), BoxError>;
 
@@ -175,46 +175,34 @@ fn with_loose_wall() -> Result<common::Content, BoxError> {
 }
 
 #[test]
-fn what_hangs_loose_swings() -> Checked {
+fn what_hangs_loose_swings_until_it_hangs_still() -> Checked {
     let content = with_loose_wall()?;
     let mut robot = content.robot()?;
     show_all(&mut robot);
     robot.wait(0.2)?;
     let room = cast(&mut robot).rooms[0].model.clone().ok_or("no room")?;
     let wall = mesh(&mut robot, &room, "far wall");
-    let swing = robot.tree().get::<Swing3d>(wall);
-    assert!(swing.is_some_and(|own| own.swing.loose.limit > 0.0));
-    Ok(())
-}
-
-#[test]
-fn what_swings_flutters_until_it_hangs_still() -> Checked {
-    let content = with_loose_wall()?;
-    let mut robot = content.robot()?;
-    show_all(&mut robot);
-    robot.wait(0.2)?;
-    let room = cast(&mut robot).rooms[0].model.clone().ok_or("no room")?;
-    let wall = mesh(&mut robot, &room, "far wall");
-    let flutters = |robot: &mut Robot| {
-        let mesh = robot.tree().get::<Mesh3d>(wall);
-        match mesh.and_then(|mesh| mesh.value("flutter")) {
-            Some(siloxide::render::Value::Vec2(own)) => own.x,
-            _ => 0.0,
-        }
+    let swings = |robot: &mut Robot| {
+        let own = robot.tree().get::<Bones3d>(wall);
+        let bones = own.map(|own| own.bones.clone()).unwrap_or_default();
+        assert!(bones.len() > 1, "it has guides");
+        let far = bones.iter().map(|bone| bone.translation.length());
+        far.fold(0.0, f32::max)
     };
-    assert_eq!(flutters(&mut robot), 0.0);
-    let start = robot.tree().global_transform(wall);
+    assert_eq!(swings(&mut robot), 0.0);
+    let start = robot.tree().global_transform(room.node);
     let mut most: f32 = 0.0;
     for step in 0..60 {
         let mut place = start;
         place.translation.x += (step as f32 * 0.1).sin() * 0.3;
-        robot.tree().set_global_transform(wall, place);
+        robot.tree().set_global_transform(room.node, place);
         robot.frame()?;
-        most = most.max(flutters(&mut robot));
+        most = most.max(swings(&mut robot));
     }
-    assert!(most > 0.001, "{most}");
+    assert!(most > 0.005, "{most}");
     robot.wait(8.0)?;
-    assert_eq!(flutters(&mut robot), 0.0, "it has come to rest");
+    let rest = swings(&mut robot);
+    assert!(rest < 0.001, "it has come to rest: {rest}");
     Ok(())
 }
 
@@ -244,7 +232,7 @@ fn what_someone_wears_does_not_swing_in_place_of_their_new_body() -> Checked {
     model.dress(tree, body);
     robot.frame()?;
     let tree = robot.tree();
-    let swings = tree.iter::<Swing3d>().map(|(node, _)| node);
+    let swings = tree.iter::<Bones3d>().map(|(node, _)| node);
     let swings: Vec<_> = swings
         .filter(|node| tree.parent(*node) == Some(body))
         .map(|node| tree.name(node))

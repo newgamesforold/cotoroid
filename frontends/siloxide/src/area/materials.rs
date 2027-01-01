@@ -226,7 +226,6 @@ fn surface(
         (features.scrolls && features.cycle.is_none(), "SCROLL"),
         (features.is_keyed, "KEYED"),
         (extra.relief.is_some(), "RELIEF"),
-        (features.flutters, "FLUTTER"),
         (features.is_soft, "SOFT"),
     ];
     let own = own.into_iter().filter_map(|(is, name)| is.then_some(name));
@@ -333,8 +332,8 @@ mod tests {
             for defines in [
                 &["SKY"][..],
                 &["SKY", "CLAMP"],
-                &["LIGHT_MAP", "FLUTTER"],
-                &["BLEND", "KEYED", "FLUTTER"],
+                &["LIGHT_MAP"],
+                &["BLEND", "KEYED"],
                 &["GLOW", "SOFT"],
             ] {
                 let shader = SurfaceShader::with_options("surface.wgsl", SURFACE, &[], defines)?;
