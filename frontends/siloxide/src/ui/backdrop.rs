@@ -92,8 +92,8 @@ pub fn paint(tree: &Tree, painter: &mut Painter<'_>, bay: Option<Bay>) {
     }
 }
 
-/// Draw the display closing in from above and below, `share` of the way. The world is seen between two arcs.
-pub fn close_in(tree: &Tree, painter: &mut Painter<'_>, share: f32) {
+/// Draw the display closing in from above and below, `share` of the way. The world is seen between two arcs, which are at `edges`.
+pub fn close_in(tree: &Tree, painter: &mut Painter<'_>, edges: [[f32; 2]; 2], share: f32) {
     let Some(Display(shader)) = tree.resource::<Display>() else {
         return;
     };
@@ -101,7 +101,7 @@ pub fn close_in(tree: &Tree, painter: &mut Painter<'_>, share: f32) {
     let size = everything.size();
     let colors = &*COLORS;
     let away = (1.0 - ease(share)) * lens::AWAY;
-    let [above, below] = [lens::ABOVE, lens::BELOW].map(|edge| {
+    let [above, below] = edges.map(|edge| {
         let [middle, radius] = lens::circle(edge, size);
         [middle, radius]
     });
@@ -120,15 +120,34 @@ pub fn close_in(tree: &Tree, painter: &mut Painter<'_>, share: f32) {
     painter.canvas.set_material(None);
 }
 
-/// The two arcs between which the world is seen while the display has closed in.
+/// Draw a box of the display, with round corners: what the panels of a dialog lie on.
+pub fn paint_box(tree: &Tree, painter: &mut Painter<'_>, round: f32) {
+    let place = painter.rect();
+    let colors = &*COLORS;
+    let Some(Display(shader)) = tree.resource::<Display>() else {
+        super::theme::draw_box(painter.canvas, place, round, colors.lit[1], colors.line);
+        return;
+    };
+    let size = place.size();
+    let mut params = [[0.0; 4]; 10];
+    params[0] = [size.x, size.y, round, 3.0];
+    for (place, color) in colors.lit.into_iter().enumerate() {
+        params[2 + place] = part(color);
+    }
+    params[9] = part(colors.line);
+    let material = CanvasMaterial::new(shader).with_params(&params);
+    painter.canvas.set_material(Some(&material));
+    painter.canvas.fill_rect(place, Color::WHITE);
+    painter.canvas.set_material(None);
+}
+
+/// The two arcs between which the world is seen while the display has closed in. Each is given by where it is at the sides of the
+/// window and in its middle, from the top in shares of its height.
 pub mod lens {
     use siloxide::prelude::Vec2;
 
-    /// Where the edges are at the sides of the window and in its middle, from the top in shares of its height.
-    pub const ABOVE: [f32; 2] = [0.333, 0.1956];
-    pub const BELOW: [f32; 2] = [0.6844, 0.7911];
     /// How far each goes until none of it is left.
-    pub const AWAY: f32 = 0.36;
+    pub const AWAY: f32 = 0.42;
 
     /// The middle and the radius of the circle of an edge, as shares of the height from the middle of the window.
     #[must_use]

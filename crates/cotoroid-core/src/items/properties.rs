@@ -223,13 +223,13 @@ const LIMIT_FEAT: (&str, i32) = ("ITEM_PROPERTY_USE_LIMITATION_FEAT", 57);
 /// KotOR II's own limits and its armour upgrade, by their rows in
 /// `itempropdef.2da` (no script constant names them; KotOR I's table ends
 /// before the first).
-const LIMIT_GENDER: i32 = 60;
+pub(super) const LIMIT_GENDER: i32 = 60;
 /// `UseLimitationPC`.
-const LIMIT_MEMBER: i32 = 62;
+pub(super) const LIMIT_MEMBER: i32 = 62;
 /// `DEXBonusMax`.
-const ARMOUR_DEX_BONUS: i32 = 68;
+pub(super) const ARMOUR_DEX_BONUS: i32 = 68;
 /// `UseLimitationAttribute`.
-const LIMIT_ABILITY: i32 = 69;
+pub(super) const LIMIT_ABILITY: i32 = 69;
 
 /// `GoodEvil` at or above this is the light side, at or below
 /// [`DARK_AT_OR_BELOW`] the dark side, between neutral.

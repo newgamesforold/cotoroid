@@ -533,6 +533,13 @@ impl Fight {
         self.wake();
     }
 
+    /// How many kinds of things there are quickly at hand, with the way to sneak. That takes a stealth field generator.
+    #[must_use]
+    pub fn at_hand(&self) -> usize {
+        let sneaks = self.stealth.is_some_and(|(is_on, can, _)| is_on || can);
+        self.kinds.len() + usize::from(sneaks)
+    }
+
     /// Lay a mine where the leader stands.
     fn lay(&mut self, stepper: &mut Stepper, mine: ItemId) {
         let sent = stepper.lay_mine(mine);
@@ -681,8 +688,6 @@ pub fn use_thing(tree: &mut Tree, kind: &Kind, key: Option<&str>, gives: bool) {
             fight.say(&format!("Nothing here {who} can use"), true);
         } else if thing.count == 0 {
             fight.say("None left", true);
-        } else if thing.is_mine() {
-            fight.lay(&mut play.stepper, thing.item);
         } else if thing.is_hostile {
             fight.armed = Some(Armed {
                 what: Use::Throw(thing.item, thing.power),

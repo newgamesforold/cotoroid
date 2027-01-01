@@ -50,7 +50,7 @@ pub fn middle() -> Element<Follow> {
     follow(
         |tree| {
             let fight = tree.resource::<Fight>()?;
-            (fight.presence > 0.0).then(|| Room::of(tree.ui_size()))
+            (fight.presence > 0.0).then(|| Room::now(tree))
         },
         |_, room| {
             let Some(room) = *room else {
@@ -103,7 +103,7 @@ fn watch(tree: &Tree) -> Option<Strip> {
     };
     let steps = sequence.steps.iter();
     Some(Strip {
-        room: Room::of(tree.ui_size()),
+        room: Room::now(tree),
         is_paused: play.stepper.tactical_pause(),
         keys: ["tactical_pause", "open_bar_picker"].map(|action| hint_text(tree, action)),
         discs: steps

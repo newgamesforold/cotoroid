@@ -33,6 +33,7 @@ pub mod head_track;
 pub mod held_item_clips;
 pub mod input;
 pub mod issue_report;
+pub mod item_effects;
 pub mod item_text;
 pub mod join_on_drop;
 pub mod kept_loader;

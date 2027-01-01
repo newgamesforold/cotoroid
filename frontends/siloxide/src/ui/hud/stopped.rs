@@ -34,7 +34,8 @@ pub fn display() -> Element<Plain> {
         painter.redraw_in(0.0);
         let share = tree.resource::<Fight>().map_or(0.0, |fight| fight.closed);
         if share > 0.0 {
-            backdrop::close_in(tree, painter, share);
+            let edges = Room::now(tree).view();
+            backdrop::close_in(tree, painter, edges, share);
         }
     })
 }
@@ -58,12 +59,12 @@ fn corner(room: Room, side: Side, lower: f32) -> Spot {
 
 /// The lower edge of the panels at a place from the left. They keep away from the picture.
 fn edge(window: Vec2, x: f32) -> f32 {
-    lens::at(lens::ABOVE, window, x) - u(OVER)
+    lens::at(Room::of(window).view()[0], window, x) - u(OVER)
 }
 
 fn outline(place: Rect, window: Vec2) -> Outline {
     let Rect { min, max } = place;
-    let [_, radius] = lens::circle(lens::ABOVE, window);
+    let [_, radius] = lens::circle(Room::of(window).view()[0], window);
     // While it slides in, all of it is as much higher.
     let off = max.y - edge(window, min.x).max(edge(window, max.x));
     let foot = |x| Vec2::new(x, edge(window, x) + off);
@@ -140,7 +141,7 @@ impl Behavior for Sliding {
                 backdrop::ease(fight.closed)
             }
         });
-        let by = Vec2::Y * (share - 1.0) * tree.ui_size().y * lens::ABOVE[0];
+        let by = Vec2::Y * (share - 1.0) * tree.ui_size().y * lens::AWAY;
         tree.shift(node, by, Color::WHITE);
     }
 }
@@ -150,7 +151,7 @@ pub fn last_round() -> Element<Follow> {
     follow(
         |tree| {
             let fight = tree.resource::<Fight>()?;
-            let room = Room::of(tree.ui_size());
+            let room = Room::now(tree);
             let recent = tree.resource::<Recent>()?;
             let lines = recent.lines(lines(&room, Side::Left));
             (fight.closed > 0.0 && fits(&room) && !lines.is_empty()).then_some((room, lines))
@@ -222,7 +223,7 @@ pub fn about_target() -> Element<Follow> {
     follow(
         |tree| {
             let (fight, play) = (tree.resource::<Fight>()?, tree.resource::<Play>()?);
-            let room = Room::of(tree.ui_size());
+            let room = Room::now(tree);
             let target = fight.target.as_ref().filter(|target| target.is_enemy)?;
             if let Some(preview) = fight.odds.preview.as_ref().filter(|_| asks(fight)) {
                 let why = About::Why {

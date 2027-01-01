@@ -39,6 +39,8 @@ pub struct Palette {
     /// A comparison, always with an arrow and a word.
     pub better: Color,
     pub worse: Color,
+    /// An answer that is meant to persuade.
+    pub persuasion: Color,
 }
 
 impl Palette {
@@ -80,6 +82,7 @@ pub static FIRST: Palette = Palette {
     track_hud: Color::rgb(0x0F, 0x2C, 0x52),
     better: Color::rgb(0x7D, 0xFF, 0x95),
     worse: Color::rgb(0xFF, 0xAB, 0x9F),
+    persuasion: Color::rgb(0xFF, 0xCC, 0x5C),
 };
 
 pub static SECOND: Palette = Palette {
@@ -113,6 +116,7 @@ pub static SECOND: Palette = Palette {
     track_hud: Color::rgb(0x0C, 0x3A, 0x2D),
     better: Color::rgb(0xCE, 0xFF, 0x8C),
     worse: Color::rgb(0xFF, 0xB5, 0xA8),
+    persuasion: Color::rgb(0xFF, 0xCC, 0x5C),
 };
 
 #[cfg(test)]
@@ -157,6 +161,8 @@ mod tests {
                 own.highlight,
                 own.better,
                 own.worse,
+                own.persuasion,
+                own.force,
             ];
             let on_display = channels(own.lit[0]);
             let white = [1.0; 3];

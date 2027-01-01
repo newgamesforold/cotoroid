@@ -12,7 +12,7 @@ use crate::keys;
 use crate::play::Play;
 use crate::ui::theme::{self, COLORS, SIZE, draw_box};
 use crate::ui::tips::Tip;
-use crate::ui::{Page, Screens, icons, kit, modal, open as open_page, section_title};
+use crate::ui::{Page, Screens, icons, kit, modal_of_panels, open as open_page, section_title};
 
 const WIDE: f32 = 58.0 * SIZE;
 /// The slots stand in two rows, so that there is room for all of a name.
@@ -22,7 +22,7 @@ const CARD: Vec2 = Vec2::new(18.0 * SIZE, 3.5 * SIZE);
 const HINT: &str = "Point at an action and press the key it should have, or drag it onto a slot. \
     Right-click a slot to clear it.";
 /// What is over and under the list, and the least and the most that is left for the list.
-const BESIDE: f32 = 26.2 * SIZE;
+const BESIDE: f32 = 30.6 * SIZE;
 const LIST: [f32; 2] = [6.0 * SIZE, 23.0 * SIZE];
 const SECTIONS: [(Section, &str); 3] = [
     (Section::Attack, "Attacks"),
@@ -133,7 +133,7 @@ pub fn screen() -> Element<Center> {
         Some(shown) => build(tree, shown),
         None => column(),
     });
-    modal("Frame", WIDE, column().child(content.expand_x()))
+    modal_of_panels(WIDE, column().child(content.expand_x()))
         .name("bar picker")
         .drop_target::<Held>(
             |_, _, held, _| matches!(held, Held::Slot(..)),
@@ -165,7 +165,7 @@ fn status(shown: &Shown) -> String {
             let key = shown.keys.get(slot).cloned().unwrap_or_default();
             format!("Slot {key} picked: click a card, or another slot to swap.")
         }
-        (None, None) => " ".to_owned(),
+        (None, None) => HINT.to_owned(),
     }
 }
 
@@ -211,19 +211,28 @@ fn build(tree: &Tree, shown: &Shown) -> Element<Column> {
                 .style("Choice")
                 .on_press(|tree, _| open_page(tree, None)),
         );
-    column()
+    let is_held = shown.card.is_some() || shown.slot.is_some();
+    // What is on the bar, what there is to choose from, and what can be done, each on a panel of its own.
+    let now = column()
         .gap(SIZE * 0.55)
         .expand_x()
         .child(head)
         .child(slots)
-        .child(label(&status(shown)).style("Strong").name("status"))
         .child(
-            scroll_down()
-                .min_size(0.0, (shown.window.y - BESIDE).clamp(LIST[0], LIST[1]))
-                .child(list),
-        )
-        .child(label(HINT).style("Faint").wrap(Wrap::WordSmart))
-        .child(foot)
+            label(&status(shown))
+                .style(if is_held { "Strong" } else { "Faint" })
+                .wrap(Wrap::WordSmart)
+                .name("status"),
+        );
+    let all = scroll_down()
+        .min_size(0.0, (shown.window.y - BESIDE).clamp(LIST[0], LIST[1]))
+        .child(list);
+    column()
+        .gap(SIZE * 0.6)
+        .expand_x()
+        .child(panel().style("Frame").expand_x().child(now))
+        .child(panel().style("Frame").expand_x().child(all))
+        .child(panel().style("Frame").expand_x().child(foot))
 }
 
 fn preview(name: &str) -> Element<Panel> {

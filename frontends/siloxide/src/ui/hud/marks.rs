@@ -21,6 +21,7 @@ use siloxide::render::{
 
 use super::commands::Use;
 use super::fight::{Fight, throw_place};
+use super::place::Room;
 use super::plan::Ring;
 use super::{draw_hands, icon_by, icon_of, is_bare, name_at, portrait};
 use crate::area::View;
@@ -767,7 +768,7 @@ fn on_screen(view: &View, at: Vec3, size: Vec2, closed: f32) -> bool {
 /// Whether the world is to be seen at a place in the window.
 fn is_open(at: Vec2, size: Vec2, closed: f32) -> bool {
     let [above, below] = if closed > 0.0 {
-        [lens::ABOVE, lens::BELOW].map(|edge| lens::at(edge, size, at.x))
+        Room::of(size).view().map(|edge| lens::at(edge, size, at.x))
     } else {
         [0.0, size.y]
     };

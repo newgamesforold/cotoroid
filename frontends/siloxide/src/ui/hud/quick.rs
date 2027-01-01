@@ -1,50 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The things that are quickly at hand, by their kinds: the rules of `combat_bar.gd` for them.
 
-use cotoroid_frontend::stepper::{MineRow, QuickbarRow, Stepper};
+use cotoroid_frontend::stepper::{QuickbarRow, Stepper};
 use cotoroid_protocol::{ItemId, QuickGroup};
 
 use super::bar::Bars;
 
-/// The kinds in the order in which they stand beside each other, with the word for the file and the action of its key: what helps the
-/// party, most needed first, then what is for its enemies, and the rest.
-const KINDS: [(Sort, &str, Option<&str>); 6] = [
-    (
-        Sort::Used(QuickGroup::Healing),
-        "healing",
-        Some("quick_item_1"),
-    ),
-    (
-        Sort::Used(QuickGroup::Shields),
-        "shields",
-        Some("quick_shield"),
-    ),
-    (Sort::Used(QuickGroup::Stims), "stims", Some("quick_item_2")),
-    (
-        Sort::Used(QuickGroup::Grenades),
-        "grenades",
-        Some("quick_throw"),
-    ),
-    (Sort::Mine, "mines", None),
-    (Sort::Used(QuickGroup::Other), "other", None),
-];
+/// A kind of things: what it is called in the file, and the action of its key.
+type Sort = (QuickGroup, &'static str, Option<&'static str>);
 
-/// What is done with a thing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Sort {
-    /// It is used, and the core says what for.
-    Used(QuickGroup),
-    /// It is laid where one stands.
-    Mine,
-}
+/// The kinds in the order in which they stand beside each other: what helps the party, most needed first, then what is for its enemies.
+/// Mines are laid from the pack.
+const KINDS: [Sort; 5] = [
+    (QuickGroup::Healing, "healing", Some("quick_item_1")),
+    (QuickGroup::Shields, "shields", Some("quick_shield")),
+    (QuickGroup::Stims, "stims", Some("quick_item_2")),
+    (QuickGroup::Grenades, "grenades", Some("quick_throw")),
+    // What is built into a droid, such as a flame thrower.
+    (QuickGroup::Other, "other", None),
+];
 
 /// Some things of the same sort.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thing {
     /// What the sort is called in the file.
     pub key: String,
-    order: (i32, i32),
-    kind: Sort,
+    /// What belongs to the kind only loosely comes last.
+    order: (bool, i32, i32),
+    kind: QuickGroup,
     pub item: ItemId,
     pub power: i32,
     pub name: String,
@@ -58,34 +41,18 @@ pub struct Thing {
 }
 
 impl Thing {
-    /// Whether it is laid and not used.
-    #[must_use]
-    pub fn is_mine(&self) -> bool {
-        self.kind == Sort::Mine
-    }
-
-    fn of_mine(row: MineRow) -> Self {
-        Self {
-            key: format!("mine:{}", row.trap_type),
-            order: (0, row.trap_type),
-            kind: Sort::Mine,
-            item: row.item,
-            power: -1,
-            name: row.name,
-            icon: row.icon_resref,
-            count: row.count,
-            is_hostile: false,
-            is_self_only: true,
-            for_droids: None,
-        }
-    }
-
     fn of(row: QuickbarRow) -> Self {
         let entry = row.entry;
+        // An antidote helps whoever takes it, as a medpac does.
+        let is_remedy = entry.group == QuickGroup::Other && !entry.hostile;
         Self {
             key: format!("{}:{}", entry.base_item, entry.power),
-            order: (entry.base_item, entry.power),
-            kind: Sort::Used(entry.group),
+            order: (is_remedy, entry.base_item, entry.power),
+            kind: if is_remedy {
+                QuickGroup::Healing
+            } else {
+                entry.group
+            },
             item: entry.item,
             power: entry.power,
             name: row.name,
@@ -124,8 +91,7 @@ impl Kind {
             "stims" => "Stim",
             "grenades" => "Grenade",
             "shields" => "Shield",
-            "mines" => "Mine",
-            _ => "Other",
+            _ => "Built in",
         }
     }
 }
@@ -138,9 +104,7 @@ pub struct AtHand {
 
 impl AtHand {
     pub fn update(&mut self, stepper: &Stepper, bars: &Bars) -> Vec<Kind> {
-        let used = stepper.quickbar().into_iter().map(Thing::of);
-        let mines = stepper.mines().into_iter().map(Thing::of_mine);
-        self.learn(used.chain(mines).collect());
+        self.learn(stepper.quickbar().into_iter().map(Thing::of).collect());
         self.kinds(stepper.leader_is_droid(), bars)
     }
 
@@ -162,6 +126,10 @@ impl AtHand {
             seen.sort_by_key(|thing| thing.order);
             let fits = |thing: &&&Thing| thing.for_droids.is_none_or(|droids| droids == is_droid);
             let things: Vec<Thing> = seen.iter().filter(fits).map(|one| (*one).clone()).collect();
+            // Nobody else can use what is built into a droid.
+            if *kind == QuickGroup::Other && things.is_empty() {
+                return None;
+            }
             let thing = match usual(word, is_droid, &things, bars) {
                 Some(thing) => thing.clone(),
                 // Shown all the same, so that one sees that there is something for others.
@@ -218,8 +186,8 @@ mod tests {
     fn thing(id: i32, count: u32, for_droids: Option<bool>) -> Thing {
         Thing {
             key: format!("{id}:1"),
-            order: (id, 1),
-            kind: Sort::Used(QuickGroup::Healing),
+            order: (false, id, 1),
+            kind: QuickGroup::Healing,
             item: ItemId(id as u32),
             power: 1,
             name: format!("Thing {id}"),
@@ -263,5 +231,22 @@ mod tests {
         hand.learn(vec![thing(2, 1, Some(true))]);
         let kind = &hand.kinds(false, &bars)[0];
         assert!(kind.things.is_empty() && kind.total == 0 && kind.thing.count == 0);
+    }
+
+    #[test]
+    fn what_is_built_into_a_droid_is_only_there_while_it_leads() {
+        let mut hand = AtHand::default();
+        let bars = Bars::default();
+        let flames = Thing {
+            kind: QuickGroup::Other,
+            ..thing(5, 1, Some(true))
+        };
+        hand.learn(vec![thing(1, 1, None), flames]);
+        let words = |is_droid| {
+            let kinds = hand.kinds(is_droid, &bars).into_iter();
+            kinds.map(|kind| kind.word).collect::<Vec<_>>()
+        };
+        assert_eq!(words(false), ["healing"]);
+        assert_eq!(words(true), ["healing", "other"]);
     }
 }

@@ -625,7 +625,10 @@ fn picked(tree: &Tree) -> Option<Picked> {
     };
     Some(Picked {
         side: stall.side,
-        about: About::beside_worn(play, stall.member, &offer.thing),
+        about: About {
+            names_all: crate::menu::pad::uses_pad(tree),
+            ..About::beside_worn(play, stall.member, &offer.thing)
+        },
         model: stall
             .member
             .and_then(|member| thing_model::tried(play, member, &offer.thing, None)),

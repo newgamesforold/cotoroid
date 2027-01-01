@@ -6,7 +6,9 @@ mod card;
 mod gear;
 mod list;
 
+use cotoroid_core::items::card::ItemCard;
 use cotoroid_core::items::slots;
+use cotoroid_frontend::item_effects::{effects, effects_beside_figures};
 use cotoroid_protocol::{CommandId, CommandOutcome, EntityId, ItemId, ItemView};
 use siloxide::prelude::*;
 
@@ -115,7 +117,7 @@ pub fn thing(play: &Play, item: &ItemView) -> Thing {
     Thing {
         average: String::new(),
         hands: "",
-        does: card.map_or_else(String::new, |card| card.properties.join("; ")),
+        does: card.map_or_else(String::new, |card| in_one_line(&card)),
         good: Good {
             id: item.item,
             name: name_of(item),
@@ -138,6 +140,18 @@ pub fn thing(play: &Play, item: &ItemView) -> Thing {
         base: item.base_item,
         takes_both_hands: stepper.uses_both_hands(item.item),
     }
+}
+
+/// What a thing does beside what the list has columns for.
+fn in_one_line(card: &ItemCard) -> String {
+    let has_worth = card.dice.is_some() || card.base_defence.is_some();
+    let all = if has_worth {
+        effects_beside_figures(card)
+    } else {
+        effects(card)
+    };
+    let all: Vec<_> = all.into_iter().map(|effect| effect.text).collect();
+    all.join("; ")
 }
 
 /// A description without returns, and without more than one empty line in a row.

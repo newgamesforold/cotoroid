@@ -214,7 +214,7 @@ pub struct Spot {
     /// How far its curved side is from the circle, away from the middle, or into it for one between the circles.
     off: f32,
     /// Where the circles are, if not where a page has them.
-    beyond: Option<fn(&Frame) -> f32>,
+    beyond: Option<f32>,
     /// Which corners are those of the whole group: top left, top right, bottom right, bottom left.
     broad: [bool; 4],
     range: Range,
@@ -276,9 +276,9 @@ impl Spot {
         Self { off, ..self }
     }
 
-    /// Follow circles that are somewhere else than those of a page.
+    /// Follow circles whose middles are somewhere else than those of a page, as a share of the height of the window.
     #[must_use]
-    pub fn beyond(self, beyond: fn(&Frame) -> f32) -> Self {
+    pub fn beyond(self, beyond: f32) -> Self {
         Self {
             beyond: Some(beyond),
             ..self
@@ -288,7 +288,7 @@ impl Spot {
     fn frame(&self, window: Vec2) -> Frame {
         let frame = Frame::of(window);
         match self.beyond {
-            Some(beyond) => frame.with_beyond(beyond(&frame)),
+            Some(beyond) => frame.with_beyond(beyond),
             None if self.is_aside => frame.moved(frame.aside()),
             None => frame,
         }
@@ -661,7 +661,7 @@ mod tests {
         assert!(shape.contains(Vec2::new(place.min.x + 2.0, 711.0)));
         assert!(!shape.contains(Vec2::new(place.min.x + 2.0, 789.0)));
         // Moved circles leave more or less room.
-        let spot = spot.beyond(|_| 0.5);
+        let spot = spot.beyond(0.5);
         assert!(spot.place(WINDOW).size().x < place.size().x);
     }
 

@@ -174,15 +174,16 @@ Character creation, and later anything of the same kind. The dark bay widens to 
 
 ### C. Modal and overlay
 
-- **Modal:** pause menu, save and load, settings, confirmation, death, locks. The world dimmed by 60%, one `HUD` panel in the middle, focus on the first safe action.
+- **Modal:** pause menu, save and load, settings, confirmation, death, locks. The world dimmed by 60%, one `HUD` panel in the middle on a rounded piece of the lit display, which shows as a border round it and between its parts. Focus on the first safe action.
 - **Overlay:** the display while playing, conversations, combat, toasts, loading. Panels keep to the edges, never the middle of the view, and hide when a screen opens.
 
 **Conversation.** The scene matters more than the interface, and shots were not framed to leave space for it.
 
 - While someone speaks, only their name and the line show, on `PLATE` near the bottom.
 - When it is the player's turn, one slim panel rises from the bottom edge, `54u` wide at most, just tall enough for its replies. The line moves up to sit above it.
-- Each reply is a full sentence with its number. **Asked before** stands at the right.
-- **What the game puts in brackets is not speech** and never looks like it. A check, such as Persuade or Treat Injury, is an outlined tag before the answer, with the leader's own number for it. An instruction after an answer is smaller and in the colour of labels. A whole line of that kind, such as what someone does, has a panel of its own in place of a subtitle. The brackets themselves are left out of all three.
+- Each reply is a full sentence with its number. One that was given before is grey, with its tag.
+- A subtitle has letters of one size, `1.3u`, whatever is said. A long line has more lines, never smaller letters.
+- **What the game puts in brackets is not speech** and never looks like it. A check, such as Persuade or Treat Injury, is an outlined tag before the answer, without a number. Persuasion is gold, a lie or a threat red, a Force power has the colour of the Force, machines are green, and everything else is in the colour of labels. An instruction after an answer is smaller and in the colour of labels. A whole line of that kind, such as what someone does, has a panel of its own in place of a subtitle. The brackets themselves are left out of all three.
 - Bottom left: **What was said**, which opens the record on the side away from the speaker. Bottom right: **Skip** or **Choose**.
 - The panel lets nothing through, so the edge of a black bar is not seen in it. A setting makes it lighter.
 - The panel never covers the speaker's face. In a wide scene it may lie on the lower black bar.
@@ -201,6 +202,7 @@ Character creation, and later anything of the same kind. The dark bay widens to 
 | Bottom | The party, the plan, the actions, the quick items | The same, in the same places |
 | The word by the pause key | **Running** | **Paused**, in the highlight colour |
 
+- **The bottom row.** The panels in the two corners are as wide as each other, and as wide as the party or the quick items need. The plan and the actions have all the room between them, with the same gap on both sides. On a wide screen the members, the quick items and the actions stand further apart. With large letters the display closes in as far as the panels go, so that none of them reaches into the picture.
 - **Over the enemies.** Enemies have no letters or numbers of their own, so any number of them can be shown.
   - The target has a pointer in the highlight colour and a full health arch.
   - The player's planned actions stand over whom they are aimed at, as icons in order, each with its number in the plan. The one happening now has a highlight rim.
@@ -232,7 +234,7 @@ All come from the kit, so a screen never draws its own.
 | Action slot | Icon and key. Chosen: outline and fill |
 | Order | A disc with the action's icon and its number in the plan |
 | Wheel | A ring of `HUD` panels round the stick, with the name and cost in the middle. Chosen: a tint of the highlight and its outline |
-| Quick item | A slot as large as those of the actions and in line with them, with the key at its foot. Over it are how many are left and what it is for in a word. The order is fixed: Heal, Shield, Stim, then Grenade and Mine, then Other and Stealth. In a small window they are tiles in two rows, the icon beside the number and the key |
+| Quick item | A slot with how many are left, the icon and the key, one below the other, and over it what it is for in a word. The order is fixed: Heal, Shield, Stim, Grenade, then Stealth. Antidotes are with Heal. While a droid leads, what is built into it follows Grenade. Mines are laid from the pack. Where a slot would be too narrow for its word, they are tiles in two rows |
 | Key hint | The key on a `KEY` cap, then the action. Names come from the key map |
 | Tooltip | A `HUD` panel over the control: name, cost, what it does, what choosing it replaces. Never the only place for needed information |
 | Empty list | One line in the list's place that says so |
@@ -268,6 +270,7 @@ Where a thing has no picture, leave an empty space of the same size, so that nam
 - Buttons name the action: **Save**, **Travel**, **Equip**. Avoid **OK** and **Yes**.
 - Say what happens, not only its name: **Replaces Lightsaber**, **Next free item after this round**.
 - A health bar speaks for itself; it gets no comment such as "badly hurt".
+- **What an item does is said in few words, the number first:** "+2 Strength", "Resists 10 cold and fire damage", "Only for humans". Properties that say the same of different things share a line, and what the figures beside it show is left out (`item_effects.rs`).
 - The player never sees internal names: no resrefs, NPC numbers, tags or row ids. Debug text stays behind the debug toggles.
 - Game text comes from the talk table. Interface words are ours, and short.
 - A refusal shows the core's reason, in `WORSE` with a sign, in the same place each time: the bottom strip of a workspace, under the buttons of a modal, beside the plan in combat.

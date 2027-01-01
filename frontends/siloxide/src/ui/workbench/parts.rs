@@ -405,7 +405,7 @@ fn preview(
 ) -> Option<Element<Column>> {
     let card = play.stepper.upgrade_preview_card(host, slot, upgrade)?;
     let after = Figures { card, total: None };
-    let (facts, properties) = changes(&after, &card_of(play, host)?);
+    let (facts, effects) = changes(&after, &card_of(play, host)?);
     let title = if upgrade.is_some() {
         "With this upgrade"
     } else {
@@ -416,12 +416,12 @@ fn preview(
         .expand_x()
         .name("preview")
         .child(label(title).style("Caption"));
-    if facts.is_empty() && properties.is_empty() {
+    if facts.is_empty() && effects.is_empty() {
         return Some(all.child(label("No change to its figures").style("Faint")));
     }
     let about = About {
         facts,
-        properties,
+        effects,
         ..About::default()
     };
     Some(all.child(about.numbers_in_a_panel()))

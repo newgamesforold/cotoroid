@@ -11,7 +11,7 @@ use super::figures::{Fact, Turn, brief, dice_text, number};
 use super::goods::{Class, FAMILIES, Good, Order, Sieve, TABS, Tab, families};
 use super::icons;
 use super::inventory::Thing;
-use super::item_tip::About;
+use super::item_tip::{About, blocks};
 use super::kit::{Ink, row_box, u};
 use super::theme::COLORS;
 
@@ -583,15 +583,17 @@ pub fn told(about: &About, places: &str) -> Element<Column> {
     if !places.is_empty() {
         words = words.child(text(places).style("Faint"));
     }
-    for property in &about.properties {
-        words = words.child(text(&property.text).ink(match property.turn {
+    for effect in &about.effects {
+        words = words.child(text(&effect.text).ink(match effect.turn {
             Turn::Better => COLORS.better,
             Turn::Same => COLORS.text,
             Turn::Worse => COLORS.worse,
         }));
     }
     if !about.blocks.is_empty() {
-        words = words.child(text(&about.blocks).ink(COLORS.worse));
+        let line = text(&blocks(&about.blocks, about.names_all)).ink(COLORS.worse);
+        let all = about.blocks.join("\n");
+        words = words.child(line.name("blocks").mouse(MouseFilter::Pass).tooltip(&all));
     }
     if !about.text.is_empty() {
         words = words.child(text(&about.text).style("Second"));

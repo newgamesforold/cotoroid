@@ -5,7 +5,7 @@ use cotoroid_core::items::slots;
 use cotoroid_protocol::EntityId;
 use siloxide::prelude::*;
 
-use super::figures::{Fact, Figures, Property, Turn, facts, properties};
+use super::figures::{Effect, Fact, Figures, Turn, effects, facts};
 use super::goods::destination;
 use super::inventory::Thing;
 use super::kit::u;
@@ -27,9 +27,11 @@ pub struct About {
     pub now: Vec<Fact>,
     /// What it is compared with, if it is of the same kind.
     pub worn: Option<String>,
-    pub properties: Vec<Property>,
+    pub effects: Vec<Effect>,
     /// The powers that it would keep its wearer from using.
-    pub blocks: String,
+    pub blocks: Vec<String>,
+    /// Whether all of them are named at once, for who has no mouse to ask with.
+    pub names_all: bool,
     pub text: String,
     pub note: String,
 }
@@ -64,7 +66,7 @@ impl About {
         let mut about = Self {
             title: thing.good.text(),
             kind: thing.good.kind(),
-            blocks: blocks(&blocked),
+            blocks: blocked,
             text: thing.about.clone(),
             ..Self::default()
         };
@@ -109,17 +111,7 @@ impl About {
         });
         self.worn = same.and(name).map(str::to_owned);
         self.now = same.map(|worn| facts(worn, None)).unwrap_or_default();
-        self.properties = match same {
-            Some(worn) => properties(&own.card, &worn.card),
-            None => {
-                let lines = own.card.properties.iter();
-                let line = |text: &String| Property {
-                    text: text.clone(),
-                    turn: Turn::Same,
-                };
-                lines.map(line).collect()
-            }
-        };
+        self.effects = effects(&own.card, same.map(|worn| &worn.card));
     }
 
     /// The numbers and the properties only.
@@ -155,8 +147,8 @@ impl About {
             let text = format!("compared with {worn} (worn)");
             lines = lines.child(label(&text).style("TipText").ink(COLORS.text_2));
         }
-        for property in &self.properties {
-            let text = format!("-  {}", property.text);
+        for effect in &self.effects {
+            let text = format!("-  {}", effect.text);
             let line = if wraps {
                 label(&text)
                     .style("TipText")
@@ -165,13 +157,13 @@ impl About {
             } else {
                 wrapped(&text, "TipText", WIDE)
             };
-            lines = lines.child(line.ink(color(property.turn)));
+            lines = lines.child(line.ink(color(effect.turn)));
         }
         lines
     }
 
     fn has_numbers(&self) -> bool {
-        !self.facts.is_empty() || !self.properties.is_empty()
+        !self.facts.is_empty() || !self.effects.is_empty()
     }
 
     /// Everything, for a tooltip.
@@ -184,8 +176,10 @@ impl About {
         if self.has_numbers() {
             words = words.child(self.numbers());
         }
+        // Here is room for all of them.
+        let blocks = blocks(&self.blocks, true);
         for (text, style) in [
-            (&self.blocks, "TipNote"),
+            (&blocks, "TipNote"),
             (&self.text, "TipText"),
             (&self.note, "TipNote"),
         ] {
@@ -205,14 +199,15 @@ fn color(turn: Turn) -> Color {
     }
 }
 
-/// The powers that armour keeps someone from using. Only how many, if there are too many to name.
-fn blocks(names: &[String]) -> String {
+/// The powers that armour keeps someone from using. Only how many, if there are too many to name and not `all` are wanted.
+#[must_use]
+pub fn blocks(names: &[String], all: bool) -> String {
     const MOST: usize = 70;
     if names.is_empty() {
         return String::new();
     }
     let text = format!("Blocks Force powers: {}", names.join(", "));
-    if text.chars().count() > MOST {
+    if !all && text.chars().count() > MOST {
         return format!("Blocks {} Force powers", names.len());
     }
     text
@@ -225,11 +220,12 @@ mod tests {
     #[test]
     fn many_powers_are_only_counted() {
         let names = |count: usize| vec!["Force Wave".to_owned(); count];
-        assert_eq!(blocks(&[]), "");
+        assert_eq!(blocks(&[], false), "");
         assert_eq!(
-            blocks(&names(2)),
+            blocks(&names(2), false),
             "Blocks Force powers: Force Wave, Force Wave"
         );
-        assert_eq!(blocks(&names(9)), "Blocks 9 Force powers");
+        assert_eq!(blocks(&names(9), false), "Blocks 9 Force powers");
+        assert!(blocks(&names(9), true).ends_with("Force Wave, Force Wave"));
     }
 }

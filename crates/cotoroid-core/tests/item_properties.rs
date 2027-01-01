@@ -3557,6 +3557,25 @@ fn the_card_reads_a_damage_rows_dice_not_its_number() {
     assert_eq!((card.damage_bonus, card.damage_dice), (3, vec![(2, 6)]));
 }
 
+#[test]
+fn the_kind_of_each_property_is_known_to_a_screen() {
+    use cotoroid_core::items::card::PropertyKind;
+    let w = world();
+    // By their rows in `itempropdef.2da`, as both games have them.
+    for (row, kind) in [
+        (0, PropertyKind::AbilityBonus),
+        (19, PropertyKind::AbilityPenalty),
+        (17, PropertyKind::DamageResistance),
+        (13, PropertyKind::DamageAgainstRace),
+        (45, PropertyKind::NeedsRace),
+        (57, PropertyKind::NeedsFeat),
+        (69, PropertyKind::NeedsAbility),
+        (52, PropertyKind::Other),
+    ] {
+        assert_eq!(w.property_kind(row), kind, "{row}");
+    }
+}
+
 // ---- worn-item effects outlast clears and death (ADR-0026 amendment 38) ----------
 
 /// A worn belt of poison immunity and an effect a script gave, on the
