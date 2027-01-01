@@ -774,6 +774,10 @@ fn unsafe_words(item: &cotoroid_core::world_save::UnsafeItem) -> String {
         "nwscript" => {
             "The current content changes the game's engine-action table (nwscript.nss).".to_owned()
         }
+        "module" => format!(
+            "It needs the area {}, which is not in the current content.",
+            item.name
+        ),
         "spawn kit" => format!(
             "A party member's template ({}) is missing from the current content.",
             item.name

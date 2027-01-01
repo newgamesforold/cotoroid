@@ -492,6 +492,9 @@ fn in_words(item: &UnsafeItem) -> String {
         "nwscript" => {
             "The current content changes the game's engine-action table (nwscript.nss).".to_owned()
         }
+        "module" => {
+            format!("It needs the area {name}, which is not in the current content.")
+        }
         "spawn kit" => {
             format!("A party member's template ({name}) is missing from the current content.")
         }
