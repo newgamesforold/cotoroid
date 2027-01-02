@@ -335,6 +335,9 @@ const TRANSITION_META := CREATURE_MODEL.TRANSITION_META
 # it was the flat resting blend before), and the longest blend.
 const DEFAULT_BLEND := 0.15
 const MAX_BLEND := 2.0
+## The longest blend out of a walk or run. The body stands still at once then, and the standing clip
+## of most people blends over a whole second.
+const HALT_BLEND := 0.25
 var _status := ""
 # Creature heads (model building only): how many the core asked for and how
 # they ended. Read by the headless checks.
@@ -378,6 +381,10 @@ var _stunt_rest: Dictionary = {}
 # ordinary clip is in the entity's own space, so a crossfade across staging
 # would drag the actor between the two places.
 var _cut_next: Dictionary = {}
+# When the walk or run of an entity is no longer blended with what played before it, on
+# `_stride_clock`, the seconds of all frames so far (`_halt_stride`).
+var _stride_shown_at: Dictionary = {}
+var _stride_clock := 0.0
 # Whether content placed the camera last frame (its release turns the orbit
 # camera behind the leader).
 var _content_camera_was_active := false
@@ -2113,6 +2120,7 @@ func _process(delta: float) -> void:
 			return
 		_follow_module_change()
 	var fs := FRAME_SECTIONS.start()
+	_stride_clock += delta
 	_door_prefetch_update(delta)
 	_sync_new_entities()
 	fs = FRAME_SECTIONS.lap(&"m.sync", fs)
@@ -2762,6 +2770,12 @@ func _drive_player(i: int, player: AnimationPlayer, is_head: bool, clip: String,
 		if not is_head:
 			player.speed_scale = 1.0 if cue else _gait_rate(i, anim, locomotion, st)
 		var blend := _blend_into(player, clip)
+		if not is_head:
+			if _playing_locomotion[i] and not locomotion and prev_clip != "":
+				blend = minf(blend, HALT_BLEND)
+				_halt_stride(i, player)
+			elif locomotion:
+				_stride_shown_at[i] = _stride_clock + blend
 		player.play(CLIP_SHARE.for_looping(player, clip, looping), blend, float(st.speed) if cue else 1.0)
 		if not cue and anim != null and anim.length > 0.0:
 			if carried >= 0.0:
@@ -2802,6 +2816,14 @@ func _drive_player(i: int, player: AnimationPlayer, is_head: bool, clip: String,
 		# A2: the stride rate follows the measured ground speed.
 		player.speed_scale = _gait_rate(i, anim, locomotion, st)
 	return clip
+
+
+# The body of entity `i` has stopped: its walk or run holds the pose it is in while it fades out, so
+# the feet do not go on over the ground. Godot drops what still fades out when a clip is played again
+# without a blend, which would be a jump while the stride itself still fades in: then it is left alone.
+func _halt_stride(i: int, player: AnimationPlayer) -> void:
+	if player.current_animation != "" and _stride_clock > float(_stride_shown_at.get(i, 0.0)):
+		player.play(player.current_animation, 0.0, 0.0)
 
 
 # Stops or restarts the body and head players of entity `i` (room culling). A stopped player keeps
@@ -4354,6 +4376,7 @@ func _follow_module_change(veiled := false, extra_doomed: Array = [], restored :
 	_labels.clear()
 	_was_staged.clear()
 	_cut_next.clear()
+	_stride_shown_at.clear()
 	_in_area_space.clear()
 	_content_camera_was_active = false
 	_orbit_saved = {}
@@ -4656,6 +4679,7 @@ func _after_restore() -> void:
 	_camera_limit = INF
 	_was_staged.clear()
 	_cut_next.clear()
+	_stride_shown_at.clear()
 	_in_area_space.clear()
 	_content_camera_was_active = false
 	_orbit_saved = {}

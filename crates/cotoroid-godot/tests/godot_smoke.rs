@@ -1596,6 +1596,8 @@ fn godot_headless_module_script_isolates_animation_libraries_and_drives_state_ma
         has("anim_smoke: run_locomotion=true run_rate_near_one=true"),
         "A2"
     );
+    // A1: once the body has stopped, its feet do not go on while the run fades out.
+    assert!(has("anim_smoke: foot_stops=true"), "feet: {}", out.text);
     // The held items are hidden while the clip the table names plays.
     assert!(has("anim_smoke: hands_hidden run=true stop=false"), "hands");
 }

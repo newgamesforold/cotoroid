@@ -7,7 +7,7 @@
 # driver rules that can be seen headlessly: the MDL transition time
 # reaches the Animation resources (A1), idle loops start at their own phases
 # (A4), a held clock freezes every loop and a release resumes it (A3), and a
-# steered run is a locomotion loop (A2, A5).
+# steered run is a locomotion loop (A2, A5), whose feet stop with the body (A1).
 extends Node
 
 const CLIP_SHARE := preload("res://scripts/clip_share.gd")
@@ -28,6 +28,42 @@ func _frames(n: int) -> void:
 	for i in n:
 		await get_tree().physics_frame
 		await get_tree().process_frame
+
+
+# Gives the clips `run` and `pause1` of `player` one more bone, a foot that the run moves 100 m in a
+# loop and that is at 0 when standing.
+func _add_foot(player: AnimationPlayer) -> Node3D:
+	var foot := Node3D.new()
+	foot.name = "FootProbe"
+	player.get_node(player.root_node).add_child(foot)
+	for clip: String in ["run", "pause1"]:
+		var anim := player.get_animation(CLIP_SHARE.for_looping(player, clip, true))
+		var track := anim.add_track(Animation.TYPE_POSITION_3D)
+		anim.track_set_path(track, NodePath("FootProbe"))
+		anim.position_track_insert_key(track, 0.0, Vector3.ZERO)
+		anim.position_track_insert_key(track, anim.length, Vector3(100.0 if clip == "run" else 0.0, 0.0, 0.0))
+	return foot
+
+
+# Whether `foot` only goes evenly back to 0 once `player` has left the run: a stride that went on
+# while it fades out would bend that line.
+func _foot_stops(player: AnimationPlayer, foot: Node3D) -> bool:
+	for k in SETTLE_FRAMES:
+		if CLIP_SHARE.clip_name(player.current_animation) == "pause1":
+			break
+		await get_tree().process_frame
+	var seen: Array[float] = []
+	for k in 2 * SETTLE_FRAMES:
+		await get_tree().process_frame
+		if foot.position.x <= 0.01:
+			break
+		seen.append(foot.position.x)
+	var even := seen.size() >= 5
+	for k in range(2, seen.size()):
+		even = even and absf(seen[k] - 2.0 * seen[k - 1] + seen[k - 2]) < 0.01
+	if not even:
+		print("anim_smoke: foot after the stop: ", seen)
+	return even
 
 
 func _key(keycode: Key, pressed: bool) -> void:
@@ -101,9 +137,10 @@ func _run() -> void:
 	await _frames(SETTLE_FRAMES)
 	var resumed: bool = player_player.is_playing() and not is_equal_approx(frozen_a, player_player.current_animation_position)
 
-	# Steer forward (Run)
+	# Steer forward (Run), for longer than the run fades in
+	var foot := _add_foot(player_player)
 	_key(KEY_W, true)
-	await _frames(SETTLE_FRAMES)
+	await _frames(2 * SETTLE_FRAMES)
 	var run_clip: String = CLIP_SHARE.clip_name(player_player.current_animation) if player_player != null else ""
 	var run_locomotion: bool = _world.entity_anim_locomotion(player_idx) and _main._playing_locomotion[player_idx]
 	var run_rate: float = player_player.speed_scale
@@ -112,6 +149,7 @@ func _run() -> void:
 
 	# Release forward (Stop)
 	_key(KEY_W, false)
+	var foot_stops := await _foot_stops(player_player, foot)
 	await _frames(SETTLE_FRAMES)
 	var stop_clip: String = CLIP_SHARE.clip_name(player_player.current_animation) if player_player != null else ""
 	var hands_stop: bool = _main._clip_hides_hands.has(player_idx)
@@ -127,6 +165,7 @@ func _run() -> void:
 	print("anim_smoke: hold_frozen=%s resumed=%s" % [("true" if hold_frozen else "false"), ("true" if resumed else "false")])
 	print("anim_smoke: run_locomotion=%s run_rate_near_one=%s" % [("true" if run_locomotion else "false"), ("true" if run_rate > 0.5 and run_rate < 1.5 else "false")])
 
+	print("anim_smoke: foot_stops=%s" % ("true" if foot_stops else "false"))
 	print("anim_smoke: hands_hidden run=%s stop=%s" % [("true" if hands_run else "false"), ("true" if hands_stop else "false")])
 
 	get_tree().quit(0)

@@ -15,6 +15,10 @@ const DRIFT: f32 = 0.05;
 /// How much slower or faster than drawn someone may walk.
 const STRIDE_RATES: std::ops::RangeInclusive<f32> = 0.1..=4.0;
 
+/// The longest blend out of a walk or run, in seconds. The body stands still at once then, and most people would take
+/// a whole second to go over into standing.
+const HALT: f32 = 0.25;
+
 /// How long the slide from one pose to another takes, in seconds, and how long a clip can be that is only a pose.
 const SLIDE: f32 = 2.0;
 const POSE: f32 = 0.05;
@@ -152,11 +156,22 @@ impl Driver {
                 LoopMode::Once
             };
             let before = self.clip.as_deref();
+            let halts = self.locomotion && !wanted.locomotion;
+            if halts && let Some(stride) = before {
+                // The body no longer moves, so the feet must not go on while the stride fades out. It was played, so it is known.
+                let still = Play {
+                    speed: 0.0,
+                    ..Play::default()
+                };
+                _ = player.play_with(stride, still);
+            }
             let fade = if std::mem::take(&mut self.cut) {
                 0.0
             } else if before.is_some_and(|before| is_pose(player, before)) && is_pose(player, name)
             {
                 SLIDE
+            } else if halts {
+                wanted.blend.min(HALT)
             } else {
                 wanted.blend
             };
@@ -309,6 +324,78 @@ mod tests {
             },
         );
         assert!((body.position() - 0.25).abs() < 1e-4, "{}", body.position());
+    }
+
+    /// Someone with one foot, which a run moves ahead by 10 metres in a second, and which is at 0 otherwise.
+    fn runner() -> (AnimationPlayer, Pose) {
+        let foot = ModelNode {
+            name: "foot".to_owned(),
+            ..ModelNode::default()
+        };
+        let model = Model {
+            nodes: vec![foot],
+            roots: vec![0],
+            ..Model::default()
+        };
+        let skeleton = Arc::new(Skeleton::new(&model));
+        let clips = [("run", 10.0), ("pause1", 0.0), ("bow", 0.0)].map(|(name, far)| {
+            Arc::new(Clip {
+                name: name.to_owned(),
+                duration: 1.0,
+                tracks: vec![Track {
+                    target: "foot".to_owned(),
+                    times: vec![0.0, 1.0],
+                    values: TrackValues::Translation(vec![Vec3::ZERO, Vec3::X * far]),
+                    step: false,
+                }],
+                ..Clip::default()
+            })
+        });
+        let player = AnimationPlayer::new(Arc::clone(&skeleton), clips);
+        (player, Pose::new(skeleton))
+    }
+
+    #[test]
+    fn the_feet_stop_with_the_body() {
+        let bow = Wanted {
+            clip: Some("bow"),
+            serial: 1,
+            looping: false,
+            ..REST
+        };
+        for next in [REST, bow] {
+            let (mut body, mut pose) = runner();
+            let mut driver = Driver::default();
+            let run = Wanted {
+                clip: Some("run"),
+                locomotion: true,
+                ..REST
+            };
+            driver.drive(&mut body, &run);
+            body.advance(0.5);
+            // It takes a second to go over into standing, as with most people.
+            let mut elapsed = 0.0;
+            let mut before = 5.0;
+            for _ in 0..30 {
+                let next = Wanted {
+                    blend: 1.0,
+                    elapsed,
+                    ..next
+                };
+                driver.drive(&mut body, &next);
+                body.advance(0.01);
+                elapsed += 0.01;
+                body.apply(&mut pose);
+                let foot = pose.global(0).translation.x;
+                assert!(foot <= before + 1e-4, "the foot goes on to {foot}");
+                before = foot;
+            }
+            assert!(before.abs() < 1e-4, "it still fades out: {before}");
+            // The next run goes on at its own speed.
+            driver.drive(&mut body, &run);
+            body.advance(0.2);
+            assert!((body.position() - 0.2).abs() < 1e-4);
+        }
     }
 
     #[test]

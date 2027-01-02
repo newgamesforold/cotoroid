@@ -53,10 +53,12 @@ const FORCEFUL_TALK_CLIP: &str = "tlkforce";
 pub const STALL_TICKS: u32 = 6;
 
 /// Weight of the newest tick in the smoothed stride ratio (**provisional**:
-/// 0.25 settles in about four ticks, 67 ms).
-pub(super) const STRIDE_SMOOTHING: f32 = 0.25;
+/// 0.5 is about one tick behind a creature that sets off, so its feet keep up
+/// with it, and still evens out a corner).
+pub(super) const STRIDE_SMOOTHING: f32 = 0.5;
 
-/// Lowest stride playback rate while the entity still moves.
+/// Lowest stride playback rate while the entity still moves. A tick without
+/// ground covered counts as zero instead.
 pub const MIN_STRIDE_SCALE: f32 = 0.1;
 
 /// Highest stride playback rate (a teleport inside one tick is not a run).
@@ -86,11 +88,11 @@ pub struct StrideCycle {
 }
 
 impl StrideTrack {
-    /// A new track: the reference rate, not stalled.
+    /// A new track: no ground covered yet, not stalled.
     const fn fresh(gait: Gait) -> Self {
         Self {
             gait,
-            ratio: 1.0,
+            ratio: 0.0,
             stalled_ticks: 0,
         }
     }
@@ -233,18 +235,19 @@ impl Stepper {
             let moved = before.map_or(0.0, |p| horizontal_mm(p.position, view.position));
             let known = self.stride.get(&view.id).filter(|t| t.gait == gait);
             let mut track = known.copied().unwrap_or_else(|| StrideTrack::fresh(gait));
-            if moved > 0.0 {
-                let instant =
-                    ((moved / reference) as f32).clamp(MIN_STRIDE_SCALE, MAX_STRIDE_SCALE);
-                track.ratio = if known.is_none() {
-                    instant
-                } else {
-                    track.ratio + (instant - track.ratio) * STRIDE_SMOOTHING
-                };
+            let instant = if moved > 0.0 {
                 track.stalled_ticks = 0;
+                ((moved / reference) as f32).clamp(MIN_STRIDE_SCALE, MAX_STRIDE_SCALE)
             } else {
+                // The feet slow down with the body before the idle takes over.
                 track.stalled_ticks = track.stalled_ticks.saturating_add(1);
-            }
+                0.0
+            };
+            track.ratio = if known.is_none() {
+                instant
+            } else {
+                track.ratio + (instant - track.ratio) * STRIDE_SMOOTHING
+            };
             next.insert(view.id, track);
         }
         self.stride = next;
@@ -919,6 +922,42 @@ mod tests {
         let state = s.entity_animation_state(index).unwrap();
         assert_eq!(state.body_candidates[0], "run");
         assert!(state.locomotion);
+    }
+
+    #[test]
+    fn the_feet_slow_down_as_soon_as_no_ground_is_covered() {
+        let mut s = module_stepper();
+        let index = s.player_index().unwrap();
+        let id = player(&s);
+        let (run, _) = s.nominal_speeds_mm_per_tick();
+        for _ in 0..10 {
+            tick_with_move(&mut s, id, Some(Gait::Run), run as i64);
+        }
+        let mut before = s.entity_animation_state(index).unwrap().speed;
+        for _ in 1..STALL_TICKS {
+            tick_with_move(&mut s, id, Some(Gait::Run), 0);
+            let state = s.entity_animation_state(index).unwrap();
+            assert!(state.locomotion && state.speed <= before * 0.6, "{state:?}");
+            before = state.speed;
+        }
+        assert!(before < 0.05, "{before}");
+    }
+
+    #[test]
+    fn the_stride_keeps_up_with_a_creature_that_sets_off() {
+        let mut s = module_stepper();
+        let id = player(&s);
+        let (run, _) = s.nominal_speeds_mm_per_tick();
+        // What the clip covers and what the body does, in millimetres.
+        let (mut clip, mut body) = (0.0, 0.0);
+        for tick in 0..30 {
+            let mm = cotoroid_core::ramped_speed(run as i64, tick);
+            tick_with_move(&mut s, id, Some(Gait::Run), mm);
+            clip += f64::from(s.stride_track(id).unwrap().ratio) * run;
+            body += mm as f64;
+        }
+        // Less than a tenth of a metre apart after half a second.
+        assert!((body - clip).abs() < 100.0, "body {body}, clip {clip}");
     }
 
     #[test]

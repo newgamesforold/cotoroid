@@ -6,6 +6,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: the feet stop when the body does. After a run or a walk the legs went on for up to a second while the character already stood still. They also keep up better with someone who sets off, and slow down at once against a wall ([ADR-0015](docs/adr/0015-locomotion-and-steering.md) amendment 39).
 - Both games, in the Godot frontend: gamepad buttons that you move in Settings now work in the world. Until now they did what they did before. Holding follows its action to the new button, and the quick items show it at once. The "x" beside a button no longer leaves two actions on one button, which brought all the usual buttons back at the next start; the other action gets the button that this one had.
 - Both games, in the Godot frontend: opening the Force wheel while you hold the button that removes orders no longer clears every order once the wheel closes, and the reasons for a hit chance no longer stay on the screen after it.
 - Both games: while you aim a grenade, everyone it would hit has a red mark under their feet, friend or foe. It is the grenade's own script that says whom, so the marks are right for every kind ([ADR-0047](docs/adr/0047-combat-orders.md) amendment 9).
