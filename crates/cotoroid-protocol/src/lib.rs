@@ -7941,7 +7941,8 @@ pub struct AreaGrassView {
     pub ambient: u32,
     /// `Grass_Diffuse`, raw colour word.
     pub diffuse: u32,
-    /// `Grass_Emissive`, raw colour word.
+    /// `Grass_Emissive`, raw colour word: the colour of the grass whatever
+    /// light falls on it. 0 in a game whose grass has none.
     pub emissive: u32,
     /// `Grass_Prob_UL`, `_UR`, `_LL`, `_LR`, thousandths.
     pub probability_milli: [i32; 4],

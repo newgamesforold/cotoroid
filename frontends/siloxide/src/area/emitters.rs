@@ -91,6 +91,8 @@ pub enum Blend {
     Add,
     /// It has holes, and hides what is behind it.
     Cut,
+    /// It is not seen itself, but the picture behind it is bent there, as by hot air.
+    Bend,
 }
 
 /// The surface of particles and of single pictures.
@@ -305,7 +307,7 @@ impl Source<'_> {
     fn blend(&self) -> Blend {
         match self.notes.blend.as_deref() {
             Some("lighten") => Blend::Add,
-            Some(name) if name.starts_with("punch") => Blend::Cut,
+            Some(name) if name.starts_with("punch") => Blend::Bend,
             _ => Blend::Mix,
         }
     }
@@ -643,7 +645,7 @@ impl Source<'_> {
         let look = Look {
             flip,
             blend: match self.blend() {
-                Blend::Add => Blend::Add,
+                own @ (Blend::Add | Blend::Bend) => own,
                 _ if is_card => Blend::Cut,
                 _ => Blend::Mix,
             },
@@ -768,7 +770,7 @@ impl Source<'_> {
     #[must_use]
     pub fn nature(&self) -> Nature {
         let is_glow = self.blend() == Blend::Add;
-        let is_cut = self.blend() == Blend::Cut;
+        let is_cut = self.blend() == Blend::Bend;
         if self.update() != "fountain" {
             return if is_glow { Nature::Glow } else { Nature::Other };
         }

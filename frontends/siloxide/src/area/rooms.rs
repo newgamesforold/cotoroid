@@ -57,8 +57,8 @@ fn common(one: &Aabb, other: &Aabb) -> f32 {
 
 impl Sight {
     #[must_use]
-    pub fn new(rooms: &[String], vis: Option<&Vis>) -> Self {
-        let table = vis.map(|vis| RoomVisibility::build(rooms, vis));
+    pub fn new(rooms: &[String], vis: Option<&Vis>, has_floor: &[bool]) -> Self {
+        let table = vis.map(|vis| RoomVisibility::build(rooms, vis, has_floor));
         let table = table.unwrap_or_default();
         let places = |list: &[u32]| list.iter().map(|room| *room as usize).collect();
         Self {
@@ -201,11 +201,12 @@ impl Sights {
                 None
             }
         });
+        let floors = play.stepper.rooms_with_floor(names.len());
         let mut rooms = Rooms3d::new();
         rooms.stays = STAYS;
         tree.insert(owner, rooms);
         Self {
-            sight: Sight::new(&names, vis.as_ref()),
+            sight: Sight::new(&names, vis.as_ref(), &floors),
             nodes: vec![None; names.len()],
             shown: None,
             has_new: false,
@@ -411,7 +412,7 @@ mod tests {
             .map(|room| format!("room{room}"))
             .collect();
         let (vis, _) = Vis::parse(list.as_bytes()).expect("it is a list");
-        let mut sight = Sight::new(&names, Some(&vis));
+        let mut sight = Sight::new(&names, Some(&vis), &vec![true; names.len()]);
         for (room, [from, to]) in bounds.iter().enumerate() {
             let own = Aabb::new(Vec3::new(*from, 0.0, 0.0), Vec3::new(*to, 3.0, 4.0));
             sight.set_bounds(room, Some(own));

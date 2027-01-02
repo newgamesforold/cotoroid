@@ -1309,6 +1309,21 @@ impl AreaWalkmesh {
             .map(|f| f.room)
     }
 
+    /// For each of the area's first `rooms` layout rooms, whether its walkmesh
+    /// has a walkable face. Read-only; presentation (which rooms are drawn).
+    #[must_use]
+    pub fn rooms_with_floor(&self, rooms: usize) -> Vec<bool> {
+        let mut out = vec![false; rooms];
+        for (n, face) in (0u32..).zip(&self.faces) {
+            if self.face_class(n) == Some(FaceClass::Walkable)
+                && let Some(has) = out.get_mut(face.room as usize)
+            {
+                *has = true;
+            }
+        }
+        out
+    }
+
     /// Classifies a point (see [`PointClass`]).
     #[must_use]
     pub fn classify_point(&self, p: [i32; 3]) -> PointClass {

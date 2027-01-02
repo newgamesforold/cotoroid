@@ -198,8 +198,8 @@ enum Use {
 /// Makes the materials of emitters. Those that look the same share one.
 #[derive(Debug)]
 pub struct Sprites {
-    /// For each [`Use`], blended and cut out.
-    shaders: [[SurfaceShader; 2]; 4],
+    /// For each [`Use`], blended, cut out and bending what is behind.
+    shaders: [[SurfaceShader; 3]; 4],
     known: BTreeMap<String, Arc<Sprite>>,
     quad: Option<MeshId>,
 }
@@ -210,13 +210,19 @@ impl Sprites {
             let defines: Vec<&str> = own.into_iter().chain(cut).collect();
             SurfaceShader::with_options("sprite.wgsl", SPRITE, &[], &defines)
         };
-        let both = |own| Ok::<_, RenderError>([shader(own, None)?, shader(own, Some("CUT"))?]);
+        let all = |own| {
+            Ok::<_, RenderError>([
+                shader(own, None)?,
+                shader(own, Some("CUT"))?,
+                shader(own, Some("BEND"))?,
+            ])
+        };
         Ok(Self {
             shaders: [
-                both(Some("PARTICLES"))?,
-                both(Some("COPIES"))?,
-                both(None)?,
-                both(Some("BAND"))?,
+                all(Some("PARTICLES"))?,
+                all(Some("COPIES"))?,
+                all(None)?,
+                all(Some("BAND"))?,
             ],
             known: BTreeMap::new(),
             quad: None,
@@ -246,7 +252,12 @@ impl Sprites {
         }
         let is_flat = matches!(look.facing, Facing::Emitter | Facing::Ground);
         let is_cut = look.blend == Blend::Cut;
-        let shader = &self.shaders[how as usize][usize::from(is_cut)];
+        let kind = match look.blend {
+            Blend::Mix | Blend::Add => 0,
+            Blend::Cut => 1,
+            Blend::Bend => 2,
+        };
+        let shader = &self.shaders[how as usize][kind];
         let is_particle = matches!(how, Use::Particles);
         let mut material = Material::new(shader)
             .with("picture", picture.id())?
@@ -274,6 +285,11 @@ impl Sprites {
             material.state.blend = BlendMode::Add;
             // Fog would be added over its dark parts too.
             material.state.fog = false;
+        }
+        if look.blend == Blend::Bend {
+            // The picture behind has its fog already, and a lightsaber in it is bent as well.
+            material.state.fog = false;
+            material.state.sees_transparent = true;
         }
         if is_cut && !is_particle {
             material.state.alpha = AlphaMode::Coverage;

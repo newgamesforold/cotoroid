@@ -15,9 +15,9 @@
 #   * which picture: `Grass_TexName` is a 2x2 atlas, the quarter is drawn by the weights
 #     Grass_Prob_UL, _UR, _LL, _LR; Grass_QuadSize is a tuft's width and height in metres;
 #   * light: the picture times the baked light of the floor under the tuft, as the floor itself is lit, so grass and
-#     ground are of one brightness (as reone does; seen in the original's pictures of Dxun, Telos and Dantooine). The
-#     area's Grass_Ambient, Grass_Diffuse and Grass_Emissive do nothing visible there and are not used
-#     (ADR-0039 amendment 8).
+#     ground are of one brightness (as reone does). In KotOR II the area's Grass_Emissive takes the place of that light
+#     (seen in the original's pictures of Dxun, Telos and Dantooine; ADR-0039 amendment 11). Grass_Ambient and
+#     Grass_Diffuse do nothing visible and are not used.
 # What is ours: tufts are crossed, divided quads (not one camera-facing card), drawn by chunk with a
 # MultiMesh each; they bend with the area's `WindPower` (shaders/fx_grass.gdshader), lean away from
 # the party, shrink into the ground at the far edge and are culled by chunk beyond it.
@@ -208,6 +208,12 @@ func _process(_delta: float) -> void:
 	if not _unlit.is_empty() and Engine.get_physics_frames() >= _light_from:
 		_light_chunks()
 	_update_pushers()
+
+
+## The colour the area gives its grass, as stored; black where it gives none and the floor's light counts.
+func own_colour() -> Color:
+	var c: Color = _grass.get("emissive", Color(0, 0, 0))
+	return Color(c.r, c.g, c.b)
 
 
 # ---- placement (pure, static: the smoke calls these) ----
@@ -587,7 +593,7 @@ func _rebuild() -> int:
 		# Tufts grow a little above their point: widen the box for the culler.
 		inst.extra_cull_margin = quad * SIZE_MAX * 1.6
 		_chunks.add_child(inst)
-		if _lighting != null:
+		if _lighting != null and own_colour() == Color(0, 0, 0):
 			inst.visible = false
 			inst.set_meta("centre", positions[idx[0]])
 			_unlit.append([inst, idx, buf])
@@ -619,6 +625,8 @@ func _make_material(tex: Texture2D, tier: int) -> ShaderMaterial:
 	m.set_shader_parameter("fade_start", fade.x)
 	m.set_shader_parameter("fade_end", fade.y)
 	m.set_shader_parameter("pushers", _push)
+	var own := own_colour()
+	m.set_shader_parameter("own_colour", Vector3(own.r, own.g, own.b))
 	return m
 
 

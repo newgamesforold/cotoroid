@@ -615,6 +615,10 @@ pub struct GameTraits {
     /// Whether the Mine Immunity and Point Guard feats keep mines from firing
     /// under their holder and under the party it leads. KotOR I has neither.
     pub mine_feats: bool,
+    /// Whether an area's `Grass_Emissive` is the colour its grass has,
+    /// whatever light falls on the floor. KotOR I has no such property and
+    /// lights its grass as the floor under it.
+    pub grass_has_own_colour: bool,
     /// Whether damage resistance comes after the damage feats instead of
     /// before them. KotOR I: false. KotOR II: true, measured.
     pub resistance_after_feats: bool,
@@ -892,6 +896,7 @@ const K1_TRAITS: GameTraits = GameTraits {
     damage_cut_feats: &[],
     toughness_percent: 0,
     mine_feats: false,
+    grass_has_own_colour: false,
     resistance_after_feats: false,
     sight_reads_posture: false,
     pazaak: PazaakTraits {
@@ -1090,6 +1095,7 @@ const K2_TRAITS: GameTraits = GameTraits {
     ],
     toughness_percent: 10,
     mine_feats: true,
+    grass_has_own_colour: true,
     resistance_after_feats: true,
     sight_reads_posture: true,
     pazaak: PazaakTraits {
@@ -1249,6 +1255,7 @@ mod tests {
         assert!(!k1.deflection_weighs_weapon_and_feats && k2.deflection_weighs_weapon_and_feats);
         assert!(k1.wookiee_toughness_tiers.is_empty() && k2.wookiee_toughness_tiers.len() == 2);
         assert!(!k1.mine_feats && k2.mine_feats);
+        assert!(!k1.grass_has_own_colour && k2.grass_has_own_colour);
         assert!(k1.damage_cut_feats.is_empty() && k2.damage_cut_feats.len() == 6);
         assert_eq!((k1.toughness_percent, k2.toughness_percent), (0, 10));
         assert!(!k1.resistance_after_feats && k2.resistance_after_feats);

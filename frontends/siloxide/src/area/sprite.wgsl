@@ -6,6 +6,7 @@
 // `BAND`: points that are already where they belong.
 // Otherwise it is a single one, which clips may change.
 // `CUT`: what is hardly there is not there at all, and the rest hides what is behind it.
+// `BEND`: the picture itself is not seen. Its dots bend what is behind them, like hot air.
 // Colours come as they are stored, and are made linear here, because they are blended as they are stored.
 render_mode unshaded, cull_disabled, shadows_disabled;
 
@@ -34,6 +35,16 @@ instance phase: f32 = 0.0;
 #endif
 
 varying glow: vec4f;
+
+#if BEND
+// How far it bends, in metres, and how blurred the dots are that do it.
+const BENDS: f32 = 0.15;
+const DOTS: f32 = 3.0;
+
+fn dots(uv: vec2f) -> f32 {
+    return sample_level(params.picture, uv, DOTS).a;
+}
+#endif
 
 fn cell(wanted: f32) -> vec2f {
     let all = params.grid.x * params.grid.y;
@@ -119,6 +130,24 @@ fn vertex(v: ptr<function, Vertex>) {
 #endif
 }
 
+#if BEND
+fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
+    let step = exp2(DOTS) / vec2f(texture_size(params.picture));
+    let slope = vec2f(
+        dots(in.uv + vec2f(step.x, 0.0)) - dots(in.uv - vec2f(step.x, 0.0)),
+        dots(in.uv + vec2f(0.0, step.y)) - dots(in.uv - vec2f(0.0, step.y)),
+    );
+    var amount = in.glow.a;
+    if params.soft > 0.0 {
+        let behind = scene_position(in.screen_uv);
+        amount *= smoothstep(behind.z, behind.z + params.soft, in.position.z);
+    }
+    // So much of the window is a metre at this distance.
+    let metre = vec2f(view.projection[0][0], view.projection[1][1]) * 0.5 / max(-in.position.z, 0.5);
+    s.albedo = screen_color(in.screen_uv + slope * amount * BENDS * metre, 0.0);
+    s.alpha = smoothstep(0.0, 0.02, length(slope) * amount);
+}
+#else
 fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
     let seen = sample(params.picture, in.uv);
     s.albedo = seen.rgb * in.glow.rgb;
@@ -133,3 +162,4 @@ fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
 #endif
     s.alpha *= alpha;
 }
+#endif

@@ -128,7 +128,7 @@ static func _ordered(material: Material, order: int) -> Material:
 	var key := "%d|%d" % [material.get_instance_id(), order]
 	if not _ordered_materials.has(key):
 		var copy := material.duplicate() as Material
-		copy.render_priority = clampi(material.render_priority + order, 0, 127)
+		copy.render_priority = clampi(material.render_priority + order, mini(material.render_priority, 0), 127)
 		_ordered_materials[key] = copy
 	return _ordered_materials[key]
 
@@ -341,7 +341,7 @@ static func _add_particles(node: Node3D, glb_path: String, tracks: Dictionary = 
 		p.anim_speed_max = p.anim_speed_min
 
 	var material: Material
-	if mode != 0:
+	if mode != 0 or str(e.get("blend", "")).begins_with("punch"):
 		material = _sheet_particle_material(texture, mode, str(e.get("blend", "")), Vector2(h, v), fps > 0.0)
 	else:
 		var std := StandardMaterial3D.new()
@@ -361,8 +361,6 @@ static func _add_particles(node: Node3D, glb_path: String, tracks: Dictionary = 
 				std.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 				# Fog is mixed into a fragment before the blend, so an additive quad would add the fog over its black part too.
 				std.disable_fog = true
-			"punch", "punchthrough", "punch-through":
-				std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			_:
 				std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		material = std
@@ -464,14 +462,36 @@ const _SHEET_SOFT := """if (soft_distance > 0.0) {
 	}"""
 
 
-## The sheet shader for an emitter `blend` (`lighten` adds, `punch`, `punchthrough` and the models' own `punch-through` cut out at half alpha, any
-## other mixes).
+# What is behind, moved along the slope of the picture's blurred dots. The same numbers as in the Siloxide frontend
+# (`sprite.wgsl`): how far it bends at most (metres), and the mip level of the dots.
+const _BEND_HEAD := """uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
+const float BENDS = 0.15;
+const float DOTS = 3.0;
+float dots(sampler2D t, vec2 uv) {
+	return textureLod(t, uv, DOTS).a;
+}"""
+const _BEND := """
+	{
+		vec2 stride = exp2(DOTS) / vec2(textureSize(tex, 0));
+		vec2 slope = vec2(dots(tex, UV + vec2(stride.x, 0.0)) - dots(tex, UV - vec2(stride.x, 0.0)),
+			dots(tex, UV + vec2(0.0, stride.y)) - dots(tex, UV - vec2(0.0, stride.y)));
+		// The fade beside something solid, without the picture's own alpha.
+		float amount = t.a > 0.0 ? ALPHA / t.a : COLOR.a;
+		vec2 metre = vec2(PROJECTION_MATRIX[0][0], abs(PROJECTION_MATRIX[1][1])) * 0.5 / max(-VERTEX.z, 0.5);
+		ALBEDO = textureLod(screen_tex, SCREEN_UV + slope * amount * BENDS * metre, 0.0).rgb;
+		ALPHA = smoothstep(0.0, 0.02, length(slope) * amount);
+	}"""
+
+
+## The sheet shader for an emitter `blend` (`lighten` adds; `punch`, `punchthrough` and the models' own `punch-through` are
+## not seen themselves and bend the picture behind them, as hot air does; any other mixes).
 static func _sheet_particle_shader(blend: String) -> Shader:
 	var kind := "add" if blend == "lighten" else ("punch" if blend.begins_with("punch") else "mix")
 	if not _sheet_shaders.has(kind):
 		var shader := Shader.new()
 		if kind == "punch":
-			shader.code = _SHEET_PARTICLE_SHADER % ["depth_draw_opaque", "", "ALPHA_SCISSOR_THRESHOLD = 0.5;"]
+			shader.code = _SHEET_PARTICLE_SHADER % ["depth_draw_never, blend_mix, fog_disabled",
+				"uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;\n" + _BEND_HEAD, _SHEET_SOFT + _BEND]
 		else:
 			shader.code = _SHEET_PARTICLE_SHADER % ["depth_draw_never, blend_" + kind + (", fog_disabled" if kind == "add" else ""),
 				"uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;", _SHEET_SOFT]
@@ -486,7 +506,8 @@ static func _sheet_particle_material(texture: Texture2D, mode: int, blend: Strin
 	material.set_shader_parameter("mode", mode)
 	material.set_shader_parameter("grid", grid)
 	material.set_shader_parameter("anim_loop", loop)
-	material.render_priority = FX.OVER_WATER_PRIORITY
+	# The screen texture holds solid things only. Drawn first, bent air does not wipe out a shadow, smoke or water behind it.
+	material.render_priority = RenderingServer.MATERIAL_RENDER_PRIORITY_MIN if blend.begins_with("punch") else FX.OVER_WATER_PRIORITY
 	return material
 
 

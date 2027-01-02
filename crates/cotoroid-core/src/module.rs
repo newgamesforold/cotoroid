@@ -743,6 +743,7 @@ fn area_lighting_view(
     are: &Are,
     grass_materials: Vec<u32>,
     camera_style: Option<AreaCameraStyleView>,
+    game: cotoroid_resources::GameId,
 ) -> AreaLightingView {
     let mm = |m: Option<f32>| {
         m.filter(|v| v.is_finite())
@@ -759,7 +760,14 @@ fn area_lighting_view(
         fog_color: are.sun_fog_color,
         default_envmap: are.default_envmap.clone().filter(|n| !n.is_empty()),
         wind_power: i32::try_from(are.wind_power).unwrap_or(0),
-        grass: are.grass.as_ref().map(|g| grass_view(g, grass_materials)),
+        grass: are.grass.as_ref().map(|g| AreaGrassView {
+            emissive: if game.traits().grass_has_own_colour {
+                g.emissive
+            } else {
+                0
+            },
+            ..grass_view(g, grass_materials)
+        }),
         camera_style,
     }
 }
@@ -1905,7 +1913,7 @@ fn load_module_inner(
         polygons,
         cameras,
         audio,
-        lighting: area_lighting_view(&are, grass_materials, camera_style),
+        lighting: area_lighting_view(&are, grass_materials, camera_style, reader.manager.game()),
     };
     let mut thin: Vec<i64> = view
         .polygons
