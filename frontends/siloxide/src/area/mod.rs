@@ -31,6 +31,7 @@ pub mod shadows;
 pub mod shake;
 pub mod shot;
 mod signals;
+pub mod skin;
 pub mod sky;
 pub mod sprites;
 pub mod suns;
