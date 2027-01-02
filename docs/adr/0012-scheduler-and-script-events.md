@@ -775,3 +775,10 @@ Written and implemented. **Status: Accepted** (decision, 2026-10-26: script anim
 - **Rule.** The rest between two legs of `ActionRandomWalk` is 180 ticks. It replaces the rest of 1 to 4 s drawn from the walk stream (amendment 11), which was a guess. The walking gait and the home point (amendment 16) are confirmed.
 - **Tests.** `objects_random_walk::a_leg_starts_three_seconds_after_the_last`.
 - **Effect on recorded runs.** Any run with a random walk changes. A walk saved while it rested keeps the rest it had left.
+
+## Amendment 48 (2027-01-02): who follows an object rests until it has gone three metres
+
+- **Status:** Accepted, provisional (a behaviour description of KotOR II, medium confidence). No tick-model or save-schema change. Corrects amendment 46.
+- **Rule.** A subject that has come near its object rests until the object is 3 m farther off than the follow distance (it was 0.5 m). One that has still to get there, or was held up on the way, sets off at any distance. The highest count of `FollowObject::wait` marks the one that rests; a save from before has none and sets off.
+- **Ours.** The original is described as looking at how far the goal has moved, not at the gap. Here the gap decides, which is the same when the object walks straight away and saves keeping one more point.
+- **Tests.** `k2_screen_routines::a_follower_*`, `k2_screen_routines::a_follow_*`.

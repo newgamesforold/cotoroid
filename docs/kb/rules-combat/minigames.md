@@ -3,8 +3,8 @@
 # Minigames: Pazaak, races, turret sessions and duel forfeits
 
 Area: rules and combat
-Games: KotOR I Provisional, KotOR II partial (card game, turret aiming, race and turret configuration, race routines, upgrade screen and duel forfeits Provisional; loss thresholds, swoop gear tables and payouts not established)
-Last reviewed: 2026-12-20
+Games: KotOR I Provisional, KotOR II partial (parts of the Flip 2 and 4 card Confirmed; the rest of the card game, turret aiming, race and turret configuration, race routines, upgrade screen and duel forfeits Provisional; loss thresholds, swoop gear tables and payouts not established)
+Last reviewed: 2027-01-02
 
 The games embed small self-contained games in the story: a card game on its own screen, a vehicle race along a track, a gun-turret session against moving fighters and, in KotOR II, duels that a script arms with forfeit conditions. A script starts each one and later reads a small result value, and the story branches on it. This page gives the rules and mechanisms, not who plays, where, or what is won. Related: [script-vm.md](../scripts-dialogue/script-vm.md), [engine-actions.md](../scripts-dialogue/engine-actions.md), [item-use.md](item-use.md), [force-powers.md](force-powers.md).
 
@@ -141,7 +141,7 @@ Status: Provisional (`behaviour description`, medium confidence). Same as KotOR 
 | Side-card types | The fixed plus, fixed minus and reversible cards of KotOR I, and five special types (below) |
 | Tiebreaker card | A reversible plus-or-minus 1 that also settles a tie (see Set result) |
 | Double | When played, copies the effective value of the card just before it on its owner's table |
-| Flip 2 and 4 | When played, flips the sign of every card on its owner's table whose effective value is 2 or 4, reversible, tiebreaker and variable cards included; it counts as 1 itself |
+| Flip 2 and 4 | When played, every card on its owner's table that counts plus 2 or plus 4 counts minus from then on, reversible, tiebreaker and variable cards included. Cards that already count minus stay as they are. The Flip card itself counts 0 (that plus 2 is turned, minus 2 stays and the card counts 0 is Confirmed, `original play`; the rest was not seen) |
 | Flip 3 and 6 | The same for values 3 and 6 |
 | Variable | Reversible, with a magnitude of 1 or 2 picked by its holder (1 if left unset) |
 | Opponent decks | A table of 15 rows instead of 4. Rows 0 to 3 are KotOR I's. Rows 4 to 9 are testing decks for the special cards and the last five are the campaign's decks, from very easy to very hard. A negative selector picks uniformly across all 15 rows |
@@ -269,6 +269,7 @@ Outcome of a violation:
 | Hit accuracy under the sight at short and long range | Unknown | Not checked | — |
 | Race routines, bumping | Not declared | Provisional | behaviour description; synthetic test suite `k2_swoop` |
 | KotOR II card game: special cards, nine-card win, tiebreaker, 15 deck rows, player auto-stand, extra tutorial prompt | Not applicable | Provisional | behaviour description |
+| Flip 2 and 4 turns plus 2, leaves minus 2 and counts 0 | Not applicable | Confirmed | original play; synthetic tests (suite `pazaak`) |
 | KotOR II card game keeps the KotOR I loop, wager rules and opponent thresholds | Not applicable | Provisional | behaviour description |
 | KotOR II turret aiming (muzzle origin, straight flight, no crosshair, camera hook) | Not applicable | Provisional | behaviour description |
 | KotOR II swoop and turret configuration uses KotOR I's field model | Not applicable | Provisional | behaviour description; content structure |

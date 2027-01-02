@@ -2245,6 +2245,7 @@ impl Stepper {
         self.note_combat_ui_events(&events);
         self.note_scripted_ready_events(&events);
         self.note_message_events(&events);
+        self.note_player_messages();
         self.note_party_screen_events(&events);
         self.note_movie_events(&events);
         self.note_galaxy_map_events(&events);

@@ -2,7 +2,7 @@
 
 # Open questions
 
-Last reviewed: 2026-12-28
+Last reviewed: 2027-01-02
 
 The open questions of the knowledge base pages (behaviour marked Unknown), listed per game and grouped by area. It is a to-do list for contributors who can check the original game: play it, compare saves it wrote, or read its data files. Each line is short and links the page section that holds the question and the context for it. Read [README.md](README.md) before turning an answer into a claim, and name the kind of evidence you used.
 
@@ -124,6 +124,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Progression](rules-combat/progression.md#open-questions): Do feat prerequisites really use pre-level values?
 - [Progression](rules-combat/progression.md#open-questions): Do vitality and Force recover naturally, and at what rate?
 - [Progression](rules-combat/progression.md#open-questions): Does influence exist in any form?
+- [Skills](rules-combat/skills.md#open-questions): Does the reach for disabling a mine hold in play?
 - [Skills](rules-combat/skills.md#open-questions): What starts and ends the combat state used by the fixed-20 rule?
 - [Skills](rules-combat/skills.md#open-questions): What are the full spike and part prices and the discount policy?
 - [Skills](rules-combat/skills.md#open-questions): How does a player enter the active detect modes other than by standing still?
@@ -154,7 +155,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Conversations](scripts-dialogue/conversations.md#open-questions): Which busy conditions push a queued start back, and does an ordinary conversation set one?
 - [Conversations](scripts-dialogue/conversations.md#open-questions): What happens to the first conversation after a queued start opens a second on a free owner?
 - [Conversations](scripts-dialogue/conversations.md#open-questions): Does continuous steering erase a waiting scripted scene as a click does?
-- [Conversations](scripts-dialogue/conversations.md#open-questions): Does it cancel the hits a hostile creature has not landed yet? Does an enemy stopped this way attack again by itself when the conversation ends?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): Does it cancel the hits a hostile creature has not landed yet?
 - [Conversations](scripts-dialogue/conversations.md#open-questions): How is a normal line's length built from voice, delay and text, and does an entry's script precede its replies' conditions?
 - [Conversations](scripts-dialogue/conversations.md#open-questions): How long is the visible turn, and what is the head-turn limit?
 - [Conversations](scripts-dialogue/conversations.md#open-questions): How do voiced lines and special reply paths behave in reply wait?
@@ -264,6 +265,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Held items](presentation/held-items.md#open-questions): What lights a blade apart from a script override and a combat change, and which items count as helmets?
 - [Interface and ambience](presentation/interface-and-ambience.md#open-questions): What do the scan-noise lines, saturation, `distort` and `arturo` look like pixel for pixel?
 - [Interface and ambience](presentation/interface-and-ambience.md#open-questions): How are lens flares hidden behind scenery, and how many are drawn at once?
+- [Interface and ambience](presentation/interface-and-ambience.md#open-questions): Do `Punch-Through` emitters bend the picture behind them, and what shows with frame buffer effects off?
 - [Interface and ambience](presentation/interface-and-ambience.md#open-questions): How do the emitter properties `deadspace`, `blastRadius`, `blastLength` and `controlptsmoothing` move particles?
 - [Interface and ambience](presentation/interface-and-ambience.md#open-questions): How fast does the module clock advance in play?
 - [Interface and ambience](presentation/interface-and-ambience.md#open-questions): How many blades does the grass draw per square metre, and how does the wind sway them?
@@ -271,7 +273,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Interface and ambience](presentation/interface-and-ambience.md#open-questions): What does the PC release show where a text holds a placeholder for an Xbox button?
 - [Lighting](presentation/lighting.md#open-questions): Which display drivers accept the gamma ramp in a window, and what are the exact start-room pixel values?
 - [Lighting](presentation/lighting.md#open-questions): Does anything raise the limit of three lights?
-- [Lighting](presentation/lighting.md#open-questions): How is the light of a character's shadow chosen, and what does the shadow do when that light changes?
+- [Lighting](presentation/lighting.md#open-questions): From where is the distance to a shadow light measured, how long may a shadow get, and does a cut in a scene skip the fade?
 - [Visual effects](presentation/visual-effects.md#open-questions): What do the procedural shader looks, the creature visual callbacks and the HUD status widgets show on screen?
 - [Visual effects](presentation/visual-effects.md#open-questions): Is an instant look cut at 252 m, as a persistent one is?
 - [Visual effects](presentation/visual-effects.md#open-questions): Does a door keep a lasting visual effect, and does a placeable keep every copy of a repeated look?
@@ -328,7 +330,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Combat rounds](rules-combat/combat-rounds.md#open-questions): Whether the 3000 ms round length, the mode lifecycle, initiative and the animation families hold as in KotOR I.
 - [Combat rounds](rules-combat/combat-rounds.md#open-questions): Which weapon properties ease Rapid Shot and add to Sniper Shot.
 - [Combat rounds](rules-combat/combat-rounds.md#open-questions): Where the 37 units per second flight path is used, and which shot count the tank droid's Rapid Shot follows.
-- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Whether knowing the upper Crush Opposition and Inspire Followers powers changes attack rolls without casting them.
+- [Combat rounds](rules-combat/combat-rounds.md#open-questions): Does the standing bonus of Inspire Followers count for the off hand too, and do the alignment limits hold in play?
 - [Combat rounds](rules-combat/combat-rounds.md#open-questions): The class attack-bonus tables, including the prestige classes.
 - [Combat rounds](rules-combat/combat-rounds.md#open-questions): Whether an instant-flag cast restarts a running round.
 - [Combat rounds](rules-combat/combat-rounds.md#open-questions): Does a parry or deflection that cancels an attack's presentation also drop the round's remaining blows?
@@ -344,7 +346,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Difficulty](rules-combat/difficulty.md#open-questions): Whether sleep-like limits are read anywhere outside the paths already known.
 - [Difficulty](rules-combat/difficulty.md#open-questions): How the mastery parts are recreated on every load route, how they survive death and revival, and how the light-end current-point adjustments behave on repeated restores.
 - [Effects](rules-combat/effects.md#open-questions): How do concealment, the held states other than the mind-immunity stops, entangle and Constitution changes work?
-- [Effects](rules-combat/effects.md#open-questions): Why does Toughness take a flat 2 or 3 off large hits on enemies, when it takes a tenth off those on party members?
+- [Effects](rules-combat/effects.md#open-questions): Is what an upgrade adds in the weapon's own type really left out of the tenth that Toughness takes?
 - [Effects](rules-combat/effects.md#open-questions): When a hit has several damage types, off which of them do Toughness's points come?
 - [Effects](rules-combat/effects.md#open-questions): Does the effective ability score have a floor?
 - [Effects](rules-combat/effects.md#open-questions): Does a held or helpless creature lose its reaction clips?
@@ -395,8 +397,9 @@ A question that covers one game is not answered for the other: check each game o
 - [Progression](rules-combat/progression.md#open-questions): Are influence, drift and the aura multiplier right in live play?
 - [Skills](rules-combat/skills.md#open-questions): Do the Demolitions bonus for setting a mine, the Persuade bands and store prices hold?
 - [Skills](rules-combat/skills.md#open-questions): Do Solo Mode and walking speed match KotOR I?
-- [Skills](rules-combat/skills.md#open-questions): Do the upper camouflage tiers' bonuses to Stealth hold at all times in play, also out of stealth and with a stealth unit worn, and does a holder with no ranks count one rank?
-- [Skills](rules-combat/skills.md#open-questions): Do floor mines use the same set range, set hold and step-on gates, and what base does the difficulty-shifted detection threshold start from?
+- [Skills](rules-combat/skills.md#open-questions): Does a holder of a camouflage power with no ranks in Stealth count one rank in play?
+- [Skills](rules-combat/skills.md#open-questions): Do the reach for disabling a mine and the two mine feats hold in play?
+- [Skills](rules-combat/skills.md#open-questions): Do floor mines use the same set range and set hold, and what base does the difficulty-shifted detection threshold start from?
 - [Skills](rules-combat/skills.md#open-questions): Does the zero-rank Stealth exception hold in live play, and does the ungated reply lead onward?
 - [Skills](rules-combat/skills.md#open-questions): What is the default grade of templates that omit it, and what happens when a mine goes onto an already trapped target?
 - [Skills](rules-combat/skills.md#open-questions): How is the player offered a mine against a lock, and does the not-blastable flag gate the offer?
@@ -415,7 +418,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): In default mode, is an anchor without a `CAMERAHOOK` raised by the pullback or by the framing height?
 - [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): Which object classes block the camera, and what are the live legacy framing and corner clamp?
 - [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): Does the equipment-hiding step of a conversation behave as in KotOR I?
-- [Conversations](scripts-dialogue/conversations.md#open-questions): Does it cancel the hits a hostile creature has not landed yet? Does an enemy stopped this way attack again by itself when the conversation ends?
+- [Conversations](scripts-dialogue/conversations.md#open-questions): Does it cancel the hits a hostile creature has not landed yet?
 - [Conversations](scripts-dialogue/conversations.md#open-questions): Does a speaker tag that matches nothing skip the link, or does the owner speak it?
 - [Conversations](scripts-dialogue/conversations.md#open-questions): Is a start from a delayed script really lost in play when the conversation that set the delay is still open?
 - [Conversations](scripts-dialogue/conversations.md#open-questions): Which presentation path does an ordinary player choice take, and what becomes of a displaced first conversation?
@@ -426,6 +429,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): In a listen pattern, is an empty last alternative (`a|`) valid, and what does it match?
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Do the speech ranges hold in live play, those of the silent volumes included, and does a listener outside the party really leave its place for a fight it only hears?
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Are the rest of the KotOR I rules above the same, listener conditions and pattern storage included? What is the party-member snap radius on arrival, and do creatures that overlap at rest drift apart?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Does an object that is not drawn have a shadow, a name or a marker, and can the player click it?
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Where does the walk of a container item start, and does a script's walk behave in play as described?
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Which checks record a forfeit violation, and how is it encoded?
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): What does each AI level do to scheduling?
@@ -504,7 +508,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Interface and ambience](presentation/interface-and-ambience.md#open-questions): Does the PC release ever open the popups with an Xbox button placeholder?
 - [Interface and ambience](presentation/interface-and-ambience.md#open-questions): Does any of this behave as in KotOR I?
 - [Lighting](presentation/lighting.md#open-questions): Which attenuation, fade rates, light tiebreaks, ambient-only and specular terms and post-process weights does it use?
-- [Lighting](presentation/lighting.md#open-questions): How is the light of a character's shadow chosen, and what does the shadow do when that light changes?
+- [Lighting](presentation/lighting.md#open-questions): From where is the distance to a shadow light measured, how long may a shadow get, and does a cut in a scene skip the fade?
 - [Visual effects](presentation/visual-effects.md#open-questions): Does a door keep a lasting beam?
 - [Visual effects](presentation/visual-effects.md#open-questions): Are several copies of one look on one object drawn once or stacked?
 - [Visual effects](presentation/visual-effects.md#open-questions): Do `GetFirstEffect` and `RemoveEffect` work on a placeable or a door?

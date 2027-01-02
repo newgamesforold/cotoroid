@@ -9,17 +9,21 @@
 //! * within the follow distance it stands. Bodies do not overlap, so between
 //!   two creatures the distance is never less than their two radii and
 //!   [`CONTACT_MARGIN_MM`];
-//! * once the object is [`SLACK_MM`] farther off than that it runs after it,
-//!   and plans again every [`REPLAN_TICKS`] while the object moves on;
+//! * once it has come near, the object must get [`SLACK_MM`] farther off than
+//!   that before it runs after it again; it plans again every
+//!   [`REPLAN_TICKS`] while the object moves on;
 //! * with no path, or when others hold it up until the path is given up, it
 //!   waits [`RETRY_TICKS`] and tries again. It is never teleported.
 //!
 //! It ends by a clear of the queue, and when the object is gone or the
 //! subject dies. What is queued behind it waits.
 //!
-//! PROVISIONAL: the slack, the two waits, running at every distance, and
-//! standing still while the subject is in a conversation. The routine's
-//! comment gives only the distance and the end.
+//! [`FollowObject::wait`] is [`RESTING`] once it came near; otherwise it has
+//! still to get there and sets off at any distance.
+//!
+//! PROVISIONAL: the numbers, and standing still while the subject is in a
+//! conversation. The original is described as looking at how far the object
+//! has moved, not at the gap between the two.
 //!
 //! Nothing here names a module, tag or resref of the game.
 
@@ -33,8 +37,8 @@ use crate::world::World;
 /// The room left between two bodies that stand together, millimetres.
 const CONTACT_MARGIN_MM: i64 = 100;
 /// How much farther than the follow distance the object gets before the
-/// subject sets off again, millimetres.
-const SLACK_MM: i64 = 500;
+/// subject that had come near sets off again, millimetres.
+const SLACK_MM: i64 = 3_000;
 /// How far the object may move from where the path leads before the path is
 /// planned again, millimetres.
 const GOAL_DRIFT_MM: i64 = 250;
@@ -42,6 +46,8 @@ const GOAL_DRIFT_MM: i64 = 250;
 const REPLAN_TICKS: u32 = 15;
 /// Ticks before a follow that found no way tries again: two seconds.
 const RETRY_TICKS: u32 = 120;
+/// The [`FollowObject::wait`] of a subject that came near and rests.
+const RESTING: u32 = u32::MAX;
 
 /// The state of an `ActionForceFollowObject` on a queue (saved with the
 /// queue).
@@ -51,7 +57,7 @@ pub struct FollowObject {
     pub target: EntityId,
     /// `fFollowDistance`, millimetres.
     pub range_mm: i64,
-    /// Ticks before the next plan. Left out while 0.
+    /// Ticks before the next plan, or [`RESTING`]. Left out while 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wait: u32,
 }
@@ -141,9 +147,15 @@ impl World {
             .zip(self.body_radius_mm(f.target))
             .map_or(0, |(a, b)| a + b + CONTACT_MARGIN_MM);
         let near = f.range_mm.max(bodies);
-        if !apart(here, there, near) || self.is_immobile(id) || self.is_in_conversation(id) {
+        let came_near = !apart(here, there, near);
+        if came_near || self.is_immobile(id) || self.is_in_conversation(id) {
             if under_way {
                 self.replace_locomotion(id, Locomotion::Idle, None);
+            }
+            // Held on the way it goes on afterwards; near, it rests.
+            if came_near && f.wait != RESTING {
+                f.wait = RESTING;
+                self.store_follow_object(owner, front_id, f);
             }
             return;
         }
@@ -156,7 +168,8 @@ impl World {
             self.store_follow_object(owner, front_id, f);
             return;
         }
-        if f.wait > 0 {
+        let rested = f.wait == RESTING;
+        if f.wait > 0 && !rested {
             f.wait -= 1;
             self.store_follow_object(owner, front_id, f);
             return;
@@ -164,7 +177,7 @@ impl World {
         let set_off = if under_way {
             goal.is_none_or(|g| apart(g, there, GOAL_DRIFT_MM))
         } else {
-            apart(here, there, near + SLACK_MM)
+            !rested || apart(here, there, near + SLACK_MM)
         };
         if !set_off {
             return;

@@ -817,6 +817,7 @@ pub(crate) fn install(
         animation_counters: super::animation::AnimationCounters::default(),
         animations: inputs.animations,
         log: Vec::new(),
+        to_player: std::collections::VecDeque::new(),
         dialogues: Arc::new(dialogues),
         dialogue: DialogueState::default(),
         dialogue_stats: DialogueStats::default(),

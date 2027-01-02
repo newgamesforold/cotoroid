@@ -4,7 +4,7 @@
 
 Area: rules and combat
 Games: KotOR I partial (a few claims Confirmed, most Provisional), KotOR II partial (the room's share of saves Confirmed; other save rules, power difficulty, totals and caps, speed, poison, mind immunity and worn items Provisional; concealment, most held states and confusion not checked)
-Last reviewed: 2026-12-20
+Last reviewed: 2027-01-02
 
 An effect is a change a creature carries: a bonus, a penalty, a held state, a pool of extra hit points, a poison. Scripts, powers, items and traps all make them, so how they are added, combined, resisted, ended and kept decides much of a fight. The damage step that follows is in [combat-rounds.md](combat-rounds.md). Item-granted effects are in [item-properties.md](item-properties.md); powers that apply effects are in [force-powers.md](force-powers.md).
 
@@ -260,12 +260,14 @@ The steps come in this order, each on what the one before left, with fractions d
 
 1. Percentage immunity.
 2. Inner Strength: 5, 10 or 15 per cent of the hit by tier, the highest tier alone. Ignore Pain gives the same shares, and only one of the two lines counts (Provisional: its own text and a behaviour description).
-3. Improved or Master Toughness: a tenth, and at least 2, on a member of the party. On enemies the same large hits lose a flat 2, some 3; the reason is unknown.
+3. Improved or Master Toughness: a tenth, and at least 2, for party members and enemies alike. The tenth is of the damage the weapon itself deals, with Strength, specialization and the bonuses of feats. Damage of another type on the same hit does not count towards it, nor does what an upgrade adds in the weapon's own type (Provisional for the upgrade). Basic Toughness takes nothing off.
 4. Damage resistance.
 
 Toughness comes off a hit once, whatever damage types it has. Wookiee Toughness is taken with it, after it (Provisional). Where several types share a hit, which of them loses the points is not checked.
 
-Example (made up): a hit of 80 on a party member with Inner Strength III and Master Toughness: 80 less 12 is 68, less 6 is 62.
+Two further examples (made up): a hit of 75, of which 41 is the weapon's own and 34 is of other types, loses 4; one of 70 that is all the weapon's own loses 7.
+
+Example (made up): a hit of 80, all of it the weapon's own, on a party member with Inner Strength III and Master Toughness: 80 less 12 is 68, less 6 is 62.
 
 ### Movement speed
 
@@ -335,7 +337,8 @@ Queued surrender does not act when asked. When it runs, unless the creature is t
 | Mind immunity stops stun and horror | Confirmed | Provisional | original play (KotOR I); behaviour description (KotOR II) |
 | Mind immunity stops fright, confusion, sleep; not paralysis, droid stun, choke | Provisional | Provisional | behaviour description |
 | Toughness off a hit once, not once a damage type | Confirmed | Confirmed | original saves (itemised combat messages) |
-| Inner Strength 5, 10, 15 per cent, then Toughness a tenth for the party, then resistance | Not applicable | Confirmed | original saves (itemised combat messages) |
+| Inner Strength 5, 10, 15 per cent, then Toughness a tenth, then resistance | Not applicable | Confirmed | original saves (itemised combat messages) |
+| Toughness takes its tenth from the weapon's own damage, on party members and enemies | Not applicable | Confirmed | original saves (itemised combat messages); original play; synthetic test `toughness_takes_a_tenth_of_the_weapons_own_damage_in_kotor_two` |
 | Knockdown stopped by knockdown immunity | Provisional | Provisional | behaviour description |
 | Clear-all keeps equipped effects | Confirmed | Provisional | original play (KotOR I); behaviour description (KotOR II); synthetic test suite `item_properties` |
 | Walks never return equipped effects | Confirmed | Provisional | original play (KotOR I); behaviour description (KotOR II); synthetic test suite `item_properties` |
@@ -356,7 +359,7 @@ Queued surrender does not act when asked. When it runs, unless the creature is t
 - (KotOR I) A beam is drawn only on a creature, a placeable or a door, and a persistent visual effect is not shown beyond 252 m from the camera ([ADR-0026](../../adr/0026-effects-and-derived-values.md) amendment 50). Cotoroid shows no look for concealment or invisibility.
 - One mind-immunity rule serves both games and does not model the two KotOR II extra states separately. See [ADR-0026](../../adr/0026-effects-and-derived-values.md).
 - Dodge defence has no cap here, not even for worn items: in the original saves at hand nobody wears more than +8. See [ADR-0026](../../adr/0026-effects-and-derived-values.md) amendments 27 and 56.
-- (KotOR II) A description gives enemies with Toughness the same tenth as party members; the hits on them in original saves show a flat 2 or 3. An enemy with Toughness always loses 2 a hit here ([ADR-0026](../../adr/0026-effects-and-derived-values.md) amendment 56).
+- (KotOR II) What an upgrade adds in the weapon's own damage type still counts towards the tenth of Toughness here, so a hit by an upgraded lightsaber can lose a point more ([ADR-0026](../../adr/0026-effects-and-derived-values.md) amendment 61).
 
 ## Open questions
 
@@ -370,7 +373,7 @@ Queued surrender does not act when asked. When it runs, unless the creature is t
 - (KotOR I) Do duplicate guards inside individual power or item scripts change stacking for some powers?
 - (KotOR I) How do harmful kinds outside the Stacking table combine?
 - (KotOR II) How do concealment, the held states other than the mind-immunity stops, entangle and Constitution changes work?
-- (KotOR II) Why does Toughness take a flat 2 or 3 off large hits on enemies, when it takes a tenth off those on party members?
+- (KotOR II) Is what an upgrade adds in the weapon's own type really left out of the tenth that Toughness takes?
 - (KotOR I) Does damage resistance come before or after Toughness?
 - (KotOR I, KotOR II) When a hit has several damage types, off which of them do Toughness's points come?
 - (KotOR II) Does the effective ability score have a floor?

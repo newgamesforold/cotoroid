@@ -3,8 +3,8 @@
 # Interface and ambience: bubbles, interface sounds, day and night, cameras, procedural textures, flares and emitters
 
 Area: presentation
-Games: KotOR I partial (all Provisional but the tutorial popup table and the button placeholder count), KotOR II partial (the tutorial popup table, button placeholders, and that the same keys exist; the brightness of grass Provisional; other behaviour not checked)
-Last reviewed: 2026-12-24
+Games: KotOR I partial (all Provisional but the tutorial popup table and the button placeholder count), KotOR II partial (the tutorial popup table, button placeholders, and that the same keys exist; the brightness of grass and heat haze Provisional; other behaviour not checked)
+Last reviewed: 2027-01-02
 
 Besides the world itself, the games show spoken text over heads, play sounds for the interface and the room, pick background music by the hour, set the camera, animate textures and draw flares and particles. These are small rules that a player notices when they are missing. Lighting and effect looks are on their own pages: [lighting.md](lighting.md), [visual-effects.md](visual-effects.md).
 
@@ -93,6 +93,10 @@ What these look like on screen is Unknown.
 
 A script asks for a popup by number, which is the row of `tutorial.2da` itself. The table holds one set of messages for the PC and one for the Xbox. A message can name a key by a placeholder in angle brackets, called after a row of `keymap.2da`. Some PC messages and conversation lines name Xbox buttons by placeholder, but the PC release offers none of those lines: each stands behind a condition script that asks whether the game runs on the Xbox. The scripts that open the popups with such a placeholder are named by nothing in the module files. Whether the PC release ever opens them is Unknown.
 
+### Heat haze
+
+Emitters with the blend mode `Punch-Through` and a dotted picture stand behind swoop bikes, over hot vents and in some Force powers. They are said not to be drawn at all: where their dots are, the picture behind them is bent, like hot air. With the option for frame buffer effects off there is neither haze nor dots. (Provisional, `behaviour description`, medium confidence.) KotOR I is said to have the same emitters and the same option (Provisional, `behaviour description`); what it shows with the option off is not checked.
+
 ### Everything else
 
 Not checked, with two exceptions. In pictures of the original, grass is as bright as the lightmapped floor it stands on and shows no tint from the area's grass colours, although areas set them (Provisional). And the same property names exist as keys in KotOR II for lens flares, emitters and the procedural texture settings, and the interface-sound table has the same key. Whether they behave as in KotOR I is Unknown.
@@ -121,6 +125,7 @@ Not checked, with two exceptions. In pictures of the original, grass is as brigh
 | Day and night phase rule | Provisional | not checked | behaviour description |
 | Grass and wind properties | Provisional | not checked | behaviour description |
 | Grass is as bright as the floor under it, without the area's grass colours | not checked | Provisional | original saves (screenshots) |
+| `Punch-Through` emitters bend the picture behind them and are not drawn | Provisional (what shows with the option off: not checked) | Provisional | behaviour description |
 | Flare and emitter property names | Provisional | Provisional (key names only) | behaviour description; content structure |
 | Procedural texture rules | Provisional | Provisional (key names only) | behaviour description; content structure |
 | Interface-sound table key exists | Provisional | Provisional (key only) | content structure |
@@ -136,6 +141,7 @@ Cotoroid's presentation state, barks, reverb, grass and head turning are in [spe
 - (KotOR II) Does the game use the area's grass colours anywhere?
 - (KotOR I) What do the scan-noise lines, saturation, `distort` and `arturo` look like pixel for pixel?
 - (KotOR I) How are lens flares hidden behind scenery, and how many are drawn at once?
+- (KotOR I) Do `Punch-Through` emitters bend the picture behind them as well, and what shows with frame buffer effects off?
 - (KotOR I) How do the emitter properties `deadspace`, `blastRadius`, `blastLength` and `controlptsmoothing` move particles?
 - (KotOR I) How fast does the module clock advance in play?
 - (KotOR I) How many blades does the grass draw per square metre, and how does the wind sway them?

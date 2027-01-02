@@ -305,6 +305,11 @@ pub struct CreatureSheet {
     /// saved, never digested.
     #[serde(skip)]
     pub pending_balance: Option<PendingBalance>,
+    /// The template's `WillNotRender`: the creature is not drawn until a
+    /// script draws it ([`World::set_object_rendered`]). Moves to the entity
+    /// with the sheet ([`World::set_sheet`]). Never saved, never digested.
+    #[serde(skip)]
+    pub starts_undrawn: bool,
 }
 
 /// The balance a creature was given when it was met.
@@ -370,6 +375,7 @@ impl Default for CreatureSheet {
             template_force_points: None,
             template_wound: None,
             pending_balance: None,
+            starts_undrawn: false,
         }
     }
 }
@@ -788,6 +794,7 @@ impl CreatureSheet {
         };
         sheet.plot = flag("Plot");
         sheet.min_one_hp = flag("Min1HP");
+        sheet.starts_undrawn = flag("WillNotRender");
         // Not counted when absent: the player's own sheet and the templates of
         // objects that never get one have no such field.
         sheet.good_evil = instance
@@ -1996,10 +2003,12 @@ impl World {
     }
 
     /// Gives an entity a sheet (module loading; restoring a save). `false`
-    /// when the entity does not exist.
-    pub(crate) fn set_sheet(&mut self, id: EntityId, sheet: CreatureSheet) -> bool {
+    /// when the entity does not exist. A creature whose template says so
+    /// starts undrawn.
+    pub(crate) fn set_sheet(&mut self, id: EntityId, mut sheet: CreatureSheet) -> bool {
         match self.entities.get_mut(&id) {
             Some(e) => {
+                e.hidden |= std::mem::take(&mut sheet.starts_undrawn);
                 e.sheet = Some(sheet);
                 true
             }

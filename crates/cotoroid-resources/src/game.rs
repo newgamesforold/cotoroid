@@ -608,10 +608,13 @@ pub struct GameTraits {
     /// `(feat.2da row, per cent)`; the greatest held counts alone (ADR-0026
     /// amendment 56). KotOR I: none. KotOR II: Ignore Pain and Inner Strength.
     pub damage_cut_feats: &'static [(i32, i32)],
-    /// The per cent of a hit on a party member that Improved and Master
+    /// The per cent of the weapon's own damage that Improved and Master
     /// Toughness take where it is more than their 2 points. KotOR I: 0.
     /// KotOR II: 10, measured in original saves.
-    pub party_toughness_percent: i32,
+    pub toughness_percent: i32,
+    /// Whether the Mine Immunity and Point Guard feats keep mines from firing
+    /// under their holder and under the party it leads. KotOR I has neither.
+    pub mine_feats: bool,
     /// Whether damage resistance comes after the damage feats instead of
     /// before them. KotOR I: false. KotOR II: true, measured.
     pub resistance_after_feats: bool,
@@ -714,6 +717,9 @@ pub struct CombatTraits {
     /// another member attacks) and the targeting feats (a bonus to ranged
     /// attacks) exist.
     pub team_and_targeting_feats: bool,
+    /// Whether knowing the third or the sixth tier of Inspire Followers or
+    /// Crush Opposition changes attack rolls without a cast.
+    pub standing_attack_powers: bool,
     /// What a melee attack on a creature with a ranged weapon in its right
     /// hand adds to hit.
     pub melee_on_ranged_attack: i32,
@@ -798,6 +804,7 @@ const K1_TRAITS: GameTraits = GameTraits {
         effect_attack_limit: None,
         charisma_leads_party: false,
         team_and_targeting_feats: false,
+        standing_attack_powers: false,
         melee_on_ranged_attack: 10,
         close_ranged_attack: 10,
         close_combat_feats: false,
@@ -883,7 +890,8 @@ const K1_TRAITS: GameTraits = GameTraits {
     deflection_weighs_weapon_and_feats: false,
     wookiee_toughness_tiers: &[],
     damage_cut_feats: &[],
-    party_toughness_percent: 0,
+    toughness_percent: 0,
+    mine_feats: false,
     resistance_after_feats: false,
     sight_reads_posture: false,
     pazaak: PazaakTraits {
@@ -939,6 +947,7 @@ const K2_TRAITS: GameTraits = GameTraits {
         effect_attack_limit: Some(2),
         charisma_leads_party: true,
         team_and_targeting_feats: true,
+        standing_attack_powers: true,
         melee_on_ranged_attack: 6,
         close_ranged_attack: 0,
         close_combat_feats: true,
@@ -1079,7 +1088,8 @@ const K2_TRAITS: GameTraits = GameTraits {
         (170, 10),
         (171, 15),
     ],
-    party_toughness_percent: 10,
+    toughness_percent: 10,
+    mine_feats: true,
     resistance_after_feats: true,
     sight_reads_posture: true,
     pazaak: PazaakTraits {
@@ -1180,6 +1190,7 @@ mod tests {
         );
         assert!(!k1.charisma_leads_party && k2.charisma_leads_party);
         assert!(!k1.team_and_targeting_feats && k2.team_and_targeting_feats);
+        assert!(!k1.standing_attack_powers && k2.standing_attack_powers);
         assert_eq!(
             (k1.melee_on_ranged_attack, k1.close_ranged_attack),
             (10, 10)
@@ -1237,11 +1248,9 @@ mod tests {
         );
         assert!(!k1.deflection_weighs_weapon_and_feats && k2.deflection_weighs_weapon_and_feats);
         assert!(k1.wookiee_toughness_tiers.is_empty() && k2.wookiee_toughness_tiers.len() == 2);
+        assert!(!k1.mine_feats && k2.mine_feats);
         assert!(k1.damage_cut_feats.is_empty() && k2.damage_cut_feats.len() == 6);
-        assert_eq!(
-            (k1.party_toughness_percent, k2.party_toughness_percent),
-            (0, 10)
-        );
+        assert_eq!((k1.toughness_percent, k2.toughness_percent), (0, 10));
         assert!(!k1.resistance_after_feats && k2.resistance_after_feats);
         assert!(!k1.combat.prestige_damage_feats && k2.combat.prestige_damage_feats);
         assert!(!k1.combat.unarmed_feats && k2.combat.unarmed_feats);

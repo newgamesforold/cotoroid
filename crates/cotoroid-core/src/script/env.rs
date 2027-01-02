@@ -46,6 +46,9 @@ const SCRIPT_STREAM: u64 = 1;
 /// creature strolling never moves a roll or a script's number.
 pub const WALK_STREAM: u64 = 4;
 
+/// Most messages to the player kept until a frontend takes them.
+pub(crate) const PLAYER_MESSAGES: usize = 64;
+
 /// Most entries of the script log kept in memory; later ones are counted.
 pub const LOG_CAPACITY: usize = 4096;
 
@@ -433,6 +436,32 @@ impl World {
     #[must_use]
     pub fn script_struct_count(&self) -> usize {
         self.env.structs.len()
+    }
+
+    /// Keeps a script's message to the player for the frontend; the oldest
+    /// goes when there are more than [`PLAYER_MESSAGES`]. Blank text is left
+    /// out.
+    pub(crate) fn tell_player(&mut self, text: String) {
+        let Some(s) = self.script.as_deref_mut() else {
+            return;
+        };
+        if text.is_empty() {
+            return;
+        }
+        if s.to_player.len() == PLAYER_MESSAGES {
+            s.to_player.pop_front();
+        }
+        s.to_player.push_back(text);
+    }
+
+    /// Takes the messages scripts sent the player since the last call
+    /// (`SendMessageToPC`), oldest first. Presentation only: nothing in the
+    /// world reads them, and they are not saved.
+    pub fn take_player_messages(&mut self) -> Vec<String> {
+        self.script
+            .as_deref_mut()
+            .map(|s| s.to_player.drain(..).collect())
+            .unwrap_or_default()
     }
 
     /// Appends to the script log (bounded; later entries are counted in the

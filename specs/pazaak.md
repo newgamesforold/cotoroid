@@ -67,7 +67,7 @@ Saved: the match (stage, tables, hands, delay), the result, the draw counter, a 
 
 `GameTraits::pazaak` (ADR-0043 amendment 4; medium confidence, the card notations from the content). Everything not listed is as above.
 
-* **Special cards** (`pazaak::lay`): a tiebreaker (plus or minus 1), a double (what the card before it counts now), flip 2 and 4 and flip 3 and 6 (turn the sign of every such card on their holder's table, plus or minus, then count 1), a variable card (plus or minus 1 or 2; `two` on `PazaakPlayCard`). Item tags end in 21, 20, 22, 23 and 19; deck cells are `TT`, `$$`, `F1`, `F2` and `VV`. KotOR I reads none of them.
+* **Special cards** (`pazaak::lay`): a tiebreaker (plus or minus 1), a double (what the card before it counts now), flip 2 and 4 and flip 3 and 6 (make every such plus card on their holder's table count minus, then count 0), a variable card (plus or minus 1 or 2; `two` on `PazaakPlayCard`). Item tags end in 21, 20, 22, 23 and 19; deck cells are `TT`, `$$`, `F1`, `F2` and `VV`. KotOR I reads none of them.
 * **Nine cards** at 20 or under win the set once both sides stand, unless the other table is full too (`NineCards`; amendment 5).
 * **Equal totals** go to the side that alone has a tiebreaker on its table (`Tiebreaker`); else a tie.
 * **The player stands by itself** when ahead of a standing opponent, both below 20.

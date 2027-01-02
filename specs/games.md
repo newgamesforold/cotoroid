@@ -162,7 +162,7 @@ A routine declared by only one game's `nwscript.nss` is listed in `ONE_GAME_ROUT
 | `DisplayMessageBox`, `DisplayDatapad` | a popup in the style of the tutorial windows; the game is held while it shows (ADR-0029 amendment 28) |
 | `EnableRendering` | the object is not drawn, and everything else about it goes on |
 | `SoundObjectSetPosition` | the sound object and what it is playing stand at the point |
-| `SendMessageToPC` | the script log; the player is not shown it |
+| `SendMessageToPC` | the script log and the player's message log (ADR-0029 amendment 35) |
 | `UnlockAllSongs` | nothing, counted: there is no list of songs |
 | `GetModuleName` | the talk-table text the IFO's `Mod_Name` refers to (KotOR II's modules carry only a reference, whose text is the module's code in capitals), else its substring in the talk table's language, else empty; rebuilt on restore, never saved |
 | `GetObjectPersonalSpace` | `creperspace` of the creature's appearance, no cap; 0.0 for anything else |

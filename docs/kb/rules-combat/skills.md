@@ -3,8 +3,8 @@
 # Skills: checks, stealth, traps and locks
 
 Area: rules and combat
-Games: KotOR I partial (all Provisional), KotOR II partial (lock grades and lock blasting Confirmed; kits, spikes and parts, stealth, mines, has-skill and speaker Provisional; Persuade, prices and the set-mine bonus not checked)
-Last reviewed: 2026-12-20
+Games: KotOR I partial (all Provisional), KotOR II partial (lock grades, lock blasting and the camouflage bonus Confirmed; kits, spikes and parts, stealth, mines, has-skill and speaker Provisional; Persuade, prices and the set-mine bonus not checked)
+Last reviewed: 2027-01-02
 
 Skills decide whether a character can open a lock, disarm or lay a mine, heal with a kit, avoid being noticed, or be offered a dialogue reply. Many outcomes belong to content scripts that read a skill value; the engine owns a short list of checks. This page covers how a check total is built, the has-skill query, stealth, mines and locks. Blast damage is in [effects.md](effects.md), skill bonuses on items in [item-properties.md](item-properties.md), healing kits in [item-use.md](item-use.md).
 
@@ -152,6 +152,10 @@ Provisional (behaviour description).
 - Disable and recover hold 4.5 s on the animation clock after approach and facing, then check. Set needs the placer within 1.5 world units, holds 2.0 s, then registers the mine on a floor, door or placeable. These are action-clock times, not click-to-result times.
 - A mine is armed when registered. A floor mine's footprint reaches 2 world units on each side along both axes. A one-shot mine disappears once fired.
 
+**Where one stops.** Disabling and recovering a floor mine share one reach, measured from the middle of the mine. How large the mine is does not matter; how much room the character takes does. Somebody who walks up stops 2.25 m and their own personal space from the middle, and somebody who is already within about 2.35 m and that space starts at once, given a clear line of sight. Floor mines reach about 1.5 m from their middle, so this walk ends outside them. (Provisional, `behaviour description`, medium confidence.)
+
+**Mines and who works on them.** The order to disable or recover spares nobody: stepping on the mine sets it off as it would without the order, and companions who follow can do so meanwhile. Other found mines on the way are neither avoided nor ignored. A mine fires when it is stepped onto, not while somebody stands on it, so an order given on top of a mine is carried out there. (Provisional, `behaviour description`, medium confidence.)
+
 **Step-on.** Laid mines and content floor traps fire when all of these hold:
 
 | Test | Reference for the reputation |
@@ -199,7 +203,7 @@ Status: Provisional (behaviour description).
 
 **Entering.** Needs ranks in Stealth and a worn stealth unit, with or without properties of its own; other belts do not count. Any tier of the camouflage power family, or the personal cloaking shield feat, replaces both: its holder enters without ranks and without a unit. The game's descriptions of the powers and the feat also say no unit is needed (`content structure`).
 
-**Camouflage bonus.** The Improved and Master tiers add 4 and 8 to the Stealth skill, figures the powers' descriptions give (`content structure`). Only the highest tier counts. The bonus is said to hold at all times, in or out of stealth and with or without a unit, and a holder of any tier with no rank in Stealth is said to count one rank (Provisional, behaviour description).
+**Camouflage bonus.** The Improved and Master tiers add 4 and 8 to the Stealth skill, figures the powers' descriptions give (`content structure`). Only the highest tier counts. The character sheet shows the bonus out of stealth, without a stealth unit and with one worn (Confirmed, `original play`). That it counts at all times, in checks too, is Provisional (`behaviour description`). A holder of any tier with no rank in Stealth is said to count one rank (Provisional, behaviour description).
 
 Same as KotOR I: the observer evaluates the target per sense; ranges come from the same table rows (leader, follower, a non-leader in combat, the creature's own pair), and the scan radius is the larger of the two; active observers check party targets every 0.3 to 0.7 s, inactive creatures every 4 s or more, cached rolls refresh after 20 s or more; the effective detect state, Awareness term and roll sizes; the hearing terms, the combat penalty of -10, the size map, the distance term, the eye heights and the threshold of 1; the area's stealth experience pool with its maximum, current value, loss and enabled flag (the current value never exceeds the maximum; an award gives the pending amount to the main character, empties it and disables the gate; a new sighting arms the 6 s countdown).
 
@@ -218,8 +222,9 @@ Status: Provisional (behaviour description), except mines on locks below.
 - **Families.** Mines come in five tiers and five families; the added family is sonic. Each tier has its own placement, detection and disarm figures in the traps table.
 - **Detection threshold.** A floor mine's stored detection threshold is lowered by 5 on the easy setting and raised by 5 on the difficult setting, and never goes below 1.
 - **Detection, disarm, recover.** The same as KotOR I: the two search tiers (3 s, 3 m, 1 to 10; 0.1 s, 20 m, 11 to 20), the reputation and faction gates, the party-wide reveal, no line or geometry test, the 4.5 s hold, an out-of-combat 20 or an in-combat die, adverse activation below the threshold less 10, and recovery needing the threshold plus 10 (at least 1) with its adverse branch below that figure less 5. Disabling a floor mine succeeds only for a threshold under 66.
+- **Reach, and who sets a mine off.** As in KotOR I, with two exceptions. No mine fires under a creature that has the Mine Immunity feat, and none fires under any member of the party while its leader has Point Guard. (Provisional, `behaviour description`, medium confidence; that the feats exist and who has them is `content structure`.)
 - **Blast.** Neutral creatures are spared. The mine scripts widen the blast with the placer's Demolitions skill (more steeply for gas) and add the skill to fragmentation and sonic damage and one and a half times the skill to plasma damage. A sonic mine also lowers Dexterity for 30 s on a failed save; its damage does not carry from one victim to the next, as that of fragmentation and plasma does.
-- Step-on gates, set range and set hold were not checked.
+- Set range and set hold were not checked.
 
 ### Locks
 
@@ -270,7 +275,9 @@ Neither step pays experience (a Security unlock or a mine disarm does). The not-
 | Has-skill: untrained rule | Provisional | Provisional | behaviour description; content structure (the usable-untrained and all-classes columns) |
 | Zero-rank Stealth through powers or feat, also for entering without a worn unit | Not checked | Provisional | behaviour description; content structure (their descriptions); synthetic test (Cotoroid's stealth tests) |
 | Improved and Master camouflage add 4 and 8 to Stealth, the highest only | Not checked | Provisional | content structure (their descriptions); synthetic test (Cotoroid's stealth tests) |
-| That bonus holds at all times; a camouflage holder with no ranks counts one rank | Not checked | Provisional | behaviour description; synthetic test (Cotoroid's stealth tests) |
+| The character sheet shows that bonus out of stealth, with and without a stealth unit | Not checked | Confirmed | original play |
+| That bonus counts at all times, in checks too | Not checked | Provisional | behaviour description; synthetic test (Cotoroid's stealth tests) |
+| A camouflage holder with no ranks counts one rank | Not checked | Provisional | behaviour description; synthetic test (Cotoroid's stealth tests) |
 | Speaker: main character vs. leader | Provisional | Provisional | behaviour description; synthetic test (Cotoroid's dialogue tests) |
 | Stealth scores, ranges, cadences | Provisional | Provisional | behaviour description; synthetic test (Cotoroid's stealth tests) |
 | A stealth device is known by its base item | Provisional | Provisional | content structure (the base items table and the stealth belts' templates); synthetic test (Cotoroid's stealth tests) |
@@ -281,6 +288,8 @@ Neither step pays experience (a Security unlock or a mine disarm does). The not-
 | Medical and repair kit tiers and formulas | Provisional | Provisional | behaviour description; synthetic test (Cotoroid's kit tests) |
 | Spike and part cost reads the leader's skill; small costs become 1, and -3 or lower is free | Not checked | Provisional | behaviour description |
 | Sight adds a rear blind-spot term and the posture terms | Not applicable | Provisional | behaviour description |
+| Reach for disabling and recovering a floor mine; nobody is spared for working on it | Provisional | Provisional | behaviour description; synthetic test `the_size_of_a_mine_does_not_change_where_one_stops_to_disarm_it` |
+| Mine Immunity and Point Guard keep mines from firing | Not applicable | Provisional | behaviour description; synthetic test `the_mine_feats_of_kotor_two_keep_a_mine_from_firing` |
 | Mine detection threshold shifts with the difficulty setting | Not checked | Provisional | behaviour description |
 | Five mine tiers and a sonic family; blast scaled by the placer's skill | Not applicable | Provisional | behaviour description; content structure (the traps table) |
 | Lock grade difficulty formula | Provisional | Confirmed | original saves; synthetic test (Cotoroid's lock tests) |
@@ -291,6 +300,7 @@ Neither step pays experience (a Security unlock or a mine disarm does). The not-
 ## In Cotoroid
 
 - Trap search needs line of sight to the trap, which the original does not: [specs/traps.md](../../../specs/traps.md).
+- A walk the player orders goes round other found mines, which the original's is said not to do: [ADR-0056](../../adr/0056-party-tactics.md) amendment 4. The line of sight is not tested before work on a mine starts: [ADR-0030](../../adr/0030-player-actions.md) amendment 34.
 - Laying a mine has its own bad-failure rule where the original's is not established: [specs/traps.md](../../../specs/traps.md).
 - Treat Injury and Repair used as skills heal at the tier of the kit they spend (a kit whose power is none of the tier rows counts as tier 1): [specs/skills.md](../../../specs/skills.md), [ADR-0042](../../adr/0042-skills.md).
 - "In combat" for the fixed-20 rule is Cotoroid's recent-combat state: [specs/skills.md](../../../specs/skills.md).
@@ -309,8 +319,9 @@ Neither step pays experience (a Security unlock or a mine disarm does). The not-
 - (KotOR I) What are the stealth XP deduction rules in every area, and how long does a stealth device last?
 - (KotOR II) Do the Demolitions bonus for setting a mine, the Persuade bands and store prices hold?
 - (KotOR II) Do Solo Mode and walking speed match KotOR I?
-- (KotOR II) Do the upper camouflage tiers' bonuses to Stealth hold at all times in play, also out of stealth and with a stealth unit worn, and does a holder with no ranks count one rank?
-- (KotOR II) Do floor mines use the same set range, set hold and step-on gates, and what base does the difficulty-shifted detection threshold start from?
+- (KotOR II) Does a holder of a camouflage power with no ranks in Stealth count one rank in play? The character sheet of one such holder showed the bonus and the ability modifier alone.
+- (KotOR I, KotOR II) Do the reach for disabling a mine and the two mine feats (KotOR II) hold in play?
+- (KotOR II) Do floor mines use the same set range and set hold, and what base does the difficulty-shifted detection threshold start from?
 - (KotOR II) Does the zero-rank Stealth exception hold in live play, and does the ungated reply lead onward?
 - (KotOR II) What is the default grade of templates that omit it, and what happens when a mine goes onto an already trapped target?
 - (KotOR II) How is the player offered a mine against a lock, and does the not-blastable flag gate the offer?

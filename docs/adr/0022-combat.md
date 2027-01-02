@@ -700,3 +700,11 @@ In a scripted run and in 3 of 9 bot seeds, a friendly creature (a scene particip
 - **Evidence.** Seen in play of KotOR I: talk reaches 1,000 m, shout 250 m and whisper 3 m. KotOR II holds the same values and has not been seen in play.
 - **Decision.** `SPEECH_TALK_RANGE_MM` is 1,000 m and `SPEECH_SHOUT_RANGE_MM` 250 m. The silent volumes, which the games' scripts use most, keep their ranges.
 - **Tests.** `ai_routines::tests::a_talk_reaches_further_than_a_shout`, `::the_player_is_shown_text_by_volume`.
+
+## Amendment 47 (2027-01-02): two power lines help while they are only known
+
+- **Status:** Accepted, KotOR II. No protocol or save-schema change.
+- **Evidence.** Play of KotOR II: the combat messages list the power by name, with 1 for the third tier and 2 for the sixth, though it was not cast. The alignment limits are a behaviour description.
+- **Decision** (`CombatTraits::standing_attack_powers`, `World::push_standing_powers`). When a member of the active party at alignment 60 or above knows Inspire Followers III or VI, every attack of the party gains 1 or 2. When one at 40 or below knows Crush Opposition III or VI, attacks of others on the party lose as much, with the main hand only. The best alone counts, and it adds to what a cast gives.
+- **Provisional.** That the bonus covers the off hand, and that any member will do and not the main character alone.
+- **Test.** `party_tactics::in_kotor_two_knowing_inspire_followers_or_crush_opposition_changes_attack_rolls`.

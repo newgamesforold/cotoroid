@@ -437,3 +437,13 @@ A behaviour description (`specs/skills.md` section 4) ranks above the reference 
 - **Older saves.** A stack that got one part for all of its weapons keeps them: nothing in a save tells it from one that was paid for.
 - **Mines.** The menu over a mine greys out Disarm and Recover for a leader without the training (`World::demolitions_untrained`), whom the core refuses.
 - **Tests.** `upgrades::a_part_goes_into_one_weapon_of_a_stack`, `upgrades::a_part_comes_out_of_one_weapon_of_a_stack`, `upgrades::a_colour_goes_into_one_lightsaber_of_a_stack`, `items::a_new_item_does_not_join_an_upgraded_stack`, `stores::a_sold_item_does_not_join_an_upgraded_one_in_the_stock`, `traps::disarm_refusals`, the Godot check `actions_menu`.
+
+## Amendment 34 (2027-01-02): work on a mine starts at a fixed distance, and two feats keep mines from firing
+
+- **Status:** Accepted, provisional (a behaviour description, medium confidence). No protocol or save-schema change. Replaces the rule of amendment 32.
+- **The reach.** Who disarms, recovers, flags or examines a mine on the floor has arrived at 2.25 m (`MINE_REACH_MM`) and their own personal space from its middle. Its size does not count. The mines of the games end about 1.5 m from their middle, so the walk ends outside them. A trapped door or placeable keeps 1.5 m.
+- **Nobody is spared** for working on a mine, as before. Given on top of a mine, the order is carried out there.
+- **Feats** (`GameTraits::mine_feats`, KotOR II). No mine fires under a holder of Mine Immunity, and none under a party whose leader has Point Guard. Companions no longer walk round a found mine that would not fire on them. A mine set off by force, by a bad failure, still fires.
+- **Not built.** The line of sight to the mine, and the short step outwards of somebody who stands near its middle.
+- **Kept.** A walk the player orders goes round other found mines (ADR-0056 amendment 4), which the original's does not.
+- **Tests.** `traps::the_size_of_a_mine_does_not_change_where_one_stops_to_disarm_it`, `traps::who_disarms_or_recovers_a_mine_stops_well_short_of_its_middle_over_an_edge`, `traps::who_disarms_or_recovers_a_mine_stops_well_short_of_its_middle_over_a_corner`, `traps::the_mine_feats_of_kotor_two_keep_a_mine_from_firing`.

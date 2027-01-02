@@ -106,11 +106,12 @@ fn message(play: &Play, change: &PresentationChange) -> Option<Message> {
             format!("the message {strref}"),
         ),
         PresentationChange::Datapad { item, text } => {
-            let (name, description) =
+            // The item's name is not shown.
+            let (_, description) =
                 stepper.datapad_text(Some(*item), text.name_ref, text.description_ref);
             (
                 Message {
-                    title: name.unwrap_or_default(),
+                    title: String::new(),
                     pages: description.into_iter().collect(),
                     icon: None,
                 },
@@ -252,9 +253,11 @@ fn window(tree: &Tree, windows: NodeId, message: &Message) -> Element<Panel> {
     let picture = icons::icon(tree, message.icon.as_deref(), PICTURE);
     content = match picture {
         Some(picture) => content.child(
-            row()
+            // A message's picture stands over its text, in the middle.
+            column()
                 .gap(SIZE)
-                .child(picture.align_y(Align::Center))
+                .expand_x()
+                .child(picture.align_x(Align::Center))
                 .child(pages),
         ),
         None => content.child(pages),

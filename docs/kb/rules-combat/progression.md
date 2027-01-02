@@ -3,8 +3,8 @@
 # Progression: experience, levels, prestige classes, recovery and influence
 
 Area: rules and combat
-Games: KotOR I partial (all Provisional), KotOR II partial (skill points without halving, class skills of every held class, the Wisdom-only Force maximum, War Veteran for the main character, the experience of companions made by script and the bar on powers with level -1 for the base Jedi classes and the weapon master Confirmed; the rest of experience and level-up, prestige classes, natural recovery and influence Provisional)
-Last reviewed: 2027-01-01
+Games: KotOR I partial (all Provisional), KotOR II partial (skill points without halving, class skills of every held class, the Wisdom-only Force maximum, War Veteran for the main character, the experience of companions made by script the bar on powers with level -1 for the base Jedi classes and the weapon master, and the recovery a restoring effect adds Confirmed; the rest of experience and level-up, prestige classes, the rest of natural recovery and influence Provisional)
+Last reviewed: 2027-01-02
 
 How a character grows. Experience comes from kills and scripted awards and is shared with the party; it turns into levels, vitality and Force pools, skill points, feats, powers and ability points. KotOR II adds prestige classes, timed natural recovery of vitality and Force, and companion influence that bends a companion's alignment. This page gives mechanisms, never tables: thresholds, payouts, class rows and power lists live in the game's data tables and are only described by how they are used. Related: [combat-rounds.md](combat-rounds.md), [effects.md](effects.md), [force-powers.md](force-powers.md), [../world-ai/party.md](../world-ai/party.md).
 
@@ -212,9 +212,9 @@ KotOR I refuses a third class and grants the gap up to the first threshold above
 | Resource | Rule |
 | --- | --- |
 | Vitality | amount scaled by elapsed seconds over a per-point time constant from the regeneration table; fractions accumulate; whole part applied up to the maximum. Base is 1 out of combat and 0 in combat, plus 0.3 times the sheet Constitution modifier. A negative modifier lowers the intermediate amount; the final result then is not established. Treat Injury ranks add nothing. The Regenerate Vitality Points feat adds 0.5 to the base |
-| Regeneration effect | an effect restoring 1 vitality point every 6 s paid that point every 6 s, in combat too, and out of combat added it to the base rate (about 2.6 points every 6 s instead of 1.6); it did not double the rate (`original play`). Force-point effects: not checked |
+| Regeneration effect | an effect restoring 1 vitality point every 6 s paid that point every 6 s, in combat too, and out of combat added it to the base rate (about 2.6 points every 6 s instead of 1.6); it did not double the rate (`original play`). A worn item with the property does the same. Force points: see [force-powers.md](force-powers.md) |
 | Disable flag | a nonzero shared value stops the vitality update; saved in the party table (absent means 0); does not stop Force |
-| Force | gain = seconds times maximum times a multiplier, over a time constant, both from the regeneration table; the multiplier has one base out of combat and a lower one in combat, which a form, feat or effect can change; the table also has a weight for the Wisdom modifier, which the shipped table sets to zero, so Wisdom changes nothing; whether a regeneration feat or effect adds to it is Unknown (see [force-powers.md](force-powers.md)); fractions accumulate; capped at maximum, assuming no bonus maximum |
+| Force | gain = seconds times maximum times a multiplier, over a time constant, both from the regeneration table; the multiplier has one base out of combat and a lower one in combat, which a form, feat or effect can change; the table also has a weight for the Wisdom modifier, which the shipped table sets to zero, so Wisdom changes nothing; a worn item that restores Force adds its own points, and the Regenerate Force Points feat is said to raise the multiplier (see [force-powers.md](force-powers.md)); whether other effects add to it is Unknown; fractions accumulate; capped at maximum, assuming no bonus maximum |
 | Room rating | scales the multiplier: at alignment 60 or more by `1 + rating/100`, at 40 or less by `1 - rating/100`, between unchanged |
 
 **Who recovers.** A creature with positive vitality and no temporary vitality is admitted if it is the main character or an active companion, even when another member is selected. Area creatures and companions dismissed by ordinary selection are not. Not established: control switches by script, special roles, unusual combat states, gear contributions, Force-point effect contributions, odd table values, whether the Constitution term stacks with other modifiers, and the first update after a load.
@@ -287,7 +287,7 @@ Drift is recomputed on:
 | A minimum level of -1 keeps a power from the class's picks | Not applicable (no such entry) | Confirmed for the base Jedi classes and the weapon master; Provisional for the other prestige classes | content structure; original saves (the known powers of Jedi characters against the columns of their classes); behaviour description; synthetic test `a_negative_level_keeps_a_power_from_the_class_at_every_level` |
 | Milestone powers at class levels | Not checked | Provisional | behaviour description; synthetic test (Cotoroid's prestige tests) |
 | Vitality recovery; Treat Injury adds nothing | Not checked | Provisional | behaviour description; synthetic test (Cotoroid's survival tests) |
-| A vitality regeneration effect pays its own amount every 6 s, in combat too, on top of the base rate | Not checked | Provisional (one observation) | original play |
+| A vitality regeneration effect or item pays its own amount every 6 s, in combat too, on top of the base rate | Not checked | Confirmed | original play |
 | Room rating scales Force recovery | Not checked | Provisional | behaviour description; synthetic test (Cotoroid's survival tests) |
 | Disable flag stops vitality only | Not checked | Provisional | behaviour description; synthetic test (Cotoroid's survival tests) |
 | Influence set, modify, clamp | Not checked | Provisional | behaviour description; synthetic test (Cotoroid's influence tests) |

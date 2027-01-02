@@ -2026,22 +2026,66 @@ fn worked_on(outline: Outline) -> Vec<(usize, Vec<SkillEffect>, bool)> {
             assert!(matches!(o, CommandOutcome::Accepted { .. }), "{o:?}");
             events.extend(run(&mut world, 600));
             let effects = used(&events).iter().map(|u| u.3).collect();
-            let stopped = (300..500).contains(&south_of_the_mine(&world));
+            let stopped = (150..=250).contains(&south_of_the_mine(&world));
             (fired(&events).len(), effects, stopped)
         })
         .to_vec()
 }
 
 #[test]
-fn who_disarms_or_recovers_a_mine_stops_before_its_edge() {
+fn who_disarms_or_recovers_a_mine_stops_well_short_of_its_middle_over_an_edge() {
     let want = [SkillEffect::TrapDisarmed, SkillEffect::TrapRecovered];
     assert_eq!(worked_on(EDGE_ON), want.map(|e| (0, vec![e], true)));
 }
 
 #[test]
-fn who_disarms_or_recovers_a_mine_stops_before_its_corner() {
+fn who_disarms_or_recovers_a_mine_stops_well_short_of_its_middle_over_a_corner() {
     let want = [SkillEffect::TrapDisarmed, SkillEffect::TrapRecovered];
     assert_eq!(worked_on(CORNER_ON), want.map(|e| (0, vec![e], true)));
+}
+
+/// The reach is measured from the middle: a small mine is worked on from as far
+/// as a large one.
+#[test]
+fn the_size_of_a_mine_does_not_change_where_one_stops_to_disarm_it() {
+    for outline in [SMALL, EDGE_ON] {
+        let (mut world, trap) = wide_mine_world(outline, 8);
+        let middle = world.trap_center(trap).unwrap();
+        let (_, mut events) = send(&mut world, 1, disarm(trap));
+        events.extend(run(&mut world, 600));
+        assert!(fired(&events).is_empty());
+        let short = middle.y_mm - player_at(&world).y_mm;
+        assert!((2_150..=2_250).contains(&short), "{short} mm");
+    }
+}
+
+/// KotOR II: Mine Immunity keeps a mine from firing under its holder, and
+/// Point Guard of the leader keeps it from firing under the whole party.
+#[test]
+fn the_mine_feats_of_kotor_two_keep_a_mine_from_firing() {
+    use cotoroid_resources::GameId::{K1, K2};
+    for (game, feat, goes_off) in [
+        (K2, None, true),
+        (K2, Some(238), false),
+        (K2, Some(239), false),
+        (K1, Some(238), true),
+        (K1, Some(239), true),
+    ] {
+        let (mut world, trap) = wide_mine_world(EDGE_ON, 8);
+        world.set_game_for_test(game);
+        if let Some(feat) = feat {
+            world.grant_test_feats(player(), &[feat]);
+        }
+        let over = CoreCommand::MoveIntent {
+            entity: player(),
+            target: Position::new(3_000, 9_500, 0),
+        };
+        let (_, mut events) = send(&mut world, 1, over);
+        events.extend(run(&mut world, 300));
+        let want: &[_] = &[(trap, Some(player()), MINE_TYPE)];
+        let want = if goes_off { want } else { &[] };
+        assert_eq!(fired(&events), want, "{game:?} {feat:?}");
+    }
 }
 
 #[test]

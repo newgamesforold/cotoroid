@@ -136,3 +136,10 @@ A behaviour description (every requirement medium confidence, its test cases unv
 - **Unchanged.** A double laid on a tiebreaker breaks no tie. The sign turners still turn minus cards back: the description says they do not, but the patched cards' own text says they change the sign either way.
 - **The opponent** keeps its policy, which does not look at a full table on the other side; whether the original's does is unknown.
 - **Test.** `pazaak::nine_cards_win_the_set_once_both_stand_in_the_second_game`.
+
+## Amendment 6 (2027-01-02): a sign turner turns plus cards only and counts nothing
+
+- **Status:** Accepted, KotOR II. No protocol or save-schema change. Corrects amendments 4 and 5.
+- **Evidence.** Play of KotOR II: with a 3, a minus 2, a 1 and a 2 on the table, Flip 2 and 4 made the 2 a minus 2, left the minus 2 alone and brought the total from 4 to 0.
+- **Rule.** Flip 2 and 4 and Flip 3 and 6 make every card that counts plus one of their numbers count minus. Cards that count minus stay, and the turner itself counts 0. The opponent weighs them by the same rule.
+- **Test.** `pazaak::tests::a_sign_turner_makes_its_two_plus_numbers_minus_and_counts_nothing`.

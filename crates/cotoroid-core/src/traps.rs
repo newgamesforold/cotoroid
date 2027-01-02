@@ -56,8 +56,6 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 use serde::{Deserialize, Serialize};
 
-use crate::ai::safety::MINE_MARGIN_MM;
-use crate::detour::AvoidZone;
 use crate::geometry::Point2;
 use crate::script::{EventData, Job, ObjState};
 use crate::world::World;
@@ -81,6 +79,10 @@ pub const DETECT_STILL_RANGE_MM: i64 = 20_000;
 pub const DETECT_CONTEXT_BONUS: i32 = 10;
 /// The highest reputation that sets a trap off.
 const TRAP_HOSTILE_MAX: u8 = 10;
+/// Mines do not fire under its holder (`GameTraits::mine_feats`).
+const MINE_IMMUNITY_FEAT: (&str, i32) = ("FEAT_MINE_IMMUNITY", 238);
+/// Mines do not fire under the party its holder leads.
+const POINT_GUARD_FEAT: (&str, i32) = ("FEAT_POINT_GUARD", 239);
 /// The sides of the die of the mine search.
 pub const DETECT_DIE: u32 = 10;
 /// The half width of a laid mine's square area
@@ -486,17 +488,6 @@ impl World {
             .unwrap_or_default()
     }
 
-    /// Whether `at` is in the trap's area or nearer than [`MINE_MARGIN_MM`] to
-    /// it, on the ground; never for a trap without an area (a door or
-    /// placeable).
-    pub(crate) fn beside_trap(&self, id: EntityId, at: Position) -> bool {
-        let area = self.trap_area(id);
-        let outline = area.iter().map(|p| [p.x_mm, p.y_mm]).collect();
-        let at = [at.x_mm, at.y_mm];
-        AvoidZone::new(outline, MINE_MARGIN_MM)
-            .is_some_and(|zone| zone.near_segment(at, at, zone.margin))
-    }
-
     /// Whether disarming the trap can give a kit back (its type has a kit
     /// item), the condition under which `RecoverTrap` is not refused for the
     /// type; for presentation.
@@ -689,6 +680,23 @@ impl World {
         self.is_immune_to(creature, self.script_constant("IMMUNITY_TYPE_TRAP", 5))
     }
 
+    /// Whether a feat keeps mines from firing under `mover`
+    /// (`GameTraits::mine_feats`): its own Mine Immunity, or Point Guard of
+    /// the one who leads the party `mover` belongs to. Neither stops a mine
+    /// that is set off by force.
+    fn mine_feat_spares(&self, mover: EntityId) -> bool {
+        if !self.game.traits().mine_feats {
+            return false;
+        }
+        let has = |id, (name, row): (&str, i32)| self.has_feat(id, self.script_constant(name, row));
+        has(mover, MINE_IMMUNITY_FEAT)
+            || (self.control.in_party(mover)
+                && self
+                    .control
+                    .leader()
+                    .is_some_and(|leader| has(leader, POINT_GUARD_FEAT)))
+    }
+
     /// The step-on gate. All three: the entering creature's
     /// reputation toward the trap's placer (a laid mine) or toward the trap
     /// (content) is at most 10, its faction differs from the trap's and it is
@@ -698,7 +706,7 @@ impl World {
         let Some(info) = self.traps.traps.get(&trap) else {
             return false;
         };
-        if self.trap_immune(mover) {
+        if self.trap_immune(mover) || self.mine_feat_spares(mover) {
             return false;
         }
         let (Some(theirs), Some(ours)) = (self.faction_of(mover), info.faction) else {

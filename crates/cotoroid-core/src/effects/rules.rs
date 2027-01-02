@@ -23,7 +23,8 @@
 //! points of every hit of a matching type, up to `limit` points in all, the
 //! effect ending when its limit is spent), then
 //! each damage reduction (the same, every type). Improved or Master Toughness
-//! takes 2 points off the hit, once, in the resistance stage. KotOR II takes
+//! takes 2 points off the hit, once, in the resistance stage; in KotOR II a
+//! tenth of the weapon's own damage where that is more. KotOR II takes
 //! the feats' share before the resistance ([`passive_damage_resistance`]).
 //! A type matches when its bits
 //! share one with the hit's, or it is `DAMAGE_TYPE_UNIVERSAL`. Provisional
@@ -258,19 +259,22 @@ pub struct DamageFeats {
     /// The per cent its greatest `GameTraits::damage_cut_feats` takes.
     pub cut_percent: i32,
     /// The per cent Improved and Master Toughness take where that is more
-    /// than their 2 points (`GameTraits::party_toughness_percent`).
+    /// than their 2 points (`GameTraits::toughness_percent`).
     pub toughness_percent: i32,
 }
 
 /// The points the feats take off a hit of `damage` points, all its damage
-/// types together, once a hit (ADR-0026 amendment 56). In order, each from
+/// types together, once a hit (ADR-0026 amendments 56 and 59). `own` is the
+/// part of `damage` the weapon itself deals, which alone counts for the per
+/// cent of Toughness: damage of another type and what an upgrade adds are left
+/// out. In order, each from
 /// what the one before left and every share rounded down: the cut of
 /// [`DamageFeats::cut_percent`]; 2 points with Improved or Master Toughness
 /// (not 4 with both), or their per cent where that is more; 2 with Wookiee
 /// Endurance, while the second tier of KotOR II takes 5 and 5 per cent of what
 /// is left after them, the third 8 and 10 per cent. May be more than `damage`.
 #[must_use]
-pub fn passive_damage_resistance(feats: &DamageFeats, damage: i64) -> i64 {
+pub fn passive_damage_resistance(feats: &DamageFeats, damage: i64, own: i64) -> i64 {
     let share = |of: i64, percent: i64| of.max(0).saturating_mul(percent) / 100;
     let cut = share(damage, i64::from(feats.cut_percent));
     let tough = feats
@@ -278,7 +282,9 @@ pub fn passive_damage_resistance(feats: &DamageFeats, damage: i64) -> i64 {
         .iter()
         .any(|p| matches!(p, Passive::ImprovedToughness | Passive::MasterToughness));
     let toughness = if tough {
-        share(damage - cut, i64::from(feats.toughness_percent)).max(2)
+        let own = own.min(damage);
+        let left = own - share(own, i64::from(feats.cut_percent));
+        share(left, i64::from(feats.toughness_percent)).max(2)
     } else {
         0
     };
@@ -1179,11 +1185,7 @@ impl World {
                 .map(|(_, percent)| *percent)
                 .max()
                 .unwrap_or(0),
-            toughness_percent: if self.control.in_party(target) {
-                traits.party_toughness_percent
-            } else {
-                0
-            },
+            toughness_percent: traits.toughness_percent,
         }
     }
 

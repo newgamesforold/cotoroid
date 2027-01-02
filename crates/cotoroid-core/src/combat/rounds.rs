@@ -177,6 +177,18 @@ pub const SUPERIOR_TWO_WEAPON_FEATS: (&str, [i32; 3]) =
 /// What it adds to the main hand's and the off hand's attacks, by rank 0 to 3.
 pub const SUPERIOR_TWO_WEAPON_BONUS: [(i32, i32); 4] = [(0, 0), (1, 0), (2, 0), (2, 1)];
 
+/// The powers that help the party's attacks while they are only known
+/// ([`CombatTraits::standing_attack_powers`]): name, row and points.
+const INSPIRE_FOLLOWERS_STANDING: [(&str, i32, i32); 2] = [
+    ("FORCE_POWER_INSPIRE_FOLLOWERS_III", 169, 1),
+    ("FORCE_POWER_INSPIRE_FOLLOWERS_VI", 172, 2),
+];
+/// The same for the attacks on the party, as points taken off.
+const CRUSH_OPPOSITION_STANDING: [(&str, i32, i32); 2] = [
+    ("FORCE_POWER_CRUSH_OPPOSITION_III", 146, 1),
+    ("FORCE_POWER_CRUSH_OPPOSITION_VI", 149, 2),
+];
+
 /// The dual strike chain ([`CombatTraits::team_and_targeting_feats`]): each
 /// rank adds 2 to hit an enemy another party member attacks.
 pub const DUAL_STRIKE_FEATS: (&str, [i32; 3]) = ("FEAT_DUAL_STRIKE", [190, 191, 192]);
@@ -551,6 +563,7 @@ impl World {
             }
         }
         self.push_dual_strike(attacker, target, specs);
+        self.push_standing_powers(attacker, target, specs);
     }
 
     /// Whether `a` and `b` are no more than [`CLOSE_RANGE_MM`] apart, height
@@ -564,6 +577,41 @@ impl World {
                 .sum();
             d2 <= i128::from(CLOSE_RANGE_MM) * i128::from(CLOSE_RANGE_MM)
         })
+    }
+
+    /// What knowing Inspire Followers and Crush Opposition changes without a
+    /// cast: a light member of the party gives each attack of the party 1 with
+    /// the third tier and 2 with the sixth, and a dark one takes as much off
+    /// the main hand's attacks on the party. Only the best counts.
+    fn push_standing_powers(&self, attacker: EntityId, target: EntityId, specs: &mut [AttackSpec]) {
+        if !self.combat_traits().standing_attack_powers {
+            return;
+        }
+        let best = |powers: [(&str, i32, i32); 2], fits: fn(i32) -> bool| {
+            self.control
+                .party()
+                .iter()
+                .filter(|m| self.sheet(**m).is_some_and(|s| fits(s.good_evil)))
+                .flat_map(|m| {
+                    powers.iter().filter_map(|(name, row, value)| {
+                        self.knows_power(*m, self.script_constant(name, *row))
+                            .then_some(*value)
+                    })
+                })
+                .max()
+                .unwrap_or(0)
+        };
+        if self.control.in_party(attacker) {
+            let value = best(INSPIRE_FOLLOWERS_STANDING, |good_evil| good_evil >= 60);
+            for spec in specs {
+                push_nonzero(&mut spec.bonus, ModifierSource::Effect, value);
+            }
+        } else if self.control.in_party(target) {
+            let value = best(CRUSH_OPPOSITION_STANDING, |good_evil| good_evil <= 40);
+            for spec in specs.iter_mut().filter(|s| !s.off_hand) {
+                push_nonzero(&mut spec.bonus, ModifierSource::Effect, -value);
+            }
+        }
     }
 
     /// The dual strike feats: 2 per rank on every attack of a party member
