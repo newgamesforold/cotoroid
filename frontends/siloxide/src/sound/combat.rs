@@ -3,7 +3,9 @@
 //! are those of `frontends/godot/scripts/combat_sound.gd` and of the cues in `combat_fx.gd`.
 
 use cotoroid_frontend::combat_fx::FxInfo;
-use cotoroid_protocol::{CoreEvent, EntityId, ReactionKind, Tick, WeaponSource};
+use cotoroid_protocol::{
+    ActionId, AttackEndReason, CoreEvent, EntityId, ReactionKind, Tick, WeaponSource,
+};
 use siloxide::prelude::*;
 
 use super::desk::{Desk, Kind, Way};
@@ -81,6 +83,10 @@ pub fn sound_of(cue: Cue, from_afar: bool, fx: &FxInfo, blow: Blow) -> &str {
 struct Awaited {
     /// The tick, which can be between two.
     at: f64,
+    /// When the blow or the shot that makes it can no longer be stopped.
+    leaves: f64,
+    /// Attacks of scenes have none.
+    action: Option<ActionId>,
     whose: EntityId,
     cue: Cue,
     name: String,
@@ -95,11 +101,14 @@ pub struct Fights {
 
 /// What an attack and one of a scene have in common.
 struct Attack<'a> {
+    action: Option<ActionId>,
     start: Tick,
     hit: Tick,
     attacker: EntityId,
     target: EntityId,
     shots: &'a [Tick],
+    /// The shot that the dice were rolled for.
+    roll: Option<usize>,
     from_afar: bool,
     result: Cue,
     fx: FxInfo,
@@ -127,6 +136,7 @@ impl Fights {
                     weapon,
                     hit_tick,
                     shots,
+                    roll_shot,
                     bolt_returns,
                     ..
                 } => {
@@ -163,11 +173,13 @@ impl Fights {
                     self.expect(
                         play,
                         &Attack {
+                            action: Some(*action),
                             start: *tick,
                             hit: *hit_tick,
                             attacker: *attacker,
                             target: *target,
                             shots,
+                            roll: roll_shot.map(|shot| shot as usize),
                             from_afar: fx.ranged || looks_afar,
                             result,
                             fx,
@@ -204,11 +216,13 @@ impl Fights {
                         hit: hit_tick.0,
                     };
                     let attack = Attack {
+                        action: None,
                         start: *tick,
                         hit: *hit_tick,
                         attacker: *attacker,
                         target: *target,
                         shots,
+                        roll: None,
                         from_afar: true,
                         result,
                         fx,
@@ -216,29 +230,49 @@ impl Fights {
                     };
                     self.expect(play, &attack);
                 }
+                // As in the picture: what has not left the barrel is not heard, unless the target's death ended the attack.
+                CoreEvent::AttackEnded {
+                    tick,
+                    action,
+                    reason,
+                    ..
+                } if *reason != AttackEndReason::TargetDead => self.cut(*action, tick.0 as f64),
                 _ => {}
             }
         }
     }
 
+    fn cut(&mut self, action: ActionId, at: f64) {
+        self.awaited
+            .retain(|own| own.action != Some(action) || own.leaves <= at);
+    }
+
     fn expect(&mut self, play: &Play, attack: &Attack<'_>) {
         let (start, hit) = (attack.start.0 as f64, attack.hit.0 as f64);
-        let mut add = |at: f64, whose: EntityId, cue: Cue| {
+        let mut add = |at: f64, leaves: f64, whose: EntityId, cue: Cue| {
             let name = sound_of(cue, attack.from_afar, &attack.fx, attack.blow);
             if !name.is_empty() {
                 self.awaited.push(Awaited {
                     at,
+                    leaves,
+                    action: attack.action,
                     whose,
                     cue,
                     name: name.to_owned(),
                 });
             }
         };
+        let mut leaves = hit;
         if !attack.from_afar {
-            add((hit - SWING).max(start), attack.attacker, Cue::Swing);
+            let swing = (hit - SWING).max(start);
+            add(swing, swing, attack.attacker, Cue::Swing);
         } else if hit > start {
             for shot in attack.shots {
-                add((shot.0 as f64).max(start), attack.attacker, Cue::Shot);
+                let shot = (shot.0 as f64).max(start);
+                add(shot, shot, attack.attacker, Cue::Shot);
+            }
+            if let Some(shot) = attack.roll.and_then(|roll| attack.shots.get(roll)) {
+                leaves = shot.0 as f64;
             }
             let place = |who| Some(play.position(play.stepper.index_of(who)?));
             if attack.shots.is_empty()
@@ -246,14 +280,11 @@ impl Fights {
             {
                 let flight = from.distance(to) / BOLT_SPEED * TICKS;
                 let flight = flight.clamp(*FLIGHT.start(), *FLIGHT.end());
-                add(
-                    (hit - f64::from(flight)).max(start),
-                    attack.attacker,
-                    Cue::Shot,
-                );
+                leaves = (hit - f64::from(flight)).max(start);
+                add(leaves, leaves, attack.attacker, Cue::Shot);
             }
         }
-        add(hit, attack.target, attack.result);
+        add(hit, leaves, attack.target, attack.result);
     }
 
     /// Play what is due.
@@ -345,6 +376,39 @@ mod tests {
         for name in ["a", "b", "c"] {
             assert!(all.iter().any(|own| own == name), "{name} in {all:?}");
         }
+    }
+
+    #[test]
+    fn what_has_not_left_the_barrel_is_not_heard_once_the_attack_is_over() {
+        let whose = EntityId {
+            index: 1,
+            generation: 0,
+        };
+        let sound = |action: Option<u64>, leaves: f64, cue| Awaited {
+            at: 130.0,
+            leaves,
+            action: action.map(ActionId),
+            whose,
+            cue,
+            name: String::new(),
+        };
+        let mut fights = Fights {
+            awaited: vec![
+                sound(Some(7), 110.0, Cue::Hit),
+                sound(Some(7), 130.0, Cue::Shot),
+                sound(Some(8), 130.0, Cue::Shot),
+                sound(None, 130.0, Cue::Shot),
+            ],
+            now: 0.0,
+        };
+        fights.cut(ActionId(7), 120.0);
+        let left: Vec<_> = fights
+            .awaited
+            .iter()
+            .map(|own| (own.action, own.leaves))
+            .collect();
+        let others = [(Some(ActionId(8)), 130.0), (None, 130.0)];
+        assert_eq!(left, [&[(Some(ActionId(7)), 110.0)][..], &others].concat());
     }
 
     #[test]

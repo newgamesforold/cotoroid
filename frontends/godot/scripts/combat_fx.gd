@@ -352,6 +352,8 @@ func ingest(events: Array) -> void:
 				_on_attack(payload, visuals.get(_round_key(payload), {}))
 			"CutsceneAttack":
 				_on_cutscene_attack(payload)
+			"AttackEnded":
+				_on_attack_ended(payload)
 			"Damaged":
 				_on_damaged(payload)
 			"FeedbackText":
@@ -393,16 +395,39 @@ func _on_attack(a: Dictionary, v: Dictionary) -> void:
 	var ctx := {
 		"attacker": attacker, "target": target, "fx": fx, "ranged": ranged,
 		"round": int(a.get("round", 1)), "action": int(a.get("action", 0)), "hit_tick": int(hit_at),
+		"cuttable": true,
 	}
+	# When the blow lands or the shot of the roll leaves the barrel: an attack that ends before
+	# that has no impact (_on_attack_ended).
+	var leaves := hit_at
 	if not ranged:
 		_schedule(maxf(start, hit_at - SWING_LEAD_TICKS), "cue", ctx.merged({"cue": "swing"}))
 	elif hit_at > start:
 		_bolt_counts["ranged"] += 1
-		_schedule_bolt(start, hit_at, result, ctx, _shots_of(a), _roll_shot_of(a), _shot_hands_of(a))
+		leaves = _schedule_bolt(start, hit_at, result, ctx, _shots_of(a), _roll_shot_of(a), _shot_hands_of(a))
 	else:
 		_bolt_counts["ranged"] += 1
 		_bolt_counts["no_gap"] += 1
-	_schedule(hit_at, "impact", ctx.merged({"result": result, "returns": bool(a.get("bolt_returns", false))}))
+	_schedule(hit_at, "impact", ctx.merged({"result": result, "returns": bool(a.get("bolt_returns", false)), "leaves": leaves}))
+
+
+# An attack is over, as when the attacker dies. What has not left the barrel never will, and a blow
+# that has not landed does not: the core drops their damage too. Bolts on their way fly on. Whoever
+# has killed the target still fires the rest of the burst.
+func _on_attack_ended(e: Dictionary) -> void:
+	if _enum_name(e.get("reason")) == "TargetDead":
+		return
+	var action := int(e.get("action", -1))
+	var at := float(e.get("tick", 0))
+	_bolts = _bolts.filter(func(b: Dictionary) -> bool:
+		return b.node != null or float(b.launch) <= at or not _is_of_attack(b.get("ctx", {}), action))
+	_pending = _pending.filter(func(item: Dictionary) -> bool:
+		return float(item.get("leaves", item.at)) <= at or not _is_of_attack(item, action))
+
+
+# Scripted attacks of scenes are of no action and are never cut.
+func _is_of_attack(ctx: Dictionary, action: int) -> bool:
+	return bool(ctx.get("cuttable", false)) and int(ctx.get("action", -1)) == action
 
 
 func _on_cutscene_attack(c: Dictionary) -> void:
@@ -584,12 +609,13 @@ func _shot_hands_of(e: Dictionary) -> Array:
 	return out
 
 
-func _schedule_bolt(start: float, hit_at: float, result: String, ctx: Dictionary, shots: Array = [], roll_shot: int = -1, shot_hands: Array = []) -> void:
+# Returns when the shot that carries the roll leaves the barrel (`hit_at` when no bolt is drawn).
+func _schedule_bolt(start: float, hit_at: float, result: String, ctx: Dictionary, shots: Array = [], roll_shot: int = -1, shot_hands: Array = []) -> float:
 	var from_i := _resolve(ctx.attacker)
 	var to_i := _resolve(ctx.target)
 	if from_i < 0 or to_i < 0:
 		_bolt_counts["no_entity"] += 1
-		return
+		return hit_at
 	var dist := _entity_base(from_i).distance_to(_entity_base(to_i))
 	var flight := clampf(dist / BOLT_SPEED * TICK_HZ, BOLT_MIN_TICKS, BOLT_MAX_TICKS)
 	var fx: Dictionary = ctx.fx
@@ -597,14 +623,14 @@ func _schedule_bolt(start: float, hit_at: float, result: String, ctx: Dictionary
 	var arrive_extra := MISS_EXTRA_M / BOLT_SPEED * TICK_HZ if result == "miss" else 0.0
 	if not shots.is_empty():
 		_schedule_discharge(start, hit_at, result, ctx, shots, roll_shot, flight, color, arrive_extra, shot_hands)
-		return
+		return float(shots[roll_shot]) if roll_shot >= 0 and roll_shot < shots.size() else hit_at
 	# No discharge profile. Launch so that the bolt arrives at hit_tick, but never before the
 	# round. For a ranged clip without a hit event the core sets hit_tick to the shot plus this
 	# flight at the same 42 m/s (ADR-0022 amendment 9).
 	var launch := maxf(hit_at - flight, start)
 	if hit_at - launch < 1.0:
 		_bolt_counts["too_short"] += 1
-		return
+		return hit_at
 	# An ordinary ranged exchange emits two bolts, the second a few ticks
 	# behind the first, on the same hit or miss path (a miss gets its own spread). A
 	# deflection stays one bolt. The impact, the sound and the damage number
@@ -624,6 +650,7 @@ func _schedule_bolt(start: float, hit_at: float, result: String, ctx: Dictionary
 			"offset": offset, "color": color, "ctx": ctx, "node": null,
 			"hand": result == "parry", "round": int(ctx.get("round", 1)), "second": n > 0,
 		})
+	return launch
 
 
 # The discharge profile (ADR-0022 amendment 11): one bolt per shot, each launched
