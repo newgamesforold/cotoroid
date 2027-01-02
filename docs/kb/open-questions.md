@@ -305,6 +305,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Models](formats-saves/models.md#open-questions): Does the KotOR II model layout match the reference engines on real KotOR II models?
 - [Models](formats-saves/models.md#open-questions): Do `Linked` ribbons and the width stand-in for a missing height behave as in KotOR I? What does a given world-vertical emitter look like in play?
 - [Models](formats-saves/models.md#open-questions): Do KotOR II walkmeshes, LYT and VIS files have the same layout, including door states?
+- [Models](formats-saves/models.md#open-questions): By what rule does the original draw a room that only the sky's room lists?
 - [Resources](formats-saves/resources.md#open-questions): Where does the main `<name>.rim` sit against `_s.rim`, and does a present `.mod` also replace it? Mounting recency inside a category would put `_s.rim` above a main RIM mounted before it.
 - [Resources](formats-saves/resources.md#open-questions): How do special area archives, damaged archives and saved module state take part in module lookup?
 - [Resources](formats-saves/resources.md#open-questions): In what order does the Steam client hand over several Workshop items? What do non-Steam (retail or GOG) installs mount?
@@ -506,6 +507,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Held items](presentation/held-items.md#open-questions): Which restricted mode forces a blade off, do the blade-scale clips match KotOR I, and which routes clear the stored override?
 - [Held items](presentation/held-items.md#open-questions): Does a conversation hide held items under the same option, and is the player's pistol in hand outside combat?
 - [Interface and ambience](presentation/interface-and-ambience.md#open-questions): Does the PC release ever open the popups with an Xbox button placeholder?
+- [Interface and ambience](presentation/interface-and-ambience.md#open-questions): Does the game use the area's ambient and diffuse grass colours anywhere, and do fog, the time of day or other lights change the colour of grass?
 - [Interface and ambience](presentation/interface-and-ambience.md#open-questions): Does any of this behave as in KotOR I?
 - [Lighting](presentation/lighting.md#open-questions): Which attenuation, fade rates, light tiebreaks, ambient-only and specular terms and post-process weights does it use?
 - [Lighting](presentation/lighting.md#open-questions): From where is the distance to a shadow light measured, how long may a shadow get, and does a cut in a scene skip the fade?

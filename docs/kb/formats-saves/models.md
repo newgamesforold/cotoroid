@@ -4,7 +4,7 @@
 
 Area: formats and saves
 Games: KotOR I partial (binary layouts Confirmed, emitter orientation Provisional), KotOR II Provisional
-Last reviewed: 2026-12-24
+Last reviewed: 2027-01-02
 
 A KotOR model is a pair of files, an MDL and an MDX. Rooms, props, creatures, doors, effects and weapons are all models. Their timing data (animation lengths and events) feeds combat and dialogue, so the headless core reads it without any renderer. Walkmeshes (WOK, PWK, DWK) are separate triangle files that give walkable floor and collision. Two small text files, LYT and VIS, place the rooms of an area and say which rooms are drawn from which.
 
@@ -276,7 +276,7 @@ A header line (no indent) names a room; each indented line below it is a room dr
 - **Emitter render modes.** Same as KotOR I for the exact, case-sensitive seven names and for the orientation of `Normal`, `Billboard_to_Local_Z`, `Billboard_to_World_Z`, `Aligned_to_World_Z`, `Aligned_to_Particle_Dir` and `Motion_Blur`; `Linked` ribbons, update-mode independence and the width stand-in for a missing height are not checked for KotOR II. The separate start-height controller gives non-square particles; `particlerot` spins in radians a second and wraps to minus to plus two pi; `mass` pulls particles down every frame by `dt * mass * 9.81` in all three particle motion kinds; `drag` applies only to point-to-point attraction emitters, as `pow(drag, dt)`; the motion-blur anchor lags by `clamp(dt, 0, blurlength) / blurlength`. Status: Provisional (`behaviour description`, medium confidence).
 - **Sentinel texture coordinates.** Same as KotOR I: sentinel and non-finite coordinates are kept and drawn unchanged, nothing is merged or removed, the depth test is less-or-equal for every material, and the last stored coincident opaque face is visible. Status: Provisional.
 - **Textures of creature bodies.** The same columns and the same reading as KotOR I (Provisional). Unlike in KotOR I, several common body models name no texture at all on their skins (the name is `NULL`), although their render flag is set. For a body that an appearance row shows, that row is then the only source, so a reader that takes a mesh without a texture for a hidden helper loses whole characters. Other models, mostly rigs with bones and blockers, have the render flag and no texture too; those are not skins, and most have no texture coordinates. Status: Confirmed for the files.
-- **Walkmesh files, LYT, VIS.** Not checked against KotOR II.
+- **Walkmesh files, LYT, VIS.** Their layouts are not checked against KotOR II. In one area, the outside of the rebuilt Jedi Enclave, two rooms of the building are listed only by the room that holds the sky, which has no floor to stand on. The original still draws them (Provisional, `original saves` (screenshots)). By what rule is Unknown.
 
 ## Edge cases
 
@@ -317,6 +317,7 @@ A header line (no indent) names a room; each indented line below it is a room dr
 | Edge transition is a LYT room index | Provisional | Not checked | reference engine xoreos 6774724d, KotOR.js 002dfe03 |
 | Door hook layout and quaternion order | Provisional | Not checked | reference engine KotOR.js 002dfe03 |
 | LYT and VIS text structure | Confirmed | Not checked | content structure |
+| Rooms that only a room without a floor lists are drawn | Not checked | Provisional (one area) | original saves (screenshots) |
 | Original engine's tolerance for malformed LYT or VIS | Unknown | Unknown | — |
 
 ## In Cotoroid
@@ -339,4 +340,5 @@ A header line (no indent) names a room; each indented line below it is a room dr
 - (KotOR I) How does the original engine react to malformed LYT or VIS files?
 - (KotOR II) Does the KotOR II model layout match the reference engines on real KotOR II models?
 - (KotOR II) Do `Linked` ribbons and the width stand-in for a missing height behave as in KotOR I? What does a given world-vertical emitter look like in play?
+- (KotOR II) By what rule does the original draw a room that only the sky's room lists?
 - (KotOR II) Do KotOR II walkmeshes, LYT and VIS files have the same layout, including door states?
