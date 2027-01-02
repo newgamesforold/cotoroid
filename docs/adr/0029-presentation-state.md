@@ -410,3 +410,13 @@ While `camera` is `Content` the core emits one `DialogueCamera { shot }` per ent
 - **Kept.** Messages that arrive together show one after the other, where the original is described as showing the last alone.
 - **Basis.** Content for the template field; a behaviour description (medium confidence) for the rest.
 - **Tests.** `k2_screen_routines::a_creature_whose_template_says_so_starts_undrawn_until_a_script_shows_it`, `k2_screen_routines::a_message_to_the_player_waits_for_the_message_log_and_is_no_event`; the smoke `script_cues`.
+
+## Amendment 36 (2027-01-02): nobody can point at a creature that is not drawn
+
+- **Status:** Accepted. Both games' code; only KotOR II has such creatures. Frontends only: no protocol, save-schema or tick-model change, and the core's own affordances are as before.
+- **What was wrong.** A creature that a script or its template keeps undrawn (amendments 28 and 35) still took clicks, so the pointer found an ambusher before they appeared and said their name.
+- **Decision.** The list of what the leader can do, as the frontends read it (`Stepper::affordances` and its kin), leaves such creatures out. That also keeps them out of the soft target, the switching between targets, the health bars and the target's panel. A click does not find them in either frontend.
+- **Departure.** In the original a click on the place of such a creature does nothing either, but its name, its health bar and the marker of the target do show, and it is targeted by itself. Cotoroid does not show them, as they give an ambush away.
+- **Kept.** Only creatures: a hidden door or object is as before. The creature itself acts, and can be hit, as before.
+- **Basis.** Play of KotOR II.
+- **Tests.** `cotoroid-frontend` `nobody_can_point_at_a_creature_that_is_not_drawn`; `cotoroid-siloxide` `area_uses::a_creature_that_is_not_drawn_takes_no_click`; the smoke `camera_collision`.

@@ -3,8 +3,8 @@
 # Animation: finding a clip, inheriting it, blending it and choosing a variant
 
 Area: presentation
-Games: KotOR I partial (all Provisional), KotOR II partial (lookup, sampling, playback, script requests, variants, scripted attacks, the parry check and how scene clips and scripted loops play Provisional; pause and resume, hierarchy queries, name reconciliation, head placement, cast phases and bolts not checked)
-Last reviewed: 2026-12-24
+Games: KotOR I partial (a lasting pose outlives a save Confirmed, the rest Provisional), KotOR II partial (lookup, sampling, playback, script requests, variants, scripted attacks, the parry check and how scene clips and scripted loops play Provisional; pause and resume, hierarchy queries, name reconciliation, head placement, cast phases and bolts not checked)
+Last reviewed: 2027-01-02
 
 A model's animations are authored clips. This page covers how the engine picks a clip by name, how a clip is inherited from a parent model, how a sampled value becomes a node's pose, how playing clips blend and advance, how an attack picks one of several variants, and how a paired exchange, a cast and a bolt are presented. How long a scripted animation holds a creature's action queue is on [action-queue.md](../scripts-dialogue/action-queue.md); the layout of the clips in the file is on [models.md](../formats-saves/models.md); combat timing and the deflection window are on [combat-rounds.md](../rules-combat/combat-rounds.md); the length of a cast is on [force-powers.md](../rules-combat/force-powers.md); what the animation hides in the hands is on [held-items.md](held-items.md). Everything here describes ordinary clip playback on creatures. Skin deformation, general retargeting and the physical clock behind an update are not established.
 
@@ -167,6 +167,8 @@ Status: Provisional (behaviour description, medium confidence; ordinary ranged e
 - A supported ordinary ranged exchange makes two separate projectile requests with one attacker clip. The number of bolts per attack roll is Unknown.
 - A deflected bolt stays one projectile across an incoming leg to the defender and an outgoing leg. The outgoing leg ends at a fixed point or at a participant. The defender's deflection pose is requested at most once per bolt, when the present leg has about 110 ms or less to run and the defender's guards allow it; the threshold is a necessary condition, not an exact onset.
 
+**A lasting pose and a save.** Two creatures that lay on the ground, one of them with no action in its list, still lay there right after a load and ten seconds later (Confirmed, `original play`).
+
 ## KotOR II
 
 | Part | Status |
@@ -185,7 +187,7 @@ Differences:
 - **Depth limit.** For a model that is far away or small, judged by distance and radius, the deeper nodes of the tree can be left out of an update. They keep their last local values. The thresholds, when the limit is on, and how it looks are Unknown. KotOR I has no such limit that is known.
 - **Parry cleanup.** For the two parry and deflection outcomes of the contact step, when the attacker's appearance sets its abort-on-parry property, the rest of the attack's presentation is cancelled; a flag on the request itself can also cancel it. Whether KotOR I does the same for these outcomes is not checked, and so is whether the rest of a round's blows are also dropped.
 - **Scene clips on conversation lines.** Lines may name a clip made for one scene by a number, and the number's range tells the kind: 1000 to 1199 and 1200 to 1399 for clips named without a loop letter, 1400 to 1499 and 1600 to 1699 for clips whose name ends in a loop letter (Confirmed, `content structure`). A clip of 1000 to 1199 is hardly ever named again on the next line and is often followed by a looping one, while one of 1400 to 1499 mostly is named again, which fits the first kind playing once (Provisional).
-- **A looping pose from a script.** A creature that a script puts into an endless loop, and that takes no part in the conversation that follows, still holds the pose after it (Provisional, `original saves`).
+- **A looping pose from a script.** A creature that a script puts into an endless loop, and that takes no part in the conversation that follows, still holds the pose after it (Provisional, `original saves`). Saves hold such a pose without any action in the creature's list, so it seems to outlive a load (Provisional, `original saves`).
 - **Contact step.** As in KotOR I, the step looks up both fighters when it runs and shows nothing if one is gone or the attacker is not a creature.
 
 ## Edge cases
@@ -211,6 +213,7 @@ Differences:
 | A scene clip's number range matches the loop letter of its name | not checked | Confirmed | content structure |
 | Scene clips without the loop letter play once | not checked | Provisional | content structure; synthetic test `kotor_ii_gestures_and_poses_have_their_clips` |
 | A looping pose from a script outlasts a conversation of others | not checked | Provisional | original saves (the animation of a posed creature after the scene); synthetic test `a_new_line_ends_open_loops_but_not_a_timed_script_loop` |
+| A lasting pose from a script outlives a save and a load | Confirmed | Provisional | original play (KotOR I); original saves (KotOR II) |
 | Updates keep the previous value of a node nothing writes | Provisional | Provisional | behaviour description |
 | World pose of a node, and head placement from the hook | Provisional | Not checked | behaviour description |
 | Name reconciliation against a reference hierarchy | Provisional | Not checked | behaviour description |
@@ -249,7 +252,8 @@ Differences:
 ## Open questions
 
 - (KotOR II) Does a scene clip without the loop letter hold its last frame or give way to the idle when it ends?
-- (KotOR II) Does a looping pose from a script outlive a save or an area change?
+- (KotOR II) Seen in play: does a looping pose from a script outlive a load?
+- (Both games) Does a looping pose from a script outlive an area change?
 - (Both games) What is the physical clock behind an update, and what do menus, dialogue waits, focus loss and slow motion do to it?
 - (Both games) Which constant or game state asks for which clip, and what happens when the clip is missing?
 - (Both games) How do gait, speed, stride and root motion work together, and which layer owns which node during idle, locomotion, scripts, dialogue, combat and death?

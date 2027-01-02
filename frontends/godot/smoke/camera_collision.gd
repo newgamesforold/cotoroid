@@ -25,6 +25,8 @@
 #   scenery_placeables    how many placeables the core offers no act for (static or
 #                     not useable); scenery_pickable how many of them take a click (0:
 #                     their boxes would take clicks meant for what stands inside)
+#   undrawn_creatures     how many creatures are not drawn
+#   undrawn_pickable      how many of them can be clicked or aimed at (0)
 #   placeable_pick_matches_offer  every placeable takes a click exactly when the core
 #                     offers one
 #   door_layer_closed the door body's layer is the module's CAMERA_LAYER_DOOR
@@ -310,6 +312,16 @@ func _run() -> void:
 			scenery += 1
 			if _main.pickable(i):
 				scenery_picked += 1
+	# A creature that is not drawn takes none either.
+	var undrawn := 0
+	var undrawn_picked := 0
+	for i in _world.entity_count():
+		if _world.entity_kind(i) == "creature" and _world.entity_hidden(i):
+			undrawn += 1
+			if _main.pickable(i) or _world.is_affordance(i):
+				undrawn_picked += 1
+	_say("undrawn_creatures", undrawn)
+	_say("undrawn_pickable", undrawn_picked)
 	_say("scenery_placeables", scenery)
 	_say("scenery_pickable", scenery_picked)
 	_say("placeable_pick_matches_offer", matches)

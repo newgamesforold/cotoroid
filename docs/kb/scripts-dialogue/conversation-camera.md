@@ -3,7 +3,7 @@
 # Conversation camera
 
 Area: scripts and dialogue
-Games: KotOR I partial (shot selection and framing Provisional, actor staging mostly Unknown), KotOR II partial (shot selection, framing, side cache, obstruction, legacy anchors and camera animations at angle 4 Provisional; reply wait and staging Not checked)
+Games: KotOR I partial (a camera flight that goes on under several lines Confirmed, shot selection and framing Provisional, actor staging mostly Unknown), KotOR II partial (a camera flight that goes on under several lines Confirmed; shot selection, framing, side cache, obstruction, legacy anchors and camera animations at angle 4 Provisional; reply wait and staging Not checked)
 Last reviewed: 2027-01-02
 
 While a conversation runs, the game takes the camera from the player. Each line gets a shot: a procedural "dynamic" shot built from the two speakers' positions, an area-placed camera, or an authored camera animation. This page covers how the shot is chosen, how a dynamic shot is framed, how the camera reacts to walls and bodies, and what the DLG camera fields mean. The DLG fields themselves are laid out in [dialogue-files.md](../formats-saves/dialogue-files.md). How a conversation advances and times its lines is in [conversations.md](conversations.md). Voices and mouths are in [voice-and-lipsync.md](voice-and-lipsync.md).
@@ -55,7 +55,7 @@ Each new dynamic shot resets the lens to 55 degrees and drops any running video 
 Provisional (`content structure`; not seen in the original).
 
 - **Angle 4.** Four conversations name a camera model and give camera animations to nodes at angle 4 without the `AnimatedCut` mark. A behaviour description says that the animation field counts for nothing without the mark. The content speaks against it at angle 4: one of the four is the scene in which the main character wakes on Taris, and ordinary framing shows a view that does not fit it.
-- **One flight under several lines.** The community patch joins the clips of one of these scenes into a single one and gives its number to all six lines, which only works if a line that names the running clip goes on with it. A creature's repeated animation request keeps its phase in the same way ([../presentation/animation.md](../presentation/animation.md)); that the camera does so is inferred from the content. A behaviour description says otherwise for both games: every line that names a flight would begin it again. Once the clip is over, both readings have it begin again (Provisional).
+- **One flight under several lines.** The community patch joins the clips of one of these scenes into a single one and gives its number to all six lines, which only works if a line that names the running clip goes on with it. A creature's repeated animation request keeps its phase in the same way ([../presentation/animation.md](../presentation/animation.md)); the camera does so as well: in play the flight ran on under lines that all named it, without a jump back (Confirmed, `original play`). Once the clip is over, a line that names it begins it again (Provisional, `behaviour description`).
 - **A scripted pause.** In two of the four conversations the lines' scripts pause the conversation, in one of them for the length of each flight, rounded to the second. So the pause holds the line, not the flight or the actors' clips.
 
 ### Angle 0: the cycle
@@ -176,7 +176,8 @@ Provisional.
 
 ## KotOR II
 
-- **Camera animations at angle 4** (Provisional, `content structure`). In 25 conversations a camera model is named and nodes name a camera animation, and every such node has `CameraAngle` 4. Most of these conversations do not have the `AnimatedCut` mark. Lines after the first often carry the number of an actor's clip (1000 to 1199, or 1400 and up), for which a camera model has no clip; some of them have the flag that waits for the animation. In six conversations a line repeats the number of the flight before it. The likely reading is that angle 4 plays the node's camera animation without the mark, which a behaviour description supports, and that both kinds of number let the running flight go on, against which the same description says that such a line ends the flight. Not seen in the original.
+- **Camera animations at angle 4** (Provisional, `content structure`). In 25 conversations a camera model is named and nodes name a camera animation, and every such node has `CameraAngle` 4. Most of these conversations do not have the `AnimatedCut` mark. Lines after the first often carry the number of an actor's clip (1000 to 1199, or 1400 and up), for which a camera model has no clip; some of them have the flag that waits for the animation. In six conversations a line repeats the number of the flight before it. The likely reading is that angle 4 plays the node's camera animation without the mark, which a behaviour description supports, and that both kinds of number let the running flight go on. For the number of the running flight that is so (Confirmed, `original play`).
+- **A number without a clip.** What the camera does on a line with the number of an actor's clip is open. A behaviour description says that such a line ends the flight. In play of a test scene, with the numbers 1005 and 1450, the flight ended and the view was empty (`original play`). The game's own scenes mostly use 1000. Some 40 lines of 14 conversations have such a number, often after a flight far longer than the line that starts it, which fits a flight that goes on (`content structure`). Those scenes were not watched in the original.
 - **A camera model that is missing** (Confirmed, `content structure`). Two conversations name a camera model that is in none of the game's files. Those lines are said to get the ordinary framing of a conversation, as if no model were named (Provisional, `behaviour description`).
 - **Same as KotOR I** (Provisional, `behaviour description`, high confidence in the description): the field of view of a dynamic shot and the placed camera's own, shot dispatch and its hold rules, the angle-0 sequence, anchors and the equal-anchor shift, the framing geometry, the side cache, the raycast filters with no creature fading, live tracking, and the choice of the computer interface by `ConversationType`.
 - **Four differences** (Provisional, `behaviour description`):
@@ -219,7 +220,8 @@ Provisional.
 | Video-effect handling per shot kind and conversation type | Provisional | Provisional (cinematic rule differs) | behaviour description; synthetic test (suite `dialogue_cameras`) |
 | Equipment hide and release order for conversations | Provisional | Provisional (the release only) | behaviour description |
 | Nodes with a camera animation are all at angle 4, mostly without `AnimatedCut` | not checked | Confirmed | content structure |
-| A line that names the running flight again goes on with it | Provisional | Provisional (a behaviour description says otherwise) | content structure; synthetic test (suite `dialogue_cameras`) |
+| A line that names the running flight again goes on with it | Confirmed | Confirmed | original play; content structure; synthetic test (suite `dialogue_cameras`) |
+| A line with the number of an actor's clip lets the flight go on | Not checked | Unknown (the sources disagree) | behaviour description; content structure; original play |
 | A scripted pause holds the line, not the flight or the actors' clips | Provisional | Not checked | content structure; synthetic tests (suites `dialogue_cameras`, `dialogue_staging`) |
 | Two conversations name a camera model that no file holds | not checked | Confirmed | content structure |
 | Angle 4 plays the node's camera animation without `AnimatedCut` | Provisional (a behaviour description says otherwise) | Provisional | content structure; behaviour description (KotOR II); synthetic test `angle_four_plays_its_camera_animation_without_the_mark` |
@@ -250,6 +252,7 @@ Cotoroid follows the Provisional rules above for KotOR I. It departs or chose a 
 - (KotOR I) What does the on-screen video effect look like, and does a skipped or interrupted line restore actor poses?
 - (Both games) Seen in the original: does angle 4 play a camera animation where the conversation has no `AnimatedCut` mark?
 - (Both games) What does a line do that names a flight which is already over: hold its last frame, or begin it again?
+- (KotOR II) In the game's own scenes, what does the camera do on a line whose camera animation is 1000: does the flight go on, stand still or end?
 - (KotOR II) What is shown when the camera model a conversation names does not exist?
 - (KotOR II) Do the flight and the actors' clips go on while a script pauses the conversation?
 - (KotOR II) What enables the appearance-pair framing, and does the second angle sequence ever change a shot?

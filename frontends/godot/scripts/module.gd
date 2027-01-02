@@ -3997,7 +3997,7 @@ func _adoption_bodies(i: int) -> Array:
 		var other: Node3D = _nodes[k]
 		if k == i or other == null or not other.is_inside_tree():
 			continue
-		if not (world.entity_kind(k) in ["creature", "placeable"]) or pickable(k):
+		if not (world.entity_kind(k) in ["creature", "placeable"]) or pickable(k) or world.entity_hidden(k):
 			continue
 		if Vector2(other.global_position.x - at.x, other.global_position.z - at.z).length() <= PICK_HALO.ADOPT_BODY_RADIUS:
 			out.append(other)
@@ -4031,6 +4031,9 @@ func pickable(i: int) -> bool:
 	if not PICK_SPHERES.has(_kind_of(i)):
 		return false
 	if not world.entity_alive(i) or world.entity_is_staged(i):
+		return false
+	# A creature that is not drawn takes no click (ADR-0029 amendment 36).
+	if _kind_of(i) == "creature" and world.entity_hidden(i):
 		return false
 	if _kind_of(i) == "door" and world.entity_open(i) and not world.is_affordance(i):
 		return false

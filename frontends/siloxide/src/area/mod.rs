@@ -1201,7 +1201,8 @@ fn offers(stepper: &Stepper, id: EntityId) -> bool {
 }
 
 /// Whether a click or an aim can mean this at all, as `pickable` of `module.gd` has it. What offers nothing now would only take
-/// what is meant for someone behind it: a cage, scenery, a body without anything on it, or a doorway that stands open.
+/// what is meant for someone behind it: a cage, scenery, a body without anything on it, or a doorway that stands open. Nor does a
+/// creature that is not drawn take a click (ADR-0029 amendment 36).
 fn is_pickable(stepper: &Stepper, index: usize) -> bool {
     let is_offered = || {
         stepper
@@ -1212,7 +1213,8 @@ fn is_pickable(stepper: &Stepper, index: usize) -> bool {
     is_there
         && match stepper.entity_kind(index) {
             Some(EntityKind::Creature) => {
-                !stepper.entity_view(index).is_some_and(|view| view.dead) || is_offered()
+                let is_dead = stepper.entity_view(index).is_some_and(|view| view.dead);
+                !stepper.entity_hidden(index) && (!is_dead || is_offered())
             }
             Some(EntityKind::Door) => stepper.entity_open(index) != Some(true) || is_offered(),
             Some(EntityKind::Placeable) => is_offered(),

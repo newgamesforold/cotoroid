@@ -259,6 +259,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Animation](presentation/animation.md#open-questions): What is the exchange duration of an ordinary round, and so how fast is each clip played?
 - [Animation](presentation/animation.md#open-questions): How many bolts does an attack roll show, and where does a deflected bolt's outgoing leg end in ordinary play?
 - [Animation](presentation/animation.md#open-questions): When is one model's tree prepared against another's by name?
+- [Animation](presentation/animation.md#open-questions): Does a looping pose from a script outlive an area change?
 - [Held items](presentation/held-items.md#open-questions): What does the global guard that blocks restoring mean in play?
 - [Held items](presentation/held-items.md#open-questions): When is a non-player creature's weapon drawn or holstered outside combat, and does a melee weapon differ from a pistol?
 - [Held items](presentation/held-items.md#open-questions): What do the conversation file's held-item and head-gear options change besides this?
@@ -418,6 +419,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): When does `CamVidEffect` -2 leave the running effect in place?
 - [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): In default mode, is an anchor without a `CAMERAHOOK` raised by the pullback or by the framing height?
 - [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): Which object classes block the camera, and what are the live legacy framing and corner clamp?
+- [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): In the game's own scenes, what does the camera do on a line whose camera animation is 1000: does the flight go on, stand still or end?
 - [Conversation camera](scripts-dialogue/conversation-camera.md#open-questions): Does the equipment-hiding step of a conversation behave as in KotOR I?
 - [Conversations](scripts-dialogue/conversations.md#open-questions): Does it cancel the hits a hostile creature has not landed yet?
 - [Conversations](scripts-dialogue/conversations.md#open-questions): Does a speaker tag that matches nothing skip the link, or does the owner speak it?
@@ -430,7 +432,7 @@ A question that covers one game is not answered for the other: check each game o
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): In a listen pattern, is an empty last alternative (`a|`) valid, and what does it match?
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Do the speech ranges hold in live play, those of the silent volumes included, and does a listener outside the party really leave its place for a fight it only hears?
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Are the rest of the KotOR I rules above the same, listener conditions and pattern storage included? What is the party-member snap radius on arrival, and do creatures that overlap at rest drift apart?
-- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Does an object that is not drawn have a shadow, a name or a marker, and can the player click it?
+- [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Does a click on the target marker of a creature that is not drawn start an attack, and can one talk with such a creature?
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Where does the walk of a container item start, and does a script's walk behave in play as described?
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): Which checks record a forfeit violation, and how is it encoded?
 - [Engine actions](scripts-dialogue/engine-actions.md#open-questions): What does each AI level do to scheduling?
@@ -502,6 +504,8 @@ A question that covers one game is not answered for the other: check each game o
 - [Animation](presentation/animation.md#open-questions): Do the index mapping, paired exchange, scripted-attack reactions, cast phases and bolts match KotOR I, and does a parry drop the remaining blows of a round or only their presentation?
 - [Animation](presentation/animation.md#open-questions): Does the hierarchy position query, name reconciliation, head placement and the idle pause match KotOR I?
 - [Animation](presentation/animation.md#open-questions): What are the thresholds of the depth limit, and what does it change on screen?
+- [Animation](presentation/animation.md#open-questions): Does a looping pose from a script outlive an area change?
+- [Animation](presentation/animation.md#open-questions): Seen in play: does a looping pose from a script outlive a load?
 - [Held items](presentation/held-items.md#open-questions): What does the global guard that blocks restoring mean in play?
 - [Held items](presentation/held-items.md#open-questions): When is a non-player creature's weapon drawn or holstered outside combat, and does a melee weapon differ from a pistol?
 - [Held items](presentation/held-items.md#open-questions): Which restricted mode forces a blade off, do the blade-scale clips match KotOR I, and which routes clear the stored override?

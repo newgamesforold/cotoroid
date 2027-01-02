@@ -260,7 +260,7 @@ The steps come in this order, each on what the one before left, with fractions d
 
 1. Percentage immunity.
 2. Inner Strength: 5, 10 or 15 per cent of the hit by tier, the highest tier alone. Ignore Pain gives the same shares, and only one of the two lines counts (Provisional: its own text and a behaviour description).
-3. Improved or Master Toughness: a tenth, and at least 2, for party members and enemies alike. The tenth is of the damage the weapon itself deals, with Strength, specialization and the bonuses of feats. Damage of another type on the same hit does not count towards it, nor does what an upgrade adds in the weapon's own type (Provisional for the upgrade). Basic Toughness takes nothing off.
+3. Improved or Master Toughness: a tenth, and at least 2, for party members and enemies alike. The tenth is of the damage the weapon itself deals, with Strength, specialization, the bonuses of feats and sneak attack damage. Damage of another type, such as light side or fire, on the same hit does not count towards it, nor does what an upgrade adds in the weapon's own type (Provisional for the upgrade). Basic Toughness takes nothing off.
 4. Damage resistance.
 
 Toughness comes off a hit once, whatever damage types it has. Wookiee Toughness is taken with it, after it (Provisional). Where several types share a hit, which of them loses the points is not checked.
