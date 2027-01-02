@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use cotoroid_protocol::{CoreEvent, DamageCause, EntityId, ReactionKind, WeaponSource};
+use cotoroid_protocol::{
+    ActionId, AttackEndReason, CoreEvent, DamageCause, EntityId, ReactionKind, WeaponSource,
+};
 use siloxide::asset::{Aabb, Ray, Transform};
 use siloxide::prelude::*;
 
@@ -33,6 +35,8 @@ const RANGED_HOLDS: [u8; 4] = [5, 6, 7, 9];
 /// Who shoots or strikes at whom, and with what.
 #[derive(Debug, Clone)]
 struct Attack {
+    /// Attacks of scenes have none.
+    action: Option<ActionId>,
     attacker: EntityId,
     target: EntityId,
     ranged: bool,
@@ -48,6 +52,8 @@ enum Due {
         attack: Attack,
         outcome: Outcome,
         returns: bool,
+        /// When the shot leaves the barrel, or the blow lands. An attack that ends before has no impact.
+        leaves: f64,
     },
     Number {
         target: EntityId,
@@ -169,6 +175,13 @@ impl Fights {
                     };
                     self.begin(scene, attack, &volley, false);
                 }
+                // Whoever has killed the target still fires the rest of the burst.
+                CoreEvent::AttackEnded {
+                    tick,
+                    action,
+                    reason,
+                    ..
+                } if *reason != AttackEndReason::TargetDead => self.cut(*action, tick.0 as f64),
                 CoreEvent::Damaged {
                     tick,
                     target,
@@ -272,7 +285,8 @@ impl Fights {
             WeaponSource::Item { base_item } => i64::from(*base_item),
             _ => -1,
         };
-        let attack = Attack::new(scene, [*attacker, *target], item, *round, looks_ranged);
+        let mut attack = Attack::new(scene, [*attacker, *target], item, *round, looks_ranged);
+        attack.action = Some(*action);
         let ticks: Vec<u64> = shots.iter().map(|tick| tick.0).collect();
         let volley = Volley {
             start: tick.0 as f64,
@@ -283,6 +297,17 @@ impl Fights {
             hands: shot_hands,
         };
         self.begin(scene, attack, &volley, *bolt_returns);
+    }
+
+    /// An attack is over, as when the attacker dies. What has not left the barrel never will, and a blow that has not landed
+    /// does not. Bolts on their way fly on.
+    fn cut(&mut self, action: ActionId, at: f64) {
+        self.bolts.retain(|bolt| {
+            bolt.shown.is_some() || bolt.attack.action != Some(action) || bolt.flight.launch <= at
+        });
+        self.due.retain(|(_, due)| {
+            !matches!(due, Due::Impact { attack, leaves, .. } if attack.action == Some(action) && *leaves > at)
+        });
     }
 
     fn begin(&mut self, scene: &mut Scene<'_>, attack: Attack, volley: &Volley<'_>, returns: bool) {
@@ -298,6 +323,7 @@ impl Fights {
                 outcome == Outcome::Critical,
             ));
         }
+        let mut leaves = volley.hit;
         if attack.ranged
             && volley.hit > volley.start
             && let (Some(from), Some(to)) =
@@ -305,6 +331,12 @@ impl Fights {
         {
             let metres = scene.feet(from).distance(scene.feet(to));
             let flights = bolts::plan(volley, f64::from(metres), &mut scene.dice);
+            let roll = volley.roll.and_then(|roll| volley.shots.get(roll));
+            leaves = match (roll, flights.first()) {
+                (Some(shot), _) => *shot as f64,
+                (None, Some(flight)) if volley.shots.is_empty() => flight.launch,
+                _ => leaves,
+            };
             self.bolts.extend(flights.into_iter().map(|flight| Bolt {
                 attack: attack.clone(),
                 flight,
@@ -316,6 +348,7 @@ impl Fights {
             attack,
             outcome,
             returns,
+            leaves,
         };
         self.due.push((volley.hit, due));
     }
@@ -334,6 +367,7 @@ impl Fights {
                     attack,
                     outcome,
                     returns,
+                    ..
                 } => self.land(scene, at, attack, outcome, returns),
                 Due::Number { target, text, kind } => {
                     let shows = scene.tree.resource::<ShowNumbers>();
@@ -586,6 +620,7 @@ impl Attack {
         let stepper = &scene.play.stepper;
         let info = stepper.combat_fx(item, slot(attacker), slot(target));
         Self {
+            action: None,
             attacker,
             target,
             ranged: info.ranged || looks_ranged,

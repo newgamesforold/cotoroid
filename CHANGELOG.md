@@ -6,6 +6,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: the dead no longer shoot. When an enemy died, or its attack was cut short in another way, the shots of its round that it had not fired yet still flew, with flash, sound and "Miss". Bolts that are already in the air fly on.
 - KotOR II: the pointer no longer finds ambushers before they appear. A click on the place where one waited unseen could name and attack them ([ADR-0029](docs/adr/0029-presentation-state.md) amendment 36).
 - Both games: hot air shimmers. Behind swoop bikes, over hot vents and in some Force powers the picture is bent, where white dots or nothing stood before ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 11).
 - KotOR II: grass has the colour its area gives it. It was far too bright on Dxun and Onderon ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 11).

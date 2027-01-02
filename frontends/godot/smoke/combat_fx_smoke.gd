@@ -200,6 +200,13 @@ func _attack(start: int, hit_tick: int, hit: bool, critical: bool, weapon: Varia
 	return events
 
 
+func _ended(action: int, tick: int, reason: Variant) -> Dictionary:
+	return {"AttackEnded": {
+		"tick": tick, "action": action, "actor": {"index": 0, "generation": 0},
+		"target": {"index": 1, "generation": 0}, "rounds": 1, "reason": reason,
+	}}
+
+
 # Presentation time `t` (ticks) as a tick_frame call.
 func _at(fx: Node, t: float, held: bool = false) -> void:
 	var tick := int(floor(t)) + 1
@@ -328,6 +335,35 @@ func _run() -> void:
 	_check(fx.stats().bolt_counts.scheduled == scheduled_before + 1, "parry: one bolt, not two")
 	_at(fx, 1400.0)
 	_check(fx.stats().nodes == 0, "parry: everything freed")
+
+	# ---- the attack ends before the shot: nothing leaves the barrel and nothing lands ----
+	_cues.clear()
+	_at(fx, 1410.0)
+	fx.ingest(_attack(1410, 1450, false, false, "Unarmed", {"attacker_wield": 5}))
+	_at(fx, 1411.0)
+	fx.ingest([_ended(1410, 1412, "ActorDead")])
+	_at(fx, 1460.0)
+	_check(_cues.is_empty() and fx.stats().nodes == 0 and fx.stats().bolts == 0, "the dead do not shoot")
+	fx.ingest(_attack(1460, 1490, true, false, {"Item": {"base_item": 3}}))
+	fx.ingest([_ended(1460, 1462, {"Cancelled": "ClearAllActions"})])
+	_at(fx, 1500.0)
+	_check(_cues.is_empty() and fx.stats().nodes == 0, "a blow that is cut short does not land")
+
+	# ---- a bolt in the air flies on, and so does a burst that has killed its target ----
+	fx.ingest(_attack(1500, 1540, true, false, "Unarmed", {"attacker_wield": 5}))
+	_at(fx, 1535.0)
+	_check(fx.stats().bolt_nodes >= 1, "the bolt is in the air")
+	fx.ingest([_ended(1500, 1535, "ActorDead")])
+	_at(fx, 1540.0)
+	_check(_kinds().has("hit"), "a bolt in the air still lands after its shooter died")
+	_at(fx, 1600.0)
+	_cues.clear()
+	fx.ingest(_attack(1600, 1640, true, false, "Unarmed", {"attacker_wield": 5}))
+	fx.ingest([_ended(1600, 1602, "TargetDead")])
+	_at(fx, 1635.0)
+	_check(_kinds().has("shot"), "a burst goes on after it has killed")
+	_at(fx, 1700.0)
+	_check(fx.stats().nodes == 0, "attacks that ended: everything freed")
 
 	# ---- a returned bolt: one bolt back to the shooter, then gone ----
 	_cues.clear()

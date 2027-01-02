@@ -2,7 +2,7 @@
 //! What is seen of shots and blows.
 
 use crate::fx_stage::Stage;
-use cotoroid_protocol::{ActionId, CoreEvent, DamageCause, Tick, WeaponSource};
+use cotoroid_protocol::{ActionId, AttackEndReason, CoreEvent, DamageCause, Tick, WeaponSource};
 use siloxide::prelude::*;
 
 type Checked = Result<(), BoxError>;
@@ -146,5 +146,67 @@ fn a_critical_blow_has_no_bolt() -> Checked {
     stage.picture("critical")?;
     let tally = stage.effects().fights.tally;
     assert_eq!((tally.bolts, tally.criticals, tally.numbers), (0, 1, 1));
+    Ok(())
+}
+
+/// The attack is over, for this reason.
+fn end(stage: &mut Stage, reason: AttackEndReason) {
+    let [player, other] = stage.pair();
+    let (target, actor) = (stage.id(player), stage.id(other));
+    stage.show(|now| CoreEvent::AttackEnded {
+        tick: now,
+        action: ActionId(7),
+        actor,
+        target,
+        rounds: 1,
+        reason,
+    });
+}
+
+#[test]
+fn the_dead_do_not_shoot() -> Checked {
+    for ranged in [true, false] {
+        let mut stage = Stage::new()?;
+        attack(
+            &mut stage,
+            &Shot {
+                hit: false,
+                ranged,
+                ..HIT
+            },
+        );
+        end(&mut stage, AttackEndReason::ActorDead);
+        stage.robot.pass(1.0)?;
+        let tally = stage.effects().fights.tally;
+        assert_eq!((tally.bolts, tally.misses), (0, 0), "ranged: {ranged}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_bolt_in_the_air_outlives_who_shot_it() -> Checked {
+    let mut stage = Stage::new()?;
+    attack(&mut stage, &HIT);
+    let mut frames = 0;
+    while stage.effects().fights.bolts_flying() == 0 {
+        frames += 1;
+        assert!(frames < 16, "nothing flies");
+        stage.robot.wait(0.03)?;
+    }
+    end(&mut stage, AttackEndReason::ActorDead);
+    stage.robot.pass(1.0)?;
+    let tally = stage.effects().fights.tally;
+    assert!(tally.bolts >= 1);
+    assert_eq!(tally.hits, 1);
+    Ok(())
+}
+
+#[test]
+fn a_burst_goes_on_after_it_has_killed() -> Checked {
+    let mut stage = Stage::new()?;
+    attack(&mut stage, &HIT);
+    end(&mut stage, AttackEndReason::TargetDead);
+    stage.robot.pass(1.0)?;
+    assert_eq!(stage.effects().fights.tally.bolts, 2);
     Ok(())
 }
