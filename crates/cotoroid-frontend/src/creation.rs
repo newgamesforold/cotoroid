@@ -276,6 +276,74 @@ pub struct PreviewBody {
     pub head: String,
 }
 
+/// The head models of a profile (`heads`), by row.
+#[must_use]
+pub fn heads(manager: &ResourceManager) -> Vec<Option<String>> {
+    let table = read(manager, "heads", ResourceType::TwoDa).and_then(|b| TwoDa::parse(&b).ok());
+    table.map_or_else(Vec::new, |t| {
+        (0..t.row_count())
+            .map(|r| resref_cell(t.cell_by_name(r, "head")))
+            .collect()
+    })
+}
+
+fn split_body(
+    rules: &RulesTables,
+    heads: &[Option<String>],
+    appearance: i32,
+    armour: Option<(i32, u8)>,
+    good_evil: i32,
+) -> PreviewBody {
+    let Some(body) = body_appearance_for(rules, appearance, armour, good_evil) else {
+        return PreviewBody::default();
+    };
+    let row = u32::try_from(appearance)
+        .ok()
+        .and_then(|a| rules.appearances.get(cotoroid_rules::AppearanceId(a)));
+    let extra = |key: &str| row.and_then(|r| r.extra.get(key)?.as_deref());
+    let head = ["normalhead", "backuphead"]
+        .iter()
+        .filter_map(|c| extra(c)?.trim().parse::<usize>().ok())
+        .find_map(|h| heads.get(h).cloned().flatten())
+        .unwrap_or_default();
+    PreviewBody {
+        ok: true,
+        model: body.model,
+        texture: body.texture.unwrap_or_default(),
+        fallback_model: resref_cell(extra("modela")).unwrap_or_default(),
+        head,
+    }
+}
+
+/// [`CreationData::template_body`] with the tables of a game that is played.
+#[must_use]
+pub fn template_body(
+    rules: &RulesTables,
+    heads: &[Option<String>],
+    appearance: i32,
+    armour: Option<(i32, u8)>,
+    good_evil: i32,
+) -> PreviewBody {
+    let split = split_body(rules, heads, appearance, armour, good_evil);
+    if split.ok {
+        return split;
+    }
+    let row = u32::try_from(appearance)
+        .ok()
+        .and_then(|a| rules.appearances.get(cotoroid_rules::AppearanceId(a)));
+    let extra = |key: &str| row.and_then(|r| r.extra.get(key)?.as_deref());
+    let Some(model) = resref_cell(extra("race")) else {
+        return PreviewBody::default();
+    };
+    PreviewBody {
+        ok: true,
+        model,
+        texture: resref_cell(extra("racetex")).unwrap_or_default(),
+        fallback_model: String::new(),
+        head: String::new(),
+    }
+}
+
 // ---- the data -------------------------------------------------------------------------
 
 /// What creation reads from a profile, loaded once.
@@ -330,13 +398,7 @@ impl CreationData {
         let filter = two_da("namefilter")
             .map(|t| NameFilter::from_twoda(&t))
             .unwrap_or_default();
-        let heads = two_da("heads")
-            .map(|t| {
-                (0..t.row_count())
-                    .map(|r| resref_cell(t.cell_by_name(r, "head")))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let heads = heads(manager);
         let ltr = ["humanm", "humanf", "humanl"]
             .map(|n| read(manager, n, ResourceType::Ltr).and_then(|b| Ltr::parse(&b).ok()));
         let clothes = read(manager, PREVIEW_CLOTHES, ResourceType::Uti)
@@ -398,7 +460,8 @@ impl CreationData {
             .unwrap_or_else(|| format!("skill {row}"))
     }
 
-    fn feat_name(&self, row: i32) -> String {
+    #[must_use]
+    pub fn feat_name(&self, row: i32) -> String {
         let r = u32::try_from(row)
             .ok()
             .and_then(|f| self.rules.feats.get(FeatId(f)));
@@ -417,6 +480,31 @@ impl CreationData {
     }
 
     // ---- the issues ----
+
+    /// Every feat that class `class` can choose at some level, with what each needs, and the `known` ones, with their names and
+    /// icons ([`crate::growth::feats`]).
+    #[must_use]
+    pub fn feat_growth(
+        &self,
+        class: i32,
+        known: &[i32],
+    ) -> Vec<(crate::growth::Growth, String, String)> {
+        let all = crate::growth::feats(&self.rules, class, known);
+        let named = all.into_iter().map(|one| {
+            let id = u32::try_from(one.row).ok().map(FeatId);
+            let icon = id.and_then(|id| self.rules.feats.get(id)?.icon.clone());
+            let name = self.feat_name(one.row);
+            (one, name, icon.unwrap_or_default())
+        });
+        named.collect()
+    }
+
+    /// The description of a feat.
+    #[must_use]
+    pub fn feat_description(&self, row: i32) -> Option<String> {
+        let feat = self.rules.feats.get(FeatId(u32::try_from(row).ok()?))?;
+        self.talk_text(feat.description_strref)
+    }
 
     /// Why a feat cannot be picked, as a sentence fragment naming what it
     /// needs.
@@ -907,25 +995,7 @@ impl CreationData {
         armour: Option<(i32, u8)>,
         good_evil: i32,
     ) -> PreviewBody {
-        let Some(body) = body_appearance_for(&self.rules, appearance, armour, good_evil) else {
-            return PreviewBody::default();
-        };
-        let row = u32::try_from(appearance)
-            .ok()
-            .and_then(|a| self.rules.appearances.get(cotoroid_rules::AppearanceId(a)));
-        let extra = |key: &str| row.and_then(|r| r.extra.get(key)?.as_deref());
-        let head = ["normalhead", "backuphead"]
-            .iter()
-            .filter_map(|c| extra(c)?.trim().parse::<usize>().ok())
-            .find_map(|h| self.heads.get(h).cloned().flatten())
-            .unwrap_or_default();
-        PreviewBody {
-            ok: true,
-            model: body.model,
-            texture: body.texture.unwrap_or_default(),
-            fallback_model: resref_cell(extra("modela")).unwrap_or_default(),
-            head,
-        }
+        split_body(&self.rules, &self.heads, appearance, armour, good_evil)
     }
 
     /// The body a template of `appearance` shows wearing `armour`: a split
@@ -939,24 +1009,7 @@ impl CreationData {
         armour: Option<(i32, u8)>,
         good_evil: i32,
     ) -> PreviewBody {
-        let split = self.body_wearing(appearance, armour, good_evil);
-        if split.ok {
-            return split;
-        }
-        let row = u32::try_from(appearance)
-            .ok()
-            .and_then(|a| self.rules.appearances.get(cotoroid_rules::AppearanceId(a)));
-        let extra = |key: &str| row.and_then(|r| r.extra.get(key)?.as_deref());
-        let Some(model) = resref_cell(extra("race")) else {
-            return PreviewBody::default();
-        };
-        PreviewBody {
-            ok: true,
-            model,
-            texture: resref_cell(extra("racetex")).unwrap_or_default(),
-            fallback_model: String::new(),
-            head: String::new(),
-        }
+        template_body(&self.rules, &self.heads, appearance, armour, good_evil)
     }
 
     /// The `appearance.2da` rows of the bodies `portraits.2da` offers the

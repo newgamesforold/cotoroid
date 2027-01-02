@@ -15,8 +15,9 @@ use super::{
     recommend, save_preset, sections, stage, standing, step_back, use_code,
 };
 use crate::menu::pad::uses_pad;
-use crate::ui::bay::{EDGE, Frame, Put, Side, Spot, around};
+use crate::ui::bay::{Around, EDGE, Frame, GAP, Put, Side, Spot, around};
 use crate::ui::kit::u;
+use crate::ui::level_up::flat;
 use crate::ui::page::between_strips;
 use crate::ui::theme::{COLORS, SIZE};
 
@@ -28,7 +29,7 @@ const GO: f32 = 0.6;
 /// The first of the numbers in the menu of the codes that stand for one that was kept.
 const PRESETS: i32 = 100;
 /// The list of the sections and the numbers below it, and the same where there is little room.
-const LEFT: [f32; 2] = [1.0, 1.0];
+const LEFT: [f32; 2] = [17.4, 24.6];
 const LEFT_TIGHT: [f32; 2] = [15.0, 10.0];
 /// Under the character there is the light's button and how to turn them.
 const UNDER: f32 = 4.6;
@@ -40,6 +41,81 @@ fn left(at: usize, window: Vec2) -> Spot {
 }
 
 pub fn page(window: Vec2) -> Element<Plain> {
+    let sheet = follow(without_bay, move |_, section| {
+        let body = match *section {
+            Some(section) => board(window, section),
+            None => beside_bay(window),
+        };
+        body.expand().name("sheet")
+    });
+    let head = row().align_y(Align::Center).child(
+        follow(state, |tree, _| head(tree))
+            .expand_x()
+            .align_y(Align::Center),
+    );
+    plain()
+        .mouse(MouseFilter::Ignore)
+        .child(between_strips(head, foot(), plain(), around()))
+        .child(sheet.fill().mouse(MouseFilter::Ignore))
+}
+
+/// The section for which the character makes room: the feats, and where there is little room also the abilities and skills.
+fn without_bay(tree: &Tree) -> Option<Section> {
+    let is_tight = Frame::of(tree.ui_size()).is_tight();
+    let section = get(tree, |creation| Some(creation.section))?;
+    let is_wide = match section {
+        Section::Feats => true,
+        Section::Abilities | Section::Skills => is_tight,
+        Section::Appearance | Section::Name | Section::Summary => false,
+    };
+    is_wide.then_some(section)
+}
+
+/// How far the bay is moved to the side.
+pub fn shift(tree: &Tree) -> f32 {
+    let is_editor = tree
+        .resource::<Creation>()
+        .is_some_and(|creation| creation.step == super::Step::Editor);
+    if is_editor && without_bay(tree).is_some() {
+        Frame::of(tree.ui_size()).gone()
+    } else {
+        0.0
+    }
+}
+
+/// The list of the sections, and the numbers below it with what is told about the last thing that one has looked at.
+fn left_side(list_at: &Spot, numbers_at: &Spot) -> [Element<Panel>; 2] {
+    let told = follow(
+        |tree| {
+            let is_tight = Frame::of(tree.ui_size()).is_tight();
+            get(tree, |creation| Some(creation.section)).filter(|_| !is_tight)
+        },
+        |_, section| -> Child {
+            match section.and_then(sections::about) {
+                Some(text) => column()
+                    .gap(u(0.5))
+                    .expand()
+                    .child(separator(Axis::X))
+                    .child(scroll_down().expand().child(text.expand_x()))
+                    .into(),
+                None => plain().into(),
+            }
+        },
+    );
+    let numbers = column()
+        .gap(u(0.5))
+        .expand()
+        .child(label("Your character").style("Caption"))
+        .child(numbers())
+        .child(told.expand());
+    [
+        list_at.panel("Sheet", u(0.7), follow(state, |tree, _| list(tree))),
+        numbers_at.panel("Sheet", u(0.7), numbers),
+    ]
+}
+
+/// The character in the bay, between the sections and what there is to choose.
+fn beside_bay(window: Vec2) -> Element<Around> {
     let right = beside(Side::Right, &[1.0], 0);
     let pad = u(0.7);
     // What the panel has room for, for the portraits.
@@ -53,30 +129,74 @@ pub fn page(window: Vec2) -> Element<Plain> {
             tree.attach(view, Framing(None));
         }
     });
-    let numbers = column()
-        .gap(u(0.5))
-        .child(label("Your character").style("Caption"))
-        .child(numbers());
-    let body = around()
+    let [list, numbers] = left_side(&list_at, &numbers_at);
+    around()
         .put(&stand, figure)
-        .put(
-            &list_at,
-            list_at.panel("Sheet", u(0.7), follow(state, |tree, _| list(tree))),
-        )
-        .put(&numbers_at, numbers_at.panel("Sheet", u(0.7), numbers))
+        .put(&list_at, list)
+        .put(&numbers_at, numbers)
         .put(&under(), turning())
         .put(
             &right,
-            right.panel("Sheet", pad, choices(width)).name("choices"),
-        );
-    let head = row().align_y(Align::Center).child(
-        follow(state, |tree, _| head(tree))
-            .expand_x()
-            .align_y(Align::Center),
+            right
+                .panel("Sheet", pad, choices([width, 0.0]))
+                .name("choices"),
+        )
+}
+
+/// What needs the place of the character too: the feats, and where there is little room the abilities and skills.
+fn board(window: Vec2, section: Section) -> Element<Around> {
+    let pad = u(0.7);
+    let is_tight = Frame::of(window).is_tight();
+    // Where there is little room, a feat is told about under the board. Otherwise that stands at the left.
+    let is_told = is_tight && section == Section::Feats;
+    let (wide, below) = match (is_tight, is_told) {
+        (true, true) => (19.0, 6.4 + GAP),
+        (true, false) => (19.0, 0.0),
+        _ => (21.0, 0.0),
+    };
+    let shares: &'static [f32] = if is_tight { &LEFT_TIGHT } else { &LEFT };
+    let side = |at: usize| {
+        flat(
+            move |frame| {
+                let [top, bottom] = frame.part(shares, at);
+                let left = frame.left + frame.margin();
+                [left, top, left + u(wide), bottom]
+            },
+            [at == 0, false, false, at == 1],
+        )
+    };
+    let (list_at, numbers_at) = (side(0), side(1));
+    let edge = move |frame: &Frame| frame.left + frame.margin() + u(wide + GAP);
+    let board_at = flat(
+        move |frame| {
+            let right = frame.right - frame.margin();
+            [edge(frame), frame.top(), right, frame.foot() - u(below)]
+        },
+        [false, true, !is_told, false],
     );
-    plain()
-        .mouse(MouseFilter::Ignore)
-        .child(between_strips(head, foot(), plain(), body))
+    let size = board_at.place(window).size();
+    let room = [
+        size.x - 2.0 * pad - u(1.4),
+        size.y - 2.0 * pad - u(if is_tight { 5.6 } else { 5.4 }),
+    ];
+    let [list, numbers] = left_side(&list_at, &numbers_at);
+    let mut all = around().put(&list_at, list).put(&numbers_at, numbers).put(
+        &board_at,
+        board_at.panel("Sheet", pad, choices(room)).name("choices"),
+    );
+    if is_told && let Some(text) = sections::about(section) {
+        let about_at = flat(
+            move |frame| {
+                let right = frame.right - frame.margin();
+                let top = frame.foot() - u(below - GAP);
+                [edge(frame), top, right, frame.foot()]
+            },
+            [false, false, true, false],
+        );
+        let text = scroll_down().expand().child(text.expand_x());
+        all = all.put(&about_at, about_at.panel("Sheet", pad, text));
+    }
+    all
 }
 
 /// The place under the character.
@@ -381,12 +501,13 @@ fn list(tree: &mut Tree) -> Element<Scroll> {
 }
 
 /// The panel with what the open section has to choose from.
-fn choices(width: f32) -> Element<Column> {
+fn choices(room: [f32; 2]) -> Element<Column> {
+    let width = room[0];
     let section = |tree: &Tree| tree.resource::<Creation>().map(|creation| creation.section);
     let top = follow(state, move |tree, _| {
         let known = tree.resource::<Creation>().map(|creation| {
             let (section, build) = (creation.section, &creation.build);
-            let help = sections::help(section, build.view());
+            let help = sections::help(section);
             let (is_custom, is_locked) = (build.is_custom(section), build.is_locked(section));
             (section, help, is_custom, is_locked)
         });
@@ -421,12 +542,25 @@ fn choices(width: f32) -> Element<Column> {
                         }),
                 );
         }
-        let help = label(&help).style("SettingHelp").wrap(Wrap::WordSmart);
+        let help = label(help).style("SettingHelp").wrap(Wrap::WordSmart);
         // Where there is little room the buttons have a line of their own, under the title.
         let head: Child = if width < NARROW {
             column().gap(u(0.3)).child(title).child(buttons).into()
         } else {
             row().gap(u(0.4)).child(title).child(buttons).into()
+        };
+        let help: Child = if section == Section::Feats {
+            let is_tight = Frame::of(tree.ui_size()).is_tight();
+            let count = get(tree, |creation| {
+                Some(sections::feats_head(&creation.build, is_tight))
+            });
+            row()
+                .gap(u(1.0))
+                .child(help.expand_x().align_y(Align::Center))
+                .child(count.unwrap_or_else(row))
+                .into()
+        } else {
+            help.into()
         };
         column().gap(u(0.5)).child(head).child(help)
     });
@@ -447,7 +581,7 @@ fn choices(width: f32) -> Element<Column> {
     let scrolled = follow(section, move |_, section| {
         let name = section.map_or("", Section::title);
         scroll_down()
-            .child(content(width).expand_x())
+            .child(content(room).expand_x())
             .name(name)
             .expand()
     });
@@ -460,10 +594,10 @@ fn choices(width: f32) -> Element<Column> {
 }
 
 /// What the open section has to choose from.
-fn content(width: f32) -> Element<Follow> {
+fn content(room: [f32; 2]) -> Element<Follow> {
     follow(
         |tree| get(tree, |creation| creation.changes),
-        move |tree, _| sections::content(tree, width),
+        move |tree, _| sections::content(tree, room),
     )
 }
 

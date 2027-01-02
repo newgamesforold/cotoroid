@@ -41,6 +41,9 @@ pub struct Palette {
     pub worse: Color,
     /// An answer that is meant to persuade.
     pub persuasion: Color,
+    /// The two sides of the Force.
+    pub light_side: Color,
+    pub dark_side: Color,
 }
 
 impl Palette {
@@ -83,6 +86,8 @@ pub static FIRST: Palette = Palette {
     better: Color::rgb(0x7D, 0xFF, 0x95),
     worse: Color::rgb(0xFF, 0xAB, 0x9F),
     persuasion: Color::rgb(0xFF, 0xCC, 0x5C),
+    light_side: Color::rgb(0xA8, 0xD8, 0xFF),
+    dark_side: Color::rgb(0xFF, 0x78, 0x70),
 };
 
 pub static SECOND: Palette = Palette {
@@ -107,16 +112,18 @@ pub static SECOND: Palette = Palette {
     text: Color::rgb(0xF3, 0xFF, 0xFB),
     text_2: Color::rgb(0xCD, 0xF5, 0xE8),
     label: Color::rgb(0xA9, 0xE8, 0xD5),
-    highlight: Color::rgb(0xCD, 0xCC, 0xB3),
+    highlight: Color::rgb(0xFF, 0xE0, 0x5C),
     on_highlight: Color::rgb(0x24, 0x1A, 0x05),
-    chosen: Color::rgb(0x2B, 0x3E, 0x33),
+    chosen: Color::rgb(0x45, 0x43, 0x0E),
     vitality: Color::rgb(0xFF, 0x6E, 0x5F),
     force: Color::rgb(0x86, 0xF5, 0xD3),
     track: Color::rgb(0x01, 0x0D, 0x09),
     track_hud: Color::rgb(0x0C, 0x3A, 0x2D),
     better: Color::rgb(0xCE, 0xFF, 0x8C),
     worse: Color::rgb(0xFF, 0xB5, 0xA8),
-    persuasion: Color::rgb(0xFF, 0xCC, 0x5C),
+    persuasion: Color::rgb(0xFF, 0xB8, 0x6B),
+    light_side: Color::rgb(0x9C, 0xD4, 0xFF),
+    dark_side: Color::rgb(0xFF, 0x7C, 0x74),
 };
 
 #[cfg(test)]
@@ -163,6 +170,8 @@ mod tests {
                 own.worse,
                 own.persuasion,
                 own.force,
+                own.light_side,
+                own.dark_side,
             ];
             let on_display = channels(own.lit[0]);
             let white = [1.0; 3];

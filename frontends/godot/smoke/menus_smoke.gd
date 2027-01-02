@@ -704,6 +704,23 @@ func _runs() -> void:
 	last.emit_signal("pressed")
 	_say("runs_death_last_save_of_run", dead.loads)
 	dead.loads.clear()
+	# An older save that was loaded comes before the newest; one that is refused does not.
+	dead.rows[3]["current"] = true
+	death._shown = true
+	death.show_page("main")
+	await _frames(1)
+	_button_named(death._body, "Load last save").emit_signal("pressed")
+	_say("runs_death_last_loaded", dead.loads)
+	dead.loads.clear()
+	dead.rows[3]["loadable"] = false
+	death._shown = true
+	death.show_page("main")
+	await _frames(1)
+	_button_named(death._body, "Load last save").emit_signal("pressed")
+	_say("runs_death_last_loaded_refused", dead.loads)
+	dead.loads.clear()
+	dead.rows[3]["loadable"] = true
+	dead.rows[3]["current"] = false
 	death._shown = true
 	death.show_page("load")
 	await _frames(2)

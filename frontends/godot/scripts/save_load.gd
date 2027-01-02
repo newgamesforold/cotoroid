@@ -272,6 +272,15 @@ static func newest_loadable_in(rows: Array, run: String) -> Dictionary:
 	return newest_loadable(rows if run == "" else in_run(rows, run))
 
 
+# The save to go back to after a death: the one the running game last loaded or wrote ("current"), so
+# an older save that was loaded comes before a newer one. When it is gone or refused, the newest.
+static func last_used_in(rows: Array, run: String) -> Dictionary:
+	for row in (rows if run == "" else in_run(rows, run)):
+		if row.get("current", false) and row["loadable"]:
+			return row
+	return newest_loadable_in(rows, run)
+
+
 # The word for a run's saves in a heading: "Run 'X'", or "Unsorted saves".
 static func run_heading(run: String) -> String:
 	return "Run '%s'" % run if run != "" else "Unsorted saves"

@@ -705,8 +705,9 @@ skippable cutscene Esc is the skip prompt first.
 
 **Death screen** (`scripts/death_screen.gd`). Shown while the player character
 is dead (`CotoroidWorld.player_dead()` is the core's `Query::CharacterStatus`).
-It only offers actions: **Load last save**, **Load...** and **Quit**. It never
-changes the core's state.
+It only offers actions: **Load last save**, **Load...** and **Quit**. The
+last save is the one the game last loaded or wrote, else the newest of the run
+(ADR-0057 amendment 2). It never changes the core's state.
 
 **Message log** (`scripts/message_log.gd`, key **L**). A scrollable panel, oldest
 line first. It is the HUD combat text extended, not a second log:

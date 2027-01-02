@@ -9,7 +9,7 @@
 # framed in ERROR, its title in ERROR too, with "Load last save" as its primary action.
 #
 # It only offers actions and never changes the core's state: "Load last save"
-# (the newest save the build would try to load), "Load..." (the same list as the
+# (the save last loaded or written, else the newest the build would try to load), "Load..." (the same list as the
 # pause menu, newest first, refused saves dimmed with the reason) and "Quit".
 # A load is the core's restore; a failed one leaves the world as it is and says
 # why. The original revives fallen members after a won fight; that is not built
@@ -149,8 +149,8 @@ func _modal(title: String, units: float) -> void:
 
 func _page_main() -> void:
 	_modal("The game is over." if _ended else "You have fallen.", NARROW)
-	# The newest save of the current run; with no run yet, of all of them.
-	var last: Dictionary = SAVE_LOAD.newest_loadable_in(world.list_saves(profile), _current_run())
+	# The save last loaded or written, else the newest of the current run; with no run yet, of all of them.
+	var last: Dictionary = SAVE_LOAD.last_used_in(world.list_saves(profile), _current_run())
 	var last_button: Button = UI.primary(
 		"Load last save" if not last.is_empty() else "Load last save (no save to load)",
 		_on_last_pressed.bind(last.get("file", "")),

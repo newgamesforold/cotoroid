@@ -3,8 +3,8 @@
 # Progression: experience, levels, prestige classes, recovery and influence
 
 Area: rules and combat
-Games: KotOR I partial (all Provisional), KotOR II partial (skill points without halving, class skills of every held class, the Wisdom-only Force maximum, War Veteran for the main character and the experience of companions made by script Confirmed; the rest of experience and level-up, prestige classes, natural recovery and influence Provisional)
-Last reviewed: 2026-12-20
+Games: KotOR I partial (all Provisional), KotOR II partial (skill points without halving, class skills of every held class, the Wisdom-only Force maximum, War Veteran for the main character, the experience of companions made by script and the bar on powers with level -1 for the base Jedi classes and the weapon master Confirmed; the rest of experience and level-up, prestige classes, natural recovery and influence Provisional)
+Last reviewed: 2027-01-01
 
 How a character grows. Experience comes from kills and scripted awards and is shared with the party; it turns into levels, vitality and Force pools, skill points, feats, powers and ability points. KotOR II adds prestige classes, timed natural recovery of vitality and Force, and companion influence that bends a companion's alignment. This page gives mechanisms, never tables: thresholds, payouts, class rows and power lists live in the game's data tables and are only described by how they are used. Related: [combat-rounds.md](combat-rounds.md), [effects.md](effects.md), [force-powers.md](force-powers.md), [../world-ai/party.md](../world-ai/party.md).
 
@@ -194,6 +194,7 @@ KotOR I refuses a third class and grants the gap up to the first threshold above
 **Force powers.**
 - Picks per level come from the power-gain table: four prestige classes get 1 per level; the two top ones get 2 at level 1 and every fourth level, else 1.
 - A manual pick needs an allowed user type, a usable entry in the minimum-level column of the most recently added class, all prerequisites known, and total hit dice at least that minimum. The comparison is with total hit dice, not prestige class level.
+- A minimum level of -1 means that the class can never pick the power, whatever its level (Confirmed for the base Jedi classes and the weapon master, Provisional for the other prestige classes). About a third of the powers have it for every base Jedi class. These include the milestone powers of the prestige classes and powers that no class picks. A few are open to prestige classes, whose columns then hold a real level. KotOR I's table has no -1.
 - Alignment never blocks a manual pick. It orders automatic and recommended picks: at or below 40 dark first, at or above 41 light first, neutral as fallback either way.
 
 **Level-up in a Force-using class.** In order: skill points; regular and bonus feat picks; every held class grants its milestone powers and forms outright; then selectable or recommended power picks.
@@ -283,6 +284,7 @@ Drift is recomputed on:
 | Experience penalty of 20 percent per lagging class | Not applicable | Provisional (low) | behaviour description |
 | Prestige call overwrites slot 1, grants threshold | Not checked | Provisional | behaviour description; synthetic test (Cotoroid's prestige tests) |
 | No engine prestige eligibility check | Not checked | Provisional | behaviour description; synthetic test (Cotoroid's prestige tests) |
+| A minimum level of -1 keeps a power from the class's picks | Not applicable (no such entry) | Confirmed for the base Jedi classes and the weapon master; Provisional for the other prestige classes | content structure; original saves (the known powers of Jedi characters against the columns of their classes); behaviour description; synthetic test `a_negative_level_keeps_a_power_from_the_class_at_every_level` |
 | Milestone powers at class levels | Not checked | Provisional | behaviour description; synthetic test (Cotoroid's prestige tests) |
 | Vitality recovery; Treat Injury adds nothing | Not checked | Provisional | behaviour description; synthetic test (Cotoroid's survival tests) |
 | A vitality regeneration effect pays its own amount every 6 s, in combat too, on top of the base rate | Not checked | Provisional (one observation) | original play |

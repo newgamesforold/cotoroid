@@ -14,11 +14,11 @@ use super::kit::u;
 use super::theme::{BROAD, HEIGHT, WIDTH};
 
 /// How far the middles of the circles are beyond the middle of a window of 16:9. This and the radii are shares of the height.
-const BEYOND: f32 = 0.45;
+const BEYOND: f32 = 0.49;
 /// How much further they are for what a window is less wide than that, and for one that has little room for its letters. The bay is
 /// narrower then, and the panels keep their width.
 const NARROW: f32 = 0.3;
-const TIGHT: f32 = 0.1;
+const TIGHT: f32 = 0.06;
 /// Where the middle of the bay is when it has moved out of the way of a list, from the left of the page.
 const AWAY: [f32; 2] = [0.335, 0.235];
 /// How much further beyond the middle the circles are then: the bay is slimmer, so that both of its bars are still seen.
