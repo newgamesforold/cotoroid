@@ -6,8 +6,11 @@
 //! head. Only what is drawn depends on it.
 
 use std::f32::consts::TAU;
+use std::sync::Arc;
 
 use glam::{Affine3A, Vec3};
+
+use super::skin::Skin;
 
 /// The numbers that decide how lively it is. They were chosen against hanging chains with air, weight and a head in their way.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -52,6 +55,12 @@ const FURTHEST: f32 = 0.6;
 const FURTHEST_SHARE: f32 = 0.5;
 /// How far it gives way towards the head, as a share of how far it may go.
 const INWARDS: f32 = 0.12;
+/// How far it stays off the skin, in metres.
+const CLEAR: f32 = 0.002;
+/// How often what is in the skin is pushed out in each frame.
+const PUSHES: usize = 4;
+/// Keeps those that hardly move with their guides from pushing them far.
+const STEADY: f32 = 0.15;
 /// How much the weight still counts for what does not hang, such as a fringe or what is combed back: most of it is held up.
 const COMBED: f32 = 0.2;
 /// The first swing of a hanging chain is this much faster than that of a weight on a string of its length.
@@ -101,12 +110,35 @@ struct Guide {
     turns: f32,
 }
 
+/// A point of the mesh, or the middle between two, that could go into the skin.
+#[derive(Debug, Clone, PartialEq)]
+struct Watched {
+    rest: Vec3,
+    /// How far it is from the skin at rest, and how near it may come.
+    far: f32,
+    least: f32,
+    /// The guides that move it, and by how much each.
+    shares: Vec<(usize, f32)>,
+}
+
+/// The skin that a mesh stays off.
+#[derive(Debug, Clone, PartialEq)]
+struct Off {
+    skin: Arc<Skin>,
+    /// From the mesh's own space to that of the skin, and back.
+    to_skin: Affine3A,
+    back: Affine3A,
+    /// The nearest first.
+    watched: Vec<Watched>,
+}
+
 /// Where the guides of a mesh are. All copies of the mesh share it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     guides: Vec<Guide>,
     up: Vec3,
     feel: Feel,
+    off: Option<Off>,
 }
 
 impl Layout {
@@ -188,7 +220,63 @@ impl Layout {
             }
         };
         let guides = places.iter().enumerate().map(guide).collect();
-        Self { guides, up, feel }
+        Self {
+            guides,
+            up,
+            feel,
+            off: None,
+        }
+    }
+
+    /// Keep the mesh off a skin. `to_skin` goes from the mesh's own space to that of the skin while both are at rest. The edges are
+    /// given by the numbers of their two points.
+    pub fn keep_off(
+        &mut self,
+        skin: Arc<Skin>,
+        to_skin: Affine3A,
+        points: &[Vec3],
+        free: &[f32],
+        edges: impl IntoIterator<Item = (usize, usize)>,
+    ) {
+        let furthest = self.guides.iter().map(|guide| guide.reach);
+        let furthest = furthest.fold(0.0, f32::max);
+        let watch = |a: usize, b: usize| {
+            let rest = (points[a] + points[b]) / 2.0;
+            if free[a] + free[b] < FREE {
+                return None;
+            }
+            let (far, _) = skin.distance(to_skin.transform_point3(rest))?;
+            if far > furthest + CLEAR {
+                return None;
+            }
+            let mut shares: Vec<(usize, f32)> = Vec::new();
+            for point in [a, b] {
+                for (guide, share) in self.shares(points[point]) {
+                    let share = share * free[point] / 2.0;
+                    match shares.iter_mut().find(|(other, _)| *other == guide) {
+                        Some((_, own)) => *own += share,
+                        None => shares.push((guide, share)),
+                    }
+                }
+            }
+            shares.retain(|(_, share)| *share > 0.0);
+            // What lies on the skin or in it at rest may stay there.
+            Some(Watched {
+                rest,
+                far,
+                least: far.min(CLEAR),
+                shares,
+            })
+        };
+        let all = (0..points.len().min(free.len())).map(|point| (point, point));
+        let mut watched: Vec<Watched> = all.chain(edges).filter_map(|(a, b)| watch(a, b)).collect();
+        watched.sort_by(|a, b| a.far.total_cmp(&b.far));
+        self.off = (!watched.is_empty()).then(|| Off {
+            skin,
+            to_skin,
+            back: to_skin.inverse(),
+            watched,
+        });
     }
 
     /// How many guides there are.
@@ -232,6 +320,8 @@ impl Layout {
 #[derive(Debug, Clone, Copy, Default)]
 struct Lock {
     offset: Vec3,
+    /// The same as it is shown: the further it goes, the harder it gets, and it stays off the skin.
+    shown: Vec3,
     speed: Vec3,
     /// Where its place was in the world, how fast that was, and how fast it got faster.
     place: Vec3,
@@ -348,19 +438,61 @@ impl Locks {
         }
         let is_still = |lock: &Lock| lock.speed.length() < STILL && lock.push.length() < PUSH_STILL;
         self.is_still = is_same && self.locks.iter().all(is_still);
+        self.show(layout);
     }
 
-    /// How far each guide is from where the model has it, in the mesh's own space. The further it goes, the harder it gets.
-    pub fn offsets<'a>(&'a self, layout: &'a Layout) -> impl Iterator<Item = Vec3> + 'a {
-        let all = self.locks.iter().zip(&layout.guides);
-        all.map(|(lock, guide)| {
+    /// How far each guide is from where the model has it, in the mesh's own space.
+    pub fn offsets(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.locks.iter().map(|lock| lock.shown)
+    }
+
+    /// Work out what is shown, and push it out of the skin.
+    fn show(&mut self, layout: &Layout) {
+        let mut furthest: f32 = 0.0;
+        for (lock, guide) in self.locks.iter_mut().zip(&layout.guides) {
             let far = lock.offset.length() / guide.reach;
-            if far > 1e-5 {
-                lock.offset * (far.tanh() / far)
-            } else {
-                lock.offset
+            let soft = if far > 1e-5 { far.tanh() / far } else { 1.0 };
+            lock.shown = lock.offset * soft;
+            furthest = furthest.max(lock.shown.length());
+        }
+        let Some(off) = &layout.off else { return };
+        let before: Vec<Vec3> = self.locks.iter().map(|lock| lock.shown).collect();
+        for _ in 0..PUSHES {
+            let mut is_in = false;
+            // Those that are further from the skin than anything has moved cannot be in it.
+            let near = off.watched.iter();
+            for one in near.take_while(|one| one.far - furthest < CLEAR) {
+                let moved = one
+                    .shares
+                    .iter()
+                    .map(|(guide, share)| self.locks[*guide].shown * *share);
+                let place = off.to_skin.transform_point3(one.rest + moved.sum::<Vec3>());
+                let Some((far, out)) = off.skin.distance(place).filter(|(far, _)| *far < one.least)
+                else {
+                    continue;
+                };
+                is_in = true;
+                let out = off.back.transform_vector3(out) * (one.least - far);
+                let all: f32 = one.shares.iter().map(|(_, share)| share * share).sum();
+                for (guide, share) in &one.shares {
+                    self.locks[*guide].shown += out * (*share / (all + STEADY));
+                }
             }
-        })
+            if !is_in {
+                break;
+            }
+            let all = self.locks.iter().map(|lock| lock.shown.length());
+            furthest = all.fold(furthest, f32::max);
+        }
+        // It goes on from there, and no longer towards the skin.
+        for (lock, before) in self.locks.iter_mut().zip(before) {
+            let pushed = lock.shown - before;
+            let Some(out) = pushed.try_normalize() else {
+                continue;
+            };
+            lock.offset += pushed;
+            lock.speed -= out * lock.speed.dot(out).min(0.0);
+        }
     }
 }
 
@@ -394,9 +526,9 @@ mod tests {
         let mut most: f32 = 0.0;
         for frame in 0..=(seconds * rate).round() as usize {
             locks.go_on(layout, &place(frame as f32 / rate), 1.0 / rate);
-            most = locks.offsets(layout).map(Vec3::length).fold(most, f32::max);
+            most = locks.offsets().map(Vec3::length).fold(most, f32::max);
         }
-        (most, locks.offsets(layout).collect())
+        (most, locks.offsets().collect())
     }
 
     /// Someone who walks off after half a second, nods as they go, and stops after two. Either takes a fifth of a second.
@@ -464,7 +596,7 @@ mod tests {
         }
         // Down in the world is to this side in the space of the head.
         let down = aside(0.0).inverse().transform_vector3(Vec3::NEG_Y);
-        for offset in locks.offsets(&layout) {
+        for offset in locks.offsets() {
             assert!(offset.x * down.x > 0.0, "{offset}");
         }
     }
@@ -481,7 +613,7 @@ mod tests {
         let mut locks = Locks::new(&layout);
         locks.go_on(&layout, &Affine3A::IDENTITY, 0.016);
         locks.go_on(&layout, &walk(1.0), 0.0);
-        assert!(locks.offsets(&layout).all(|offset| offset == Vec3::ZERO));
+        assert!(locks.offsets().all(|offset| offset == Vec3::ZERO));
     }
 
     #[test]
