@@ -7,7 +7,7 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 1 January 2027, against Siloxide 0.5.8 (`474d0c8`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
+As of 2 January 2027, against Siloxide 0.5.11 (`9a79b77`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
@@ -369,6 +369,7 @@ These took the place of code of the port's own:
 | A limiter at the end of all sound (since 0.5.8) | `sound/desk.rs` no longer puts one on the master bus |
 | `Play { keeps: true, .. }` (since 0.5.8) | `people/scenes.rs`: whoever the next clip of a scene leaves alone stays where they were |
 | `tree.lost_bones` (since 0.5.8) | `area/actors.rs`: what hung on a bone that another body does not have is let go |
+| `Bones3d` (since 0.5.11) | `area/dangly.rs`: each guide point of hair and cloth is a bone that `area/locks.rs` moves |
 
 Not used, with the reason:
 
