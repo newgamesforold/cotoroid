@@ -3,6 +3,7 @@
 
 use siloxide::prelude::*;
 
+use super::console;
 use super::line::{Line, pieces};
 use super::spoken::around;
 use super::{Talk, hint};
@@ -19,6 +20,8 @@ const LONGEST: f32 = 1.0;
 const LONGEST_ANSWERED: f32 = 0.33;
 /// The height of the screen while a camera of the area is looked through.
 const FEED: f32 = 0.36;
+/// How far it is from the foot of the window then.
+const FOOT: f32 = 1.2;
 /// How often the mark at the end goes on and off.
 const BLINK: f32 = 0.5;
 
@@ -35,6 +38,7 @@ pub fn speed(letters: usize, is_answered: bool) -> f32 {
 pub fn terminal(
     talk: NodeId,
     line: &Line,
+    window: Vec2,
     (is_typing, is_pad): (bool, bool),
     tree: &Tree,
 ) -> Element<Plain> {
@@ -154,6 +158,8 @@ pub fn terminal(
             (HEIGHT * 0.7).max(u(21.0))
         },
     );
+    // With large letters in a small window, there is still room for what is round it.
+    let (wide, high) = (wide.min(window.x - u(8.0)), high.min(window.y - u(6.0)));
     let screen = siloxide::ui::panel()
         .style("Terminal")
         .name("terminal")
@@ -173,18 +179,24 @@ pub fn terminal(
             }
         })
         .child(words);
-    let is_feed = line.is_feed;
+    let (is_feed, make) = (line.is_feed, line.make);
     plain()
-        .draw(move |_, _, painter| {
-            if !is_feed {
-                painter
-                    .canvas
-                    .fill_rect(painter.rect(), Color::rgba(0, 0, 0, 153));
-            }
+        .draw(move |tree, _, painter| {
+            let window = painter.size();
+            let left = (window.x - wide) / 2.0;
+            let top = if is_feed {
+                window.y - u(FOOT) - high
+            } else {
+                (window.y - high) / 2.0
+            };
+            let screen = Rect::new(left, top, wide, high);
+            let view = is_feed.then(|| console::opening(window, top));
+            let lit = tree.behavior::<Talk>(talk).map_or(0.0, |talk| talk.lit);
+            console::paint(tree, painter, (make, lit), screen, view);
         })
         .then(move |tree, node| super::spoken::click_goes_on(tree, node, talk))
         .child(if is_feed {
-            screen.place(Place::Bottom, u(1.2))
+            screen.place(Place::Bottom, u(FOOT))
         } else {
             screen.place(Place::Center, 0.0)
         })

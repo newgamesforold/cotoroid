@@ -9,6 +9,7 @@ use cotoroid_frontend::stepper::{
 use cotoroid_protocol::{CameraOwner, DialogueKind, EntityKind, ScriptObject};
 use siloxide::prelude::*;
 
+use super::console::Make;
 use crate::keys;
 use crate::play::Play;
 use crate::ui::theme::COLORS;
@@ -58,6 +59,8 @@ pub struct Line {
     pub node: u64,
     /// The conversation, by the core's count.
     pub conversation: u64,
+    /// What this computer is made of.
+    pub make: Make,
     /// What helps with this computer, and how well the leader knows it.
     pub means: String,
 }
@@ -333,6 +336,7 @@ pub fn line(play: &Play) -> Option<Line> {
         can_skip: stepper.dialogue_can_skip(),
         node: view.node.0,
         conversation: view.conversation.0,
+        make: Make::of(stepper, view.owner),
         means: if is_terminal {
             means(stepper, view.owner)
         } else {

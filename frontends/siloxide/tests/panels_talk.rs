@@ -284,6 +284,16 @@ fn a_computer_writes_its_text_and_then_asks() -> Checked {
     wait_for_answers(&mut robot)?;
     robot.expect("#reply 1")?.expect("#reply 2")?;
     look(&mut robot, "terminal")?;
+    // The console is round the screen, and nothing of the area is seen beside it.
+    let picture = robot.wait(0.3)?.picture()?;
+    let (wide, high) = (picture.width, picture.height);
+    let at = |x: f32, y: f32| picture.pixel((x * wide as f32) as u32, (y * high as f32) as u32);
+    for (x, y) in [(0.01, 0.01), (0.99, 0.01), (0.01, 0.99), (0.99, 0.99)] {
+        let corner = at(x, y);
+        assert!(corner[..3].iter().all(|part| *part < 30), "{corner:?}");
+    }
+    let [red, _, blue, _] = at(0.19, 0.5);
+    assert!(blue > 60 && blue > red, "the frame is pale steel");
     robot
         .press("Digit2")?
         .expect_gone("#terminal")?
