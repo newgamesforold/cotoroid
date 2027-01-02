@@ -15,7 +15,7 @@ use siloxide::render::{
 };
 use siloxide::world::{LightMap3d, SharedPicture};
 
-use super::light::BAKED;
+use super::light::{BAKED, stored};
 use super::models::{AskedPicture, Models};
 use super::tiers::Tiers;
 use crate::play::from_core;
@@ -197,6 +197,8 @@ struct Field {
     _picture: SharedPicture,
     /// Squares that do not have the light of their floor yet. They are not seen before.
     dark: Squares,
+    /// The area gives its grass a colour, so that the light of the floor does not matter.
+    has_own: bool,
     /// The light of each square metre of floor, once it is known.
     floor: BTreeMap<[i32; 3], Option<Vec3>>,
 }
@@ -304,11 +306,13 @@ impl Field {
         } else {
             0.0
         };
+        let own = stored(Some(grass.emissive)).unwrap_or(Vec3::ZERO);
         let dark = sow(&module.area, grass, &ground(module, grass), &growth);
         let shader = SurfaceShader::with_options("grass.wgsl", SHADER, &[], &[])?;
         let material = Material::new(&shader)
             .with("picture", picture.id())?
             .with("sway", sway)?
+            .with("own", own)?
             .with("fades", Vec2::from(growth.fades))?;
         let renderer = tree.renderer()?;
         let mesh = tuft(growth.planes, growth.pieces);
@@ -322,6 +326,7 @@ impl Field {
             far: growth.fades.1,
             _picture: picture,
             dark,
+            has_own: own != Vec3::ZERO,
             floor: BTreeMap::new(),
         })
     }
@@ -334,7 +339,7 @@ impl Field {
         mut copies: Vec<Copy>,
     ) -> Result<(), BoxError> {
         let mut sum = Vec4::ZERO;
-        for copy in &mut copies {
+        for copy in copies.iter_mut().filter(|_| !self.has_own) {
             let at = Vec3::from(copy.transform.translation);
             let cell = at.to_array().map(|at| at.floor() as i32);
             let light = self

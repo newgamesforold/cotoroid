@@ -299,7 +299,7 @@ These the port does not use, with the reason:
 | # | What | Why not |
 |---|---|---|
 | W67, W83 | Sorting of particles; small ones for the interface | nothing needed a change |
-| W72 | Grass with a colour and a picture for each tuft | ours takes the light of the floor and grows as one comes near: `area/grass.rs` |
+| W72 | Grass with a colour and a picture for each tuft | ours takes the light of the floor, or in KotOR II the colour of the area, and grows as one comes near: `area/grass.rs` |
 | W73 | A normal map from a height map | the original's files need another formula: `area/relief.rs` |
 | W88 | A lift for `Chase` and `Turret` | the game's core says where the camera is in each frame |
 | W94 | A client for the web | the updater has nothing to offer yet: releases hold only the Godot frontend |

@@ -46,6 +46,15 @@ impl Stepper {
         let position = self.entity_view(index)?.position;
         self.world.walkmesh()?.room_at(mm3(position))
     }
+
+    /// For each of the area's first `rooms` layout rooms, whether anyone can
+    /// stand in it (`room_vis`). None can without a walkmesh.
+    #[must_use]
+    pub fn rooms_with_floor(&self, rooms: usize) -> Vec<bool> {
+        self.world
+            .walkmesh()
+            .map_or_else(|| vec![false; rooms], |mesh| mesh.rooms_with_floor(rooms))
+    }
 }
 
 #[cfg(test)]

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A tuft of grass: a few pictures that cross each other. Its copy says which quarter of the picture it shows and when it sways, and
-// its colour is the baked light of the floor below it.
+// its colour is the baked light of the floor below it, unless the grass of the area has a colour of its own.
 render_mode cull_disabled, specular_disabled, ambient_light_disabled, diffuse_lambert, shadows_disabled;
 
 param picture: texture(linear, clamp) = white;
 param sway: f32 = 0.0;
+// The colour that the area gives its grass, as it is stored. Black if it gives none.
+param own: vec3f = vec3f(0.0);
 // Where it begins to get shorter, and where nothing is left of it, in metres from the camera.
 param fades: vec2f = vec2f(36.0, 54.0);
 // Whoever walks through it: where, and how far around them it leans away.
@@ -63,7 +65,8 @@ fn surface(in: SurfaceIn, s: ptr<function, Surface>) {
     s.alpha_hash_scale = 1.0;
     let color = max(texel.rgb * mix(0.55, 1.0, smoothstep(0.0, 0.7, in.height)), vec3f(1e-5));
     let sun = globals.sun_ambient + globals.sun_diffuse * max(globals.sun_direction.y, 0.0);
-    let light = clamp(linear_to_srgb(in.light) + sun, vec3f(0.0), vec3f(1.0));
+    var light = clamp(linear_to_srgb(in.light) + sun, vec3f(0.0), vec3f(1.0));
+    if any(params.own > vec3f(0.0)) { light = params.own; }
     s.albedo = color;
     s.baked = srgb_to_linear(linear_to_srgb(color) * light) / color * globals.light_gain;
     s.normal = (view.view * vec4f(0.0, 1.0, 0.0, 0.0)).xyz;

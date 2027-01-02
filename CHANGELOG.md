@@ -6,6 +6,9 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- Both games: hot air shimmers. Behind swoop bikes, over hot vents and in some Force powers the picture is bent, where white dots or nothing stood before ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 11).
+- KotOR II: grass has the colour its area gives it. It was far too bright on Dxun and Onderon ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 11).
+- KotOR II: the outside of the rebuilt Jedi Enclave on Dantooine is whole. Two parts of the building were missing ([ADR-0039](docs/adr/0039-area-lighting-view.md) amendment 11).
 - KotOR II: ambushers who appear with a shimmer, such as the Sith on the Harbinger and Korriban and the Mandalorian sentries on Dxun, no longer stand there in plain sight before it ([ADR-0029](docs/adr/0029-presentation-state.md) amendment 35).
 - KotOR II: mines no longer go off under a character with Mine Immunity, or under a party led by someone with Point Guard, such as Mira ([ADR-0030](docs/adr/0030-player-actions.md) amendment 34).
 - Both games: whoever disarms or recovers a mine stops at the same distance from its middle, whatever its size ([ADR-0030](docs/adr/0030-player-actions.md) amendment 34).

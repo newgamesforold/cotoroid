@@ -161,10 +161,10 @@ func _run() -> void:
 
 # Render modes, blends, frames, colour, alpha, size, place.
 func _run_modes() -> void:
-	# The models write the cut-out blend as `punch-through`; every spelling cuts out at half alpha.
+	# The models write the cut-out blend as `punch-through`; every spelling bends what is behind.
 	for name in ["punch", "punchthrough", "punch-through"]:
-		_check(EMITTERS._sheet_particle_shader(name).code.contains("ALPHA_SCISSOR_THRESHOLD = 0.5;"), "%s cuts out" % name)
-	_check(not EMITTERS._sheet_particle_shader("normal").code.contains("ALPHA_SCISSOR_THRESHOLD"), "normal blends")
+		_check(EMITTERS._sheet_particle_shader(name).code.contains("hint_screen_texture"), "%s bends the picture behind it" % name)
+	_check(not EMITTERS._sheet_particle_shader("normal").code.contains("hint_screen_texture"), "normal blends")
 	var root := _model([
 		_single("n", {"sizestart": [0.5], "colorstart": [1.0, 0.5, 0.25], "alphastart": [0.8]},
 			"normal", "lighten", Vector3(1, 0, 0)),
@@ -546,8 +546,13 @@ func _run_fountain_modes() -> void:
 	var fw: CPUParticles3D = root.get_node("fw/Particles")
 	var fw_m := (fw.mesh as QuadMesh).material as ShaderMaterial
 	_check(fw_m.shader.code.contains("blend_add"), "a lighten sheet adds")
-	_check(((root.get_node("fa/Particles") as CPUParticles3D).mesh as QuadMesh).material.shader.code.contains("ALPHA_SCISSOR_THRESHOLD"),
-		"a punch sheet cuts out")
+	_check(((root.get_node("fa/Particles") as CPUParticles3D).mesh as QuadMesh).material.shader.code.contains("hint_screen_texture"),
+		"a punch sheet bends the picture behind it")
+	var hot := _model([_emitter("h", "fountain", "normal", "punch-through", base)])
+	EMITTERS.apply(hot, MODEL)
+	var hot_m := ((hot.get_node("h/Particles") as CPUParticles3D).mesh as QuadMesh).material as ShaderMaterial
+	_check(hot_m != null and hot_m.get_shader_parameter("mode") == 0, "so does a camera-facing one")
+	hot.free()
 	_check(fw.split_scale and _near((fw.mesh as QuadMesh).size.x, 2.0), "a sheet with a height splits its scale, quad 2 m")
 	_check(_near(fw.scale_curve_x.sample(0.0), 0.5) and _near(fw.scale_curve_y.sample(0.0), 1.0),
 		"width 1 and height 2 of 2 (%s, %s)" % [fw.scale_curve_x.sample(0.0), fw.scale_curve_y.sample(0.0)])

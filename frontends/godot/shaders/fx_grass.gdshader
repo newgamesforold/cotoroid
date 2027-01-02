@@ -20,6 +20,9 @@ uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
 // As in room_lightmap.gdshader.
 uniform float lightmap_gain = 1.0;
 uniform float classic = 0.0;
+// The colour the area gives its grass (`Grass_Emissive`), as stored; black where it gives none. It takes the place of
+// the floor's light (ADR-0039 amendment 11).
+uniform vec3 own_colour = vec3(0.0);
 // How far the tops bend at full wind, as a share of the tuft's height; 0 switches the sway off.
 uniform float sway_amount = 0.0;
 // Gust travel direction on the ground, and its speed in metres per second.
@@ -88,7 +91,11 @@ void fragment() {
 	float shade = mix(root_shade, 1.0, smoothstep(0.0, 0.7, height01));
 	vec3 base = c.rgb * shade;
 	ALBEDO = base * (1.0 - classic);
-	EMISSION = base * baked_light(base, floor_light, vec3(0.0, 1.0, 0.0), FRAGCOORD.xy) * lightmap_gain;
+	if (any(greaterThan(own_colour, vec3(0.0)))) {
+		EMISSION = linear_light(stored_value(base) * own_colour) * lightmap_gain;
+	} else {
+		EMISSION = base * baked_light(base, floor_light, vec3(0.0, 1.0, 0.0), FRAGCOORD.xy) * lightmap_gain;
+	}
 	ROUGHNESS = 1.0;
 	NORMAL = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
 }

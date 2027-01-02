@@ -259,6 +259,15 @@ func _light_checks(tris: PackedVector3Array, mats: PackedInt32Array, classes: Pa
 	_check(black == 0, "a tuft over a floor with no lightmap is not black (%d)" % black)
 	grass.clear()
 	_check(light.following.is_empty(), "clearing lets go of the material")
+	# An area that gives its grass a colour: no floor is asked, and the shader gets the colour.
+	light.asked = 0
+	g["emissive"] = Color(0.25, 0.34, 0.21)
+	grass.set_source(g, tris, mats, classes, 0, "syn_area")
+	var own := grass.get_node("GrassChunks").get_children()
+	_check(own.all(func(c: Node) -> bool: return (c as Node3D).visible) and light.asked == 0, "grass with a colour of its own shows at once")
+	var coloured := (own[0] as MultiMeshInstance3D).material_override as ShaderMaterial
+	_check((coloured.get_shader_parameter("own_colour") as Vector3).is_equal_approx(Vector3(0.25, 0.34, 0.21)), "and its colour reaches the shader")
+	grass.clear()
 	grass.queue_free()
 	light.queue_free()
 

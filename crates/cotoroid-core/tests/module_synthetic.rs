@@ -410,7 +410,33 @@ fn the_area_grass_and_wind_reach_the_module_view() {
     assert_eq!(g.quad_size_mm, 400);
     assert_eq!(g.ambient, 0x0040_8020);
     assert_eq!(g.diffuse, 0x0010_2030);
-    assert_eq!(g.emissive, 0);
+    assert_eq!(g.emissive, 0, "KotOR I has no such property");
     assert_eq!(g.probability_milli, [500, 250, 250, 0]);
     assert_eq!(g.materials, vec![3]);
+}
+
+#[test]
+fn the_grass_of_a_kotor_two_area_has_the_colour_its_file_gives() {
+    let mut manager = synthetic::manager().unwrap();
+    manager.set_game_for_test(cotoroid_resources::GameId::K2);
+    let loaded = cotoroid_core::load_module(&manager, SYNTHETIC_MODULE, 1).unwrap();
+    let grass = view(&loaded.world).lighting.grass.clone().unwrap();
+    assert_eq!(grass.emissive, 0x0036_563F);
+}
+
+#[test]
+fn a_room_has_a_floor_if_one_can_stand_on_some_face_of_it() {
+    let LoadedModule { world, .. } = load(1);
+    let mesh = world.walkmesh().unwrap();
+    let rooms = view(&world).rooms.len();
+    let floors = mesh.rooms_with_floor(rooms + 1);
+    for (room, has) in floors.iter().enumerate() {
+        let stands = mesh
+            .view()
+            .faces
+            .iter()
+            .any(|f| f.room as usize == room && f.class == FaceClass::Walkable);
+        assert_eq!(*has, stands, "room {room}");
+    }
+    assert!(floors[0] && !floors[rooms], "no room beyond the last");
 }

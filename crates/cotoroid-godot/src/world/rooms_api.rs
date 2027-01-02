@@ -53,7 +53,12 @@ impl CotoroidWorld {
                 return out;
             }
         };
-        let table = RoomVisibility::build(&models, &vis);
+        let floors = self
+            .stepper
+            .as_ref()
+            .map(|stepper| stepper.rooms_with_floor(models.len()))
+            .unwrap_or_default();
+        let table = RoomVisibility::build(&models, &vis, &floors);
         let mut sets = VarArray::new();
         for set in &table.sets {
             let packed: PackedInt32Array =

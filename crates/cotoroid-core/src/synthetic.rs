@@ -435,7 +435,7 @@ pub fn module_files() -> Vec<(String, Vec<u8>)> {
                 ("Grass_QuadSize", Value::Float(0.4)),
                 ("Grass_Ambient", Value::Dword(0x0040_8020)),
                 ("Grass_Diffuse", Value::Dword(0x0010_2030)),
-                ("Grass_Emissive", Value::Dword(0)),
+                ("Grass_Emissive", Value::Dword(0x0036_563F)),
                 ("Grass_Prob_UL", Value::Float(0.5)),
                 ("Grass_Prob_UR", Value::Float(0.25)),
                 ("Grass_Prob_LL", Value::Float(0.25)),

@@ -378,8 +378,8 @@ func _run_tiers() -> void:
 	# Tier 1: the original with soft edges.
 	FX.apply_all(tree, 1)
 	_check(_orig(root, "smoke_move").visible and material.proximity_fade_enabled, "tier 1: original with soft edges")
-	_check(_orig(root, "other").visible and ((_orig(root, "other").mesh as QuadMesh).material as StandardMaterial3D).proximity_fade_enabled,
-		"tier 1: an unclassified emitter has soft edges")
+	_check(_orig(root, "other").visible and ((_orig(root, "other").mesh as QuadMesh).material as ShaderMaterial).get_shader_parameter("soft_distance") > 0.0,
+		"tier 1: bent air fades near something solid")
 	# Tier 2: GPU particles; the original is off.
 	FX.apply_all(tree, 2)
 	_check(_gpu(root, "smoke_move").visible and _gpu(root, "smoke_move").emitting, "tier 2 draws the GPU view")
