@@ -432,6 +432,46 @@ fn the_bars_of_a_scene_slide_in() -> Checked {
     Ok(())
 }
 
+/// The interface is laid out in whole units, which seldom fill a window to its last pixel.
+#[test]
+fn the_bars_of_a_scene_reach_the_edges_at_every_interface_scale() -> Checked {
+    let (_content, mut robot) = talk()?;
+    robot.wait_until("the conversation", |robot| {
+        shown(robot.tree()) == Shown::Talk
+    })?;
+    robot.wait(0.6)?;
+    // What is behind them is dark itself.
+    let root = robot.tree().root();
+    let light = color_area(Color::WHITE)
+        .at(0.0, 0.0, 9000.0, 9000.0)
+        .untouchable();
+    let light = robot.tree().add(root, light);
+    robot.tree().move_child(light, 0);
+    let mut bare = Vec::new();
+    for size in [Vec2::new(1366.0, 768.0), Vec2::new(2560.0, 1440.0)] {
+        robot.game().window().set_size(size);
+        for percent in [75, 85, 100, 115, 130, 150] {
+            robot.tree().set_ui_scale(percent as f32 / 100.0);
+            robot.wait(0.1)?;
+            let picture = robot.picture()?;
+            let (width, height) = (picture.width, picture.height);
+            let is_black = |x: u32, y: u32| picture.pixel(x, y)[..3] == [0, 0, 0];
+            assert!(!is_black(width / 2, height / 2), "the light is not seen");
+            let rows = (height - 4..height).filter(|y| !is_black(width / 2, *y));
+            let columns = (width - 4..width).filter(|x| !is_black(*x, 1));
+            let (rows, columns) = (rows.count(), columns.count());
+            if rows + columns > 0 {
+                bare.push((height, percent, rows, columns));
+            }
+        }
+    }
+    assert!(
+        bare.is_empty(),
+        "not covered, as (height, scale, rows, columns): {bare:?}"
+    );
+    Ok(())
+}
+
 #[test]
 fn the_aim_does_not_mean_what_a_body_of_the_party_hides() -> Checked {
     let (_content, mut robot) = fighting(|module| {
