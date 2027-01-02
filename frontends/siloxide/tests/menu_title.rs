@@ -73,8 +73,15 @@ fn the_loading_screen_is_black_with_a_bar_in_the_colour_of_the_pages() -> Checke
     robot.wait_until("the loading screen", |robot| {
         robot.tree().resource::<Veiled>() == Some(&Veiled(true)) && robot.sees("Loading")
     })?;
-    // So that something of the bar is filled.
-    robot.wait(0.2)?;
+    // The game is read by the clock on the wall, which these frames run ahead of.
+    robot.wait_for_load("something of the bar", |robot| {
+        let tree = robot.tree();
+        let cover = tree.find_anywhere(tree.root(), "loading");
+        cover
+            .and_then(|cover| tree.find_anywhere(cover, "bar"))
+            .and_then(|bar| tree.get::<Progress>(bar))
+            .is_some_and(|bar| bar.range.value > 0.1)
+    })?;
     assert_eq!(robot.tree().resource::<Veiled>(), Some(&Veiled(true)));
     let picture = robot.picture()?;
     let (width, height) = (picture.width, picture.height);
