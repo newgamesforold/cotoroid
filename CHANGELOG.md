@@ -35,6 +35,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ### For contributors
 
+- In the Siloxide frontend, the black bars of a cutscene, fades and pages reach the edges of the window at every interface scale. At 85%, for example, the lowest row of pixels stayed bare.
 - In the Siloxide frontend, the loading screen is plain: black, with the bar in the blue of the pages (green in KotOR II). It says more than "Loading" only when shaders take longer than a second, and no longer while a save is checked. Escape still cancels that check.
 - In the Siloxide frontend, a high brightness in the settings no longer makes steps and patches of colour in dark places.
 - In the Siloxide frontend, hair, robes and capes no longer bounce about. Locks of hair swing by themselves, hang down when the head tilts, trail behind in a run, keep their length and lie on the face and scalp instead of sinking into them. Before, each was one stiff piece that took every jolt of a run in full.
