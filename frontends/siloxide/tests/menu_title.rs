@@ -4,9 +4,11 @@
 use crate::common;
 use crate::common::Loads;
 use cotoroid_siloxide::area::View;
+use cotoroid_siloxide::menu::loading::Veiled;
 use cotoroid_siloxide::menu::title::Title;
 use cotoroid_siloxide::options::Options;
 use cotoroid_siloxide::play::Play;
+use cotoroid_siloxide::ui::theme::COLORS;
 use siloxide::prelude::*;
 use siloxide::testing::Robot;
 
@@ -60,6 +62,37 @@ fn a_game_begins_at_the_title_and_leads_back_to_it() -> Checked {
     robot.wait_for_load("the saved game", is_playing)?;
     let play = robot.tree().resource::<Play>().ok_or("no game")?;
     assert!(play.save_origin.run.is_some());
+    Ok(())
+}
+
+#[test]
+fn the_loading_screen_is_black_with_a_bar_in_the_colour_of_the_pages() -> Checked {
+    let install = Install::new()?;
+    let mut robot = install.robot()?;
+    at_title(&mut robot)?.click("New Game")?;
+    robot.wait_until("the loading screen", |robot| {
+        robot.tree().resource::<Veiled>() == Some(&Veiled(true)) && robot.sees("Loading")
+    })?;
+    // So that something of the bar is filled.
+    robot.wait(0.2)?;
+    assert_eq!(robot.tree().resource::<Veiled>(), Some(&Veiled(true)));
+    let picture = robot.picture()?;
+    let (width, height) = (picture.width, picture.height);
+    for (x, y) in [
+        (2, 2),
+        (width - 3, 2),
+        (2, height - 3),
+        (width / 2, height / 4),
+    ] {
+        assert_eq!(picture.pixel(x, y)[..3], [0, 0, 0], "at {x}, {y}");
+    }
+    let own = COLORS.lit[0];
+    let is_bar = |x, y| {
+        let seen = picture.pixel(x, y);
+        let wanted = [own.r, own.g, own.b];
+        (0..3).all(|at| seen[at].abs_diff(wanted[at]) <= 3)
+    };
+    assert!((0..height).any(|y| (0..width).any(|x| is_bar(x, y))));
     Ok(())
 }
 

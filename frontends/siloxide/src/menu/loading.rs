@@ -3,7 +3,8 @@
 //!
 //! It goes away only when the first picture is the right one: when the content has taken the camera, or after a few
 //! ticks without that. The bar follows the work, so it moves only when something is done. The numbers are those of
-//! `frontends/godot/scripts/start_veil.gd`.
+//! `frontends/godot/scripts/start_veil.gd`. It is plain: black, one word and the bar. More is said only if something takes
+//! longer than one would expect.
 
 use cotoroid_core::world_save::UnsafeItem;
 use cotoroid_frontend::session::SessionError;
@@ -18,7 +19,6 @@ use crate::play::Play;
 use crate::saving::{self, Checking, Reading, Wanted};
 use crate::story::film;
 use crate::ui;
-use crate::ui::backdrop::{self, Bay};
 use crate::ui::theme::SIZE;
 
 /// For how many ticks a new game may have no camera of the content's, and any other.
@@ -47,8 +47,8 @@ const LAYER: i32 = 90;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Veiled(pub bool);
 
-/// A film was shown over the loading screen. What is left of that is then only black: the page would flash up between the film
-/// and the first picture, which many scripts let begin in black. A resource of the tree.
+/// A film was shown over the loading screen. Word and bar are then left out: they would flash up between the film and the
+/// first picture, which many scripts let begin in black. A resource of the tree.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Blackened(bool);
 
@@ -92,7 +92,7 @@ struct Loader {
 /// Add it once, for as long as the program runs.
 pub fn spawn(tree: &mut Tree, parent: NodeId) {
     let bar = progress(0.0)
-        .style("LoadBar")
+        .style("CoverBar")
         .name("bar")
         .min_size(24.0 * SIZE, 0.28 * SIZE);
     let box_ = column()
@@ -113,14 +113,9 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) {
         .layer(LAYER)
         .hidden()
         .mouse(MouseFilter::Stop)
-        // The dark bay in the lit display, so that it is no flash between two dark pictures. It fades with the cover.
-        .draw(|tree, _, painter| {
-            if is_black(tree) {
-                let everything = painter.rect();
-                painter.canvas.fill_rect(everything, Color::BLACK);
-            } else {
-                backdrop::paint(tree, painter, Some(Bay::EMPTY));
-            }
+        .draw(|_, _, painter| {
+            let everything = painter.rect();
+            painter.canvas.fill_rect(everything, Color::BLACK);
         })
         .child(box_.name("progress"));
     let cover = tree.add(parent, cover);
@@ -146,7 +141,7 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) {
     tree.attach(node, loader);
 }
 
-/// Whether the loading screen is only black, as a film has been shown over it.
+/// Whether the loading screen has neither word nor bar, as a film has been shown over it.
 #[must_use]
 pub fn is_black(tree: &Tree) -> bool {
     tree.resource::<Blackened>().is_some_and(|black| black.0)
@@ -343,9 +338,7 @@ impl Loader {
         {
             bar.range.value = shown;
         }
-        let note = if tree.resource::<Checking>().is_some() {
-            "Checking how the save fits your content. Esc to cancel.".to_owned()
-        } else if self.compiled_for > LONG_COMPILE {
+        let note = if self.compiled_for > LONG_COMPILE {
             let left = tree.resource::<View>().map_or(0, |view| view.compiling);
             shader_note(left, self.most_shaders)
         } else {
