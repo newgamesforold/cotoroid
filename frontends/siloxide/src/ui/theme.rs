@@ -136,10 +136,10 @@ pub fn frame(fill: Color) -> Style {
     Style::default().body(State::Normal, boxed(fill, COLORS.line, SIZE, margin))
 }
 
-fn bar(palette: &Palette, color: Color) -> Style {
+fn bar(track: Color, color: Color) -> Style {
     let part = |color| boxed(color, Color::TRANSPARENT, 0.0, Sides::all(0.0));
     Style::of("Progress")
-        .with_box(Piece::Track, State::Normal, part(palette.track))
+        .with_box(Piece::Track, State::Normal, part(track))
         .with_box(Piece::Fill, State::Normal, part(color))
 }
 
@@ -406,8 +406,8 @@ fn theme(fonts: &mut Fonts, own: &Letters, palette: &Palette) -> Theme {
     );
 
     write(&mut theme, own, palette);
-    theme.set("HealthBar", bar(palette, palette.vitality));
-    theme.set("ForceBar", bar(palette, palette.force));
+    theme.set("HealthBar", bar(palette.track, palette.vitality));
+    theme.set("ForceBar", bar(palette.track, palette.force));
     // The powers round the stick: panels, with the one it points at as every other choice.
     let field = |fill, line| boxed(fill, line, 0.0, Sides::all(0.0));
     let chosen = palette.hud.mix(palette.highlight, 0.3);
@@ -433,7 +433,9 @@ fn theme(fonts: &mut Fonts, own: &Letters, palette: &Palette) -> Theme {
                 field(palette.cell, palette.line),
             ),
     );
-    theme.set("LoadBar", bar(palette, palette.highlight));
+    theme.set("LoadBar", bar(palette.track, palette.highlight));
+    // On the black of the loading screen, in the colour of the display behind the pages.
+    theme.set("CoverBar", bar(palette.track_hud, palette.lit[0]));
     standard::dress(&mut theme, palette);
     theme
 }

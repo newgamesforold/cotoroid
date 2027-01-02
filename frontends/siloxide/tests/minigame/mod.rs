@@ -201,7 +201,7 @@ fn a_turret_is_aimed_and_fired_until_the_target_is_gone() -> Checked {
     let other = common::Content::new()?;
     let session = other.options().open()?;
     play(&mut robot)?.replace(session);
-    // The cover over the loading is blue too, and how long it stays depends on the computer.
+    // The bar of the loading screen is blue too, and how long it stays depends on the computer.
     robot
         .wait(0.5)?
         .wait_until("the end of the loading", |robot| {
