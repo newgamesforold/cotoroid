@@ -304,6 +304,7 @@ pub fn look(tree: &mut Tree, fonts: &mut Fonts) -> Result<(), BoxError> {
     theme::install(tree, fonts)?;
     tree.set_design_height(Some(HEIGHT));
     backdrop::install(tree);
+    talk::console::install(tree);
     Ok(())
 }
 

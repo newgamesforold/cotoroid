@@ -197,6 +197,7 @@ Character creation, and later anything of the same kind. The dark bay widens to 
 - Bottom left: **What was said**, which opens the record on the side away from the speaker. Bottom right: **Skip** or **Choose**.
 - The panel lets nothing through, so the edge of a black bar is not seen in it. A setting makes it lighter.
 - The panel never covers the speaker's face. In a wide scene it may lie on the lower black bar.
+- **A computer fills the window.** Nothing of the area is seen round its screen, but the console that the screen belongs to, drawn after the one that stands in the area: pale steel with a strip of lamps, switches on the right and two wings with lit panes, or a bowl of carved stone for those of the Rakata. It has the same colours in both games, and nothing of it can be used. Only what a camera of the area sees is shown, on a monitor above the screen. The lamps change slowly, and stand still with Less motion (`talk/console.rs`, `console.wgsl`).
 - **What was said** takes the place of the replies while it is open.
 - What is said takes at most 17% of the height and the replies at most 24%, at any size of the letters; the rest is scrolled to. A line of more than 130 letters, and any line over replies, is set smaller.
 
