@@ -7,7 +7,7 @@
 // The light map is the look of the area as its artists made it, so the picture and the light are multiplied as the numbers in
 // their files, as the original does. Lamps add to that; the ambient light does not, because it is in the light map already.
 //
-// Defines: LIGHT_MAP LIGHT_ON_FIRST_UV CUT BLEND MASK GLOW SKY CLAMP ENV_CUBE ENV_BALL ENV_SKY RELIEF CYCLE SCROLL WATER DECAL FIELD KEYED FLUTTER SOFT.
+// Defines: LIGHT_MAP LIGHT_ON_FIRST_UV CUT BLEND MASK GLOW SKY CLAMP ENV_CUBE ENV_BALL ENV_SKY RELIEF CYCLE SCROLL WATER DECAL FIELD KEYED SOFT.
 render_mode diffuse_lambert;
 
 #if CLAMP
@@ -46,19 +46,6 @@ global effects_level: f32 = 3.0;
 global around_light: f32 = 0.5;
 // Whether the sky of the area can be reflected.
 global has_sky: f32 = 0.0;
-
-#if FLUTTER
-// How far it flutters while it swings, in metres, and how far that has gone on.
-instance flutter: vec2f = vec2f(0.0);
-
-// A small wave that goes along what hangs loose, so that not all of it moves as one.
-fn vertex(v: ptr<function, Vertex>) {
-    let free = saturate(v.custom0.x);
-    let wave = instance.flutter.y + 9.0 * dot(v.position, vec3f(0.7, 1.0, 0.5));
-    let way = vec3f(sin(wave), 0.35 * sin(wave * 0.73 + 1.3), cos(wave * 1.13 + 0.4));
-    v.position += instance.flutter.x * free * (1.0 + free) * 0.5 * way;
-}
-#endif
 
 fn modulo(a: f32, b: f32) -> f32 {
     return a - b * floor(a / b);

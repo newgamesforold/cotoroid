@@ -20,6 +20,8 @@
 //! guard 60 5 name                look at each frame for so many seconds, going on to the next line after 5: nobody is drawn at the origin of the
 //!                                area or out of their scene, nobody jumps within a shot, and no shot lasts for one or two frames only
 //! frames 12 name                 a picture of each of the next frames
+//! sways 4 110 tag name           for 4 seconds the picture is taken from beside their head, 110 degrees round from behind, each fourth
+//!                                frame is kept, and how far and how fast each loose mesh of theirs swings is printed
 //! record 5 name                  write down what is heard for so many seconds (name.wav), and print how loud each half second is
 //! state words                    print whether the game is stopped, by what, and who leads
 //! join 1 tag                     whoever has this tag joins the party in that place
@@ -45,7 +47,7 @@ use siloxide::asset::Transform;
 use siloxide::prelude::*;
 use siloxide::settings::SettingsTree;
 use siloxide::testing::{Robot, RobotError};
-use siloxide::world::Rooms3d;
+use siloxide::world::{Bones3d, Rooms3d};
 
 use super::{with_game, wrong};
 
@@ -640,6 +642,8 @@ pub fn film_commands(robot: &mut Robot, out: PathBuf) {
         Ok(())
     });
     let folder = out.clone();
+    robot.command("sways", move |robot, rest| sways(robot, &folder, rest));
+    let folder = out.clone();
     robot.command("record", move |robot, rest| {
         let (seconds, name) = rest.split_once(' ').ok_or_else(|| wrong("record 5 name"))?;
         let seconds: f32 = seconds.parse().map_err(wrong)?;
@@ -757,4 +761,91 @@ pub fn party_commands(robot: &mut Robot) {
             Some(())
         })
     });
+}
+
+/// Film the hair of someone, and print how it moves.
+fn sways(robot: &mut Robot, folder: &Path, rest: &str) -> Result<(), RobotError> {
+    let &[seconds, round, tag, name] = &rest.split_whitespace().collect::<Vec<_>>()[..] else {
+        return Err(wrong("sways 4 110 tag name"));
+    };
+    let (seconds, round): (f32, f32) = (
+        seconds.parse().map_err(wrong)?,
+        round.parse().map_err(wrong)?,
+    );
+    let index = with_game(robot, |play| index_of(play, tag))?;
+    let tree = robot.tree();
+    let cast = tree.resource::<Cast>().cloned();
+    let cast = cast.ok_or_else(|| wrong("no area"))?;
+    let holder = cast.members.get(index).map(|member| member.holder);
+    let holder = holder.ok_or_else(|| wrong("it is not shown"))?;
+    let own = tree.spawn_3d(cast.stage, "own camera", Transform::IDENTITY);
+    let lens = tree.get::<Camera3d>(cast.camera);
+    if let Some(lens) = lens.map(|camera| Camera3d(camera.0)) {
+        tree.insert(own, lens);
+    }
+    if let Some(screen) = tree.get_mut::<Screen3d>(cast.screen) {
+        screen.camera = own;
+    }
+    let rate = 60.0;
+    // For each mesh: how far it went, the sum of its speeds squared, how many there were, and where its bones were.
+    let mut all: BTreeMap<String, (f32, f32, usize, Vec<Vec3>)> = BTreeMap::new();
+    for frame in 0..(seconds * rate) as usize {
+        let tree = robot.tree();
+        let loose: Vec<(NodeId, Vec<Vec3>)> = tree
+            .iter::<Bones3d>()
+            .map(|(node, own)| {
+                let bones = own.bones.iter().skip(1);
+                (node, bones.map(|bone| bone.translation.into()).collect())
+            })
+            .collect();
+        for (node, now) in loose {
+            if !tree.ancestors(node).any(|above| above == holder) {
+                continue;
+            }
+            let (far, fast, count, before) = all.entry(tree.name(node).to_owned()).or_default();
+            for (index, now) in now.iter().enumerate() {
+                *far = far.max(now.length());
+                if let Some(before) = before.get(index) {
+                    *fast += (now.distance(*before) * rate).powi(2);
+                    *count += 1;
+                }
+            }
+            *before = now;
+        }
+        let head = tree
+            .iter::<Mesh3d>()
+            .map(|(node, _)| node)
+            .find(|node| {
+                tree.name(*node).to_ascii_lowercase().contains("head")
+                    && tree.ancestors(*node).any(|above| above == holder)
+            })
+            .unwrap_or(holder);
+        let (_, facing, at) = tree
+            .global_transform(holder)
+            .to_scale_rotation_translation();
+        let high = tree.global_transform(head).translation.y.max(at.y + 1.5);
+        let turn = facing * Quat::from_rotation_y(round.to_radians());
+        let middle = Vec3::new(at.x, high, at.z);
+        let place = Transform {
+            translation: middle + turn * Vec3::Z * 1.1 + Vec3::Y * 0.1,
+            rotation: turn,
+            ..Transform::IDENTITY
+        };
+        if let Some(own) = tree.get_mut::<Spatial>(own) {
+            own.local = place;
+        }
+        if frame % 4 == 0 {
+            robot.save_picture(folder.join(format!("{name}-{:03}.png", frame / 4)))?;
+        }
+        robot.frame()?;
+    }
+    for (mesh, (far, fast, count, _)) in all {
+        let fast = (fast / count.max(1) as f32).sqrt();
+        println!(
+            "{name} {mesh}: {:.1} cm far, {:.1} cm/s",
+            far * 100.0,
+            fast * 100.0
+        );
+    }
+    Ok(())
 }

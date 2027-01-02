@@ -17,6 +17,7 @@ pub mod halo;
 pub mod haze;
 pub mod leaving;
 pub mod light;
+pub mod locks;
 pub mod materials;
 pub mod models;
 pub mod orbit;
@@ -506,9 +507,6 @@ impl Area {
         {
             let _span = span("area: actors");
             self.show_actors(tree, play, models, delta);
-            if self.tiers.swings {
-                dangly::flutter(tree, delta);
-            }
             self.tell_cast(tree, play);
         }
         if self.is_ready {

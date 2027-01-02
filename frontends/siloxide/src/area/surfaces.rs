@@ -12,7 +12,6 @@ use serde_json::Value;
 use siloxide::asset::{AlphaMode, Model, ModelMaterial, Primitive};
 use siloxide::prelude::*;
 
-use super::dangly::is_loose;
 use super::materials::notes;
 use super::tracks::Changed;
 
@@ -135,8 +134,6 @@ pub struct Features {
     pub is_once: bool,
     /// It is a flat sheet that adds light, which fades where it meets something solid instead of ending in a hard line.
     pub is_soft: bool,
-    /// It hangs loose, and flutters while it swings.
-    pub flutters: bool,
     /// It is on a body that a clip makes appear and go, such as someone made of light. Only the front of it is seen.
     pub is_figure: bool,
 }
@@ -152,7 +149,6 @@ impl Features {
             || self.scrolls
             || self.glows
             || self.is_keyed
-            || self.flutters
             || self.is_soft
     }
 }
@@ -191,7 +187,6 @@ struct Meshes<'a> {
     scrolls: bool,
     glows: bool,
     is_keyed: bool,
-    flutters: bool,
 }
 
 /// A picture, for what depends on what is on it.
@@ -386,7 +381,6 @@ fn features(material: &ModelMaterial, meshes: &Meshes, is_sky: bool, is_spot: bo
         is_keyed: meshes.is_keyed && (adds && !is_spot || !adds && is_blended),
         alpha_is_mask: is_blended && alpha_is_mask(&notes),
         is_once,
-        flutters: meshes.flutters,
         is_soft: kind == Kind::Glow && meshes.parts.iter().any(|part| is_sheet(part)),
         is_figure: false,
     }
@@ -414,7 +408,6 @@ pub fn of_model(
             all.scrolls |= own.scroll != Vec4::ZERO;
             all.glows |= glows || own.illum != Vec3::ZERO;
             all.is_keyed |= is_keyed;
-            all.flutters |= is_loose(node);
         }
     }
     let spread = |material: &ModelMaterial, meshes: &Meshes| {

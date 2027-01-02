@@ -7,7 +7,7 @@ The second frontend is in [`frontends/siloxide`](../frontends/siloxide/README.md
 1. [What is ported and what is not](#1-state-of-the-port).
 2. [What Siloxide still lacks for it](#2-work-for-siloxide), and what would be better placed there.
 
-As of 1 January 2027, against Siloxide 0.5.8 (`474d0c8`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
+As of 2 January 2027, against Siloxide 0.5.11 (`9a79b77`). Its own tests play synthetic modules. It has also been **tried with both real games on Windows**: [what that showed](#tried-with-the-real-games).
 
 ## In short
 
@@ -30,7 +30,7 @@ As of 1 January 2027, against Siloxide 0.5.8 (`474d0c8`). Its own tests play syn
 | Characters: body, head, mask, what they hold, clothes | `creature_model.gd`, `gear.gd`, `armour_bodies.gd` | yes | head gear and the faces of the dark side have no test |
 | Clips, loops of rooms, poses that slide into each other | `module.gd`, `clip_share.gd`, `room_loops.gd`, `pose_slide.gd` | yes | |
 | Light on characters from the room | `lightmap_probes.gd` | yes | |
-| Hair, cloth, straps; grass; lens flares | `dangly.gd`, `grass.gd`, `lens_flares.gd` | yes | |
+| Hair, cloth, straps; grass; lens flares | `dangly.gd`, `grass.gd`, `lens_flares.gd` | yes | hair and cloth move in another way than in the Godot frontend: up to 16 guide points in each mesh swing by themselves (`area/locks.rs`), where Godot moves a whole mesh by one offset. Legs do not push robes aside in either |
 | Cameras of the player and of scenes, shaking, mouse look | `camera_style.gd`, `content_camera.gd`, `screen_shake.gd`, `control_style.gd` | yes | |
 | Actors of staged scenes, hands that meet, heads that turn, lips | `stunt_reach.gd`, `arm_reach.gd`, `head_turn.gd`, `mouth_sync.gd` | yes | |
 | Picking, with the glow around what is meant; marks of mines | `pick_halo.gd`, `trap_markers.gd` | yes | a box that can only be forced can be clicked, where the Godot frontend passes over it |
@@ -369,6 +369,7 @@ These took the place of code of the port's own:
 | A limiter at the end of all sound (since 0.5.8) | `sound/desk.rs` no longer puts one on the master bus |
 | `Play { keeps: true, .. }` (since 0.5.8) | `people/scenes.rs`: whoever the next clip of a scene leaves alone stays where they were |
 | `tree.lost_bones` (since 0.5.8) | `area/actors.rs`: what hung on a bone that another body does not have is let go |
+| `Bones3d` (since 0.5.11) | `area/dangly.rs`: each guide point of hair and cloth is a bone that `area/locks.rs` moves |
 
 Not used, with the reason:
 
