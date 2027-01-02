@@ -719,6 +719,8 @@ fn toughness_takes_a_tenth_of_the_weapons_own_damage_in_kotor_two() {
     // Damage of other types does not count for the tenth, but for the cut.
     assert_eq!(passive_damage_resistance(&feats(0, 10), 62, 39), 3);
     assert_eq!(passive_damage_resistance(&feats(0, 10), 62, 9), 2);
+    assert_eq!(passive_damage_resistance(&feats(0, 10), 41, 27), 2);
+    assert_eq!(passive_damage_resistance(&feats(0, 10), 47, 31), 3);
     assert_eq!(passive_damage_resistance(&feats(10, 10), 60, 30), 8);
 }
 

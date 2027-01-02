@@ -268,13 +268,15 @@ Status: Provisional (`behaviour description`), except where marked.
 | Message box | A window with a text and one button, without a title. A picture, if one is named, stands above the text in the middle. The game waits while it shows, unless a conversation is running. A second message takes the place of the first. |
 | Datapad | A window of its own with the item's description and one button; neither the item's name nor its picture is shown. Nobody has to carry the item. |
 | Message to the player | The text goes into the general message history, which keeps the newest 64. An empty text adds nothing. |
-| Drawing on or off | The model and what the creature wears on its head and holds are not drawn. A hostile creature that is not drawn can still be noticed and attacked. The state is kept by a save. |
+| Drawing on or off | The model and what the creature wears on its head and holds are not drawn. A hostile creature that is not drawn can still be noticed and attacked by scripts and by other creatures. The state is kept by a save. |
 | Forced following | The follower runs, also over a short way. Once it has come to rest it sets off again when its goal has moved more than 3 m, or 20 m when it is told to hold. Without a way it waits two to four seconds; a way that fails does not by itself move it to the target. |
 | Closing a door at once | The door counts as closed at once, whoever stands in it. Its lock stays as it was, and its close event does not run. |
 | Moving a sound | A sound that is playing moves along without starting again, and a save keeps the new place. |
 | Unlocking all songs | The music list of the main menu offers every track from then on. |
 
 **Creatures that start undrawn.** A creature template has a field that says so (`WillNotRender`). Twelve templates set it, in areas of the Ebon Hawk, the Harbinger, Dxun and Korriban, and the spawn script of each turns drawing on again, some at once and some two seconds later, together with a shimmer (Confirmed, `content structure`).
+
+**What the player sees of one.** A hostile creature that was not drawn stood 2 m in front of the player. It had no body, no shadow and no ring on the floor. Its name, its health bar and the marker of the target did show over the empty place, and the game took it as the target by itself. A click on the empty place neither selected nor attacked it (Confirmed, `original play`). Whether a click on the marker starts an attack is Unknown.
 
 ### Dialogue speaker resolution
 
@@ -322,6 +324,7 @@ Whether a tag that matches nothing really skips its link, as steps 1 to 4 say, i
 | Door Cutting | Not checked | Provisional | behaviour description; synthetic tests in `tests/door_cutting.rs` |
 | Message box, datapad, messages to the player, drawing, following, door, sound, songs | Not checked | Provisional | behaviour description; synthetic tests in `tests/k2_screen_routines.rs` |
 | Some templates start undrawn and their spawn scripts draw them | Not checked | Confirmed | content structure |
+| A hostile creature that is not drawn shows its name, health bar and target marker, and takes no click | Not checked | Confirmed | original play |
 | Speaker resolution: nearest match in the owner's area | Provisional (see the conversations page) | Provisional | behaviour description |
 | Two condition scripts per link; lookup limits | Not checked | Provisional | behaviour description |
 | Create-item-on-floor's third argument has no effect | Provisional | Not checked | behaviour description |
@@ -332,6 +335,7 @@ Whether a tag that matches nothing really skips its link, as steps 1 to 4 say, i
 - Registry, binding and the world-free routines, with decisions where reference engines disagree: [specs/engine-actions.md](../../../specs/engine-actions.md). Those choices, including script round and turn lengths, are Cotoroid's.
 - Listen patterns: the language above is built for both games. Three choices: an empty last alternative (`a|`) is allowed, which the description does not settle; patterns are kept by their text, not by a number, so overwriting a number with an empty pattern does not arise; nesting past 64 levels is invalid. [ADR-0022](../../adr/0022-combat.md) amendment 41.
 - KotOR II: several messages show one after the other instead of the last alone, and a follower looks at the gap to its target instead of how far the target has moved: [ADR-0029](../../adr/0029-presentation-state.md) amendments 28 and 35, [ADR-0012](../../adr/0012-scheduler-and-script-events.md) amendment 48. There is no list of songs to unlock.
+- KotOR II: nothing shows of a creature that is not drawn, neither name nor health bar nor marker, so that an ambush stays one ([ADR-0029](../../adr/0029-presentation-state.md) amendment 36).
 - KotOR II: an opening whose speaker has not arrived is spoken by the owner instead of skipped, for conversations that open on a speaker who has not yet arrived. Field `GameTraits::absent_speaker_passes_over` in [specs/games.md](../../../specs/games.md); Provisional.
 
 ## Open questions
@@ -347,7 +351,7 @@ Whether a tag that matches nothing really skips its link, as steps 1 to 4 say, i
 - (KotOR I) Do the ranges of the silent volumes and the placement rule hold in live play?
 - (KotOR II) Do the speech ranges hold in live play, those of the silent volumes included, and does a listener outside the party really leave its place for a fight it only hears?
 - (KotOR II) Are the rest of the KotOR I rules above the same, listener conditions and pattern storage included? What is the party-member snap radius on arrival, and do creatures that overlap at rest drift apart?
-- (KotOR II) Does an object that is not drawn have a shadow, a name or a marker, and can the player click it?
+- (KotOR II) Does a click on the target marker of a creature that is not drawn start an attack, and can one talk with such a creature?
 - (KotOR I, KotOR II) Where does the walk of a container item start, and does a script's walk behave in play as described?
 - (KotOR II) Which checks record a forfeit violation, and how is it encoded?
 - (KotOR II) What does each AI level do to scheduling?

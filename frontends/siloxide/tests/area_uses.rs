@@ -122,6 +122,30 @@ fn what_offers_nothing_takes_no_click() -> Checked {
 }
 
 #[test]
+fn a_creature_that_is_not_drawn_takes_no_click() -> Checked {
+    for is_drawn in [true, false] {
+        let content = content()?;
+        if !is_drawn {
+            content.change("syn_c.utc", |one| one.push("WillNotRender", Value::Byte(1)))?;
+        }
+        let mut robot = content.robot()?;
+        robot.wait(0.3)?;
+        let play = robot.tree().resource::<Play>().ok_or("no game")?;
+        let mut all = 0..play.stepper.entity_count();
+        let who = all.find(|one| play.stepper.entity_kind(*one) == Some(EntityKind::Creature));
+        let who = who.ok_or("there is no creature")?;
+        assert_eq!(play.stepper.entity_hidden(who), !is_drawn);
+        let (id, chest) = (
+            play.stepper.entity_id(who),
+            play.position(who) + Vec3::Y * 1.0,
+        );
+        point_at(&mut robot, chest)?;
+        assert_eq!(hovered(&mut robot), id.filter(|_| is_drawn));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_use_point_borrows_the_body_beside_it() -> Checked {
     let content = content()?;
     useable(&content, "syn_p2.utp")?;

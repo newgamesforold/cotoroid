@@ -1796,7 +1796,8 @@ impl Stepper {
 
     /// The leader's affordances (ADR-0016 decision 5, ADR-0020), from the
     /// core's pure `Query::Affordances`, in its canonical order. Empty
-    /// without a leader.
+    /// without a leader. A creature that is not drawn is left out (ADR-0029
+    /// amendment 36): nobody can point at it, and its name stays unsaid.
     #[must_use]
     pub fn affordances(&self) -> Vec<Affordance> {
         self.with_affordances(<[Affordance]>::to_vec)
@@ -1829,7 +1830,7 @@ impl Stepper {
             *cache = None;
         }
         if cache.is_none() {
-            let list = self
+            let mut list = self
                 .world
                 .query(&[Query::Affordances { actor }])
                 .into_iter()
@@ -1838,6 +1839,9 @@ impl Stepper {
                     _ => None,
                 })
                 .unwrap_or_default();
+            list.retain(|one| {
+                one.kind != EntityKind::Creature || self.world.object_rendered(one.target)
+            });
             *cache = Some((actor, list));
             self.affordance_age.set(0);
         }
@@ -3876,6 +3880,27 @@ mod tests {
         s.current.stealthed = vec![id];
         assert!(s.entity_stealthed(player));
         assert!(!s.entity_stealthed(usize::MAX));
+    }
+
+    #[test]
+    fn nobody_can_point_at_a_creature_that_is_not_drawn() {
+        let mut s = synthetic_module_stepper(false);
+        let creatures = |s: &Stepper| {
+            let list = s.affordances().into_iter();
+            list.filter(|one| one.kind == EntityKind::Creature)
+                .map(|one| one.target)
+                .collect::<Vec<_>>()
+        };
+        let id = *creatures(&s)
+            .first()
+            .expect("a creature with something to do");
+        assert!(s.world.set_object_rendered(id, false));
+        s.advance(DT);
+        assert!(!creatures(&s).contains(&id));
+        assert!(!s.is_attackable(s.index_of(id).unwrap()));
+        assert!(s.world.set_object_rendered(id, true));
+        s.advance(DT);
+        assert!(creatures(&s).contains(&id));
     }
 
     #[test]

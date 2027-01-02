@@ -1734,6 +1734,13 @@ fn write_drawn_door_module(dir: &Path) -> (PathBuf, PathBuf) {
     placeable.root.push("HasInventory", Value::Byte(1));
     let bytes = placeable.to_bytes().expect("encode usable placeable");
     std::fs::write(path, bytes).expect("write usable placeable");
+    // A creature that waits undrawn.
+    let path = content.join("syn_c.utc");
+    let bytes = std::fs::read(&path).expect("read synthetic creature");
+    let mut creature = Gff::parse(&bytes).expect("parse synthetic creature");
+    creature.root.push("WillNotRender", Value::Byte(1));
+    let bytes = creature.to_bytes().expect("encode undrawn creature");
+    std::fs::write(path, bytes).expect("write undrawn creature");
     let mut m = SyntheticModel::new("syn_md");
     let mut n = SynNode::dummy("geo", Some(0));
     n.kind = SynKind::TriMesh(SynMesh {
@@ -1857,6 +1864,8 @@ fn godot_headless_module_script_camera_collides_with_walls_and_closed_doors() {
     assert_eq!(value("door_pickable_closed"), "true");
     assert_eq!(value("door_pickable_open"), "false");
     // Nor does a placeable the core offers nothing for (a cage round a prisoner).
+    assert_eq!(value("undrawn_creatures"), "1");
+    assert_eq!(value("undrawn_pickable"), "0");
     assert_ne!(value("scenery_placeables"), "0");
     assert_eq!(value("scenery_pickable"), "0");
     assert_eq!(value("placeable_pick_matches_offer"), "true");
