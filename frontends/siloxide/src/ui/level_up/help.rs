@@ -42,6 +42,26 @@ fn tidy(text: Option<String>) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
+/// The short lines of a text beside each other, and every long one on its own.
+pub fn packed(text: &str) -> String {
+    /// A line with fewer letters is no sentence, but one of a list.
+    const SHORT: usize = 44;
+    let mut all: Vec<String> = Vec::new();
+    let mut is_open = false;
+    for line in text.lines() {
+        let is_short = line.chars().count() < SHORT;
+        match all.last_mut() {
+            Some(last) if is_short && is_open => {
+                last.push_str(if last.ends_with(':') { " " } else { ", " });
+                last.push_str(line);
+            }
+            _ => all.push(line.to_owned()),
+        }
+        is_open = is_short;
+    }
+    all.join("\n")
+}
+
 const fn modifier(score: i32) -> i32 {
     (score - 10).div_euclid(2)
 }
@@ -87,24 +107,31 @@ pub fn help(
             )
         }
         Topic::Feat(row) => {
-            let feat = feat(class, row)?;
+            let feat = feat(class, row);
             let requires = stepper.feat_requires(row);
             if !requires.is_empty() {
                 lines.push(format!("Requires: {}.", requires.join(", ")));
             }
             let next = stepper.feat_successor(row);
-            lines.extend(next.map(|next| format!("Next in its chain: {next}.")));
-            if feat.bonus && !feat.regular {
+            lines.extend(next.map(|next| format!("Leads to: {next}.")));
+            if feat.is_some_and(|feat| feat.bonus && !feat.regular) {
                 lines.push("Takes a bonus pick only.".to_owned());
             }
-            lines.extend(needs(class, feat).map(|why| format!("Not yet: {why}.")));
-            (row_display(&feat.feat), tidy(stepper.feat_description(row)))
+            let why = feat.and_then(|feat| needs(class, feat));
+            lines.extend(why.map(|why| format!("Not yet: {why}.")));
+            let name = feat.map(|feat| row_display(&feat.feat));
+            (
+                name.or_else(|| stepper.feat_name(row))?,
+                tidy(stepper.feat_description(row)),
+            )
         }
         Topic::Power(row) => {
-            let power = class.powers.iter().find(|power| power.row == row)?;
             let cost = stepper.power_cost(row).filter(|cost| *cost >= 0);
-            lines.extend(cost.map(|cost| format!("Force points: {cost}.")));
-            (row_display(power), tidy(stepper.power_description(row)))
+            lines.extend(cost.map(|cost| format!("Force cost: {cost}.")));
+            (
+                stepper.power_name(row)?,
+                tidy(stepper.power_description(row)),
+            )
         }
     };
     Some(Help { title, body, lines })
@@ -192,6 +219,14 @@ mod tests {
             change("Another point", 11, 12, 2, 3),
             "Another point: score 12, modifier +1: +3 hit points, +1 Fortitude."
         );
+    }
+
+    #[test]
+    fn short_lines_are_put_beside_each_other() {
+        let long = "This power does something that takes a whole sentence to tell.";
+        let text = format!("Dark Side Power\nPrerequisites:\nLevel 9\n{long}\n{long}");
+        let wanted = format!("Dark Side Power, Prerequisites: Level 9\n{long}\n{long}");
+        assert_eq!(packed(&text), wanted);
     }
 
     #[test]

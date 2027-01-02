@@ -1,13 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What each section of the editor has to choose from.
 
+use std::collections::BTreeMap;
+
 use siloxide::prelude::*;
 use siloxide::ui::{FocusEntered, MouseEntered};
 
 use super::build::{Build, FEMALE, Section};
-use super::parts::{self, PERMANENT, Standing, list_name, signed, summary_of, tidy};
-use super::view::{Feat, Sheet, View};
-use super::{Creation, change, focus_section, get, go_to, icon};
+use super::parts::{self, PERMANENT, list_name, signed, tidy};
+use super::view::{Sheet, Skill};
+use super::{Creation, change, focus_section, get, go_to, icon, icon_file};
+use crate::ui::arrows::{arrow, between};
+use crate::ui::bay::Frame;
+use crate::ui::kit::{Ink, u};
+use crate::ui::level_up::packed;
+use crate::ui::lineage::{self, Group, Node, Standing};
+use crate::ui::section_title;
 use crate::ui::theme::{COLORS, SIZE};
 
 pub const ABILITIES: [&str; 6] = [
@@ -21,6 +29,8 @@ pub const ABILITIES: [&str; 6] = [
 const SHORT: [&str; 6] = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
 /// In a column narrower than this, a row of numbers has its name on a line of its own.
 pub const NARROW: f32 = 21.0 * SIZE;
+/// A column wider than this has the place of the character too, but is not high.
+const WIDE: f32 = 36.0 * SIZE;
 /// How many letters each part of a name can have.
 const LONGEST_NAME: usize = 32;
 
@@ -42,46 +52,75 @@ pub fn sheet(sheet: &Sheet) -> [(&'static str, i32, bool); 9] {
 }
 
 #[must_use]
-pub fn help(section: Section, view: &View) -> String {
+pub fn help(section: Section) -> &'static str {
     match section {
         Section::Appearance => {
-            "Your portrait picks your face and your body build for the class. It cannot be changed later.".to_owned()
+            "Your portrait picks your face and your body build for the class. It cannot be changed later."
         }
-        Section::Abilities => format!(
-            "Spend your ability points. Every two points of a score raise its modifier; each row shows what the next \
-             point costs. Intelligence sets your skill points.  {} points in all.",
-            view.pool
-        ),
-        Section::Skills => "Spend your skill points. Class skills are cheaper and go higher than cross-class skills. \
-                            Points you leave unspent carry over to your next level."
-            .to_owned(),
-        Section::Feats => "Your class grants the feats listed first. Pick from the list below; a greyed feat says what \
-                           it needs."
-            .to_owned(),
+        Section::Abilities => {
+            "Every two points of a score raise its modifier. Intelligence sets your skill points."
+        }
+        Section::Skills => "Points you leave unspent are kept for your next level.",
+        Section::Feats => "Each line leads from the left to the right.",
         Section::Name => {
-            "The name conversations use. A die draws one from the game's own name lists.".to_owned()
+            "The name conversations use. A die draws one from the game's own name lists."
         }
         Section::Summary => {
-            "Your whole build. Class, gender, portrait and name cannot be changed later.".to_owned()
+            "Your whole build. Class, gender, portrait and name cannot be changed later."
         }
     }
 }
 
-/// What there is to choose, in a column of this width.
-pub fn content(tree: &mut Tree, width: f32) -> Element<Column> {
+/// What there is to choose, in a column of this width and height.
+pub fn content(tree: &mut Tree, [width, height]: [f32; 2]) -> Element<Column> {
     let Some(creation) = tree.resource::<Creation>() else {
         return column();
     };
     let (section, build) = (creation.section, &creation.build);
-    let all = match section {
+    let is_tight = Frame::of(tree.ui_size()).is_tight();
+    let mut all = match section {
         Section::Appearance => appearance(tree, build, width),
-        Section::Abilities => abilities(build, width < NARROW),
-        Section::Skills => skills(build, width < NARROW),
-        Section::Feats => feats(tree, build),
+        Section::Abilities => abilities(build, width),
+        Section::Skills => skills(build, width),
+        Section::Feats => feats(tree, build, [width, height]),
         Section::Name => name(build),
         Section::Summary => summary(build),
     };
+    // Otherwise it stands below the numbers of the character.
+    if is_tight
+        && section != Section::Feats
+        && let Some(text) = about(section)
+    {
+        all = all.child(separator(Axis::X)).child(text);
+    }
     all.gap(0.4 * SIZE).expand_x()
+}
+
+/// What is told about the ability or the skill that one has looked at last.
+pub fn about(section: Section) -> Option<Element<Follow>> {
+    match section {
+        Section::Abilities => Some(detail(|creation, row| {
+            let at = row.and_then(|row| usize::try_from(row).ok());
+            about_ability(&creation.build, at.unwrap_or_default())
+        })),
+        Section::Skills => Some(detail(|creation, row| {
+            let view = creation.build.view();
+            let own = row.and_then(|row| view.skill(row));
+            let skill = own.or_else(|| view.skills.first());
+            skill.map_or_else(String::new, |skill| {
+                format!("{}\n{}", skill.name, packed(&tidy(&skill.description)))
+            })
+        })),
+        Section::Feats => Some(detail(|creation, row| {
+            let view = creation.build.view();
+            let Some(row) = row.or_else(|| view.chosen_feats.first().copied()) else {
+                return String::new();
+            };
+            let (name, text) = creation.build.about_feat(row);
+            format!("{name}\n{}", packed(&tidy(&text)))
+        })),
+        Section::Appearance | Section::Name | Section::Summary => None,
+    }
 }
 
 fn heading(text: &str) -> Element<Label> {
@@ -107,33 +146,65 @@ fn detail(explain: impl Fn(&Creation, Option<i32>) -> String + 'static) -> Eleme
 
 /// Explain a row whenever the mouse or the focus gets to the widget.
 fn explaining<W: Widget>(widget: Element<W>, row: i32) -> Element<W> {
-    let look = move |tree: &mut Tree| {
-        if let Some(creation) = tree.resource_mut::<Creation>() {
-            creation.looked_at.insert(creation.section, row);
-        }
-    };
     widget
-        .on(move |tree, _, _: &MouseEntered| look(tree))
-        .on(move |tree, _, _: &FocusEntered| look(tree))
+        .on(move |tree, _, _: &MouseEntered| look_at(tree, row))
+        .on(move |tree, _, _: &FocusEntered| look_at(tree, row))
 }
 
-/// A small button with a sign on it.
-fn step(name: &str, by: i32, row: i32, is_possible: bool) -> Element<Button> {
-    let (sign, way) = if by > 0 {
-        ("+", "raise")
-    } else {
-        ("−", "lower")
-    };
-    let own = button(sign)
-        .style("Choice")
-        .name(&format!("{way} {row}"))
-        .label(&format!("{way} {name}"))
-        .tooltip(&format!("{}{} {name}", way[..1].to_uppercase(), &way[1..]))
-        .min_size(SIZE * 2.2, SIZE * 2.0)
-        .align_y(Align::Center)
-        .disabled(!is_possible);
-    explaining(own, row)
+fn look_at(tree: &mut Tree, row: i32) {
+    if let Some(creation) = tree.resource_mut::<Creation>() {
+        creation.looked_at.insert(creation.section, row);
+    }
 }
+
+/// A number between an arrow that takes from it and one that adds to it.
+fn stepper(
+    name: &str,
+    row: i32,
+    (number, is_changed): (i32, bool),
+    can: [bool; 2],
+    act: impl Fn(&mut Tree, i32) + Copy + 'static,
+) -> Element<Row> {
+    let step = |is_more: bool| {
+        let (way, tip, by) = if is_more {
+            ("raise", "Raise", 1)
+        } else {
+            ("lower", "Lower", -1)
+        };
+        let own = arrow(is_more)
+            .name(&format!("{way} {row}"))
+            .label(&format!("{way} {name}"))
+            .tooltip(&format!("{tip} {name}"))
+            .disabled(!can[usize::from(is_more)])
+            .on_press(move |tree, _| act(tree, by));
+        explaining(own, row)
+    };
+    between(step(false), &number.to_string(), is_changed, step(true))
+}
+
+/// A line with something to spend points on.
+fn line(row: i32, content: Element<Row>) -> Element<Panel> {
+    let line = panel()
+        .style("Entry")
+        .expand_x()
+        .child(content.gap(u(0.5)).expand_x());
+    explaining(line, row)
+}
+
+/// What the columns of numbers are.
+fn columns(parts: &[(&str, f32, Align)]) -> Element<Row> {
+    let parts = parts.iter().map(|(name, width, side)| {
+        label(name)
+            .style("Caption")
+            .text_align(*side)
+            .min_width(u(*width))
+            .align_y(Align::End)
+    });
+    row().gap(u(0.5)).expand_x().child(spacer()).children(parts)
+}
+
+/// How wide a number between its arrows is, with the frame of its line.
+const STEPPER: f32 = 9.9;
 
 fn points(text: &str, left: i32) -> Element<Label> {
     let style = match left {
@@ -141,7 +212,12 @@ fn points(text: &str, left: i32) -> Element<Label> {
         0 => "Ordinary",
         _ => "Strong",
     };
-    label(text).style(style).name("points")
+    let points = label(text).style(style).name("points");
+    if left > 0 {
+        points.ink(COLORS.highlight)
+    } else {
+        points
+    }
 }
 
 fn portrait_line(build: &Build) -> String {
@@ -190,85 +266,61 @@ fn appearance(tree: &Tree, build: &Build, width: f32) -> Element<Column> {
         .child(label(&line).style("Faint").wrap(Wrap::WordSmart))
 }
 
-/// A name with something small under it, and at its right the numbers and buttons. Where there is little room the name
-/// has a line of its own.
-fn figures_row(name: &str, about: &str, parts: Vec<Child>, is_narrow: bool) -> Element<Column> {
-    let name = label(name).ellipsis();
-    let label_of = |about: &str| label(about).style("Faint");
-    let numbers = row().gap(0.4 * SIZE).children(parts);
-    if is_narrow {
-        let above = row()
-            .gap(0.4 * SIZE)
-            .child(name.expand_x())
-            .child(label_of(about).align_y(Align::Center));
-        let below = row().align_x(Align::End).child(numbers);
-        return column()
-            .gap(0.1 * SIZE)
-            .expand_x()
-            .child(above)
-            .child(below);
-    }
-    let words = column()
-        .gap(0.0)
-        .expand_x()
-        .align_y(Align::Center)
-        .child(name)
-        .child(label_of(about).ellipsis());
-    column()
-        .expand_x()
-        .child(row().gap(0.5 * SIZE).child(words).child(numbers))
-}
-
-/// A number in a column of such a row.
+/// A number in a column.
 fn figure_in(text: &str, style: &str, width: f32) -> Element<Label> {
     label(text)
         .style(style)
         .text_align(Align::End)
-        .min_width(width * SIZE)
+        .min_width(u(width))
         .align_y(Align::Center)
 }
 
-fn abilities(build: &Build, is_narrow: bool) -> Element<Column> {
+fn name_in(name: &str) -> Element<Label> {
+    label(name)
+        .style("Item")
+        .shrink_to(0.65)
+        .ellipsis()
+        .expand_x()
+        .align_y(Align::Center)
+}
+
+fn abilities(build: &Build, width: f32) -> Element<Column> {
+    let (is_narrow, is_wide) = (width < NARROW, width > WIDE);
     let view = build.view();
     let left = view.points_left;
     let rows = view.abilities.iter().zip(ABILITIES).enumerate();
     let rows = rows.map(|(at, (ability, name))| {
         let row = at as i32;
-        let next = match ability.raise_cost {
-            Some(cost) if cost > 0 => format!("next point costs {cost}"),
-            _ => "at its highest".to_owned(),
+        let cost = match ability.raise_cost {
+            Some(cost) if cost > 0 => cost.to_string(),
+            _ => "\u{2013}".to_owned(),
         };
-        let press = move |by| {
-            move |tree: &mut Tree, _| {
-                change(tree, |creation| {
-                    creation.build.move_ability(at, by);
-                });
-            }
-        };
-        let score = figure_in(&ability.score.to_string(), "Name", 1.8);
-        let parts: Vec<Child> = vec![
-            score.name(&format!("score {at}")).into(),
-            figure_in(&format!("({})", signed(ability.modifier)), "Faint", 2.2).into(),
-            step(name, -1, row, ability.can_lower)
-                .on_press(press(-1))
-                .into(),
-            step(name, 1, row, ability.can_raise)
-                .on_press(press(1))
-                .into(),
-        ];
-        figures_row(name, &next, parts, is_narrow)
+        let can = [ability.can_lower, ability.can_raise];
+        let steps = stepper(name, row, (ability.score, false), can, move |tree, by| {
+            change(tree, |creation| {
+                creation.build.move_ability(at, by);
+            });
+        });
+        let content = siloxide::prelude::row()
+            .child(name_in(name))
+            .child(figure_in(&signed(ability.modifier), "Second", 2.4))
+            .child(steps.name(&format!("score {at}")))
+            .child(figure_in(&cost, "Second", 2.4));
+        line(row, content).min_height(u(if is_narrow || is_wide { 2.6 } else { 3.1 }))
     });
-    column()
-        .child(points(
-            &format!("Points left  {left} of {}", view.pool),
-            left,
-        ))
-        .children(rows.collect::<Vec<_>>())
-        .child(separator(Axis::X))
-        .child(detail(|creation, row| {
-            let at = row.and_then(|row| usize::try_from(row).ok());
-            about_ability(&creation.build, at.unwrap_or_default())
-        }))
+    let end = Align::End;
+    let head = columns(&[
+        (if is_narrow { "Mod." } else { "Modifier" }, 2.4, end),
+        ("Score", STEPPER - 0.3, Align::Center),
+        ("Cost", 2.9, Align::Center),
+    ]);
+    let points = points(&format!("Points left  {left} of {}", view.pool), left);
+    let all = if is_wide {
+        column().child(row().expand_x().child(points).child(head))
+    } else {
+        column().child(points).child(head)
+    };
+    all.children(rows.collect::<Vec<_>>())
 }
 
 /// What an ability is for, and what its next step would change.
@@ -308,115 +360,152 @@ fn about_ability(build: &Build, at: usize) -> String {
     text
 }
 
-fn skills(build: &Build, is_narrow: bool) -> Element<Column> {
-    let view = build.view();
-    let left = view.skill_points_left;
-    let rows = view.skills.iter().map(|skill| {
-        let row = skill.row;
-        let kind = if skill.is_of_class {
-            "class".to_owned()
-        } else {
-            format!("cost {}", skill.cost)
-        };
-        let ability = skill.key_ability.min(ABILITIES.len() - 1);
-        let press = move |by| {
-            move |tree: &mut Tree, _| {
-                change(tree, |creation| {
-                    creation.build.move_skill(row, by);
-                });
-            }
-        };
-        let ranks = figure_in(
-            &format!("{} / {}", skill.ranks, skill.max_rank),
-            "Ordinary",
-            2.8,
-        );
-        let total = figure_in(&format!("= {}", signed(skill.total)), "Strong", 2.4)
-            .tooltip(&format!("Ranks plus the {} modifier", ABILITIES[ability]));
-        let parts: Vec<Child> = vec![
-            ranks.name(&format!("ranks {row}")).into(),
-            step(&skill.name, -1, row, build.can_remove_rank(row))
-                .on_press(press(-1))
-                .into(),
-            step(&skill.name, 1, row, build.can_add_rank(row))
-                .on_press(press(1))
-                .into(),
-            total.into(),
-        ];
-        let about = format!("{} · {kind}", SHORT[ability]);
-        figures_row(&skill.name, &about, parts, is_narrow)
-    });
-    column()
-        .child(points(
-            &format!("Skill points left  {left} of {}", view.skill_points),
-            left,
-        ))
-        .children(rows.collect::<Vec<_>>())
-        .child(separator(Axis::X))
-        .child(detail(|creation, row| {
-            let view = creation.build.view();
-            let own = row.and_then(|row| view.skill(row));
-            let skill = own.or_else(|| view.skills.first());
-            skill.map_or_else(String::new, |skill| {
-                format!("{}\n{}", skill.name, tidy(&skill.description))
-            })
-        }))
+/// What a rank costs and how many there can be, said once for all skills of a kind.
+fn terms(skills: &[&Skill]) -> String {
+    let Some(first) = skills.first() else {
+        return String::new();
+    };
+    let points = if first.cost == 1 { "point" } else { "points" };
+    format!("{} {points} a rank, up to {}", first.cost, first.max_rank)
 }
 
-fn feats(tree: &Tree, build: &Build) -> Element<Column> {
+fn skills(build: &Build, width: f32) -> Element<Column> {
+    let is_narrow = width < NARROW;
+    // Where the character makes room for it, they stand beside each other.
+    let beside = if width > WIDE { 2 } else { 1 };
     let view = build.view();
-    let sign = |feat: &Feat| icon(tree, &feat.icon).map(|(sign, _)| sign);
-    let granted = view.granted_feats.iter().map(|feat| {
-        let name = list_name(&feat.name);
-        let row = parts::feat(&name, "", sign(feat), Standing::Granted);
-        explaining(row, feat.row).name(&format!("granted {}", feat.row))
+    let left = view.skill_points_left;
+    let mut list = column().gap(u(0.25)).expand_x();
+    for (is_own, title) in [(true, "Class skills"), (false, "Cross-class skills")] {
+        let own = view.skills.iter();
+        let own: Vec<_> = own.filter(|skill| skill.is_of_class == is_own).collect();
+        if own.is_empty() {
+            continue;
+        }
+        let head = row()
+            .expand_x()
+            .child(section_title(title).expand_x())
+            .child(label(&terms(&own)).style("Caption").align_y(Align::End));
+        list = list.child(head);
+        let lines = own.iter().map(|skill| skill_line(build, skill, is_narrow));
+        list = list.child(
+            grid(beside)
+                .gap(u(0.4), u(0.25))
+                .expand_x()
+                .children(lines.collect::<Vec<_>>()),
+        );
+    }
+    let head = columns(&[
+        ("Ranks", STEPPER, Align::Center),
+        ("Total", 2.9, Align::End),
+    ]);
+    let mut all = column().child(points(
+        &format!("Skill points left  {left} of {}", view.skill_points),
+        left,
+    ));
+    if beside == 1 {
+        all = all.child(head);
+    }
+    all.child(list)
+}
+
+fn skill_line(build: &Build, skill: &Skill, is_narrow: bool) -> Element<Panel> {
+    let row = skill.row;
+    let ability = skill.key_ability.min(ABILITIES.len() - 1);
+    let can = [build.can_remove_rank(row), build.can_add_rank(row)];
+    let ranks = (skill.ranks, false);
+    let steps = stepper(&skill.name, row, ranks, can, move |tree, by| {
+        change(tree, |creation| {
+            creation.build.move_skill(row, by);
+        });
     });
-    let picks = if view.feat_picks <= 1 {
-        "Your pick".to_owned()
-    } else {
-        format!("Your picks ({})", view.feat_picks)
-    };
-    let open = view.feats.iter().map(|feat| {
-        let row = feat.row;
-        let (standing, below) = if build.has_feat(row) {
-            (Standing::Chosen, summary_of(&feat.description))
-        } else if feat.refusal.is_empty() {
-            (Standing::Open, summary_of(&feat.description))
+    let total = figure_in(&signed(skill.total), "Strong", 2.4)
+        .tooltip(&format!("Ranks plus the {} modifier", ABILITIES[ability]));
+    let content = siloxide::prelude::row()
+        .child(name_in(&skill.name))
+        .child(steps.name(&format!("ranks {row}")))
+        .child(total);
+    line(row, content).min_height(u(if is_narrow { 2.4 } else { 2.7 }))
+}
+
+/// The feats as a board on which one sees what leads to what.
+fn feats(tree: &Tree, build: &Build, [width, height]: [f32; 2]) -> Element<Column> {
+    let view = build.view();
+    let nodes = build.feat_growth().into_iter().map(|(growth, name, icon)| {
+        let row = growth.row;
+        let is_granted = |row: i32| view.granted_feats.iter().any(|feat| feat.row == row);
+        let (standing, note) = if is_granted(row) {
+            (Standing::Held, "comes with your class".to_owned())
+        } else if build.has_feat(row) {
+            (Standing::Chosen, String::new())
         } else {
-            (Standing::Refused, feat.refusal.as_str())
+            match view.feat(row) {
+                Some(feat) if feat.refusal.is_empty() => (Standing::Open, String::new()),
+                Some(feat) => (Standing::Later, feat.refusal.clone()),
+                None => {
+                    let name = |row: i32| Some(build.about_feat(row).0);
+                    (
+                        Standing::Later,
+                        lineage::missing(&growth, 1, is_granted, name),
+                    )
+                }
+            }
         };
-        let name = list_name(&feat.name);
-        let refused = (standing == Standing::Refused).then(|| format!("{name}: {}", feat.refusal));
-        let own = parts::feat(&name, below, sign(feat), standing)
-            .name(&format!("feat {row}"))
-            .tooltip(&feat.refusal)
-            .on_press(move |tree, _| {
-                change(tree, |creation| match &refused {
-                    Some(refused) => refused.clone_into(&mut creation.note),
-                    None => {
-                        creation.build.pick_feat(row);
-                    }
-                });
-            });
-        explaining(own, row)
+        Node {
+            growth,
+            name: list_name(&name),
+            icon: icon_file(tree, &icon),
+            standing,
+            note,
+        }
     });
-    column()
-        .child(heading("Granted by your class"))
-        .children(granted.collect::<Vec<_>>())
-        .child(heading(&picks))
-        .children(open.collect::<Vec<_>>())
-        .child(separator(Axis::X))
-        .child(detail(|creation, row| {
-            let view = creation.build.view();
-            let all = || view.feats.iter().chain(&view.granted_feats);
-            let of = |row: i32| all().find(|feat| feat.row == row);
-            let own = row.and_then(of);
-            let chosen = || view.chosen_feats.first().and_then(|row| of(*row));
-            own.or_else(chosen).map_or_else(String::new, |feat| {
-                let text = format!("{}\n{}", feat.name, tidy(&feat.description));
-                format!("{text}\n{}", feat.refusal).trim().to_owned()
-            })
-        }))
+    let group = Group {
+        title: String::new(),
+        tint: COLORS.line,
+        nodes: nodes.collect(),
+    };
+    let space = lineage::Room {
+        width,
+        height,
+        columns: lineage::columns_in(width),
+    };
+    let refusals: BTreeMap<i32, String> = group
+        .nodes
+        .iter()
+        .filter(|node| node.standing == Standing::Later)
+        .map(|node| (node.growth.row, format!("{} {}.", node.name, node.note)))
+        .collect();
+    let act = move |tree: &mut Tree, row: i32| {
+        change(tree, |creation| match refusals.get(&row) {
+            Some(refused) => refused.clone_into(&mut creation.note),
+            None => {
+                creation.note.clear();
+                creation.build.pick_feat(row);
+            }
+        });
+    };
+    column().child(lineage::group(tree, &group, space, act, look_at))
+}
+
+/// How many feats were chosen of those that can be, and what the colours of the board mean.
+pub fn feats_head(build: &Build, is_tight: bool) -> Element<Row> {
+    let view = build.view();
+    let (taken, most) = (view.chosen_feats.len(), view.feat_picks.max(0) as usize);
+    let color = if taken < most {
+        COLORS.highlight
+    } else {
+        COLORS.text
+    };
+    let count = label(&format!("{taken} / {most}"))
+        .style("Name")
+        .ink(color)
+        .name("points");
+    let mut all = row().gap(u(1.0));
+    if !is_tight {
+        all = all.child(lineage::key());
+    }
+    all.child(label("Chosen").style("Second").align_y(Align::Center))
+        .child(count)
 }
 
 fn name(build: &Build) -> Element<Column> {

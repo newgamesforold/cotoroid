@@ -92,9 +92,11 @@ pub fn update(tree: &mut Tree) {
 /// does not need [`Play`]: whoever asks may have taken it out of the tree for the moment.
 #[must_use]
 pub fn known(tree: &Tree, name: Option<&str>) -> Option<String> {
-    let name = name
-        .filter(|name| !name.trim().is_empty())?
-        .to_ascii_lowercase();
+    let name = name.filter(|name| !name.trim().is_empty())?;
+    if name.contains(['/', '\\']) {
+        return Some(name.to_owned());
+    }
+    let name = name.to_ascii_lowercase();
     let icons = tree.resource::<Icons>()?;
     if let Some(is_there) = icons.known.borrow().get(&name) {
         return is_there.then_some(name);

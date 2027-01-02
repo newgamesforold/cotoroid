@@ -407,7 +407,8 @@ fn a_step_of_a_level_stays_in_its_panel_in_a_narrow_window() -> Checked {
     robot.press("KeyC")?.expect("#character")?;
     robot.click("Level up")?.expect("#level up")?;
     loop {
-        if robot.sees("#count") {
+        // The feats and the powers have all of the width, without a bay.
+        if robot.sees("#count") && !robot.sees("Needs something first") {
             let node = robot.expect("#count")?.node("#count")?;
             let tree = robot.tree();
             let count = tree.rect(node).ok_or("no count")?;
@@ -462,6 +463,9 @@ fn a_party_is_chosen() -> Checked {
     let (_content, mut robot) = robot(&module, None)?;
     robot.expect("#party selection")?.expect("0 / 2")?;
     look(&mut robot, "party")?;
+    robot.click("Companion 4")?.expect("1 / 2")?;
+    // A button beside them takes them out again.
+    robot.click("Remove Companion 4")?.expect("0 / 2")?;
     robot.click("Companion 4")?.expect("1 / 2")?;
     robot.click("Confirm")?.expect_gone("#party selection")?;
     robot.wait_until("someone came along", |robot| {
