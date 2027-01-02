@@ -4,13 +4,13 @@
 use cotoroid_frontend::lighting::{decode_colour, mm_to_m};
 use cotoroid_protocol::AreaLightingView;
 use glam::{EulerRot, Quat, Vec3};
-use siloxide::asset::{ImageData, ImageFormat, ImageShape, Transform};
+use siloxide::asset::Transform;
 use siloxide::prelude::*;
 use siloxide::render::{
     Adjustments, Environment, Fog, FogKind, Glow, GlowBlend, Light, LightKind, Shadow, Ssao, Ssil,
     Ssr, Tonemap,
 };
-use siloxide::world::{LampKind, LampWeight, LightOffset3d, SharedPicture};
+use siloxide::world::{LampKind, LampWeight, LightOffset3d};
 
 use super::models::{AreaModel, Lamp};
 use super::room_light;
@@ -165,17 +165,6 @@ pub fn environment(area: &AreaLightingView, suns: Vec3, tiers: &Tiers) -> Enviro
         }),
         ..Environment::default()
     }
-}
-
-/// A picture that raises every value to a power, for [`Adjustments::correction`].
-pub fn curve(tree: &mut Tree, power: f32) -> Result<SharedPicture, BoxError> {
-    let values = (0..=255_u8).flat_map(|index| {
-        let value = (f32::from(index) / 255.0).powf(power) * 255.0;
-        [value as u8, value as u8, value as u8, 255]
-    });
-    let pixels = values.collect();
-    let image = ImageData::new(256, 1, ImageShape::Flat, ImageFormat::Rgba8, 1, pixels)?;
-    Ok(tree.share_picture(&image)?)
 }
 
 /// Tell the shader of surfaces about the light of an area, and how much of its features to show.

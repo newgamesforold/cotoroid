@@ -49,7 +49,7 @@ use siloxide::input::MouseButton;
 use siloxide::prelude::*;
 use siloxide::profile::span;
 use siloxide::render::{Camera, Projection};
-use siloxide::world::{Director3d, Framing, Pick, Rig, SharedPicture, Shot};
+use siloxide::world::{Director3d, Framing, Pick, Rig, Shot};
 
 use crate::keys;
 use crate::menu::{aim, pad};
@@ -173,8 +173,6 @@ pub struct Area {
     shakes: Shakes,
     /// What the player wants to see of all that, as it was put into effect.
     tiers: Tiers,
-    /// Makes the whole picture brighter or darker.
-    curve: Option<SharedPicture>,
     orbit: Orbit,
     director: shot::Director,
     /// Where the camera was when the content took it, who led then, and where.
@@ -243,7 +241,6 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> Result<NodeId, BoxError> {
         leaving: Leaving::default(),
         shakes: Shakes::default(),
         tiers,
-        curve: None,
         orbit: Orbit::default(),
         director: shot::Director::default(),
         before_shot: None,
@@ -607,12 +604,7 @@ impl Area {
     fn apply_tiers(&mut self, tree: &mut Tree, play: &Play) {
         let Some(module) = play.module() else { return };
         tree.insert_resource(self.tiers.lamps());
-        let curve = self.tiers.curve();
-        let curve = curve.and_then(|power| {
-            let made = light::curve(tree, power);
-            made.inspect_err(|error| log::error!("could not set the brightness: {error}"))
-                .ok()
-        });
+        tree.set_world_gamma(self.tiers.gamma());
         if let Some(screen) = tree.get_mut::<Screen3d>(self.screen) {
             let suns = self.suns.as_ref().map_or(Vec3::ZERO, |suns| suns.ambient);
             let mut environment = light::environment(&module.lighting, suns, &self.tiers);
@@ -622,15 +614,9 @@ impl Area {
             if self.is_hazy && haze::is_wanted(&self.tiers) {
                 environment.volumetric_fog = Some(haze::fog());
             }
-            if let Some(curve) = &curve {
-                let own = environment.adjustments.get_or_insert_default();
-                own.correction = Some(curve.id());
-            }
             screen.environment = environment;
         }
         let has_sky = self.surroundings.sky().is_some();
-        // The screen no longer shows the one before.
-        self.curve = curve;
         if let Err(error) = light::set_surfaces(tree, &module.lighting, &self.tiers, has_sky) {
             log::error!("could not set the light of the area: {error}");
         }
