@@ -290,7 +290,13 @@ fn commands(robot: &mut Robot) {
         robot.tree().defer(move |tree| match value.as_str() {
             "true" => tree.set_setting(&name, true),
             "false" => tree.set_setting(&name, false),
-            other => tree.set_setting(&name, other),
+            other => match other.parse::<f32>() {
+                // Some numbers are names of a choice, such as the size of the interface.
+                Ok(number) if tree.setting(&name).choice().is_empty() => {
+                    tree.set_setting(&name, number);
+                }
+                _ => tree.set_setting(&name, other),
+            },
         });
         robot.wait(0.3)?;
         Ok(())

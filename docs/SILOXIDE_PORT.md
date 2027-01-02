@@ -369,6 +369,7 @@ These took the place of code of the port's own:
 | A limiter at the end of all sound (since 0.5.8) | `sound/desk.rs` no longer puts one on the master bus |
 | `Play { keeps: true, .. }` (since 0.5.8) | `people/scenes.rs`: whoever the next clip of a scene leaves alone stays where they were |
 | `tree.lost_bones` (since 0.5.8) | `area/actors.rs`: what hung on a bone that another body does not have is let go |
+| `tree.set_world_gamma` (since 0.5.9) | `area/mod.rs`: the brightness in the settings, for areas and not for the title. It took the place of a table of our own |
 | `Bones3d` (since 0.5.11) | `area/dangly.rs`: each guide point of hair and cloth is a bone that `area/locks.rs` moves |
 
 Not used, with the reason:

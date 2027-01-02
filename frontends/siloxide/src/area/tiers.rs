@@ -136,12 +136,12 @@ impl Tiers {
         wanted.min(self.most_surfaces)
     }
 
-    /// The power to raise the finished picture to, or `None` to leave it. Below 1 is brighter. The original did the same with the
+    /// The gamma for the finished picture of the world: 1 leaves it, and more is brighter. The original did the same with the
     /// screen's own curve.
     #[must_use]
-    pub fn curve(&self) -> Option<f32> {
-        let gamma = |brightness: f32| 2.0 - brightness.clamp(0.0, 100.0) * 0.01 * 1.77;
-        (self.brightness != BRIGHTNESS).then(|| gamma(self.brightness) / gamma(BRIGHTNESS))
+    pub fn gamma(&self) -> f32 {
+        let power = |brightness: f32| 2.0 - brightness.clamp(0.0, 100.0) * 0.01 * 1.77;
+        power(BRIGHTNESS) / power(self.brightness)
     }
 }
 
@@ -153,7 +153,7 @@ mod tests {
     fn a_program_without_settings_shows_the_usual() {
         let tiers = Tiers::default();
         assert_eq!((tiers.lamps().lit, tiers.lamps().shadowed), (20, 2));
-        assert_eq!((tiers.surfaces(), tiers.curve()), (3, None));
+        assert_eq!((tiers.surfaces(), tiers.gamma()), (3, 1.0));
         assert!(tiers.lights_people());
     }
 
@@ -170,14 +170,15 @@ mod tests {
 
     #[test]
     fn a_higher_brightness_lifts_the_picture() {
-        let curve = |brightness| {
+        let power = |brightness| {
             Tiers {
                 brightness,
                 ..Tiers::default()
             }
-            .curve()
+            .gamma()
+            .recip()
         };
-        assert!(curve(100.0).is_some_and(|power| (power - 0.232).abs() < 0.001));
-        assert!(curve(0.0).is_some_and(|power| (power - 2.018).abs() < 0.001));
+        assert!((power(100.0) - 0.232).abs() < 0.001);
+        assert!((power(0.0) - 2.018).abs() < 0.001);
     }
 }

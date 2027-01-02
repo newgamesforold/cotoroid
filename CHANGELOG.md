@@ -24,6 +24,7 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ### For contributors
 
+- In the Siloxide frontend, a high brightness in the settings no longer makes steps and patches of colour in dark places.
 - In the Siloxide frontend, hair, robes and capes no longer bounce about. Locks of hair swing by themselves, hang down when the head tilts, trail behind in a run, keep their length and stay out of the head. Before, each was one stiff piece that took every jolt of a run in full.
 - In the Siloxide frontend, the mouse wheel no longer zooms the camera while a page, a menu or a window is up, also where there is nothing to scroll or a list is at its end. Over the small map, turning it up now goes closer and down further away; it was the other way round.
 - In the Siloxide frontend, the health bars over enemies and in the target panel are straight. Those over enemies get smaller with the distance, as the enemies do; they were the same size near and far.

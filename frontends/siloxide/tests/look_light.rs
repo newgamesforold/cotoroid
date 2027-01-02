@@ -7,6 +7,7 @@ use std::sync::Arc;
 use crate::look_support::{add_node, cast, edit, mesh, show_all};
 use cotoroid_siloxide::area::light::{BAKED, FLOOR, SHADE, SUNLIT};
 use cotoroid_siloxide::area::orbit::ROOM;
+use cotoroid_siloxide::area::tiers::Tiers;
 use serde_json::json;
 use siloxide::asset::{MeshData, RayMesh, Transform};
 use siloxide::prelude::*;
@@ -231,5 +232,50 @@ fn a_floor_without_a_light_map_or_a_sun_takes_the_patch() -> Checked {
         .collect();
     assert!(!patches.is_empty());
     assert!(patches.iter().all(|patch| patch & layers != 0));
+    Ok(())
+}
+
+#[test]
+fn the_brightness_in_the_settings_bends_the_world_evenly() -> Checked {
+    let content = common::Content::hall()?;
+    let mut robot = content.robot()?;
+    robot.wait(0.5)?;
+    // Nobody moves while the game is paused.
+    robot.press("Space")?.wait(0.5)?;
+    let size = {
+        let picture = robot.picture()?;
+        [picture.width, picture.height].map(|side| side as usize)
+    };
+    let mut picture = |brightness: f32| -> Result<Vec<u8>, BoxError> {
+        robot.tree().insert_resource(Tiers {
+            brightness,
+            ..Tiers::default()
+        });
+        robot.wait(0.3)?;
+        Ok(robot.picture()?.rgba)
+    };
+    let (usual, bright, again) = (picture(57.0)?, picture(80.0)?, picture(57.0)?);
+    let power = (2.0 - 0.8 * 1.77) / (2.0 - 0.57 * 1.77);
+    let bent = |value: u8, by: f32| {
+        let value = (f32::from(value) + by).clamp(0.0, 255.0) / 255.0;
+        value.powf(power) * 255.0
+    };
+    let fits = |(usual, bright): &(&u8, &u8)| {
+        let bright = f32::from(**bright);
+        bright >= bent(**usual, -1.0) - 1.0 && bright <= bent(**usual, 1.0) + 1.0
+    };
+    // The middle, where nothing of the interface is.
+    let [width, height] = size;
+    let middle = (height * 2 / 5..height * 3 / 5)
+        .flat_map(|y| (width * 2 / 5..width * 3 / 5).map(move |x| (y * width + x) * 4));
+    let pairs = middle.flat_map(|at| usual[at..at + 3].iter().zip(&bright[at..at + 3]));
+    let pairs: Vec<(&u8, &u8)> = pairs.collect();
+    let good = pairs.iter().filter(|pair| fits(pair)).count();
+    assert!(good * 100 > pairs.len() * 99, "{good} of {}", pairs.len());
+    let changed = usual
+        .iter()
+        .zip(&again)
+        .filter(|(a, b)| a.abs_diff(**b) > 2);
+    assert!(changed.count() * 50 < usual.len(), "it comes back");
     Ok(())
 }

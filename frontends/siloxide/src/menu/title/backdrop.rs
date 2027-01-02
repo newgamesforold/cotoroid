@@ -91,6 +91,8 @@ pub fn spawn(tree: &mut Tree, parent: NodeId) -> NodeId {
     let screen = tree.spawn(world, "picture");
     let mut shown = Screen3d::new(camera);
     shown.quality = settings::graphics::quality(tree);
+    // The brightness in the settings is for the areas.
+    shown.world_gamma = false;
     tree.insert(screen, shown);
     let shader = tree.resource::<Gpu>().and_then(|gpu| {
         CanvasShader::new(gpu, "edge", include_str!("edge.wgsl"))
