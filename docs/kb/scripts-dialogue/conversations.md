@@ -4,7 +4,7 @@
 
 Area: scripts and dialogue
 Games: KotOR I partial (blank lines, voice/fade start, the wait-for-fade bit and who the hostile sweep empties Confirmed, the rest Provisional), KotOR II partial (who the hostile sweep empties Confirmed; hidden writers' notes, start-while-busy, world clocks, fades, speaker lookup, the facing locks and animation-table lookup Provisional; the rest of facing, poses, barks and aborting Not checked)
-Last reviewed: 2026-12-24
+Last reviewed: 2027-01-02
 
 A conversation is one run through a dialogue file (layout: [dialogue-files.md](../formats-saves/dialogue-files.md)). This page covers run time: who starts one, what a start does when a conversation is already open, how speakers and listeners are found, the order of link and script evaluation, what the world does meanwhile, line timing and fades, facing and poses, barks, and ending. The camera is in [conversation-camera.md](conversation-camera.md); voice-over and lip sync in [voice-and-lipsync.md](voice-and-lipsync.md). Scripts that start conversations run in the VM ([script-vm.md](script-vm.md)) and queue as in [action-queue.md](action-queue.md).
 
@@ -64,6 +64,8 @@ Confirmed in KotOR I (`original play`): during a conversation a hostile creature
 **Order within a step.** In an update the sweep comes before the next entry advances or its scripts run. Reply scripts run when the reply is chosen. So what an entry or reply script queues is not removed in that same step. On a party member or an owner that is not hostile it then stays: a pause, an action and a resume queued there all survive. On a hostile creature it is removed by the very next update, and removing a queued resume also clears the conversation's pause.
 
 **Effect.** By this rule a hostile creature cannot get an attack under way while a conversation runs. The descriptions of the world clocks agree with this.
+
+**Afterwards.** The enemy takes up the fight again by itself, also against a player who stands still. In one fight it attacked 2 s after the conversation ended (Confirmed, `original play`).
 
 The sweep also runs in conversations with an animated camera and in computer conversations. It does not run for a one-line bark, which opens no player conversation.
 
@@ -183,7 +185,7 @@ Checked: start-while-busy, the hostile sweep, the world clocks, fades, speaker l
 
 Unknown: which path an ordinary player choice takes; which conversation is then shown and what becomes of the first; the result of a movement input against a waiting clear-jump-start sequence; and what is seen in play when a delayed start comes due while the conversation that set it is still open (step 6 is not confirmed in play).
 
-**The hostile sweep.** Confirmed (`original play`): during a conversation a hostile creature outside the party loses a waiting action, and one ordered to attack the player loses the attack at once, while a neutral creature keeps its action; this goes on while a script holds the conversation paused. Described as in KotOR I for the rest: the whole area, no distance limit, no role filter; party members and non-hostile owners are spared (Provisional).
+**The hostile sweep.** Confirmed (`original play`): during a conversation a hostile creature outside the party loses a waiting action, and one ordered to attack the player loses the attack at once, while a neutral creature keeps its action; this goes on while a script holds the conversation paused. Described as in KotOR I for the rest: the whole area, no distance limit, no role filter; party members and non-hostile owners are spared (Provisional). An enemy stopped by the use of a terminal was back in the fight within half a second of its end, though the player did nothing (Confirmed, `original play`).
 
 **World clocks.** A conversation sets its own flag and leaves the global pause alone, as in KotOR I (Provisional, medium). Delayed script continuations, temporary effect durations, forced-move timeouts and the 30 s danger window all count against world time. Pausing and resuming a conversation from a script both need the target to be commandable; a target that is not refuses both. Whether party members are shielded from attacks, damage, aggro reactions and poison ticks while the flag is set is **not checked**.
 
@@ -191,11 +193,13 @@ Unknown: which path an ordinary player choice takes; which conversation is then 
 
 **Facing locks and animation lookup.** The body-facing lock and the head-follow lock are separate controls in KotOR II too: switching one on or off leaves the other alone. Switching a head-follow lock on for an eligible creature clears its current look-at target at once; repeating it does not clear again. Conversation animation ids offset by 10000 are looked up in the dialogue-animation table; other ids are looked up in the general animation table. (Provisional, `behaviour description`.)
 
-**Writers' notes in braces.** Several thousand lines, replies and names in the game's text hold notes from the writers in curly braces: a tone, a page number, a hint. More than a thousand lines are nothing but a note, and most of those with a set camera have their length given by hand, as wordless lines do (Confirmed, `content structure`). That the game leaves the notes out on screen is Provisional; the reference engines leave them out too. KotOR I's text has no braces.
+**Writers' notes in braces.** Several thousand lines, replies and names in the game's text hold notes from the writers in curly braces: a tone, a page number, a hint. More than a thousand lines are nothing but a note, and most of those with a set camera have their length given by hand, as wordless lines do (Confirmed, `content structure`). That the game leaves the notes out on screen, in the message log and in names, and does not count them for a line's length, is Provisional (`behaviour description`); the reference engines leave them out too. An unvoiced line of this kind without a length of its own ends at once in a conversation without `AnimatedCut`; any other unvoiced line without a set length lasts a second and about a ninth of a second for each character (Provisional, `behaviour description`). KotOR I's text has no braces.
 
 **Empty talk-table entries.** Over a hundred replies name a talk-table entry that exists but is empty (Confirmed, `content structure`).
 
-**Conversations behind a film.** A script may ask for a film and start a conversation in the same run. When the conversation begins, and whether time passes under the film, is Unknown. In one such scene, what the script had put off by a fraction of a second takes effect before or during the scene, not after it (Provisional, `original saves`).
+**Conversations behind a film.** A script may ask for a film and start a conversation in the same run. Game time is said to stand still while the film plays, and the conversation then to wait a moment until everyone is ready, up to a second and a half, in which time goes on and what the script put off by a fraction of a second happens (Provisional, `behaviour description`). That fits one such scene, in which it takes effect before or during the scene and not after it (`original saves`).
+
+**An empty terminal page.** A page of a terminal without text, whose only reply has none either, is said to pass by itself (Provisional, `behaviour description`).
 
 **Speaker lookup.** Described as in KotOR I: the speaker is found before the link's condition runs and a missing one skips the link. Each link can carry two conditions (a second script, a negation for each and a combining rule), and neither runs when the speaker is missing. The lookup keeps what it resolved for the conversation, checks that an object is still in the owner's area within a distance limit and refuses one that already takes part in another conversation (Provisional, medium). This conflicts with the earlier reading that a speaker tag matching nothing is spoken by the owner and its link is not skipped, which fits openings whose first lines come from a speaker not yet in the area. Which reading holds is Unknown; both are Provisional.
 
@@ -226,6 +230,7 @@ Unknown: which path an ordinary player choice takes; which conversation is then 
 | The sweep has no distance limit | Provisional | Provisional | behaviour description |
 | The sweep runs while a script holds the conversation paused | Provisional | Confirmed | original play (KotOR II); behaviour description |
 | The sweep runs before the entry's scripts and while the player has paused the game; party members are spared | Provisional | Provisional | behaviour description |
+| An enemy attacks again by itself after the conversation | Confirmed | Confirmed | original play |
 | The sweep cancels the unfired swings of a combat round under way | Provisional | Provisional | behaviour description |
 | Speaker found before link condition; missing speaker skips the link | Provisional | Unknown (two readings) | behaviour description; reference engine (xoreos `6774724d5c05e09ce0d01e00b8b62f956ddcb74b`); synthetic test, suite `dialogue.rs` |
 | Missing speaker spoken by the owner | Unknown | Unknown (two readings) | behaviour description |
@@ -244,7 +249,10 @@ Unknown: which path an ordinary player choice takes; which conversation is then 
 | Body-facing and head-follow locks are separate; a new head-follow lock clears the look-at target; animation ids offset by 10000 use the dialogue-animation table | Provisional | Provisional | behaviour description |
 | Entry script versus reply conditions | Unknown | Unknown | reference engine (xoreos `6774724d5c05e09ce0d01e00b8b62f956ddcb74b`, reone `9417f636f2d13c7b2f359308525009f286d765c0`, KotOR.js `002dfe03b9a59ad2adda6404d9632fc78d5bedff`; they disagree) |
 | Writers' notes in braces stand in lines, replies and names; lines of notes only are timed like wordless ones | no braces in the text | Confirmed | content structure |
-| Notes in braces are not shown | no braces in the text | Provisional | content structure |
+| Notes in braces are not shown, logged or counted for a line's length | no braces in the text | Provisional | behaviour description; content structure |
+| Length of an unvoiced line without a set length | not checked | Provisional | behaviour description |
+| Game time stands still during a film; the conversation behind it waits up to a second and a half | not checked | Provisional | behaviour description |
+| An empty terminal page with an empty only reply passes by itself | not checked | Provisional | behaviour description |
 | What a script puts off by a moment beside a film and a conversation takes effect by the scene's end | not checked | Provisional | original saves (state after the scene) |
 
 ## In Cotoroid
@@ -276,7 +284,7 @@ Runtime: [specs/dialogue.md](../../../specs/dialogue.md); decision: [ADR-0018](.
 - (KotOR I) Which busy conditions push a queued start back, and does an ordinary conversation set one?
 - (KotOR I) What happens to the first conversation after a queued start opens a second on a free owner?
 - (KotOR I) Does continuous steering erase a waiting scripted scene as a click does?
-- (KotOR I, KotOR II) Does it cancel the hits a hostile creature has not landed yet? Does an enemy stopped this way attack again by itself when the conversation ends?
+- (KotOR I, KotOR II) Does it cancel the hits a hostile creature has not landed yet?
 - (KotOR I) How is a normal line's length built from voice, delay and text, and does an entry's script precede its replies' conditions?
 - (KotOR I) How long is the visible turn, and what is the head-turn limit?
 - (KotOR I) How do voiced lines and special reply paths behave in reply wait?

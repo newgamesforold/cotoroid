@@ -175,17 +175,18 @@ const SIGNS_AND_SIZES: &[CardChoice] = &[
 ];
 
 /// Lays a hand card on `table` and returns what it counts. A double counts what
-/// the card before it counts; a sign turner first turns the sign of every card
-/// on the table that counts its two numbers, plus or minus, then counts 1.
+/// the card before it counts; a sign turner makes every card on the table that
+/// counts plus one of its two numbers count minus, leaves those that already
+/// count minus, and counts nothing itself.
 pub fn lay(table: &mut Vec<PazaakTableCard>, card: PazaakCard, choice: CardChoice) -> i8 {
     let signed = |v: i8| if choice.minus { -v } else { v };
     let mut turn = |numbers: [u8; 2]| {
         for c in table.iter_mut() {
-            if numbers.contains(&c.value.unsigned_abs()) {
+            if u8::try_from(c.value).is_ok_and(|v| numbers.contains(&v)) {
                 c.value = c.value.saturating_neg();
             }
         }
-        1
+        0
     };
     let value = match card.kind {
         PazaakCardKind::Tiebreaker => signed(1),
@@ -575,7 +576,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_turner_turns_its_two_numbers_whatever_their_sign_and_counts_one() {
+    fn a_sign_turner_makes_its_two_plus_numbers_minus_and_counts_nothing() {
         let mut t = table_of(&[2, 4, 3, 6, 5]);
         lay(
             &mut t,
@@ -585,13 +586,14 @@ mod tests {
             },
             PLUS,
         );
-        assert_eq!(lay(&mut t, card(PazaakCardKind::FlipTwoFour), MINUS), 1);
-        assert_eq!(values(&t), [-2, -4, 3, 6, 5, 4, 1]);
-        // The other pair leaves the twos and fours, and turning twice restores.
+        assert_eq!(lay(&mut t, card(PazaakCardKind::FlipTwoFour), MINUS), 0);
+        assert_eq!(values(&t), [-2, -4, 3, 6, 5, -4, 0]);
+        // The other pair leaves the twos and fours, and turning twice changes
+        // nothing more.
         lay(&mut t, card(PazaakCardKind::FlipThreeSix), PLUS);
-        assert_eq!(values(&t), [-2, -4, -3, -6, 5, 4, 1, 1]);
+        assert_eq!(values(&t), [-2, -4, -3, -6, 5, -4, 0, 0]);
         lay(&mut t, card(PazaakCardKind::FlipThreeSix), PLUS);
-        assert_eq!(values(&t), [-2, -4, 3, 6, 5, 4, 1, 1, 1]);
+        assert_eq!(values(&t), [-2, -4, -3, -6, 5, -4, 0, 0, 0]);
         // A card from the hand is turned like any other: a variable 2.
         let mut t = table_of(&[10]);
         lay(
@@ -603,7 +605,7 @@ mod tests {
             },
         );
         lay(&mut t, card(PazaakCardKind::FlipTwoFour), PLUS);
-        assert_eq!(values(&t), [10, -2, 1]);
+        assert_eq!(values(&t), [10, -2, 0]);
     }
 
     #[test]
@@ -616,10 +618,10 @@ mod tests {
             from_hand: None,
         }];
         assert_eq!(lay(&mut t, card(PazaakCardKind::Double), PLUS), -4);
-        // After a sign turner it doubles the turner's 1.
+        // After a sign turner it doubles the turner's nothing.
         lay(&mut t, card(PazaakCardKind::FlipTwoFour), PLUS);
-        assert_eq!(values(&t), [4, 4, 1]);
-        assert_eq!(lay(&mut t, card(PazaakCardKind::Double), PLUS), 1);
+        assert_eq!(values(&t), [-4, -4, 0]);
+        assert_eq!(lay(&mut t, card(PazaakCardKind::Double), PLUS), 0);
         // Nothing before it, and a value no table holds: no panic.
         assert_eq!(lay(&mut Vec::new(), card(PazaakCardKind::Double), PLUS), 0);
         let mut t = table_of(&[i8::MIN]);

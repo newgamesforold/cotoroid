@@ -403,10 +403,10 @@ A cylinder or cone whose `vOrigin` is the zero vector (the default, which the sh
 |---|---|---|
 | Queued as | `Action::FollowObject { target, range_mm, wait }` on the caller's queue; a distance that is negative or not finite is 0; an object that is not in the world queues nothing | choice |
 | Stands | within the distance, or between two creatures within their radii and 100 mm | the declaration; the margin is a choice |
-| Sets off | when the object is 500 mm farther off than that | choice |
+| Sets off | at any distance until it has come near; then when the object is 3 m farther off than that (amendment 48) | behaviour description, by our measure |
 | Under way | plans again when the object is over 250 mm from the path's goal, at most every 15 ticks | choice |
 | No way, or the path was given up | waits 120 ticks and tries again; never a teleport | choice |
-| Gait | a run | choice |
+| Gait | a run | behaviour description |
 | Conversation, or unable to move | the subject stands; the action stays | choice |
 | Ends | `ClearAllActions`, a steer or a `Replace` command; the object is gone; the subject dies; a conversation empties a hostile creature's queue (ADR-0018 amendment 46) | the declaration for the first |
 | `GetCurrentAction` | `ACTION_FOLLOW` | the constant's name |

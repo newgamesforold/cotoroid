@@ -14,7 +14,7 @@
 #   tutorial      the window opens, holds the core's clock and releases it on dismissal, queues a
 #                 second, a window with no text is counted;
 #   message box   the same window with the string's text and the picture the script names, no title;
-#   datapad       the same window with the item's name as its title and its description.
+#   datapad       the same window with the item's description, without its name.
 # Prints SCRIPT_CUES_OK.
 extends Node
 
@@ -401,7 +401,7 @@ func _run() -> void:
 		50: {"ok": true, "title": "", "pages": PackedStringArray(["A message."]), "icon": "stand-in/plate"},
 		51: {"ok": true, "title": "", "pages": PackedStringArray(["A plain message."]), "icon": ""},
 	}
-	world.datapads = {6: {"ok": true, "title": "A made-up datapad", "pages": PackedStringArray(["What it says."]), "icon": ""}}
+	world.datapads = {6: {"ok": true, "title": "", "pages": PackedStringArray(["What it says."]), "icon": ""}}
 	var no_text: int = tutorial.counts["no_text"]
 	presentation.ingest([
 		_event({"MessageBox": {"strref": 50, "icon": "plate"}}),
@@ -415,8 +415,9 @@ func _run() -> void:
 	_check(_window_title(tutorial) == "" and _window_text(tutorial).contains("A message."), "a message box shows its text without a title")
 	var image := _window_picture(tutorial)
 	_check(image != null and image.texture == plate, "a message box shows the picture the script names")
+	_check(image != null and image.get_index() < _window_part(tutorial, "Pages*", "ScrollContainer").get_index(), "the picture stands over the text")
 	tutorial.dismiss()
-	_check(_window_title(tutorial).to_lower() == "a made-up datapad" and _window_text(tutorial).contains("What it says."), "a datapad shows its name and its text")
+	_check(_window_title(tutorial) == "" and _window_text(tutorial).contains("What it says."), "a datapad shows its text without a title")
 	_check(_window_picture(tutorial) == null, "a datapad shows no picture")
 	tutorial.dismiss()
 	_check(_window_text(tutorial).contains("A plain message.") and _window_picture(tutorial) == null, "a message without a picture shows its text alone")

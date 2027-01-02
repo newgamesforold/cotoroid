@@ -14,10 +14,10 @@
 //! | Recover | the same | `DisarmDC` + [`RECOVER_DC_BONUS`] | spent, and the kit of its type goes into the pack | the same |
 //! | Set | a trap kit in the pack (property `ITEM_PROPERTY_TRAP`, subtype a row of `traps.2da`) | the row's `setdc` | one kit is spent; a mine of the party's faction is laid at the actor | the kit is kept; a bad failure spends it and sets the mine off at the actor |
 //!
-//! Who disarms or recovers a mine walks to within [`SKILL_RANGE_MM`] of its middle
-//! and stops sooner where its area comes nearer than
-//! [`crate::ai::safety::MINE_MARGIN_MM`], so nobody walks onto the mine they work
-//! on (ADR-0030 amendment 32; provisional, where the original stops is not known).
+//! Who disarms or recovers a mine on the floor stops [`MINE_REACH_MM`] and their
+//! own personal space from its middle, whatever its size (ADR-0030 amendment 34).
+//! That is outside the mines of the games, so nobody walks onto the mine they
+//! work on. Nothing spares who does step on it.
 //!
 //! A **bad failure** of a disarm sets the mine off only when the total is strictly
 //! under the difficulty by [`DISARM_BAD_FAILURE_MARGIN`] (Disable) or
@@ -71,6 +71,9 @@ use crate::world::{World, movable};
 
 /// added to the disarm difficulty to recover the kit.
 pub const RECOVER_DC_BONUS: i32 = 10;
+/// How far from the middle of a mine on the floor somebody works on it, their
+/// own personal space not counted, millimetres.
+pub const MINE_REACH_MM: i64 = 2_250;
 /// a disable total strictly this far under the difficulty
 /// sets the mine off (no natural-1 rule).
 pub const DISARM_BAD_FAILURE_MARGIN: i32 = 10;
@@ -398,12 +401,17 @@ impl World {
             {
                 DOOR_RANGE_MM
             }
+            TrapOp::Disarm | TrapOp::Recover | TrapOp::Flag | TrapOp::Examine
+                if !self.trap_area(target).is_empty() =>
+            {
+                MINE_REACH_MM + self.placement_radius_of(actor)
+            }
             _ => SKILL_RANGE_MM,
         };
         let reached = if op == TrapOp::Attach {
             self.in_reach_of(actor, target, range)
         } else {
-            actor == target || within(here, there, range) || self.beside_trap(target, here)
+            actor == target || within(here, there, range)
         };
         if reached {
             if matches!(

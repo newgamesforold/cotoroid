@@ -676,13 +676,13 @@ fn kotor_two_pain_feats_take_a_share_before_toughness_and_resistance() {
         (vec![150, 151, 152], 51),
         // The two lines do not add up.
         (vec![152, 171], 51),
-        // 60 less 9, then 2 off a creature outside the party.
-        (vec![171, 124], 49),
+        // 60 less 9, then a tenth, outside the party too.
+        (vec![171, 124], 46),
     ] {
         assert_eq!(taken(&rows, 60), left, "{rows:?}");
     }
     assert_eq!(taken(&[169], 19), 19, "the share is rounded down");
-    // The resistance comes last: 40 less 6 and 2 and then 20.
+    // The resistance comes last: 40 less 6 and 3 and then 20.
     let mut w = second_game(&[171, 124]);
     give(
         &mut w,
@@ -694,28 +694,32 @@ fn kotor_two_pain_feats_take_a_share_before_toughness_and_resistance() {
             absorbed: 0,
         },
     );
-    assert_eq!(universal_hit_big(&mut w, 40), 12);
+    assert_eq!(universal_hit_big(&mut w, 40), 11);
     // The rows mean nothing in KotOR I.
     assert_eq!(universal_hit_big(&mut with_feats(&[171, 152]), 60), 60);
 }
 
-/// Toughness takes a tenth, at least 2 points, off a hit on a party member of
-/// KotOR II; the share follows the cut of the pain feats.
+/// Toughness takes a tenth of the weapon's own damage, at least 2 points, off a
+/// hit in KotOR II, whoever is hit; the share follows the cut of the pain feats.
 #[test]
-fn toughness_takes_a_tenth_from_a_party_member_of_kotor_two() {
+fn toughness_takes_a_tenth_of_the_weapons_own_damage_in_kotor_two() {
     use cotoroid_core::effects::rules::{DamageFeats, Passive, passive_damage_resistance};
     let feats = |cut_percent, toughness_percent| DamageFeats {
         passives: vec![Passive::ImprovedToughness, Passive::MasterToughness],
         cut_percent,
         toughness_percent,
     };
-    let left = |f: &DamageFeats, hit: i64| hit - passive_damage_resistance(f, hit);
+    let left = |f: &DamageFeats, hit: i64| hit - passive_damage_resistance(f, hit, hit);
     assert_eq!(left(&feats(0, 10), 12), 10);
     assert_eq!(left(&feats(0, 10), 70), 63);
     assert_eq!(left(&feats(0, 0), 70), 68);
     assert_eq!(left(&feats(5, 10), 36), 32);
     assert_eq!(left(&feats(15, 10), 74), 57);
     assert_eq!(left(&feats(15, 10), 115), 89);
+    // Damage of other types does not count for the tenth, but for the cut.
+    assert_eq!(passive_damage_resistance(&feats(0, 10), 62, 39), 3);
+    assert_eq!(passive_damage_resistance(&feats(0, 10), 62, 9), 2);
+    assert_eq!(passive_damage_resistance(&feats(10, 10), 60, 30), 8);
 }
 
 fn universal_hit_big(w: &mut World, amount: i32) -> i32 {

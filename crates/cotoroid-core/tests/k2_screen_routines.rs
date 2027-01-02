@@ -379,6 +379,32 @@ fn a_hidden_object_is_only_not_drawn_until_it_is_shown_again() {
 }
 
 #[test]
+fn a_creature_whose_template_says_so_starts_undrawn_until_a_script_shows_it() {
+    let mut m = combat_common::module();
+    m.set("syn_c.utc", "WillNotRender", Value::Byte(1));
+    with_load(
+        &mut m,
+        vec![after(
+            1.0,
+            vec![as_object(tag("SYN_CREATURE"), vec![render(E::SelfObj, 1)])],
+        )],
+    );
+    let mut w = combat_common::load(&m, 1);
+    let id = combat_common::creature();
+    assert_eq!(w.snapshot().presentation.hidden, [id], "from the first");
+    assert_eq!(saved(&w, &m).snapshot().presentation.hidden, [id]);
+    let events = run(&mut w, 90);
+    let want = PresentationChange::Rendering {
+        entity: id,
+        shown: true,
+    };
+    assert!(shown(&events).iter().any(|(_, c)| *c == want));
+    assert!(w.object_rendered(id));
+    assert!(saved(&w, &m).object_rendered(id), "not hidden by a load");
+    clean(&w);
+}
+
+#[test]
 fn a_hidden_object_that_is_destroyed_leaves_no_fading_copy() {
     let fades = |hide: bool| {
         let mut m = TestModule::new();
@@ -555,16 +581,21 @@ fn logged(w: &World) -> Vec<&str> {
 }
 
 #[test]
-fn a_message_to_the_player_goes_to_the_script_log_only() {
+fn a_message_to_the_player_waits_for_the_message_log_and_is_no_event() {
     let mut m = TestModule::new();
     let mut w = load(
         &mut m,
-        vec![d("SendMessageToPC", vec![pc(), s("syn counter 3")])],
+        vec![
+            d("SendMessageToPC", vec![pc(), s("syn counter 3")]),
+            d("SendMessageToPC", vec![pc(), s("")]),
+        ],
     );
     let events = run(&mut w, 3);
-    assert_eq!(logged(&w), ["syn counter 3"]);
+    assert_eq!(logged(&w), ["syn counter 3", ""]);
+    assert_eq!(w.take_player_messages(), ["syn counter 3"], "no blank line");
+    assert!(w.take_player_messages().is_empty(), "taken once");
     assert!(shown(&events).is_empty());
-    assert_eq!(w.presentation_stats().count("message_to_pc_logged"), 1);
+    assert_eq!(w.presentation_stats().count("message_to_pc_logged"), 2);
     clean(&w);
 }
 
@@ -577,4 +608,27 @@ fn unlocking_the_songs_is_counted_and_does_nothing() {
     let counts = &w.party().stats().routine_defaults;
     assert_eq!(counts.get("UnlockAllSongs"), Some(&1));
     clean(&w);
+}
+
+/// One that came near rests until its object is three metres farther off.
+#[test]
+fn a_follower_that_came_near_rests_until_its_object_is_three_metres_farther_off() {
+    let m = follow_module();
+    let mut w = m.load(ScriptMode::Strict).world;
+    let (me, who) = (by_tag(&w, D.0), w.player().unwrap());
+    run(&mut w, 300);
+    let stood = at(&w, me);
+    assert!(!moving(&w, me), "came near");
+    // So far from the follower, towards the middle of the room.
+    let off = |mm: i64| {
+        let each = mm * 707 / 1_000;
+        cotoroid_protocol::Position::new(stood.x_mm + each, stood.y_mm + each, stood.z_mm)
+    };
+    assert!(w.test_set_position(who, off(2_500)));
+    run(&mut w, 20);
+    assert_eq!(at(&w, me), stood, "a little way off it rests");
+    // The script sends the player to the door at 6 s.
+    run(&mut w, 60);
+    assert!(ground(stood, at(&w, who)) > 4_000);
+    assert_ne!(at(&w, me), stood, "farther off it goes after");
 }

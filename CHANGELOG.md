@@ -6,6 +6,13 @@ Changes to Cotoroid that a player or contributor would notice, newest first. Eac
 
 ## Unreleased
 
+- KotOR II: ambushers who appear with a shimmer, such as the Sith on the Harbinger and Korriban and the Mandalorian sentries on Dxun, no longer stand there in plain sight before it ([ADR-0029](docs/adr/0029-presentation-state.md) amendment 35).
+- KotOR II: mines no longer go off under a character with Mine Immunity, or under a party led by someone with Point Guard, such as Mira ([ADR-0030](docs/adr/0030-player-actions.md) amendment 34).
+- Both games: whoever disarms or recovers a mine stops at the same distance from its middle, whatever its size ([ADR-0030](docs/adr/0030-player-actions.md) amendment 34).
+- KotOR II: Improved and Master Toughness take a tenth of the weapon's own damage off a hit, for enemies as for the party. Enemies lost only 2 points, and the party a tenth of everything ([ADR-0026](docs/adr/0026-effects-and-derived-values.md) amendment 61).
+- KotOR II: knowing Inspire Followers III or VI helps the party's attack rolls by 1 or 2 without a cast, and Crush Opposition III or VI hinders the enemies' as much ([ADR-0022](docs/adr/0022-combat.md) amendment 47).
+- KotOR II: in Pazaak the cards Flip 2&4 and Flip 3&6 turn only plus cards to minus, and count 0 themselves ([ADR-0043](docs/adr/0043-pazaak.md) amendment 6).
+- KotOR II: messages from scripts are in the message log, a message's picture stands over its text, and a datapad shows its text without the item's name ([ADR-0029](docs/adr/0029-presentation-state.md) amendment 35).
 - Both games: the feet stop when the body does. After a run or a walk the legs went on for up to a second while the character already stood still. They also keep up better with someone who sets off, and slow down at once against a wall ([ADR-0015](docs/adr/0015-locomotion-and-steering.md) amendment 39).
 - Both games, in the Godot frontend: gamepad buttons that you move in Settings now work in the world. Until now they did what they did before. Holding follows its action to the new button, and the quick items show it at once. The "x" beside a button no longer leaves two actions on one button, which brought all the usual buttons back at the next start; the other action gets the button that this one had.
 - Both games, in the Godot frontend: opening the Force wheel while you hold the button that removes orders no longer clears every order once the wheel closes, and the reasons for a hit chance no longer stay on the screen after it.

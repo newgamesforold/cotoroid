@@ -1921,14 +1921,16 @@ fn aur_post_string(w: &mut World, c: ActionCall<'_>) -> R {
 }
 
 /// `SendMessageToPC(oPlayer, szMessage)`: the text goes to the script log, as
-/// `PrintString`'s does, and the player is not shown it. The message log is
-/// made from events, and an event carries talk-table references, never a
-/// string that depends on the language (ADR-0025 amendment 2), which a script
-/// can put together. KotOR I's content never calls it, and KotOR II's calls
-/// print counters for its makers.
+/// `PrintString`'s does, and waits for the frontend's message log
+/// ([`World::take_player_messages`]). It is no event: an event carries
+/// talk-table references, never a string that depends on the language
+/// (ADR-0025 amendment 2), which a script can put together. An empty text
+/// adds no line there.
 fn send_message_to_pc(w: &mut World, c: ActionCall<'_>) -> R {
     w.presentation.stats.bump("message_to_pc_logged");
-    log(w, &string(&c, 1))
+    let text = string(&c, 1);
+    w.tell_player(String::from_utf8_lossy(text.as_bytes()).into_owned());
+    log(w, &text)
 }
 
 #[cfg(test)]

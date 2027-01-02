@@ -4,7 +4,7 @@
 
 Area: rules and combat
 Games: KotOR I partial (Provisional), KotOR II partial (admission, payment, cost, menu, forms, pools, save difficulty, droid-power filtering, class change and forced heartbeat Provisional; passive party rules and the spell-table columns Provisional; timing details, spell failure, shields, pushes and feedback not checked)
-Last reviewed: 2026-12-20
+Last reviewed: 2027-01-02
 
 A Force power is a spell-table entry that a character knows and pays for in Force points. This page covers admission, payment and timing of a cast; how alignment changes the price; how a non-Jedi becomes a Jedi; KotOR II's Force and lightsaber forms; which targets the menu offers; and what feedback the player gets. Effect kinds are in [effects.md](effects.md), item-cast timing in [item-use.md](item-use.md), level-up and class tables in [progression.md](progression.md), the action queue in [action-queue.md](../scripts-dialogue/action-queue.md).
 
@@ -255,10 +255,10 @@ Status: Provisional (behaviour description).
 KotOR II recovers Force on a timed schedule read from a table: one base rate out of combat, a lower one in combat. The in-combat rate changes with the active form (see forms). Three further terms are added to the multiplier, and only then does the room's Force rating scale the whole rate, upward at alignment 60 and above and downward at 40 and below. Fractions carry from update to update.
 
 - The Regenerate Force Points feat adds 0.25 to the multiplier.
-- Each active Force-regeneration effect adds a hundredth of its amount. It is said to have no timer and to give no points of its own (Provisional, behaviour description; this would make the items that restore Force points very weak. Play of KotOR II contradicts the matching claim for vitality effects, which pay their own point every six seconds, so the reading is doubtful; Force effects are untested).
+- An item that restores Force points adds its own points every six seconds on top of this rate: with an item of 1, a character recovered 11 points in six seconds where the same one recovered 10 without it (Confirmed, `original play`, out of combat).
 - The Wisdom modifier is weighted by a column of the regeneration table. The shipped table sets the weight to zero, so Wisdom adds nothing (`content structure`).
 
-The feat and effect terms are Provisional (`behaviour description`).
+The feat term is Provisional (`behaviour description`).
 
 ### Class change
 
@@ -388,6 +388,7 @@ A script that forces a heartbeat makes the creature's heartbeat script run at on
 | Mastery effect held by companions | Not applicable | Confirmed | original saves |
 | Force-focus bonuses 2, 3, 4; Scream line 5 | Not applicable | Provisional | behaviour description |
 | Timed Force recovery with room and form terms | Not applicable | Provisional | behaviour description; synthetic tests in the survival suite of `cotoroid-core` |
+| A worn item that restores Force adds its points to natural recovery out of combat | Not checked | Confirmed | original play |
 | Wisdom adds nothing to recovery | Not applicable | Provisional | content structure |
 | Feat (+0.25) and effect (a hundredth of the amount) terms in recovery, added before the room rating | Not applicable | Provisional | behaviour description |
 | Reach of a power subtracts 0.1 m per body, personal range included | Provisional | Provisional | behaviour description |
@@ -402,7 +403,7 @@ A script that forces a heartbeat makes the creature's heartbeat script run at on
 - (KotOR I) A Force shield gives up at most its row's `resistance` per hit (0 or blank is no cap, a provisional reading) and drains twice over for its `vulnerflags` types. (KotOR II: the same columns are read, not checked.) See [ADR-0028](../../adr/0028-force-powers.md), the amendment "a Force shield's per-hit cap and double drain".
 - The droid and organic filter binds the player's casts only; scripts cross it ([ADR-0028](../../adr/0028-force-powers.md), amendment of 2026-12-15).
 - The Force-body split, the bonus-point message for player-made characters and the form picker are provisional ([specs/powers.md](../../../specs/powers.md) sections 12 and 15).
-- The Regenerate Force Points feat raises recovery as above ([ADR-0028](../../adr/0028-force-powers.md) amendment 13); the effect term is not built: in both games an effect here gives its own points every six seconds (a choice). Play of KotOR II shows it for vitality: such an effect pays its own point every six seconds, in combat too, on top of the base rate. Force-point effects are untested.
+- The Regenerate Force Points feat raises recovery as above ([ADR-0028](../../adr/0028-force-powers.md) amendment 13); an effect or item that restores points gives its own every six seconds in both games. Play of KotOR II shows this for an item's Force points out of combat and for vitality; for KotOR I it is a choice.
 - The saber-throw signal to chained extras is not sent ([specs/powers.md](../../../specs/powers.md) section 13).
 - Per-game differences are `GameTraits` fields: `force_adjust_cost`, `force_forms`, `force_points_follow_wisdom`, `force_power_user_types`, `form_grant_classes`, `mastery_families` ([specs/games.md](../../../specs/games.md)).
 

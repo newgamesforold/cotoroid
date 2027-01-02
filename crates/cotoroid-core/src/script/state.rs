@@ -824,6 +824,11 @@ pub struct ScriptState {
     /// `PrintString` / `AurPostString` output: `(tick, text)`.
     #[serde(skip)] // ADR-0059: in the debug section
     pub log: Vec<(u64, String)>,
+    /// What `SendMessageToPC` said and no frontend has taken yet, oldest
+    /// first, the newest
+    /// [`super::env::PLAYER_MESSAGES`].
+    #[serde(skip)]
+    pub to_player: std::collections::VecDeque<String>,
     /// The module's conversations (static, shared; ADR-0018).
     /// Content: re-read from the profile on restore (ADR-0031).
     #[serde(skip)]

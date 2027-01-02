@@ -113,6 +113,8 @@ impl World {
     ) -> MitigationPlan {
         let mut left: Vec<i64> = parts.iter().map(|p| i64::from(p.0.max(0))).collect();
         let total = |left: &[i64]| left.iter().sum::<i64>();
+        // A hit lists the weapon's own damage first.
+        let own = |left: &[i64]| left.first().copied().unwrap_or(0);
         let start = total(&left);
         let mut plan = MitigationPlan {
             parts: parts
@@ -129,7 +131,7 @@ impl World {
             ..MitigationPlan::default()
         };
         let feats = self.damage_feats(target);
-        let feats_resist = passive_damage_resistance(&feats, start) > 0;
+        let feats_resist = passive_damage_resistance(&feats, start, own(&left)) > 0;
         if start <= 0 || (!self.effects.lists.contains_key(&target) && !feats_resist) {
             plan.out = clamp(&left);
             return plan;
@@ -167,7 +169,7 @@ impl World {
         }
         let feats_step = |left: &mut [i64], parts: &mut [PartMitigation]| {
             // Once a hit, all its parts together: the first part gives first.
-            let mut take = passive_damage_resistance(&feats, total(left)).max(0);
+            let mut take = passive_damage_resistance(&feats, total(left), own(left)).max(0);
             for (part, record) in left.iter_mut().zip(parts) {
                 let here = (*part).min(take);
                 *part -= here;

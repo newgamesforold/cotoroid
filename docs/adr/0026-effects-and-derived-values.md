@@ -793,3 +793,12 @@ The player receives the whole cell whoever of the party struck the blow, and the
 - **Matching.** A placeable or door is found by its place in the save's list: the loader makes one entity of each, in order, and the save's order is not the content's. If the numbers differ, none of that list is read.
 - **Provisional.** The third integer of a beam is taken as its miss flag; no save has one set.
 - **Tests.** `effects_saves::the_lasting_looks_of_saved_placeables_and_doors_are_applied_to_the_right_ones`, `effects_saves::saved_effects_feats_and_skills_are_applied_from_a_save`.
+
+## Amendment 61 (2027-01-02, measured in original saves): Toughness takes its tenth from the weapon's own damage
+
+- **Status:** Accepted, KotOR II. No protocol or save-schema change. Replaces the party-only tenth of amendment 56.
+- **What was wrong.** A party member lost a tenth of the whole hit and an enemy a flat 2. The flat 2 was a stopgap: large hits on enemies lose 2 or 3, which no share of the whole hit explains.
+- **Evidence.** Itemised combat messages of original saves. Nearly all of 248 hits fit one rule for both sides: a tenth, at least 2, of the weapon's own damage with Strength, specialization and the feats' bonuses. None of the 24 hits on enemies loses more than that. Hits on enemies carry much damage of other types, which hits on the party seldom do, so the two looked different. Play of KotOR II shows an enemy lose 5 of 50.
+- **Decision.** `GameTraits::toughness_percent` holds for everybody. The share is taken from the first part of a hit, the weapon's own (`passive_damage_resistance`, `own`), after the cut of the pain feats. The points come off the hit once, as before.
+- **Not modelled.** What an upgrade adds in the weapon's own type belongs to the same part here, so a hit by an upgraded lightsaber can lose a point more than in the original. Splitting it off would let a resistance act on it twice.
+- **Tests.** `effects_saves_damage::toughness_takes_a_tenth_of_the_weapons_own_damage_in_kotor_two`.

@@ -5,9 +5,9 @@
 #  * the tutorial window (ShowTutorialWindow, protocol Presentation `TutorialWindow { window }`;
 #    effects-gaps ADR-0029 amendment 6);
 #  * KotOR II's message box (DisplayMessageBox, `MessageBox { strref, icon }`; amendment 28): the
-#    text of a string reference, with the picture the script names beside it and no title;
-#  * KotOR II's datapad (DisplayDatapad, `Datapad { item, text }`; amendment 28): an item's name
-#    as the title and its description. The core sends the last two at every call.
+#    text of a string reference, with the picture the script names over it and no title;
+#  * KotOR II's datapad (DisplayDatapad, `Datapad { item, text }`; amendment 28): an
+#    item's description, without its name. The core sends the last two at every call.
 #
 # A tutorial window's text is `tutorial.2da`: `CotoroidWorld.tutorial_window(window)` names the row from the window
 # the script gave (KotOR I's three windows by label, KotOR II's by row number) and returns the
@@ -128,21 +128,16 @@ func _next() -> void:
 	if picture == null:
 		_body.add_child(scroll)
 	else:
-		# A message's picture stands left of its text.
-		var row := HBoxContainer.new()
-		UI.gap(row, 1.0)
+		# A message's picture stands over its text, in the middle.
 		var image := TextureRect.new()
 		image.name = "Picture"
 		image.texture = picture
 		image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		image.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		image.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		UI.min_size(image, PICTURE, PICTURE)
-		row.add_child(image)
-		scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(scroll)
-		_body.add_child(row)
-		text_width -= PICTURE + 1.0
+		_body.add_child(image)
+		_body.add_child(scroll)
 	for page in info["pages"]:
 		var paragraph := UI.text(KEYMAP.fill_keys(String(page)), "body", UI.TEXT, true)
 		UI.min_size(paragraph, text_width)

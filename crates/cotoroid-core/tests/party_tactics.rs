@@ -571,6 +571,37 @@ fn in_kotor_two_dual_strike_counts_while_another_member_attacks_the_same_enemy()
     }
 }
 
+/// KotOR II: the third and sixth tier of two power lines change attack rolls
+/// while a member of the party only knows them.
+#[test]
+fn in_kotor_two_knowing_inspire_followers_or_crush_opposition_changes_attack_rolls() {
+    use cotoroid_resources::GameId::{K1, K2};
+    for (powers, good_evil, ours, theirs) in [
+        (&[167, 168, 169][..], 60, 1, 0),
+        (&[169, 172][..], 90, 2, 0),
+        (&[169, 172][..], 59, 0, 0),
+        (&[146][..], 40, 0, -1),
+        (&[146, 149][..], 10, 0, -2),
+        (&[146, 149][..], 41, 0, 0),
+    ] {
+        let (mut w, m, h) = setup(Hook::Plain, 20, 0);
+        run(&mut w, 2); // the companion joins
+        let pc = combat_common::player();
+        let rolls = |w: &mut World, game| {
+            [(pc, h), (m, h), (h, pc), (h, m)].map(|(a, b)| bonus_in(w, game, a, b))
+        };
+        w.test_edit_sheet(pc, |s| s.good_evil = good_evil);
+        let (before, first) = (rolls(&mut w, K2), rolls(&mut w, K1));
+        for power in powers {
+            assert!(w.learn_power(pc, *power));
+        }
+        let gain = [ours, ours, theirs, theirs];
+        let want: Vec<i32> = before.iter().zip(gain).map(|(b, g)| b + g).collect();
+        assert_eq!(rolls(&mut w, K2)[..], want, "{powers:?} at {good_evil}");
+        assert_eq!(rolls(&mut w, K1), first, "not in KotOR I");
+    }
+}
+
 #[test]
 fn in_kotor_two_the_highest_targeting_tier_helps_ranged_attacks_only() {
     use cotoroid_resources::GameId::{K1, K2};

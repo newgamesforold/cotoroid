@@ -148,20 +148,20 @@ impl CotoroidWorld {
     }
 
     /// The datapad a script shows (`DisplayDatapad`) as `{ok, title, pages,
-    /// icon}`: the item's name and its description, from the references of the
-    /// event, else from the item itself (a text its template carries has no
-    /// reference). `ok` is false when it has no description.
+    /// icon}`: the item's description, from the reference of the event, else
+    /// from the item itself (a text its template carries has no reference). Its
+    /// name is not shown, so there is no title. `ok` is false when it has no description.
     #[func]
     fn datapad(&self, item: i64, name_ref: i64, description_ref: i64) -> VarDictionary {
         let Some(stepper) = self.stepper.as_ref() else {
             return popup("", None);
         };
-        let (name, description) = stepper.datapad_text(
+        let (_, description) = stepper.datapad_text(
             u32::try_from(item).ok().map(cotoroid_protocol::ItemId),
             u32::try_from(name_ref).ok(),
             u32::try_from(description_ref).ok(),
         );
-        popup(&name.unwrap_or_default(), description.as_deref())
+        popup("", description.as_deref())
     }
 
     /// The video effect a script enabled (`EnableVideoEffect`), -1 for none.

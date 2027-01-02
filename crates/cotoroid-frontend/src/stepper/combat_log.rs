@@ -10,8 +10,8 @@
 //! * The message log panel (key L) shows [`Stepper::message_log`]:
 //!   the same combat lines plus what else the player is told: refused
 //!   commands, experience and levels, item moves, equips and uses, trades,
-//!   credits, journal changes and lock attempts, the latest [`MAX_HISTORY`]
-//!   lines. One buffer feeds both, so the two never disagree.
+//!   credits, journal changes, lock attempts and what scripts tell the
+//!   player (`SendMessageToPC`), the latest [`MAX_HISTORY`] lines. One buffer feeds both, so the two never disagree.
 //! * [`Stepper::player_dead`] says whether the player character is dead
 //!   (`Query::CharacterStatus`); the death screen reads it.
 
@@ -342,6 +342,13 @@ impl Stepper {
                 _ => continue,
             };
             self.combat.push_message(line);
+        }
+    }
+
+    /// Adds what scripts sent the player (`SendMessageToPC`) to the message log.
+    pub(super) fn note_player_messages(&mut self) {
+        for text in self.world.take_player_messages() {
+            self.combat.push_message(text);
         }
     }
 

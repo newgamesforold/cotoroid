@@ -3,8 +3,8 @@
 # Combat rounds and attack resolution
 
 Area: rules and combat
-Games: KotOR I partial (mode numbers, off-hand Strength, the sizes of the two large accuracy bonuses and the return threshold Confirmed, the rest Provisional), KotOR II partial (mode numbers, Strength in damage, Superior Two-Weapon Fighting, deflection terms, the sizes of the two large accuracy bonuses, Superior Weapon Focus: Lightsaber and the return threshold Confirmed, the rest Provisional; round start and the instant-cast restart not established)
-Last reviewed: 2026-12-20
+Games: KotOR I partial (mode numbers, off-hand Strength, the sizes of the two large accuracy bonuses and the return threshold Confirmed, the rest Provisional), KotOR II partial (mode numbers, Strength in damage, Superior Two-Weapon Fighting, deflection terms, the sizes of the two large accuracy bonuses, Superior Weapon Focus: Lightsaber, the standing bonuses of Crush Opposition and Inspire Followers and the return threshold Confirmed, the rest Provisional; round start and the instant-cast restart not established)
+Last reviewed: 2027-01-02
 
 Every creature in a fight runs its own round clock, nominally three seconds long. Inside a round it makes one or more attack rolls. Each roll gets its own outcome, and the damage arrives later, after the swing or the bolt's flight. This page covers the clock, how many attacks a round holds, how an attack is resolved, how ranged shots are scheduled, Jedi deflection, and what clears a round. Powers and items are in [force-powers.md](force-powers.md) and [item-use.md](item-use.md). Damage effects are in [effects.md](effects.md). The difficulty setting is in [difficulty.md](difficulty.md).
 
@@ -293,7 +293,7 @@ Further accuracy and damage sources in the same path:
 - Targeting adds ranged accuracy, one bonus per tier. Eight tiers are in use: the description names ten, but the last two are unused rows of the installed feat table. (Provisional.)
 - The main character's Charisma modifier is added to the attack rolls of the companions, and when it is negative it lowers them, but only while the main character is a member of the active party. Positive sizes are Confirmed (`original saves`); the negative case and the condition are Provisional.
 - Offensive Training against a race (Provisional).
-- Crush Opposition and Inspire Followers are Force powers with six tiers each. Cast, they lower the enemies' or raise the allies' attack rolls for 45 seconds, by one point a tier (`content structure`: their descriptions). A standing effect is also described, without casting: at alignment 60 or more the third tier of Inspire Followers adds 1 and the sixth 2 to the party's rolls; at 40 or less Crush Opposition takes the same off the rolls against the party. (Provisional; the powers' own descriptions do not mention it.)
+- Crush Opposition and Inspire Followers are Force powers with six tiers each. Cast, they lower the enemies' or raise the allies' attack rolls for 45 seconds, by one point a tier (`content structure`: their descriptions). Knowing the higher tiers also helps without casting: the third tier of Inspire Followers gives the party's attack rolls 1 and the sixth gives 2, and Crush Opposition takes the same off the enemies' main-hand rolls against the party. The combat messages name the power and its points (Confirmed, `original play`). That the party member who knows Inspire Followers must stand at alignment 60 or above, and the one who knows Crush Opposition at 40 or below, is Provisional (`behaviour description`).
 - Inner Strength, Increase Melee Damage and Dark Side Corruption change no attack roll (the first two Confirmed, `original saves`; the third Provisional).
 
 ### Lightsaber forms in the attack
@@ -376,7 +376,7 @@ The bolt returned by a deflection follows the rule in KotOR I. The KotOR II bala
 | Superior Weapon Focus: Lightsaber +1, +2, +3 | Not checked | Confirmed | original saves (itemised combat messages) |
 | Dual Strike counts another member's current or last target with no time limit; Weapon Focus and Targeting terms | Not checked | Provisional | behaviour description |
 | Charisma of the main character added to companions' rolls, only while in the active party | Not checked | Confirmed (positive sizes), Provisional (negative sizes, the condition) | original saves (itemised combat messages); behaviour description |
-| Crush Opposition and Inspire Followers change attack rolls without being cast | Not applicable | Provisional | behaviour description |
+| Crush Opposition and Inspire Followers change attack rolls without being cast | Not applicable | Confirmed (the alignment limits Provisional) | original play; behaviour description (the limits); synthetic test `in_kotor_two_knowing_inspire_followers_or_crush_opposition_changes_attack_rolls` |
 | A feat or form term prints larger on later rolls of a round, counted once in the total | Not checked | Confirmed | original saves (itemised combat messages) |
 | Power modes raise the critical multiplier by one and can knock down | Not checked | Confirmed (the save and its difficulty Provisional) | original saves (itemised combat messages); behaviour description |
 | Sniper accuracy and Rapid Shot ease from a weapon property | Not checked | Provisional | behaviour description |
@@ -412,7 +412,6 @@ The bolt returned by a deflection follows the rule in KotOR I. The KotOR II bala
 - A damaged script of two blows landing together reads the later blow's attacker as last damager in both games, as in the table above. Cotoroid departs from the original on the total: it reads the later blow's damage alone and does not accumulate across blows. See [ADR-0022](../../adr/0022-combat.md) amendment 36.
 - The attack terms above (both large bonuses, the KotOR II feat terms, the Charisma term and Juyo's extra attack outside the limit) are built: [ADR-0022](../../adr/0022-combat.md) amendment 43.
 - Of the two reference-engine conventions for a tie with Defence, Cotoroid took "total at least Defence".
-- (KotOR II) The standing effect of Crush Opposition and Inspire Followers is not built, since neither play nor an original save has shown it.
 - Rolls beyond a profile's shot count are not rolled and draw no dice.
 - A deflected bolt hurts its shooter as described above. Cotoroid's own choices: it does not use up the defender's shields, and a defender who dies before the bolt reaches it sends nothing back. Departure: the damage starts no round of the shooter against itself. See [ADR-0022](../../adr/0022-combat.md) amendment 42.
 - (KotOR II) Cotoroid keeps the earlier rule: an instant cast leaves a running round alone (Unknown in the original). See [ADR-0028](../../adr/0028-force-powers.md), the amendment "an instant cast restarts a started round".
@@ -433,7 +432,7 @@ The bolt returned by a deflection follows the rule in KotOR I. The KotOR II bala
 - (KotOR II) Whether the 3000 ms round length, the mode lifecycle, initiative and the animation families hold as in KotOR I.
 - (KotOR II) Which weapon properties ease Rapid Shot and add to Sniper Shot.
 - (KotOR II) Where the 37 units per second flight path is used, and which shot count the tank droid's Rapid Shot follows.
-- (KotOR II) Whether knowing the upper Crush Opposition and Inspire Followers powers changes attack rolls without casting them.
+- (KotOR II) Does the standing bonus of Inspire Followers count for the off hand too, and do the alignment limits hold in play?
 - (KotOR II) The class attack-bonus tables, including the prestige classes.
 - (KotOR II) Whether an instant-flag cast restarts a running round.
 - (KotOR II) Does a parry or deflection that cancels an attack's presentation also drop the round's remaining blows?

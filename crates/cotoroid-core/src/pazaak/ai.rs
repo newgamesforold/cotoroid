@@ -504,16 +504,16 @@ mod tests {
         // Doubling a ten goes over 20 and is no candidate.
         let high = super::evaluate(&table(&[4, 10]), &double, true);
         assert_eq!((high.value, high.slot), (14, None));
-        // 10 + 9 + 4 is over; turning the 4 leaves 15 and the card adds 1.
+        // 10 + 9 + 4 is over; turning the 4 leaves 15 and the card adds nothing.
         let turn = [special(PazaakCardKind::FlipTwoFour)];
         let high = super::evaluate(&table(&[10, 9, 4]), &turn, true);
-        assert_eq!((high.value, high.slot), (16, Some(0)));
+        assert_eq!((high.value, high.slot), (15, Some(0)));
         let other = [special(PazaakCardKind::FlipThreeSix)];
         let high = super::evaluate(&table(&[10, 9, 4]), &other, true);
         assert_eq!((high.value, high.slot), (BUST_SCORE, None));
         // The lowest total is sought the same way.
         let low = super::evaluate(&table(&[10, 4]), &turn, false);
-        assert_eq!((low.value, low.slot), (7, Some(0)));
+        assert_eq!((low.value, low.slot), (6, Some(0)));
     }
 
     #[test]

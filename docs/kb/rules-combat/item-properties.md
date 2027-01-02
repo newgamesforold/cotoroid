@@ -121,7 +121,7 @@ The workbench takes items from the party pack and from active members' worn gear
 
 ### Property application and masks
 
-Not checked, apart from what follows: on-hit properties, keen, massive criticals, no-damage, critical immunity, typed bonuses, enhancement and attack stacking, mitigation order, immunity and resistance values, Force resistance, regeneration, true seeing and the equip conjunctions were not verified for KotOR II, and its property definition table has more rows than KotOR I's. Do not read them from the KotOR I section.
+Not checked, apart from what follows: on-hit properties, keen, massive criticals, no-damage, critical immunity, typed bonuses, enhancement and attack stacking, mitigation order, immunity and resistance values, Force resistance, regeneration, true seeing and the equip conjunctions were not verified for KotOR II, and its property definition table has more rows than KotOR I's. Do not read them from the KotOR I section. The exception is a worn item that restores vitality or Force points, which was seen in play: see [progression.md](progression.md) and [force-powers.md](force-powers.md).
 
 **Eligibility.** Same as KotOR I (Provisional): an ungated property always counts; an upgrade-gated one counts only while its bit in the item's 32-bit installed-upgrade mask is set.
 

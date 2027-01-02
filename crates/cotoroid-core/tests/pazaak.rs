@@ -1390,11 +1390,11 @@ fn the_player_plays_each_special_card_with_the_sign_and_size_chosen() {
         table
     };
     assert_eq!(turn(&mut w, lay(0, true, true)), [4, -2]);
-    // The 4 and the minus 2 turn, the 3 stays, the card itself counts 1.
-    assert_eq!(turn(&mut w, lay(1, false, false)), [-4, 2, 3, 1]);
-    assert_eq!(turn(&mut w, lay(2, false, false)), [-4, 2, 3, 1, 5, 5]);
+    // The 4 turns, the minus 2 and the 3 stay, the card itself counts 0.
+    assert_eq!(turn(&mut w, lay(1, false, false)), [-4, -2, 3, 0]);
+    assert_eq!(turn(&mut w, lay(2, false, false)), [-4, -2, 3, 0, 5, 5]);
     let table = turn(&mut w, lay(3, true, false));
-    assert_eq!(table, [-4, 2, 3, 1, 5, 5, 3, -1]);
+    assert_eq!(table, [-4, -2, 3, 0, 5, 5, 3, -1]);
 }
 
 #[test]

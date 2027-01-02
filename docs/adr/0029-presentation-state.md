@@ -400,3 +400,13 @@ While `camera` is `Content` the core emits one `DialogueCamera { shot }` per ent
 - **Unchanged.** A fade locks no input.
 - **Not known.** What the original draws of its interface during a script's fade.
 - **Tests.** Godot: `godot_headless_synthetic_party_screen_opens_without_an_empty_frame` (`fade_over_hud`, `fade_under_pages`). Siloxide: `hud_overlay::a_faded_scene_covers_the_interface_but_not_what_is_told`.
+
+## Amendment 35 (2027-01-02): creatures that start undrawn, messages in the log, and the look of two windows
+
+- **Status:** Accepted. Both games' code, KotOR II's content. No protocol, save-schema or tick-model change. Corrects amendment 28.
+- **Undrawn from the template.** A creature template can say `WillNotRender`. Twelve of KotOR II do, and the spawn script of each draws the creature with `EnableRendering`, at once or two seconds later, with a shimmer. We did not read the field, so they stood there before the shimmer. Now the creature starts with `Entity::hidden` set, whether a module places it or a script or an encounter makes it. A creature of an original save takes the value the save holds.
+- **`SendMessageToPC`** reaches the message log. It is still no event, for the reason amendment 28 gives: the world keeps the newest 64 texts until the frontend takes them (`World::take_player_messages`). They are not saved, and no rule reads them. An empty text adds no line. In KotOR II some of these lines are its makers' counters, which the original shows as well.
+- **Windows.** The picture of a message stands over its text, in the middle. A datapad shows its text without the item's name.
+- **Kept.** Messages that arrive together show one after the other, where the original is described as showing the last alone.
+- **Basis.** Content for the template field; a behaviour description (medium confidence) for the rest.
+- **Tests.** `k2_screen_routines::a_creature_whose_template_says_so_starts_undrawn_until_a_script_shows_it`, `k2_screen_routines::a_message_to_the_player_waits_for_the_message_log_and_is_no_event`; the smoke `script_cues`.
