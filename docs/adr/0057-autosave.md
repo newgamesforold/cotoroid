@@ -14,7 +14,7 @@
 2. **Triggers.** Area entry (`ModuleChanged`), a script's `AutoSaveRequested`, and the galaxy map opening (`GalaxyMapOpened`). Loading a save triggers nothing.
 3. **Only once settled.** A trigger waits until the arrival hooks have run, the loading veil is gone, and none of these holds: a dialogue, a content camera, a movie, a minigame, combat, a dead or ended state, or any screen other than the galaxy map (which stays open for travel).
 4. **Three rotating slots.** Named `autosave 1`, `autosave 2`, `autosave 3`, in the configured `cotoroid_saves` folder (the name is passed bare; the tooling places the file). The slot written is the first missing one, else the oldest by modification time.
-5. **Continue and Load last save** pick the newest save by time, autosaves included.
+5. **Continue and Load last save** pick the newest save by time, autosaves included. (Load last save: amended, see amendment 2.)
 6. **Player toggle.** `saves/autosave` in the Godot settings, default on. A headless run (smokes, tooling) never autosaves unless it passes `--autosave=1`, so tests do not fill the saves folder; `--autosave=0` turns it off in a window.
 
 ## Consequences
@@ -28,3 +28,7 @@ The decision is no autosave when the party leaves an area to race or duel. An ar
 Duels need no rule. A duel ring can be inside an ordinary area's module: the duel fades out, takes the companions out of the party and fights there, with no module change (checked headless on a save from the original game). No duel in the content calls `DoSinglePlayerAutoSave`; its only call site is in one other area. A duel never asked for an autosave.
 
 Autosaves of 2026-11-27 showed the case: two in a row in a swoop-race registration area, one on each return from the race track. Smoke: `godot_autosave_race_smoke_passes` (stand-in world).
+
+## Amendment 2 (2027-01-01): after a death, the save last loaded
+
+"Load last save" goes back to the save the running game last loaded or wrote. A player who loads an older save and dies returns to that one, not to a newer save they had passed over; once the game saves again, by itself or not, that save is the last. The save is known by its payload digest (`SaveOrigin`, ADR-0067 decision 7), so a renamed one is still found. When it is deleted or refused, the newest of the run is offered as before. Continue on the title stays the newest save of all. Nothing in saves or the protocol changes.

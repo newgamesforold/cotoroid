@@ -32,6 +32,8 @@ pub struct Saved {
     /// Why this program cannot load it, or nothing.
     pub refusal: String,
     pub is_unreadable: bool,
+    /// Whether it is the one that the present game last loaded or wrote.
+    pub is_current: bool,
 }
 
 /// One playthrough and its saves.
@@ -78,6 +80,7 @@ impl Saved {
             modified: listing.modified,
             refusal: listing.refusal,
             is_unreadable: listing.unreadable,
+            is_current: false,
         }
     }
 
@@ -249,6 +252,16 @@ pub fn newest<'a>(saves: &'a [Saved], run: Option<&str>) -> Option<&'a Saved> {
         .find(|save| save.can_load() && run.is_none_or(|run| save.run == run))
 }
 
+/// The save to go back to when a game is over: the one that it last loaded or wrote, even if there are newer ones. If that
+/// is gone or cannot be loaded, the newest.
+#[must_use]
+pub fn last_used<'a>(saves: &'a [Saved], run: Option<&str>) -> Option<&'a Saved> {
+    saves
+        .iter()
+        .find(|save| save.is_current && save.can_load() && run.is_none_or(|run| save.run == run))
+        .or_else(|| newest(saves, run))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,5 +322,20 @@ mod tests {
         assert_eq!(newest(&saves, Some("Bo")), None);
         assert_eq!(played(7500), "2 h 05 min");
         assert_eq!(when(0), "time unknown");
+    }
+
+    #[test]
+    fn a_save_that_was_loaded_comes_before_a_newer_one() {
+        let mut saves = [
+            save("c", "Bo", 300),
+            save("b", "Ada", 200),
+            save("a", "Ada", 100),
+        ];
+        let name = |saves: &[Saved]| last_used(saves, Some("Ada")).map(|save| save.name.clone());
+        assert_eq!(name(&saves).as_deref(), Some("b"));
+        saves[2].is_current = true;
+        assert_eq!(name(&saves).as_deref(), Some("a"));
+        saves[2].refusal = "too new".to_owned();
+        assert_eq!(name(&saves).as_deref(), Some("b"));
     }
 }

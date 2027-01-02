@@ -110,6 +110,37 @@ fn a_game_that_should_not_save_by_itself_does_not() -> Checked {
     Ok(())
 }
 
+#[test]
+fn a_lost_game_goes_back_to_the_save_that_was_loaded_though_there_is_a_newer_one() -> Checked {
+    let install = Install::of(Content::hall()?)?;
+    let mut robot = robot(&install, false)?;
+    saving::save(robot.tree(), "older")?;
+    // Time passes, so that the two are not the same world.
+    robot.wait(1.5)?;
+    saving::save(robot.tree(), "newer")?;
+    let current = |robot: &mut Robot| -> Result<Vec<String>, BoxError> {
+        let saves = saving::list(robot.tree())?.into_iter();
+        Ok(saves
+            .filter(|save| save.is_current)
+            .map(|save| save.name)
+            .collect())
+    };
+    assert_eq!(current(&mut robot)?, ["newer"]);
+    let older = saving::list(robot.tree())?
+        .into_iter()
+        .find(|save| save.name == "older")
+        .ok_or("no save")?;
+    loading::load(robot.tree(), &older.file);
+    robot.wait_for_load("the older save", |robot| {
+        !loading::is_covering(robot.tree()) && current(robot).is_ok_and(|names| names == ["older"])
+    })?;
+    let over = cotoroid_siloxide::ui::saves::over(robot.tree());
+    let root = robot.tree().root();
+    robot.tree().add(root, over);
+    robot.expect("Load last save")?.expect("older")?;
+    Ok(())
+}
+
 /// Change what the header of every save says.
 fn change_headers(install: &Install, change: impl Fn(&mut NativeHeader)) -> Checked {
     let mut folders = vec![install.saves()];

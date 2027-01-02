@@ -350,6 +350,8 @@ impl CotoroidWorld {
             d.set("name", &text(&row.name));
             d.set("file", &text(&row.file));
             d.set("run", &text(&row.run));
+            // The save the running game last loaded or wrote.
+            d.set("current", self.save_origin.is_at(&row));
             let character = row.header.as_ref().and_then(|h| h.character.as_ref());
             let name = row.header.as_ref().and_then(runs::character_name);
             d.set("character", &text(name.as_deref().unwrap_or("")));
