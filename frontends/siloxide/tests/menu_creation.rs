@@ -86,6 +86,21 @@ fn what_is_chosen_in_the_editor_is_played() -> Checked {
     Ok(())
 }
 
+/// The feats take the place of the character, and give it back.
+#[test]
+fn the_feats_are_a_board() -> Checked {
+    let install = install()?;
+    let mut robot = robot(&install)?;
+    robot.click("Customise")?.expect("#light")?;
+    robot.click("#section Feats")?;
+    robot
+        .expect("Needs something first")?
+        .expect_gone("#light")?;
+    robot.click("#section Skills")?;
+    robot.expect("#light")?.expect("Class skills")?;
+    Ok(())
+}
+
 #[test]
 fn a_character_without_a_name_cannot_be_played() -> Checked {
     let install = install()?;

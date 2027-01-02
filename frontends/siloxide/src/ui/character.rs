@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The character sheet, as the core works it out: who it is and what they are like at the left of the bay, what they can do
-//! at the right, and they themselves in it.
+//! The character sheet, as the core works it out: what they are like at the left of the bay, what they can do at the right,
+//! and they themselves in it, with their name over them and the side of the Force they lean to under their feet.
 
 use cotoroid_frontend::stepper::row_display;
 use cotoroid_protocol::CharacterSheetView;
+use siloxide::canvas::{Outline, Turn};
 use siloxide::prelude::*;
 
-use super::bay::{Around, Frame, Put, Spot, around};
-use super::kit::{Ink, meter, stat, u};
+use super::bay::{Around, Frame, GAP, Put, Spot, around};
+use super::kit::{Ink, letters, meter, u};
 use super::theme::COLORS;
 use super::{Page, close_button, hud, icons, member, page, people, section_title};
 use crate::play::Play;
@@ -21,11 +22,28 @@ const ABILITIES: [&str; 6] = [
     "Charisma",
 ];
 
-/// How large the picture of a class is, and that beside something in a list.
+const SAVES: [(&str, &str); 3] = [
+    (
+        "Fortitude",
+        "Against what harms the body: poison, paralysis, stunning blows, knockdowns, and powers such as Affliction.",
+    ),
+    (
+        "Reflex",
+        "Against blasts, such as those of grenades and mines. A success takes half of the damage.",
+    ),
+    (
+        "Will",
+        "Against what attacks the mind: fear, confusion, sleep, stun and slowing, and sonic grenades.",
+    ),
+];
+
+/// How large the picture of a class is.
 const BADGE: f32 = 3.0;
-const WELL: f32 = 2.0;
-/// How high the panel with the figures of a fight is.
-const COMBAT: f32 = 14.0;
+/// How high the panel with the figures of a fight is, and the one with the skills.
+const COMBAT: f32 = 15.3;
+const SKILLS: f32 = 17.6;
+/// How wide the numbers at the end of a line are.
+const NUMBER: f32 = 3.6;
 
 fn sheet(tree: &Tree) -> Option<CharacterSheetView> {
     tree.resource::<Play>()?
@@ -48,74 +66,56 @@ fn part(build: fn(&Tree, &CharacterSheetView) -> Child) -> Element<Follow> {
     .expand()
 }
 
-/// The figures of a fight at the top of the right side.
-fn combat_spot() -> Spot {
-    people::right(
-        |frame| [frame.top(), frame.top() + u(COMBAT)],
-        [true, false],
-    )
-}
-
-/// What is below those, down to the foot panel. Where there is little room it begins at the top and has them too.
-fn lists_spot(is_tight: bool) -> Spot {
+/// Where a part of the right side is: the figures of a fight, the skills, and effects with the level that is waiting. Where
+/// there is little room, the first two are one list over the height of both.
+fn spot(at: usize, is_tight: bool) -> Spot {
+    let broad = [at == 0, at == 2];
     people::right(
         move |frame| {
-            let shares = if is_tight {
-                &people::LEFT_TIGHT
-            } else {
-                &people::LEFT
-            };
-            let [foot, _] = frame.part(shares, shares.len() - 1);
-            let top = if is_tight {
-                frame.top()
-            } else {
-                frame.top() + u(COMBAT + super::bay::GAP)
-            };
-            [top, foot - u(super::bay::GAP)]
+            if is_tight {
+                let split = frame.part(&people::LEFT_TIGHT, 2)[0];
+                return if at == 2 {
+                    [split, frame.foot()]
+                } else {
+                    [frame.top(), split - u(GAP)]
+                };
+            }
+            let skills = frame.top() + u(COMBAT + GAP);
+            let foot = skills + u(SKILLS + GAP);
+            match at {
+                0 => [frame.top(), skills - u(GAP)],
+                1 => [skills, foot - u(GAP)],
+                _ => [foot, frame.foot()],
+            }
         },
-        [is_tight, false],
-    )
-}
-
-/// Effects and the level that is waiting, across from the party.
-fn foot_spot() -> Spot {
-    people::right(
-        |frame| {
-            let shares = if frame.is_tight() {
-                &people::LEFT_TIGHT
-            } else {
-                &people::LEFT
-            };
-            frame.part(shares, shares.len() - 1)
-        },
-        [false, true],
+        broad,
     )
 }
 
 fn parts(_: &mut Tree, is_tight: bool) -> Element<Around> {
-    let (who, about, party) = (people::left(0, 0), people::left(1, 2), people::left(3, 3));
-    let (lists_at, foot) = (lists_spot(is_tight), foot_spot());
-    let lists_part = part(if is_tight { all_lists } else { lists });
-    let mut all = around()
-        .put(&people::standing(), people::body(member))
-        .put(&who, who.panel("Sheet", people::pad(), people::who(member)))
+    let (about, party, foot) = (people::left(0, 1), people::left(2, 2), spot(2, is_tight));
+    let all = around()
+        .put(&people::standing_on_scale(), people::body(member))
+        .put(&people::scale(), people::alignment(member))
+        .put(&people::title(), people::who(member))
         .put(&people::bars(), people::vitals(member))
         .put(&about, about.panel("Sheet", people::pad(), part(identity)))
         .put(&party, party.panel("Sheet", people::pad(), people::party()))
-        .put(
-            &lists_at,
-            lists_at.panel("Sheet", people::pad(), lists_part),
-        )
         .put(&foot, foot.panel("Sheet", people::pad(), part(standing)));
-    if !is_tight {
-        let at = combat_spot();
-        let figures = part(|_, sheet| combat(sheet, false).into());
-        all = all.put(
-            &at,
-            at.panel("Sheet", people::pad(), figures).name("combat"),
-        );
+    let (first, second) = (spot(0, is_tight), spot(1, is_tight));
+    if is_tight {
+        return all.put(&first, first.panel("Sheet", people::pad(), part(in_one)));
     }
-    all
+    let fight = part(|_, sheet| combat(sheet).into());
+    let skilled = part(|_, sheet| skills(sheet).into());
+    all.put(
+        &first,
+        first.panel("Sheet", people::pad(), fight).name("combat"),
+    )
+    .put(
+        &second,
+        second.panel("Sheet", people::pad(), skilled).name("skills"),
+    )
 }
 
 /// A picture in a small frame. The frame alone if there is none.
@@ -131,148 +131,248 @@ pub fn well(tree: &Tree, icon: Option<&str>, side: f32) -> Element<Panel> {
     }
 }
 
-/// Who they are like: experience, the six abilities and which way they lean.
+/// A number at the end of a line.
+fn number(text: &str, style: &str, width: f32) -> Element<Label> {
+    label(text)
+        .style(style)
+        .min_width(u(width))
+        .text_align(Align::End)
+        .align_y(Align::Center)
+}
+
+/// The title of a list, and what the numbers in it are.
+fn head(title: &str, columns: &[(&str, f32)]) -> Element<Row> {
+    let columns = columns
+        .iter()
+        .map(|(name, width)| number(name, "Caption", *width).align_y(Align::End));
+    row()
+        .gap(u(0.5))
+        .expand_x()
+        .child(section_title(title).expand_x())
+        .children(columns)
+}
+
+/// Green for what is higher than usual, and red for what is lower.
+fn ink(change: i32) -> Color {
+    match change {
+        1.. => COLORS.better,
+        0 => COLORS.text,
+        _ => COLORS.worse,
+    }
+}
+
+/// Who they are like: experience and the six abilities.
 fn identity(tree: &Tree, sheet: &CharacterSheetView) -> Child {
     let play = tree.resource::<Play>();
-    let is_narrow = Frame::of(tree.ui_size()).is_narrow();
-    let signed = |number: i32| format!("{number:+}");
+    let frame = Frame::of(tree.ui_size());
     let small = |text: &str| label(text).style("Faint").wrap(Wrap::WordSmart).expand_x();
 
-    let mut head = row().gap(u(0.6)).expand_x();
+    let mut top = row().gap(u(0.6)).expand_x();
     for class in &sheet.classes {
         let icon = play.and_then(|play| play.stepper.class_icon_resref(class.class.row));
         // The content names pictures that it does not have.
         if let Some(icon) = icons::known(tree, icon.as_deref()) {
-            head = head.child(well(tree, Some(&icon), u(BADGE)).name("class picture"));
+            top = top.child(well(tree, Some(&icon), u(BADGE)).name("class picture"));
         }
     }
     let (experience, share) = match sheet.next_level_experience {
         Some(next) => (
-            format!("Experience {} of {next}", sheet.experience),
+            format!("{} of {next}", sheet.experience),
             sheet.experience as f32 / next.max(1) as f32,
         ),
-        None => (
-            format!("Experience {} (highest level)", sheet.experience),
-            1.0,
-        ),
+        None => (format!("{} (highest level)", sheet.experience), 1.0),
     };
-    let head = head.child(
+    let experience = row()
+        .expand_x()
+        .child(section_title("Experience").expand_x())
+        .child(label(&experience).style("Second").align_y(Align::End));
+    let top = top.child(
         column()
             .gap(u(0.3))
             .expand_x()
             .align_y(Align::Center)
-            .child(small(&experience))
+            .child(experience)
             .child(meter(share, COLORS.label, u(0.4))),
     );
 
-    let mut abilities = column().gap(u(0.25)).expand_x().child(
-        row()
-            .expand_x()
-            .child(section_title("Abilities").expand_x())
-            .child(
-                label("Modifier")
-                    .style("Caption")
-                    .align_y(Align::End)
-                    .min_width(u(4.0))
-                    .text_align(Align::End),
-            )
-            .child(
-                label("Score")
-                    .style("Caption")
-                    .align_y(Align::End)
-                    .min_width(u(3.6))
-                    .text_align(Align::End),
-            ),
-    );
+    let columns = [("Base", NUMBER), ("Modifier", 4.6), ("Score", NUMBER)];
+    // Where the panel has no width for it, the base is told by the tip alone.
+    let shown = if frame.is_narrow() {
+        &columns[1..]
+    } else {
+        &columns[..]
+    };
+    let mut abilities = column()
+        .gap(u(if frame.is_tight() { 0.1 } else { 1.05 }))
+        .expand_x()
+        .child(head("Abilities", shown));
     for (name, ability) in ABILITIES.into_iter().zip(&sheet.abilities) {
         let (now, base) = (ability.effective, ability.base);
-        let color = match now.cmp(&base) {
-            std::cmp::Ordering::Greater => COLORS.better,
-            std::cmp::Ordering::Less => COLORS.worse,
-            std::cmp::Ordering::Equal => COLORS.text,
-        };
-        // What equipment and effects change is told in words as well. Where the panel is narrow, those go below.
-        let title = label(name).ellipsis().expand_x();
-        let base = (now != base).then(|| label(&format!("base {base}")).style("Caption"));
-        let words: Child = if is_narrow {
-            let words = column().expand_x().align_y(Align::Center).child(title);
-            words.children(base).into()
-        } else {
-            let words = row().gap(u(0.6)).expand_x().align_y(Align::Center);
-            let base = base.map(|base| base.align_y(Align::Center));
-            words
-                .child(title.align_y(Align::Center))
-                .children(base)
-                .into()
-        };
-        let number = |text: &str, style: &str, width: f32| {
-            label(text)
-                .style(style)
-                .min_width(u(width))
-                .text_align(Align::End)
-                .align_y(Align::Center)
-        };
-        let line = row()
-            .gap(u(0.5))
-            .expand_x()
-            .child(words)
-            .child(number(&signed(ability.modifier), "Second", 4.0))
-            .child(number(&now.to_string(), "Item", 3.6).ink(color));
-        abilities = abilities.child(line);
-    }
-
-    let mut alignment = column()
-        .gap(u(0.3))
-        .expand_x()
-        .child(
-            row()
+        let mut line = row().gap(u(0.5)).expand_x().child(
+            label(name)
+                .style(if frame.is_tight() { "Ordinary" } else { "Row" })
+                .ellipsis()
                 .expand_x()
-                .child(section_title("Alignment").expand_x())
-                .child(label(&sheet.alignment.to_string()).style("Item")),
-        )
-        .child(meter(sheet.alignment as f32 / 100.0, COLORS.label, u(0.4)))
-        .child(
-            row()
-                .expand_x()
-                .child(label("Dark side, 0").style("Caption").expand_x())
-                .child(label("100, light side").style("Caption")),
+                .align_y(Align::Center),
         );
+        if !frame.is_narrow() {
+            line = line.child(number(&base.to_string(), "Second", NUMBER));
+        }
+        let line = line
+            .child(number(&format!("{:+}", ability.modifier), "Second", 4.6))
+            .child(number(&now.to_string(), "Figure", NUMBER).ink(ink(now - base)));
+        abilities = abilities.child(if now == base {
+            line
+        } else {
+            let change = now - base;
+            line.tooltip(&format!(
+                "{name}: base {base}, {change:+} from items and effects"
+            ))
+            .mouse(MouseFilter::Pass)
+        });
+    }
+    let mut words = column()
+        .gap(u(if frame.is_tight() { 0.4 } else { 1.2 }))
+        .expand_x()
+        .child(top)
+        .child(abilities);
     let mastery = sheet.mastery.map(|mastery| mastery.word());
     if let Some(text) = mastery.and_then(hud::alignment::mastery) {
-        alignment = alignment.child(small(text));
+        words = words.child(small(text));
     }
     if let Some(form) = sheet.forms.as_ref().map(hud::forms::sheet_line) {
-        alignment = alignment.child(small(&form).name("form"));
+        words = words.child(small(&form).name("form"));
     }
-    let words = column()
-        .gap(u(0.9))
-        .expand_x()
-        .child(head)
-        .child(abilities)
-        .child(alignment);
     scroll_down().expand().child(words).into()
 }
 
-/// Defence, attack and saving throws. Where there is little room the figures of an attack are two by two.
-fn combat(sheet: &CharacterSheetView, is_tight: bool) -> Element<Column> {
-    let signed = |number: i32| format!("{number:+}");
-    let one = |value: String, name: &str| stat(&value, name, COLORS.text);
-    let attack = grid(if is_tight { 2 } else { 4 })
-        .gap(u(0.6), u(0.3))
+/// Defence on a shield, the ways to attack beside it, and the saving throws below.
+fn combat(sheet: &CharacterSheetView) -> Element<Column> {
+    let defence = sheet.defence.to_string();
+    let shield = plain()
+        .min_size(u(5.4), u(6.2))
+        .label(&format!("Defence {defence}"))
+        .tooltip("Defence: an attack hits if its roll and bonus reach this number.")
+        .mouse(MouseFilter::Pass)
+        .draw(move |_, _, painter| {
+            let Rect { min, max } = painter.rect();
+            let (middle, wide) = ((min.x + max.x) / 2.0, max.x - min.x);
+            let shape = Outline::new(Vec2::new(middle, min.y))
+                .line_to(Vec2::new(max.x, min.y + wide * 0.13))
+                .arc_to(Vec2::new(middle, max.y), wide * 1.35, Turn::Clockwise)
+                .arc_to(
+                    Vec2::new(min.x, min.y + wide * 0.13),
+                    wide * 1.35,
+                    Turn::Clockwise,
+                );
+            painter.canvas.fill_outline(&shape, COLORS.key);
+            painter.canvas.stroke_outline(&shape, u(0.16), COLORS.line);
+            let mut write = |from: f32, high: f32, text: &str, style: &str| {
+                let letters = letters(painter, style);
+                let line = Rect {
+                    min: Vec2::new(min.x, min.y + u(from)),
+                    max: Vec2::new(max.x, min.y + u(from + high)),
+                };
+                painter.text_in(line, text, letters, Align::Center);
+            };
+            write(0.75, 1.3, "Defence", "Mark");
+            write(1.9, 2.6, &defence, "Heading");
+        });
+    let attacks = [
+        (
+            "Melee",
+            sheet.melee_attack_bonus,
+            "What is added to the roll of an attack with a melee weapon",
+        ),
+        (
+            "Ranged",
+            sheet.ranged_attack_bonus,
+            "What is added to the roll of an attack with a ranged weapon",
+        ),
+        (
+            "Base",
+            sheet.base_attack_bonus,
+            "What the classes and their levels give to every attack. It is part of the other two",
+        ),
+    ];
+    let attacks = attacks
+        .into_iter()
+        .enumerate()
+        .map(|(at, (name, bonus, about))| {
+            let style = if at == 2 { "Second" } else { "Figure" };
+            row()
+                .expand_x()
+                .tooltip(&format!("{name}: {about}."))
+                .mouse(MouseFilter::Pass)
+                .child(
+                    label(name)
+                        .style(if at == 2 { "Second" } else { "Ordinary" })
+                        .expand_x()
+                        .align_y(Align::Center),
+                )
+                .child(number(&format!("{bonus:+}"), style, NUMBER))
+        });
+    let attacks = column()
+        .gap(u(0.1))
         .expand_x()
-        .child(one(sheet.defence.to_string(), "Defence"))
-        .child(one(signed(sheet.base_attack_bonus), "Base attack"))
-        .child(one(signed(sheet.melee_attack_bonus), "Melee"))
-        .child(one(signed(sheet.ranged_attack_bonus), "Ranged"));
-    let saves = ["Fortitude", "Reflex", "Will"].into_iter().zip(sheet.saves);
-    let saves = saves.map(|(name, bonus)| one(signed(bonus), name));
+        .child(head("Attack", &[("Bonus", NUMBER)]))
+        .children(attacks);
+    let saves = SAVES.into_iter().zip(sheet.saves);
+    let saves = saves.map(|((name, about), bonus)| {
+        let bonus = format!("{bonus:+}");
+        let words = column()
+            .child(
+                label(name)
+                    .style("Caption")
+                    .shrink_to(0.75)
+                    .ellipsis()
+                    .text_align(Align::Center),
+            )
+            .child(label(&bonus).style("Figure").text_align(Align::Center));
+        panel()
+            .style("Entry")
+            .expand_x()
+            .stretch(1.0)
+            .label(&format!("{name} {bonus}"))
+            .tooltip(&format!("{name}: {about}"))
+            .mouse(MouseFilter::Pass)
+            .child(words)
+    });
     column()
-        .gap(u(0.5))
+        .gap(u(0.45))
         .expand_x()
-        .child(section_title("Defence and attack"))
-        .child(attack)
+        .child(row().gap(u(1.0)).expand_x().child(shield).child(attacks))
         .child(section_title("Saving throws"))
-        .child(row().gap(u(0.6)).expand_x().children(saves))
+        .child(row().gap(u(0.4)).expand_x().children(saves))
+}
+
+/// All skills, with what makes up each: the ranks that were bought, what the ability and items add, and the sum.
+fn skills(sheet: &CharacterSheetView) -> Element<Column> {
+    let columns = [("Ranks", NUMBER), ("Bonus", NUMBER), ("Total", NUMBER)];
+    let lines = sheet.skills.iter().map(|skill| {
+        let name = row_display(&skill.skill);
+        let bonus = skill.value - skill.ranks;
+        row()
+            .gap(u(0.5))
+            .expand_x()
+            .tooltip(&format!(
+                "{name}: {} ranks, {bonus:+} from its ability, items and effects",
+                skill.ranks
+            ))
+            .mouse(MouseFilter::Pass)
+            .child(label(&name).ellipsis().expand_x().align_y(Align::Center))
+            .child(number(&skill.ranks.to_string(), "Second", NUMBER))
+            .child(number(&format!("{bonus:+}"), "Second", NUMBER))
+            .child(number(&skill.value.to_string(), "Item", NUMBER))
+    });
+    let all = column()
+        .gap(u(0.15))
+        .expand_x()
+        .child(head("Skills", &columns));
+    if sheet.skills.is_empty() {
+        return all.child(label("No skills").style("Faint"));
+    }
+    all.children(lines)
 }
 
 /// The effects that are on them.
@@ -319,99 +419,14 @@ fn effects_of(index: Option<usize>) -> Element<Follow> {
     })
 }
 
-/// A line of the lists: a picture, a name, something small and a number.
-fn entry(
-    tree: &Tree,
-    icon: Option<&str>,
-    name: &str,
-    detail: &str,
-    number: &str,
-) -> Element<Panel> {
-    let mut line = row()
-        .gap(u(0.6))
-        .child(well(tree, icon, u(WELL)))
-        .child(label(name).ellipsis().expand_x().align_y(Align::Center));
-    if !detail.is_empty() {
-        line = line.child(label(detail).style("Faint").align_y(Align::Center));
-    }
-    if !number.is_empty() {
-        line = line.child(label(number).style("Strong").align_y(Align::Center));
-    }
-    panel().style("Entry").expand_x().child(line)
-}
-
-/// What they have learnt.
-fn learnt(tree: &Tree, sheet: &CharacterSheetView, columns: usize) -> Element<Column> {
-    let Some(play) = tree.resource::<Play>() else {
-        return column();
-    };
-    let stepper = &play.stepper;
-    let list = |title: &str, none: &str, columns: usize, lines: Vec<Element<Panel>>| {
-        let mut head = row()
-            .expand_x()
-            .child(section_title(&format!("{title} ({})", lines.len())).expand_x());
-        // The number of a skill is what one rolls with.
-        if title == "Skills" {
-            head = head.child(label("Total").style("Caption").align_y(Align::End));
-        }
-        let list = column().gap(u(0.25)).expand_x().child(head);
-        if lines.is_empty() {
-            list.child(label(none).style("Faint"))
-        } else {
-            list.child(
-                grid(columns)
-                    .gap(u(0.25), u(0.25))
-                    .expand_x()
-                    .children(lines),
-            )
-        }
-    };
-    let skills = sheet.skills.iter().map(|skill| {
-        let icon = stepper.skill_icon_resref(skill.skill.row);
-        let ranks = format!("ranks {}", skill.ranks);
-        let name = row_display(&skill.skill);
-        entry(
-            tree,
-            icon.as_deref(),
-            &name,
-            &ranks,
-            &skill.value.to_string(),
-        )
-    });
-    let feats = sheet.feats.iter().map(|feat| {
-        let icon = stepper.feat_icon_resref(feat.row);
-        entry(tree, icon.as_deref(), &row_display(feat), "", "")
-    });
-    let powers = sheet.powers.iter().map(|power| {
-        let icon = stepper.power_icon_resref(power.spell.row);
-        let cost = format!("Cost {}", power.cost);
-        entry(tree, icon.as_deref(), &row_display(&power.spell), &cost, "")
-    });
-    column()
-        .gap(u(0.9))
-        .expand_x()
-        .child(list("Skills", "No skills", 1, skills.collect()))
-        .child(list("Feats", "No feats", columns, feats.collect()))
-        .child(list(
-            "Force powers",
-            "No Force powers",
-            columns,
-            powers.collect(),
-        ))
-}
-
-fn lists(tree: &Tree, sheet: &CharacterSheetView) -> Child {
-    scroll_down().expand().child(learnt(tree, sheet, 2)).into()
-}
-
-/// The same with the figures of a fight before it, in one column.
-fn all_lists(tree: &Tree, sheet: &CharacterSheetView) -> Child {
+/// The figures of a fight, the skills and the effects below each other, where they have no panels of their own.
+fn in_one(tree: &Tree, sheet: &CharacterSheetView) -> Child {
     let all = column()
         .gap(u(0.9))
         .expand_x()
-        .child(combat(sheet, true))
+        .child(combat(sheet))
+        .child(skills(sheet))
         .child(section_title("Effects"))
-        .child(effects(tree, sheet))
-        .child(learnt(tree, sheet, 1));
+        .child(effects(tree, sheet));
     scroll_down().expand().child(all).into()
 }

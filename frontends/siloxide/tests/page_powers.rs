@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The page of the powers: what is left of the Force, why a power cannot be used, the ways to attack and the skills, and
-//! that what is meant for someone waits until one has said for whom.
+//! The page of the powers: why a power cannot be used, what it costs, and the ways to attack, and that what is meant for someone waits until one has said for whom.
 
 use crate::common::connect;
 use cotoroid_formats::gff::Value;
@@ -8,7 +7,7 @@ use cotoroid_formats::twoda::TwoDa;
 use cotoroid_protocol::{AttackMode, EntityKind};
 use cotoroid_siloxide::menu::aim;
 use cotoroid_siloxide::play::Play;
-use cotoroid_siloxide::ui::hud::commands::Use;
+use cotoroid_siloxide::ui::hud::commands::{Armed, Use};
 use cotoroid_siloxide::ui::hud::fight::Fight;
 use cotoroid_siloxide::ui::{Shown, shown};
 use siloxide::app::MouseMode;
@@ -69,11 +68,12 @@ fn page() -> Result<(common::Content, Robot, i32), BoxError> {
 #[test]
 fn the_page_tells_of_the_force_and_why_a_power_cannot_be_used() -> Checked {
     let (_content, mut robot, _) = page()?;
-    robot
-        .expect("Force 40 / 40")?
-        .expect("Needs a lightsaber")?
-        .expect("Flurry (rank 1)")?
-        .expect("Computer Use")?;
+    robot.expect("Force cost")?.expect("Flurry (rank 1)")?;
+    // What is told about the one that is pointed at.
+    let toss = robot.node("Toss")?;
+    let tree = robot.tree();
+    let place = tree.rect(toss).ok_or("it is nowhere")?.center() * tree.ui_scale();
+    robot.hover_at(place)?.expect("Needs a lightsaber")?;
     if let Some(folder) = std::env::var_os("COTOROID_PICTURES") {
         let file = std::path::Path::new(&folder).join("powers.png");
         robot.wait(0.1)?.save_picture(file)?;
@@ -92,19 +92,13 @@ fn a_power_against_enemies_waits_for_its_target() -> Checked {
 }
 
 #[test]
-fn ways_to_attack_and_skills_wait_for_their_target_too() -> Checked {
+fn ways_to_attack_wait_for_their_target_too() -> Checked {
     let (_content, mut robot, _) = page()?;
     robot
         .click("Flurry (rank 1)")?
         .expect_gone("#abilities")?
         .wait(0.2)?;
     assert_eq!(armed(&mut robot), Some(Use::Mode(AttackMode::Flurry)));
-    robot
-        .press("Escape")?
-        .press("KeyK")?
-        .click("Computer Use")?
-        .wait(0.2)?;
-    assert_eq!(armed(&mut robot), Some(Use::Skill(0)));
     Ok(())
 }
 
@@ -124,10 +118,12 @@ fn before_a_door() -> Result<(common::Content, Robot, usize), BoxError> {
     let is_door = |index: &usize| stepper.entity_kind(*index) == Some(EntityKind::Door);
     let door = (0..stepper.entity_count()).find(is_door);
     let door = door.ok_or("no door")?;
-    robot
-        .press("KeyK")?
-        .click("Computer Use")?
-        .expect_gone("#abilities")?;
+    let fight = robot.tree().resource_mut::<Fight>().ok_or("no fight")?;
+    fight.armed = Some(Armed {
+        what: Use::Skill(0),
+        label: "Computer Use".to_owned(),
+        is_order: false,
+    });
     Ok((content, robot, door))
 }
 

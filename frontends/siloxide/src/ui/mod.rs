@@ -6,6 +6,7 @@
 //! again whenever what they show has changed (`follow`), so none of them has to be told.
 
 pub mod abilities;
+pub mod arrows;
 pub mod backdrop;
 pub mod bay;
 pub mod character;
@@ -25,6 +26,7 @@ pub mod item_tip;
 pub mod journal;
 pub mod kit;
 pub mod level_up;
+pub mod lineage;
 pub mod map;
 pub mod page;
 pub mod party;
@@ -593,6 +595,6 @@ fn close_button() -> Element<Button> {
 }
 
 /// A small heading over a part of a page.
-fn section_title(text: &str) -> Element<Label> {
+pub(crate) fn section_title(text: &str) -> Element<Label> {
     label(text).style("Subheading")
 }

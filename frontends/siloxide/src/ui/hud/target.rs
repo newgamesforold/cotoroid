@@ -91,12 +91,12 @@ fn build(shown: &Shown) -> Element<Panel> {
     let mut words = column().gap(u(0.1)).expand_x().child(head);
     if let Some([now, most]) = target.health {
         let share = kit::share(now, most);
-        let bar = plain().min_height(u(1.35)).expand_x().untouchable();
+        let bar = plain().min_height(u(0.9)).expand_x().untouchable();
         words = words.child(bar.draw(move |_, _, painter| {
-            let thick = u(0.52);
-            let mut place = painter.rect().inset(thick / 2.0);
-            place.max.y = place.min.y + u(0.75);
-            kit::arch(painter.canvas, place, share, thick, COLORS.track_hud);
+            let mut place = painter.rect();
+            place.min.y += u(0.2);
+            place.max.y = place.min.y + u(0.5);
+            kit::health(painter.canvas, place, share, COLORS.track_hud);
         }));
     }
     if let Some(preview) = &odds.preview {

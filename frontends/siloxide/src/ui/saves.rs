@@ -81,11 +81,12 @@ pub fn ask_to_quit(tree: &mut Tree) {
         .open(tree);
 }
 
-/// The newest save to go on with: one of the run that is over, or of any if that has none yet.
+/// The save to go on with: the one last loaded or written, or else the newest of the run that is over, or of any if that
+/// has none yet.
 fn last(tree: &mut Tree) -> Option<Saved> {
     let saves = saving::list(tree).ok()?;
     let run = saving::present_run(tree);
-    saved::newest(&saves, run.as_deref()).cloned()
+    saved::last_used(&saves, run.as_deref()).cloned()
 }
 
 /// How large the picture of the save to go back to is, on the page for when a game is over.

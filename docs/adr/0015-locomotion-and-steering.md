@@ -682,3 +682,12 @@ The original accelerates; its ramp is unknown. A creature that moves without a s
 - **Companions.** A companion in the party that is not its leader is left out and goes up to the bars as before. It wants to its leader, or into the leader's fight, in every tick, and a refused walk would be planned again in each.
 - **Not covered.** One who stands outside a cage that fills more than half of a small closed room, or in a short dead end behind a barricade, counts as shut in too, and does not walk up to it on an order or for an attack on someone beyond it; for a talk or a use it does when that comes into reach from its side. Closed doors shut nobody in here: a walk to a locked door ends at it as before. A steered body is stopped by its steps and is not planned. A placeable blocks for as long as it exists, so an opened cage still shuts in. A gap under 125 mm can be missed when the path does not lead straight through it.
 - **Tests.** `tests/enclosed_walkers.rs` (8), `detour::tests` (3).
+
+## Amendment 39 (2027-01-01): the feet stop with the body
+
+- **Status:** Accepted, both games, both frontends. Presentation only: no change to the simulation, the protocol or a save. Provisional: how the original goes from a run into standing has not been observed.
+- **What was wrong.** A creature that stops stands still in the next tick. Its run went on at its usual pace under the blend into the next clip, and that blend takes as long as the next clip's own transition time: 0.25 s for a walk or run, but 1 s for the standing clip of most people. So the feet ran on for up to a second on a body that no longer moved.
+- **Rule.** When a walk or run ends, its clip holds the pose it is in and fades out over at most 0.25 s, or the next clip's transition time if that is shorter. This holds for whatever comes next: standing, a turn on the spot, a gesture or an attack.
+- **The pace of the feet.** The measured ground speed is smoothed with weight 0.5 (it was 0.25), so the feet are about one tick behind a body that sets off. A tick in which no ground is covered counts as speed 0. Before, the feet of someone held against a wall kept their full pace until the idle took over after 6 ticks.
+- **Not covered.** In the Godot frontend a stride that is itself still fading in, in its first quarter of a second, is not held: Godot would drop the other half of that blend, which is a jump. It fades out over the same 0.25 s.
+- **Tests.** `stepper/stride.rs` (2), `area/clips.rs` of the Siloxide frontend, `module_animations.tscn`.
