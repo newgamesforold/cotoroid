@@ -146,6 +146,7 @@ func _run() -> void:
 		head.get("loadable", "?"), head.get("reason", "?") == "",
 	])
 	_say("rows", rows.size())
+	_say("current_save", rows.filter(func(r): return r["current"]).map(func(r): return r["name"] == _save_name))
 	_say("area_named", "readable=%s" % [str(head.get("area_name", "")) not in ["", head.get("area", "")]])
 
 	# Report a problem (ADR-0069): a report with a save writes a zip with the save and the text,

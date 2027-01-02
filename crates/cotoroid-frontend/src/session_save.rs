@@ -1322,11 +1322,21 @@ pub fn new_run(cfg: &ResolvedConfig, header: &NativeHeader) -> Result<String, Se
 pub struct SaveOrigin {
     /// The run its saves go to. `None`: the first save makes one.
     pub run: Option<String>,
-    /// The `payload_sha256` of the save loaded.
+    /// The `payload_sha256` of the save last loaded or written.
     pub parent: Option<String>,
     /// The play time the save loaded says, in seconds (0: a new game, or a
     /// save without one); the play clock starts from it.
     pub play_seconds: u64,
+}
+
+impl SaveOrigin {
+    /// Whether `listing` is the save the game last loaded or wrote, whatever
+    /// it is called by now.
+    #[must_use]
+    pub fn is_at(&self, listing: &SaveListing) -> bool {
+        self.parent.is_some()
+            && self.parent.as_ref() == listing.header.as_ref().map(|h| &h.payload_sha256)
+    }
 }
 
 /// The run folder `path` is in, when it is a save in one of `cfg`'s.
@@ -1565,6 +1575,46 @@ mod tests {
             Some(61)
         );
         assert_eq!(rows[0].modified, 7000, "no date: the file's time");
+    }
+
+    #[test]
+    fn a_game_knows_the_save_it_last_loaded_or_wrote_also_under_another_name() {
+        let dir = tempfile::tempdir().expect("temp");
+        for (name, payload, age) in [("older", 1, 1000), ("newer", 2, 2000)] {
+            let h = header(SAVE_SCHEMA_VERSION, "k1-patched", "m", 1);
+            let path = dir.path().join(format!("{name}.cotsav"));
+            NativeSave::new(h, vec![payload; 40])
+                .write(&path)
+                .expect("write");
+            let file = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .expect("open");
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(age))
+                .expect("set mtime");
+        }
+        let at = |origin: &SaveOrigin| -> Vec<String> {
+            list_saves(dir.path(), "k1-patched")
+                .into_iter()
+                .filter(|row| origin.is_at(row))
+                .map(|row| row.name)
+                .collect()
+        };
+        assert!(at(&SaveOrigin::default()).is_empty(), "a new game");
+        let older = NativeSave::read(&dir.path().join("older.cotsav")).expect("read");
+        let origin = SaveOrigin {
+            parent: Some(older.header.payload_sha256),
+            ..SaveOrigin::default()
+        };
+        assert_eq!(at(&origin), ["older"]);
+        std::fs::rename(
+            dir.path().join("older.cotsav"),
+            dir.path().join("renamed.cotsav"),
+        )
+        .expect("rename");
+        assert_eq!(at(&origin), ["renamed"]);
+        std::fs::remove_file(dir.path().join("renamed.cotsav")).expect("remove");
+        assert!(at(&origin).is_empty());
     }
 
     #[test]
