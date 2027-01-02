@@ -195,10 +195,18 @@ pub fn list(tree: &mut Tree) -> Result<Vec<Saved>, SessionError> {
         tree.insert_resource(Names(names.ok()));
     }
     let listed = saves::list_saves(&config.cotoroid_saves, &profile);
+    let origin = tree
+        .resource::<Play>()
+        .map(|play| play.save_origin.clone())
+        .unwrap_or_default();
     let mut names = tree.resource_mut::<Names>().map(|names| &mut names.0);
     let named = listed.into_iter().map(|save| {
         let names = names.as_mut().and_then(|names| names.as_mut());
-        Saved::of(save, names)
+        let is_current = origin.is_at(&save);
+        Saved {
+            is_current,
+            ..Saved::of(save, names)
+        }
     });
     Ok(named.collect())
 }

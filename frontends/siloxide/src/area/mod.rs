@@ -309,7 +309,8 @@ impl Behavior for Area {
                 }
                 turns
             }
-            InputEvent::Wheel { delta, .. } => {
+            // While a page, a menu or a window is up, what it does not scroll is for nobody.
+            InputEvent::Wheel { delta, .. } if is_clear(tree) => {
                 self.orbit.zoom(-delta.y);
                 true
             }

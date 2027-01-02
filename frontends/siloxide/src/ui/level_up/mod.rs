@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A new level (`level_up_screen.gd`): what may be chosen is what the core offers, and it decides whether the choice holds.
 
+mod board;
 mod draft;
 mod help;
 mod pages;
+
+pub(crate) use help::packed;
 
 use cotoroid_frontend::stepper::{level_up_refusal_sentence, row_display};
 use cotoroid_protocol::{EntityId, LevelUpChoices, LevelUpClassView, LevelUpOptionsView};
 use siloxide::prelude::*;
 
 pub use self::draft::Choices;
-use self::draft::{Step, offered, picks, power_picks, steps};
+use self::draft::{Step, offered, steps};
 use self::help::Topic;
 use self::pages::{Form, first_topic};
 use super::backdrop::{self, Bay};
 use super::bay::{Around, Frame, GAP, Put, Spot, around};
-use super::kit::{Ink, stat, u};
+use super::character::well;
+use super::kit::{Ink, u};
 use super::page;
 use super::theme::COLORS;
 use super::{Page, Screens, complain, hud, member, open, people, praise, section_title, with_play};
@@ -30,7 +34,6 @@ const ABILITIES: [&str; 6] = [
     "Wisdom",
     "Charisma",
 ];
-const SAVES: [&str; 3] = ["Fortitude", "Reflex", "Will"];
 
 /// What is told about below the list. A resource of the tree while the screen is there.
 #[derive(Debug, Default)]
@@ -67,10 +70,14 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
         screens.level_up = Choices::default();
     }
     tree.insert_resource(Told::default());
-    // Where there is little room, the lists have the whole page.
+    // A list that needs all of the page has it, and where there is little room every one does.
     let behind = backdrop::with_bay(|tree| {
         let frame = Frame::of(tree.ui_size());
-        let shift = if frame.is_tight() { frame.aside() } else { 0.0 };
+        let shift = if frame.is_tight() || is_board(tree) {
+            frame.gone()
+        } else {
+            0.0
+        };
         Bay {
             shift,
             ..Bay::EMPTY
@@ -79,27 +86,32 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
     let shown = |tree: &Tree| (offer(tree), Frame::of(tree.ui_size()).is_tight());
     let content = follow(
         |tree| {
-            let frame = Frame::of(tree.ui_size());
-            (offer(tree), frame.is_tight(), frame.is_narrow())
+            let size = tree.ui_size();
+            (offer(tree), size)
         },
-        |tree, (offer, is_tight, is_narrow)| {
+        |tree, (offer, size)| {
             let Some(offer) = offer else {
                 return Child::from(refusal("Nobody is here."));
             };
             match &offer.options {
-                Ok(options) => {
-                    let room = Room {
-                        is_tight: *is_tight,
-                        is_narrow: *is_narrow,
-                    };
-                    form(tree, offer, options, room)
-                }
+                Ok(options) => form(tree, offer, options, *size),
                 Err(why) => refusal(why).into(),
             }
         },
     );
+    let figure = follow(
+        |tree| Frame::of(tree.ui_size()).is_tight() || is_board(tree),
+        |_, is_gone| {
+            if *is_gone {
+                return around();
+            }
+            around()
+                .put(&people::standing(), people::body(member))
+                .put(&people::title(), people::who(member))
+        },
+    );
     let body = around()
-        .put(&people::whole(), people::by_room(figure_of))
+        .put(&people::whole(), figure)
         .put(&people::whole(), content);
     let beside = row()
         .gap(u(1.0))
@@ -112,17 +124,19 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
     page::page("Level up", beside, behind, body).name("level up")
 }
 
-/// Whoever gets the level, if there is room for them.
-fn figure_of(_: &mut Tree, is_tight: bool) -> Element<Around> {
-    if is_tight {
-        return around();
-    }
-    around().put(&people::standing(), people::body(member))
+/// Whether the step is one that needs all of the page: what leads to what has to be seen at once.
+fn is_board(tree: &Tree) -> bool {
+    let now = offer(tree).and_then(|offer| {
+        let options = offer.options.as_ref().ok()?;
+        let steps = steps(options, offer.choices.class(options)?);
+        steps.get(place(&offer.choices, &steps)).copied()
+    });
+    matches!(now, Some(Step::Feats | Step::Powers))
 }
 
 /// Why there is nothing to choose, on its own panel.
 fn refusal(why: &str) -> Element<Around> {
-    let spot = people::left(0, 3);
+    let spot = people::left(0, 2);
     let words = label(why).style("Error").wrap(Wrap::WordSmart);
     around().put(&spot, spot.panel("Sheet", people::pad(), words))
 }
@@ -182,126 +196,178 @@ fn way(offer: Option<&Offer>, is_tight: bool) -> Element<Row> {
 /// Where the parts of the page are.
 struct Spots {
     list: Spot,
-    gains: Spot,
+    /// What the level gives. A board has no room for it.
+    gains: Option<Spot>,
     /// What the thing that is pointed at does. None where there is little room: it is below the gains then.
     help: Option<Spot>,
     foot: Spot,
 }
 
-/// How little room there is for the page.
-#[derive(Debug, Clone, Copy)]
-struct Room {
-    is_tight: bool,
-    /// The sides have no width for all that is beside each other in a wide window.
-    is_narrow: bool,
-}
-
-/// How high the panel with the buttons is, with one line of them and with two, and how much of the right side the gains have
-/// over the help.
+/// How high the panel with the buttons is, with one line of them and with two, how high the help is over them, and how high
+/// that and the buttons are below a board.
 const FOOT: [f32; 2] = [4.6, 7.4];
-const GAINS: f32 = 0.66;
+const HELP: [f32; 2] = [16.0, 23.6];
+const BELOW: [f32; 2] = [9.4, 7.6];
+/// How wide the buttons are below a board.
+const BUTTONS: f32 = 25.0;
 
 fn foot_height(frame: &Frame) -> f32 {
     u(FOOT[usize::from(frame.is_narrow() && !frame.is_tight())])
 }
 
-fn spots(is_tight: bool) -> Spots {
+/// A panel of a page without a bay. `range` says where it is.
+pub(crate) fn flat(range: impl Fn(&Frame) -> [f32; 4] + 'static, broad: [bool; 4]) -> Spot {
+    Spot::straight(move |frame| {
+        let [left, top, right, bottom] = range(frame);
+        Rect {
+            min: Vec2::new(left, top),
+            max: Vec2::new(right, bottom),
+        }
+    })
+    .broad(broad)
+}
+
+/// The board over all of the width, and below it the help and the buttons.
+fn board_spots() -> Spots {
+    let split = |frame: &Frame| {
+        let high = BELOW[usize::from(frame.is_tight())];
+        let across = frame.right - frame.margin() - u(BUTTONS);
+        (frame.foot() - u(high), across)
+    };
+    let (none, edge) = (false, true);
+    Spots {
+        list: flat(
+            move |frame| {
+                let (below, _) = split(frame);
+                let (left, right) = (frame.left + frame.margin(), frame.right - frame.margin());
+                [left, frame.top(), right, below - u(GAP)]
+            },
+            [edge, edge, none, none],
+        ),
+        gains: None,
+        help: Some(flat(
+            move |frame| {
+                let (below, across) = split(frame);
+                [
+                    frame.left + frame.margin(),
+                    below,
+                    across - u(GAP),
+                    frame.foot(),
+                ]
+            },
+            [none, none, none, edge],
+        )),
+        foot: flat(
+            move |frame| {
+                let (below, across) = split(frame);
+                [across, below, frame.right - frame.margin(), frame.foot()]
+            },
+            [none, none, edge, none],
+        ),
+    }
+}
+
+fn spots(is_tight: bool, help: f32) -> Spots {
     let buttons = |frame: &Frame| frame.foot() - foot_height(frame);
     if is_tight {
-        let across = |range: fn(&Frame) -> [f32; 2], is_right: bool, broad| {
-            Spot::straight(move |frame| {
-                let [top, bottom] = range(frame);
-                let split = frame.left + (frame.right - frame.left) * 0.57;
-                let [from, to] = if is_right {
-                    [split, frame.right - frame.margin()]
-                } else {
-                    [frame.left + frame.margin(), split - u(GAP)]
-                };
-                Rect {
-                    min: Vec2::new(from, top),
-                    max: Vec2::new(to, bottom),
-                }
-            })
-            .broad(broad)
+        let split = |frame: &Frame| frame.left + (frame.right - frame.left) * 0.57;
+        let right = move |frame: &Frame, [top, bottom]: [f32; 2]| {
+            [split(frame), top, frame.right - frame.margin(), bottom]
         };
         return Spots {
-            list: across(
-                |frame| [frame.top(), frame.foot()],
-                false,
+            list: flat(
+                move |frame| {
+                    let (left, right) = (frame.left + frame.margin(), split(frame) - u(GAP));
+                    [left, frame.top(), right, frame.foot()]
+                },
                 [true, false, false, true],
             ),
-            gains: across(
-                |frame| [frame.top(), frame.foot() - foot_height(frame) - u(GAP)],
-                true,
+            gains: Some(flat(
+                move |frame| right(frame, [frame.top(), buttons(frame) - u(GAP)]),
                 [false, true, false, false],
-            ),
+            )),
             help: None,
-            foot: across(
-                |frame| [frame.foot() - foot_height(frame), frame.foot()],
-                true,
+            foot: flat(
+                move |frame| right(frame, [buttons(frame), frame.foot()]),
                 [false, false, true, false],
             ),
         };
     }
-    let split =
-        move |frame: &Frame| frame.top() + (buttons(frame) - u(GAP) * 2.0 - frame.top()) * GAINS;
+    // Without anything to tell about, all of it is for what the level gives.
+    let split = move |frame: &Frame| buttons(frame) - u(help);
     Spots {
-        list: people::left(1, 3),
-        gains: people::right(move |frame| [frame.top(), split(frame)], [true, false]),
+        list: people::left(0, 2),
+        gains: Some(people::right(
+            move |frame| [frame.top(), split(frame) - u(GAP)],
+            [true, false],
+        )),
         help: Some(people::right(
-            move |frame| [split(frame) + u(GAP), buttons(frame) - u(GAP)],
+            move |frame| [split(frame), buttons(frame) - u(GAP)],
             [false, false],
         )),
         foot: people::right(move |frame| [buttons(frame), frame.foot()], [false, true]),
     }
 }
 
-fn form(tree: &mut Tree, offer: &Offer, options: &LevelUpOptionsView, room: Room) -> Child {
+fn form(tree: &mut Tree, offer: &Offer, options: &LevelUpOptionsView, window: Vec2) -> Child {
     let choices = &offer.choices;
     let Some(class) = choices.class(options) else {
         return refusal("No class can be taken.").into();
     };
     let steps = steps(options, class);
     let now = place(choices, &steps);
+    let step = steps[now];
+    let frame = Frame::of(window);
+    let (is_tight, is_board) = (frame.is_tight(), matches!(step, Step::Feats | Step::Powers));
+    let spots = if is_board {
+        board_spots()
+    } else {
+        let help = match step {
+            Step::Summary => 0.0,
+            // A skill has more to be told, and the level less beside it.
+            Step::Skills => GAP + HELP[1],
+            _ => GAP + HELP[0],
+        };
+        spots(is_tight, help)
+    };
+    let lost: f32 = spots.list.lost(window).iter().sum();
     let form = Form {
         tree,
         options,
         class,
         choices,
-        is_narrow: room.is_narrow && !room.is_tight,
+        is_tight,
+        // Without the bar for what has no room.
+        width: spots.list.place(window).size().x - lost - 2.0 * people::pad() - u(0.9),
+        // Under the title with its line, and the gaps between them.
+        height: spots.list.place(window).size().y - 2.0 * people::pad() - u(4.2),
     };
-    let step = steps[now];
-    let is_tight = room.is_tight;
-    let spots = spots(is_tight);
     let first = first_topic(form, step);
     let list = pages::page(form, step);
-    let mut got = gains(form, &steps);
+    // What the class gives is told again in the summary, so that it may be left out where there is no room.
+    let has_grants = step == Step::Summary || !is_tight && step != Step::Skills;
+    let mut got = gains(form, &steps, has_grants);
     let mut all = around().put(&spots.list, spots.list.panel("Sheet", people::pad(), list));
     if let Some(first) = first {
         match &spots.help {
             Some(at) => {
                 all = all.put(
                     at,
-                    at.panel("Sheet", people::pad(), told(first, step, true)),
+                    at.panel("Sheet", people::pad(), told(first, step, true, is_board)),
                 )
             }
             None => {
                 got = got
                     .child(separator(Axis::X))
-                    .child(told(first, step, false));
+                    .child(told(first, step, false, false));
             }
         }
     }
-    let gained = scroll_down().expand().child(got);
-    all = all.put(
-        &spots.gains,
-        spots.gains.panel("Sheet", people::pad(), gained),
-    );
-    if !is_tight {
-        let who = people::left(0, 0);
-        all = all.put(&who, who.panel("Sheet", people::pad(), people::who(member)));
+    if let Some(at) = &spots.gains {
+        let gained = scroll_down().expand().child(got);
+        all = all.put(at, at.panel("Sheet", people::pad(), gained));
     }
-    let lines = room.is_narrow && !is_tight;
+    let lines = is_board || frame.is_narrow() && !is_tight;
     let foot = buttons(offer, options, class, &steps, now, lines);
     all.put(&spots.foot, spots.foot.panel("Sheet", people::pad(), foot))
         .into()
@@ -360,7 +426,7 @@ fn buttons(
 }
 
 /// What the thing under the mouse does.
-fn told(first: Topic, step: Step, scrolls: bool) -> Element<Follow> {
+fn told(first: Topic, step: Step, scrolls: bool, is_flat: bool) -> Element<Follow> {
     let watch = move |tree: &Tree| {
         let topic = tree.resource::<Told>()?.0;
         let is_here = |topic: &Topic| {
@@ -382,7 +448,12 @@ fn told(first: Topic, step: Step, scrolls: bool) -> Element<Follow> {
         )
     };
     follow(watch, move |_, help| {
-        let help = help.clone().unwrap_or_default();
+        let mut help = help.clone().unwrap_or_default();
+        // A flat panel is wide, and has no height for a list of short lines.
+        if is_flat {
+            help.body = help::packed(&help.body);
+            help.lines = vec![help.lines.join("  ")];
+        }
         let wrapped = |text: &str| label(text).wrap(Wrap::WordSmart).expand_x();
         let mut words = column().gap(u(0.3)).expand_x();
         if !help.body.is_empty() {
@@ -404,20 +475,39 @@ fn told(first: Topic, step: Step, scrolls: bool) -> Element<Follow> {
     .expand()
 }
 
-/// What the level gives by itself and what is still to be chosen.
-fn gains(form: Form<'_>, steps: &[Step]) -> Element<Column> {
-    let (options, class, choices) = (form.options, form.class, form.choices);
+/// What the level gives by itself.
+fn gains(form: Form<'_>, steps: &[Step], has_grants: bool) -> Element<Column> {
+    let (options, class) = (form.options, form.class);
     let small = |text: &str| label(text).style("Faint").wrap(Wrap::WordSmart).expand_x();
-    let signed = |number: i32| format!("{number:+}");
     let got = [
-        (class.hit_points, "Vitality"),
-        (class.force_points, "Force"),
-        (class.attack_bonus, "Attack"),
+        ("Vitality", class.hit_points),
+        ("Fortitude", class.saves[0]),
+        ("Force", class.force_points),
+        ("Reflex", class.saves[1]),
+        ("Attack", class.attack_bonus),
+        ("Will", class.saves[2]),
     ];
+    let got = got.map(|(name, number)| {
+        let color = if number > 0 {
+            COLORS.better
+        } else {
+            COLORS.text_2
+        };
+        row()
+            .expand_x()
+            .stretch(1.0)
+            .child(
+                label(name)
+                    .style("Second")
+                    .expand_x()
+                    .align_y(Align::Center),
+            )
+            .child(label(&format!("{number:+}")).style("Figure").ink(color))
+    });
     let mut words = column()
         .gap(u(0.5))
         .expand_x()
-        .child(label(&format!("Level {}", options.new_level)).style("Name"))
+        .child(label(&format!("Level {}", options.new_level)).style("Row"))
         .child(small(&format!(
             "Now level {}. {}, class level {}.",
             options.level,
@@ -425,65 +515,25 @@ fn gains(form: Form<'_>, steps: &[Step]) -> Element<Column> {
             class.class_level
         )))
         .child(separator(Axis::X))
-        .child(section_title("This level gives"))
-        .child(
-            row()
-                .gap(u(1.0))
-                .children(got.map(|(number, name)| stat(&signed(number), name, COLORS.better))),
-        )
-        .child(
-            row().gap(u(1.0)).children(
-                SAVES
-                    .iter()
-                    .zip(class.saves)
-                    .map(|(name, number)| stat(&signed(number), name, COLORS.text)),
-            ),
-        )
-        .child(separator(Axis::X))
-        .child(section_title("Your picks"));
-    let pick = |name: &str, value: String, is_open: bool| {
-        let color = if is_open {
-            COLORS.highlight
-        } else {
-            COLORS.text
-        };
-        row()
-            .expand_x()
-            .child(label(name).expand_x())
-            .child(label(&value).ink(color))
-    };
-    for step in steps {
-        let taken = |name, taken: usize, most: usize| {
-            pick(name, format!("{taken} of {most}"), taken < most)
-        };
-        words = words.children(match step {
-            Step::Ability => {
-                let left = choices.ability_points(options);
-                Some(pick("Ability points left", left.to_string(), left > 0))
-            }
-            Step::Skills => {
-                let left = choices.skill_points(class);
-                let words = format!("{left} of {}", class.skill_points);
-                Some(pick("Skill points left", words, left > 0))
-            }
-            Step::Feats => Some(taken("Feats chosen", choices.feats.len(), picks(class))),
-            Step::Powers => Some(taken(
-                "Powers chosen",
-                choices.powers.len(),
-                power_picks(class),
-            )),
-            Step::Class | Step::Summary => None,
-        });
-    }
+        .child(grid(2).gap(u(1.6), u(0.1)).expand_x().children(got));
     if steps.len() == 1 {
         words = words.child(small("Nothing to choose at this level."));
     }
-    if !class.granted_feats.is_empty() {
-        let feats = class.granted_feats.iter().map(row_display);
+    if has_grants && !class.granted_feats.is_empty() {
+        let stepper = form.tree.resource::<Play>().map(|play| &play.stepper);
+        let feats = class.granted_feats.iter().map(|feat| {
+            let icon = stepper.and_then(|stepper| stepper.feat_icon_resref(feat.row));
+            let name = label(&row_display(feat)).wrap(Wrap::WordSmart).expand_x();
+            row()
+                .gap(u(0.5))
+                .expand_x()
+                .child(well(form.tree, icon.as_deref(), u(2.0)))
+                .child(name.align_y(Align::Center))
+        });
         words = words
             .child(separator(Axis::X))
-            .child(section_title("Granted by the class"))
-            .children(feats.map(|feat| label(&feat).wrap(Wrap::WordSmart).expand_x()));
+            .child(section_title("Given by the class"))
+            .children(feats);
     }
     words
 }

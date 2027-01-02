@@ -2,16 +2,14 @@
 //! The party (`party_panel.gd`): who comes along when the core asks for it, and how each of them is to fight. Who is in
 //! the party stands there, the leader in the bay; whoever is to be chosen from is a round face.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cotoroid_protocol::{EntityId, PartySelectionView, PartyStance, PartyTactics};
-use siloxide::ModelViewElement;
-use siloxide::asset::Aabb;
 use siloxide::prelude::*;
 
 use super::bay::{self, Frame, GAP, Put, Side, Spot, around};
-use super::figure::{figure, look_of};
-use super::kit::{Curves, Ink, Looks, face, share, u};
+use super::figure::{Look, figure, is_ready, look_of, look_of_body};
+use super::kit::{Curves, Ink, Looks, face, meter, share, u};
 use super::theme::COLORS;
 use super::{
     Page, Screens, backdrop, close_button, hud, open, page, people, section_title, with_play,
@@ -20,21 +18,25 @@ use crate::play::Play;
 
 /// How someone can be told to fight, with what that means.
 const STANCES: [(PartyStance, &str, &str); 4] = [
-    (PartyStance::Balanced, "Balanced", "Balanced: the default."),
+    (
+        PartyStance::Balanced,
+        "Balanced",
+        "Attacks, heals and uses powers as needed.",
+    ),
     (
         PartyStance::Aggressive,
         "Aggressive",
-        "Aggressive: spends Force freely, heals only below 25%, never retreats.",
+        "Spends Force freely, heals only below 25%, never retreats.",
     ),
     (
         PartyStance::Support,
         "Support",
-        "Support: heals at 70%, buffs others first, favours holds.",
+        "Heals at 70%, buffs others first, favours holds.",
     ),
     (
         PartyStance::Conserve,
         "Conserve",
-        "Conserve: keeps packs and stims for emergencies, spends Force only on holds.",
+        "Keeps packs and stims for emergencies, spends Force only on holds.",
     ),
 ];
 const NOT_SMART: &str = "Stances need Party tactics set to Smart (Settings).";
@@ -103,15 +105,24 @@ enum Whose {
     Slot(i32),
 }
 
-/// The buttons for how someone fights, in so many columns.
-fn stances(whose: Whose, now: PartyStance, is_smart: bool, columns: usize) -> Element<Grid> {
-    let buttons = STANCES.map(|(stance, name, about)| {
-        button(name)
+/// How someone is told to fight: what the buttons are for, the buttons, and what the chosen one means. Everything is in the
+/// middle where `is_centered`, and otherwise at the left.
+fn stances(
+    whose: Whose,
+    now: PartyStance,
+    is_smart: bool,
+    is_centered: bool,
+    is_tight: bool,
+) -> Element<Column> {
+    let wide = u(if is_tight { 12.2 } else { 15.0 });
+    let buttons = STANCES.map(|(stance, word, about)| {
+        button(word)
             .style("SmallButton")
             .toggle()
             .on_if(stance == now)
             .disabled(!is_smart)
-            .tooltip(about)
+            .tooltip(&format!("{word}: {about}"))
+            .expand_x()
             .on_press(move |tree, _| {
                 with_play(tree, |play| match whose {
                     Whose::Member(id) => _ = play.stepper.set_party_stance(id, stance),
@@ -119,10 +130,42 @@ fn stances(whose: Whose, now: PartyStance, is_smart: bool, columns: usize) -> El
                 });
             })
     });
-    grid(columns)
-        .gap(u(0.25), u(0.25))
+    let side = if is_centered {
+        Align::Center
+    } else {
+        Align::Start
+    };
+    let about = if is_smart {
+        let own = STANCES.iter().find(|(stance, ..)| *stance == now);
+        label(own.map_or("", |(_, _, about)| about)).style("Faint")
+    } else {
+        label(NOT_SMART).style("SmallError")
+    };
+    let all = column()
+        .gap(u(0.3))
         .expand_x()
-        .children(buttons.map(|button| button.expand_x()))
+        .child(
+            label("Behaviour in a fight")
+                .style("Caption")
+                .text_align(side),
+        )
+        .child(
+            grid(2)
+                .gap(u(0.3), u(0.25))
+                .align_x(side)
+                .min_width(wide)
+                .children(buttons),
+        );
+    if is_tight {
+        return all.gap(u(0.2));
+    }
+    all.child(
+        about
+            .wrap(Wrap::WordSmart)
+            .max_lines(2)
+            .text_align(side)
+            .expand_x(),
+    )
 }
 
 /// Take over whom the core proposes when it asks anew.
@@ -147,6 +190,8 @@ fn begin(tree: &mut Tree) {
 /// The page on which the core has one choose who comes along.
 pub fn screen(tree: &mut Tree) -> Element<Plain> {
     begin(tree);
+    let gathered = Gathered::of(tree);
+    tree.insert_resource(gathered);
     let count = follow(
         |tree| {
             let (companions, view) = companions(tree)?;
@@ -184,16 +229,89 @@ pub fn screen(tree: &mut Tree) -> Element<Plain> {
             others.panel("Sheet", people::pad(), others_panel()),
         );
     let beside = row().expand_x().child(spacer()).child(count);
-    page::page("Party selection", beside, backdrop::plainly(), body).name("party selection")
+    page::page("Party selection", beside, backdrop::plainly(), body)
+        .name("party selection")
+        .behavior(Gather)
+}
+
+/// What everyone looks like who is or can be in the party. A resource of the tree while one chooses.
+#[derive(Debug, Default)]
+struct Gathered {
+    looks: BTreeMap<i32, Look>,
+    /// Whoever comes along as the page opens. They are shown together, and not one after the other.
+    first: BTreeSet<i32>,
+    /// Who can be shown at once. Nobody is before all of the first can be.
+    ready: BTreeSet<i32>,
+}
+
+/// The place at the table of the player, who has none.
+const PLAYER: i32 = -1;
+
+impl Gathered {
+    fn of(tree: &Tree) -> Self {
+        let (Some(play), Some((companions, _))) = (tree.resource::<Play>(), companions(tree))
+        else {
+            return Self::default();
+        };
+        let heads = cotoroid_frontend::creation::heads(&play.audio.manager);
+        let looks = companions.iter().filter_map(|one| {
+            // Whoever stands in the area is seen with what they hold.
+            let here = one.entity.and_then(|id| look_of(play, id, None));
+            let look = here.or_else(|| {
+                let body = play.stepper.companion_figure(one.npc, &heads)?;
+                Some(look_of_body(play, &body))
+            });
+            Some((one.npc, look?))
+        });
+        let player = play.stepper.player_id();
+        let player = player.and_then(|id| look_of(play, id, None));
+        Self {
+            looks: looks.chain(player.map(|look| (PLAYER, look))).collect(),
+            first: companions
+                .iter()
+                .filter(|one| one.is_chosen)
+                .map(|one| one.npc)
+                .chain([PLAYER])
+                .collect(),
+            ready: BTreeSet::new(),
+        }
+    }
+}
+
+/// Has the models of everyone read while the page is there.
+#[derive(Debug)]
+struct Gather;
+
+impl Behavior for Gather {
+    fn process(&mut self, tree: &mut Tree, _: NodeId, _: f32) {
+        tree.with_resource::<Gathered, _>(|gathered, tree| {
+            if gathered.ready.len() == gathered.looks.len() {
+                return;
+            }
+            // Everyone is asked for, those who are to be seen before the others.
+            let Gathered { looks, first, .. } = gathered;
+            let (now, later): (Vec<_>, Vec<_>) =
+                looks.iter().partition(|(npc, _)| first.contains(npc));
+            let count = now.len();
+            let order = now.into_iter().chain(later);
+            let ready: Vec<(i32, bool)> = order
+                .map(|(npc, look)| (*npc, is_ready(tree, look)))
+                .collect();
+            if ready.iter().take(count).all(|(_, is_ready)| *is_ready) {
+                let ready = ready.into_iter().filter(|(_, is_ready)| *is_ready);
+                gathered.ready = ready.map(|(npc, _)| npc).collect();
+            }
+        });
+    }
 }
 
 /// Where the party is shown, and below it whom one chooses from. `is_top` says which.
 fn half(is_top: bool) -> Spot {
     Spot::straight(move |frame| {
         let shares = if frame.is_tight() {
-            [1.0, 1.0]
+            [1.15, 1.0]
         } else {
-            [21.0, 21.0]
+            [24.6, 17.6]
         };
         let [top, bottom] = frame.part(&shares, usize::from(!is_top));
         Rect {
@@ -215,6 +333,10 @@ fn others_spot() -> Spot {
 /// Who is in the party, or will be, as it is chosen.
 #[derive(Debug, Clone, PartialEq)]
 struct Fighter {
+    /// Their place at the table, or [`PLAYER`].
+    npc: i32,
+    /// The player can leave them behind.
+    can_go: bool,
     name: String,
     whose: Whose,
     stance: PartyStance,
@@ -231,6 +353,8 @@ struct Yours {
     is_forced: bool,
     is_smart: bool,
     is_tight: bool,
+    /// Who of them can be shown.
+    ready: BTreeSet<i32>,
 }
 
 fn curves_of(play: &Play, id: EntityId) -> Option<Curves> {
@@ -253,6 +377,8 @@ fn yours_shown(tree: &Tree) -> Yours {
         let index = row.entity?;
         let id = play.stepper.entity_id(index)?;
         Some(Fighter {
+            npc: PLAYER,
+            can_go: false,
             name: hud::name_of(play, id),
             whose: Whose::Member(id),
             stance: play.stepper.party_stance(id),
@@ -263,6 +389,8 @@ fn yours_shown(tree: &Tree) -> Yours {
     });
     let chosen: Vec<_> = companions.iter().filter(|one| one.is_chosen).collect();
     let others = chosen.iter().map(|one| Fighter {
+        npc: one.npc,
+        can_go: !one.is_forced,
         name: one.name.clone(),
         whose: Whose::Slot(one.npc),
         stance: one.stance,
@@ -279,71 +407,111 @@ fn yours_shown(tree: &Tree) -> Yours {
         is_forced: !view.forced.is_empty(),
         is_smart: is_smart(tree),
         is_tight: Frame::of(tree.ui_size()).is_tight(),
+        ready: tree
+            .resource::<Gathered>()
+            .map(|gathered| gathered.ready.clone())
+            .unwrap_or_default(),
     }
 }
 
-fn yours_panel(tree: &mut Tree, shown: &Yours) -> Element<Column> {
-    let side = u(if shown.is_tight { 3.2 } else { 9.0 });
-    let one = |content: Element<Column>| column().expand().stretch(1.0).child(content);
-    let mut places = row().gap(u(1.0)).expand();
-    for fighter in &shown.fighters {
-        let name = if fighter.is_leader {
-            format!("{} (leader)", fighter.name)
-        } else {
-            fighter.name.clone()
-        };
-        let portrait = fighter.portrait.as_deref();
-        let face = face(tree, &fighter.name, portrait, side, fighter.curves, false);
-        let content = column()
-            .gap(u(0.3))
-            .expand_x()
-            .child(center().child(face))
-            .child(
-                label(&name)
-                    .style("Item")
-                    .ellipsis()
-                    .text_align(Align::Center),
-            )
-            .child(stances(fighter.whose, fighter.stance, shown.is_smart, 2));
-        places = places.child(one(content));
+/// Take a companion along, or leave them behind.
+fn switch(tree: &mut Tree, npc: i32) {
+    if let Some(screens) = tree.resource_mut::<Screens>()
+        && !screens.picks.chosen.remove(&npc)
+    {
+        screens.picks.chosen.insert(npc);
     }
-    for _ in 0..shown.free {
-        let ring = plain()
-            .min_size(side, side)
-            .untouchable()
-            .draw(|_, _, painter| {
-                let room = painter.rect();
-                let radius = room.size().min_element() * 0.34;
-                painter.canvas.stroke_circle(
-                    room.center(),
-                    radius,
-                    super::theme::THIN,
-                    COLORS.line,
-                );
-            });
-        let content = column()
-            .gap(u(0.3))
-            .expand_x()
-            .child(center().child(ring))
+}
+
+/// Someone who comes along: they themselves, and beside them their name, how they fight, and the way to leave them behind.
+fn fighter(tree: &Tree, one: &Fighter, shown: &Yours) -> Element<Row> {
+    let npc = one.npc;
+    let has_look = tree
+        .resource::<Gathered>()
+        .is_some_and(|gathered| gathered.looks.contains_key(&npc));
+    let wide = u(if shown.is_tight { 5.2 } else { 12.5 });
+    let who: Child = if has_look && shown.ready.contains(&npc) {
+        let own = figure(move |tree| tree.resource::<Gathered>()?.looks.get(&npc).cloned());
+        people::closer(own)
+            .name("figure")
+            .min_size(wide, 0.0)
+            .expand_y()
+            .into()
+    } else if has_look {
+        // For the moment that it takes to read all of them.
+        plain().min_size(wide, 0.0).untouchable().into()
+    } else {
+        let side = u(if shown.is_tight { 5.0 } else { 9.0 });
+        let portrait = one.portrait.as_deref();
+        let face = face(tree, &one.name, portrait, side, one.curves, false);
+        center().min_size(wide, 0.0).child(face).into()
+    };
+    let what = match (one.npc == PLAYER, one.can_go, one.is_leader) {
+        (_, _, true) => "Leads the party",
+        (true, ..) => "Always comes along",
+        (_, false, _) => "Has to come along",
+        _ => "Comes along",
+    };
+    let mut words = column()
+        .gap(u(if shown.is_tight { 0.2 } else { 0.6 }))
+        .expand_x()
+        .align_y(Align::Center)
+        .child(
+            label(&one.name)
+                .style(if shown.is_tight { "Item" } else { "Heading" })
+                .shrink_to(0.6)
+                .ellipsis(),
+        );
+    if !shown.is_tight {
+        words = words.child(label(what).style("Second"));
+    }
+    words = words.child(stances(
+        one.whose,
+        one.stance,
+        shown.is_smart,
+        false,
+        shown.is_tight,
+    ));
+    if one.can_go {
+        words = words.child(
+            button("\u{2715}  Remove")
+                .style("SmallButton")
+                .name(&format!("remove {}", one.name))
+                .label(&format!("Remove {}", one.name))
+                .tooltip(&format!("Leave {} behind", one.name))
+                .align_x(Align::Start)
+                .on_press(move |tree, _| switch(tree, npc)),
+        );
+    }
+    row().gap(u(0.5)).expand().child(who).child(words)
+}
+
+fn yours_panel(tree: &mut Tree, shown: &Yours) -> Element<Column> {
+    let places = shown.fighters.len() + shown.free;
+    let mut all = row().gap(u(0.6)).expand();
+    let place = |content: Child| panel().style("Place").expand().stretch(1.0).child(content);
+    for one in &shown.fighters {
+        all = all.child(place(fighter(tree, one, shown).into()));
+    }
+    for _ in shown.fighters.len()..places {
+        let words = column()
+            .align_y(Align::Center)
+            .expand()
             .child(
                 label("Free place")
-                    .style("Second")
+                    .style("Item")
+                    .ink(COLORS.text_2)
+                    .text_align(Align::Center),
+            )
+            .child(
+                label("Choose a companion below")
+                    .style("Faint")
+                    .wrap(Wrap::WordSmart)
                     .text_align(Align::Center),
             );
-        places = places.child(one(content));
+        all = all.child(place(words.into()));
     }
-    let mut head = row()
-        .gap(u(1.0))
-        .expand_x()
-        .child(section_title("Your party").expand_x());
-    if !shown.is_smart {
-        head = head.child(label(NOT_SMART).style("SmallError"));
-    }
-    column()
-        .gap(u(0.4))
-        .expand()
-        .child(head)
-        .child(scroll_down().expand().child(places.expand_x()))
+    column().gap(u(0.4)).expand().child(all)
 }
 
 /// The faces of those whom one can choose from.
@@ -362,7 +530,8 @@ fn tiles() -> Element<Follow> {
                 .iter()
                 .map(|one| companion(tree, one, *is_tight))
                 .collect();
-            flow().gap(u(0.4), u(0.4)).expand_x().children(tiles).into()
+            let gap = u(if *is_tight { 0.3 } else { 0.4 });
+            flow().gap(gap, gap).expand_x().children(tiles).into()
         },
     )
 }
@@ -433,27 +602,30 @@ fn companion(tree: &Tree, one: &Companion, is_tight: bool) -> Element<ButtonBox>
     } else if one.is_chosen {
         ("Chosen", "SmallGold", "Press to leave them behind")
     } else {
-        ("Available", "Caption", "Press to take them along")
+        ("", "Caption", "Press to take them along")
     };
-    let side = u(if is_tight { 4.0 } else { 6.4 });
+    let side = u(if is_tight { 3.8 } else { 6.0 });
     let portrait = one.portrait.as_deref();
     let picture = face(tree, &one.name, portrait, side, None, one.is_chosen);
     let words = |text: &str, style: &str| {
         label(text)
             .style(style)
+            .shrink_to(0.6)
             .ellipsis()
             .text_align(Align::Center)
     };
     let faint = one.is_selectable || one.is_forced;
     let faint = Color::WHITE.with_alpha(if faint { 255 } else { 128 });
-    let content = margin(u(0.4)).child(
-        column()
-            .untouchable()
-            .tint(faint)
-            .child(center().child(picture))
-            .child(words(&one.name, "Strong"))
-            .child(words(word, style)),
-    );
+    let mut all = column()
+        .untouchable()
+        .tint(faint)
+        .child(center().child(picture))
+        .child(words(&one.name, "Strong"));
+    // Where there is little room, the frame alone says it.
+    if !is_tight {
+        all = all.child(words(word, style));
+    }
+    let content = margin(u(if is_tight { 0.3 } else { 0.4 })).child(all);
     let looks = Looks {
         is_on: one.is_chosen,
         is_disabled: !one.is_selectable || one.is_forced,
@@ -464,7 +636,7 @@ fn companion(tree: &Tree, one: &Companion, is_tight: bool) -> Element<ButtonBox>
         .name(&one.name)
         .label(&one.name)
         .tooltip(why)
-        .min_width(u(if is_tight { 8.0 } else { 8.6 }))
+        .min_width(u(if is_tight { 5.5 } else { 8.4 }))
         .toggle()
         .on_if(one.is_chosen)
         .disabled(looks.is_disabled)
@@ -474,11 +646,7 @@ fn companion(tree: &Tree, one: &Companion, is_tight: bool) -> Element<ButtonBox>
             Looks::focus(painter, room);
         })
         .on_press(move |tree, _| {
-            if let Some(screens) = tree.resource_mut::<Screens>()
-                && !screens.picks.chosen.remove(&npc)
-            {
-                screens.picks.chosen.insert(npc);
-            }
+            switch(tree, npc);
         })
 }
 
@@ -572,15 +740,15 @@ fn in_bay(range: fn(&Frame) -> [f32; 2]) -> Spot {
 
 /// How much of the bay the leader's name has at its head, and their stances at its foot.
 fn head_room(frame: &Frame) -> f32 {
-    u(if frame.is_tight() { 5.0 } else { 8.4 })
+    u(if frame.is_tight() { 4.3 } else { 8.4 })
 }
 
 fn foot_room(frame: &Frame) -> f32 {
-    u(if frame.is_tight() { 6.0 } else { 6.6 })
+    u(if frame.is_tight() { 6.9 } else { 8.8 })
 }
 
 fn leader_head() -> Spot {
-    in_bay(|frame| [frame.top(), frame.top() + head_room(frame)])
+    in_bay(|frame| [frame.top() + people::pad(), frame.top() + head_room(frame)])
 }
 
 fn body_range(frame: &Frame) -> [f32; 2] {
@@ -613,63 +781,74 @@ fn at(tree: &Tree, place: Place) -> Option<Member> {
     }
 }
 
-/// The face, the name and how they are. Pressing it leads to their sheet.
+/// The name and how they are. Pressing it leads to their sheet.
 fn head(place: Place) -> Element<Follow> {
     follow(
         move |tree| {
             let frame = Frame::of(tree.ui_size());
-            (at(tree, place), frame.is_tight(), frame.is_narrow())
+            (at(tree, place), frame.is_tight())
         },
-        move |tree, (member, is_tight, is_narrow)| match member {
-            Some(member) => {
-                // The bay has no width for a face where it is narrow.
-                let has_face = !(*is_tight || place == Place::Leader && *is_narrow);
-                head_of(tree, member, *is_tight, has_face).into()
-            }
-            None => Child::from(label("No companion").style("Second")),
+        move |_, (member, is_tight)| match member {
+            Some(member) => head_of(member, *is_tight).into(),
+            None => Child::from(
+                label("No companion")
+                    .style("Second")
+                    .text_align(Align::Center),
+            ),
         },
     )
 }
 
-fn head_of(tree: &Tree, member: &Member, is_tight: bool, has_face: bool) -> Element<ButtonBox> {
-    let level = if member.is_leader {
-        format!("Leader, level {}", member.level)
+fn head_of(member: &Member, is_tight: bool) -> Element<ButtonBox> {
+    let in_middle = |text: &str, style: &str| {
+        label(text)
+            .style(style)
+            .shrink_to(0.6)
+            .ellipsis()
+            .text_align(Align::Center)
+    };
+    let (more, style) = if member.is_new {
+        ("level up waiting", "SmallGood")
     } else {
-        format!("Level {}", member.level)
+        ("view sheet", "Second")
+    };
+    let level = member.level;
+    let level = if member.is_leader {
+        format!("Leader, level {level}, {more} ›")
+    } else {
+        format!("Level {level}, {more} ›")
     };
     let mut words = column()
+        .gap(u(0.15))
         .expand_x()
-        .align_y(Align::Center)
-        .child(label(&member.name).style("Item").ellipsis())
-        .child(label(&level).style("Second").ellipsis());
+        .untouchable()
+        .child(in_middle(
+            &member.name,
+            if is_tight { "Item" } else { "Person" },
+        ))
+        .child(in_middle(&level, style));
     if !is_tight {
-        let [now, most] = member.health;
-        words = words.child(label(&format!("Vitality {now}/{most}")).style("Faint"));
-        let [now, most] = member.force;
-        if most > 0 {
-            words = words.child(label(&format!("Force {now}/{most}")).style("Faint"));
-        }
-    }
-    let (more, style) = if member.is_new {
-        ("Level up waiting", "SmallGood")
-    } else {
-        ("View sheet", "Caption")
-    };
-    words = words.child(label(more).style(style).ellipsis());
-    let mut content = row().gap(u(0.6)).untouchable().expand_x();
-    if has_face {
-        let curves = Curves {
-            vitality: share(member.health[0], member.health[1]),
-            force: (member.force[1] > 0).then(|| share(member.force[0], member.force[1])),
+        // What is left of both, each over its bar. Whoever has no Force has the one in the middle.
+        let bar = |name: &str, [now, most]: [i32; 2], color: Color| {
+            column()
+                .gap(u(0.15))
+                .min_width(u(8.4))
+                .child(in_middle(&format!("{name} {now} / {most}"), "Faint"))
+                .child(meter(share(now, most), color, u(0.35)))
         };
-        let portrait = member.portrait.as_deref();
-        let face = face(tree, &member.name, portrait, u(6.6), Some(curves), false);
-        content = content.child(center().child(face));
+        let mut bars = row().gap(u(1.0)).align_x(Align::Center).child(bar(
+            "Vitality",
+            member.health,
+            COLORS.vitality,
+        ));
+        if member.force[1] > 0 {
+            bars = bars.child(bar("Force", member.force, COLORS.force));
+        }
+        words = words.child(plain().min_size(0.0, u(0.15))).child(bars);
     }
-    let content = content.child(words);
     let faint = Color::WHITE.with_alpha(if member.is_alive { 255 } else { 128 });
     let id = member.id;
-    button_box(margin(u(0.3)).child(content).tint(faint))
+    button_box(margin(u(0.2)).child(words).tint(faint))
         .style("Bare")
         .name(&member.name)
         .label(&member.name)
@@ -712,52 +891,42 @@ fn beside_body(side: Side) -> Spot {
     })
 }
 
-/// What of the space around someone is shown, in metres: as high as the tallest, whatever they hold.
-fn standing_room() -> Aabb {
-    Aabb {
-        min: Vec3::new(-0.35, -0.05, -0.35),
-        max: Vec3::new(0.35, 2.2, 0.35),
-    }
-}
-
 /// Their body.
 fn body_of(place: Place) -> Element<Follow> {
     follow(
         move |tree| at(tree, place).map(|member| member.id),
         |_, id| match *id {
-            Some(id) => figure(move |tree| look_of(tree.resource::<Play>()?, id, None))
-                .model_view(|view| view.frame = Some(standing_room()))
-                .name("figure")
-                .expand()
-                .into(),
+            Some(id) => people::closer(figure(move |tree| {
+                look_of(tree.resource::<Play>()?, id, None)
+            }))
+            .name("figure")
+            .expand()
+            .into(),
             None => Child::from(plain().untouchable()),
         },
     )
     .expand()
 }
 
-/// How they fight, or in a free place how one gets somebody into it.
+/// How they fight, or in a free place how one gets somebody into it. It is as high for everyone, so that all stand in one line.
 fn told_to(place: Place) -> Element<Follow> {
     follow(
         move |tree| {
-            let is_narrow = Frame::of(tree.ui_size()).is_narrow();
-            (at(tree, place), is_smart(tree), is_narrow)
+            let frame = Frame::of(tree.ui_size());
+            let high = foot_room(&frame) - people::pad();
+            (at(tree, place), is_smart(tree), frame.is_tight(), high)
         },
-        move |_, (member, is_smart, is_narrow)| {
-            let mut all = column().gap(u(0.3)).expand_x();
-            match member {
+        move |_, (member, is_smart, is_tight, high)| {
+            let all = match member {
                 Some(member) => {
-                    if !is_smart && member.is_leader {
-                        all = all.child(note(NOT_SMART).ink(COLORS.worse));
-                    }
-                    let columns = if member.is_leader && !is_narrow { 4 } else { 2 };
                     let whose = Whose::Member(member.id);
-                    all.child(stances(whose, member.stance, *is_smart, columns))
+                    stances(whose, member.stance, *is_smart, true, *is_tight)
                 }
-                None => all.child(note(
+                None => column().expand_x().child(note(
                     "Your party can be changed when the game offers a party selection, such as when leaving a base.",
                 )),
-            }
+            };
+            all.min_size(0.0, *high)
         },
     )
 }

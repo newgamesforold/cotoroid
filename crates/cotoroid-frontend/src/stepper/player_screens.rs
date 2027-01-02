@@ -295,6 +295,23 @@ impl Stepper {
         self.world.companion_body(npc)
     }
 
+    /// How the companion in party-table slot `npc` looks, wherever they are: [`Stepper::companion_body`] as models. `heads` are
+    /// those of [`crate::creation::heads`].
+    #[must_use]
+    pub fn companion_figure(
+        &self,
+        npc: i32,
+        heads: &[Option<String>],
+    ) -> Option<crate::creation::PreviewBody> {
+        let (appearance, armour) = self.companion_body(npc)?;
+        let good_evil = self
+            .companion_alignment(npc)
+            .unwrap_or(cotoroid_core::creature::NEUTRAL_GOOD_EVIL);
+        let rules = self.world.rules()?;
+        let body = crate::creation::template_body(rules, heads, appearance, armour, good_evil);
+        body.ok.then_some(body)
+    }
+
     /// The party-table slot made from `template` (a resref).
     #[must_use]
     pub fn template_npc(&self, template: &str) -> Option<i32> {
@@ -474,6 +491,35 @@ impl Stepper {
     pub(super) fn feat_name_of(&self, id: cotoroid_rules::FeatId) -> Option<String> {
         let r = self.world.rules()?.feats.get(id)?;
         self.help_text(r.name_strref).or_else(|| r.label.clone())
+    }
+
+    /// The same by its row.
+    #[must_use]
+    pub fn feat_name(&self, row: i32) -> Option<String> {
+        self.feat_name_of(cotoroid_rules::FeatId(u32::try_from(row).ok()?))
+    }
+
+    /// Every feat that class `class` can choose at some level, with what each needs, and the `known` ones
+    /// ([`crate::growth::feats`]).
+    #[must_use]
+    pub fn feat_growth(&self, class: i32, known: &[i32]) -> Vec<crate::growth::Growth> {
+        let rules = self.world.rules();
+        rules.map_or_else(Vec::new, |rules| crate::growth::feats(rules, class, known))
+    }
+
+    /// The same for the Force powers that `actor` can learn ([`crate::growth::powers`]).
+    #[must_use]
+    pub fn power_growth(
+        &self,
+        actor: EntityId,
+        class: i32,
+        known: &[i32],
+    ) -> Vec<crate::growth::Growth> {
+        let is_player = self.player_id() == Some(actor);
+        let rules = self.world.rules();
+        rules.map_or_else(Vec::new, |rules| {
+            crate::growth::powers(rules, class, known, is_player)
+        })
     }
 
     /// The feats feat `row` requires (`prereqfeat1`, `prereqfeat2`), by name.

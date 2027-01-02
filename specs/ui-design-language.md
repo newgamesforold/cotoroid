@@ -19,7 +19,7 @@ What makes it ours:
 2. **Light behind the controls, dark behind the subject.** The lit display lies under the panels. The character, or whatever the screen is about, stands in a dark bay.
 3. **The subject comes first.** It has room round it, and nothing overlaps it.
 4. **One highlight colour a game**, and it only ever means "this one".
-5. **The same shapes in both games, in different light**: blue and gold in KotOR I, green and bone white in KotOR II.
+5. **The same shapes in both games, in different light**: blue and gold in KotOR I, green and yellow in KotOR II.
 
 The background is drawn, so it uses no game textures. The game's own art is for things: item models, icons and faces.
 
@@ -41,11 +41,13 @@ A screen names tokens, never raw colours. The game being played picks the column
 | `TEXT` | `#F4FBFF` | `#F3FFFB` | Names, values, reading text |
 | `TEXT_2` | `#D3EBFD` | `#CDF5E8` | Secondary lines |
 | `LABEL` | `#B4DAF5` | `#A9E8D5` | Labels, headings of small panels, tabs at rest in KotOR II |
-| `HIGHLIGHT` | `#FFA400` | `#CDCCB3` | The current choice |
+| `HIGHLIGHT` | `#FFA400` | `#FFE05C` | The current choice |
 | `ON_HIGHLIGHT` | `#231500` | `#241A05` | Text on a filled highlight |
-| `CHOSEN` | `#3A2600` | `#2B3E33` | Fill behind a chosen row or slot |
+| `CHOSEN` | `#3A2600` | `#45430E` | Fill behind a chosen row or slot |
 | `VITALITY` | `#FF6558` | `#FF6E5F` | Health, the player's and enemies' |
 | `FORCE` | `#7FDCFF` | `#86F5D3` | Force |
+| `DARK_SIDE` | `#FF7870` | `#FF7C74` | What belongs to the dark side: the heading, the frames and the lines between its powers |
+| `LIGHT_SIDE` | `#A8D8FF` | `#9CD4FF` | The same for the light side |
 | `TRACK` | `#01081A` | `#010D09` | The empty part of a bar beside the dark bay |
 | `TRACK_HUD` | `#0F2C52` | `#0C3A2D` | The empty part of a bar on a `HUD` panel |
 | `BETTER`, `WORSE` | `#7DFF95`, `#FFAB9F` | `#CEFF8C`, `#FFB5A8` | A comparison, always with an arrow and a word |
@@ -106,10 +108,10 @@ So 720p at 150% is 20 (the same as 1080p at 100%) and 4K at 75% is 30. Width nev
 - The gap between two neighbouring arcs holds the crescent and the character's curved bars. It is the same width all the way round.
 - A panel that touches the bay takes its slanted edge from the circle. Its other edges are straight, and only the outer corners of a whole group are rounded, by about `1.5u`. Tiles within the group meet with square corners and a gap of `0.4u`.
 - **Outlines** are `0.1u` wide in `LINE`. The chosen thing's outline is `0.15u` to `0.2u` in `HIGHLIGHT`.
-- **Bars are curved** where they belong to a person or a creature:
+- **Bars are curved** where they stand beside a figure or a face, and straight over an enemy:
   - beside the character: along the bay's edge, vitality on the left and Force on the right;
   - round a portrait: two short arcs, vitality on the left and Force on the right;
-  - over an enemy and in the target panel: a shallow arch, high in the middle.
+  - over an enemy and in the target panel: a plain straight bar. The one over an enemy gets smaller with the distance as the enemy does, between `1.8u` and `5u` wide.
 - **People are circles.** A face is centred in its circle and fills most of it.
 - No drop shadows, no glow, no scan lines, and no ornament that looks like a control.
 
@@ -164,6 +166,14 @@ Character, level-up, inventory, journal, map, store, upgrade bench, party select
 
 **The whole pack** is a list first, so nobody stands there. It has three columns: the kinds with their counts and the party on the left, the list from top to foot in the middle (15 rows at a time), and the chosen item on the right with its model, its numbers against those in use, and the main button. Page Up, Page Down, Home and End go through the list. Choosing a kind puts the arrow keys on the list. Under Weapons, once chosen, are their families. Where the kinds stand in one line, as in a store or a small window, the families take the place of the other kinds, and All leads back.
 
+**About someone.** The name stands over the model, and below the feet is a curved scale from the dark side to the light side with a mark where they are. Everyone is drawn at one scale, so a tall companion looks tall. The page of the character has the abilities on the left and the defence, the attack, the saving throws and all eight skills on the right. Ranks, bonus and total of a skill are columns, as base, modifier and score of an ability are. The page of the powers has the list on the left and what the chosen one does on the right, and no skills.
+
+**The party** stands side by side, with name, level, vitality and Force over each and the buttons for the behaviour in a fight below, under that heading and with a line that says what the chosen one does. Where a party is chosen, those who come along stand in three places, each with a **Remove** button unless the story wants them, and the companions are in one row below. Nobody is shown before all of the first ones can be, so that they don't come one after the other.
+
+**What leads to what.** Feats and powers are a board of chains, each from the left to the right with arrows between. Known is filled and has a tick, what can be chosen has an outline, the chosen one has the highlight, and the rest is faint and says in its tooltip what it needs. Powers are in three groups: dark side, universal, light side, in their colours. The board takes the place of the model. What the one that is pointed at does stands below it or beside it.
+
+**No scroll bars where it can be helped.** At 100% the pages about someone and the steps of a level fit without one, except the longest lists of powers and feats.
+
 **A workspace whose subject is not a person** puts its subject in the bay instead: the map, the chart of the galaxy, the item on the bench. The journal and the message log have none, and are panels on the lit display. So are the settings, the mods and the setup.
 
 **From a list to what can be done.** The buttons of the card stand apart from the list, so the focus needs a way between them. Pressing a row, or going right from it, leads to the card's main button; left or up leads back to the same row.
@@ -204,10 +214,10 @@ Character creation, and later anything of the same kind. The dark bay widens to 
 
 - **The bottom row.** The panels in the two corners are as wide as each other, and as wide as the party or the quick items need. The plan and the actions have all the room between them, with the same gap on both sides. On a wide screen the members, the quick items and the actions stand further apart. With large letters the display closes in as far as the panels go, so that none of them reaches into the picture.
 - **Over the enemies.** Enemies have no letters or numbers of their own, so any number of them can be shown.
-  - The target has a pointer in the highlight colour and a full health arch.
+  - The target has a pointer in the highlight colour and a larger health bar.
   - The player's planned actions stand over whom they are aimed at, as icons in order, each with its number in the plan. The one happening now has a highlight rim.
   - A companion's action stands on their line. When the companion is off screen, it stands over their target with their face on it.
-  - Everyone else has a short, thin health arch and nothing more.
+  - Everyone else has a thin health bar and nothing more.
   - Pointing at an action in the plan lights up whom it is aimed at.
 - The small map gives way to the fight. Any pause closes the display, also without an enemy.
 - **What it is doing** has three lines: whom the enemy is attacking, with their face; the effects on it; and the sum behind the chance to hit. Passing effects come first with the time they have left. Permanent ones, which mostly come from equipment, follow as **Always: …**. The player can open the full sum with one key.
@@ -228,6 +238,8 @@ All come from the kit, so a screen never draws its own.
 | Empty slot | The same tile with a line icon of what goes there. Line icons are for empty slots only |
 | List row | Picture, name, then the columns, all in one line. In a tight window a second line under the name says what has no column. Chosen: `CHOSEN` fill and outline |
 | Column heading | Sorts when pressed; the sorted one is in the highlight colour with an arrow |
+| Number to change | An arrow to the left with a minus, the number in a box, an arrow to the right with a plus, everywhere. What a step costs is said once, over the rows or in a column of its own |
+| Board of chains | See "What leads to what" in section 6 |
 | Filter | A word and a count. The one in use has a highlight outline |
 | Comparison | **Now** and **With this**, and the difference with an arrow and a word |
 | Portrait | A circle with the two arcs, the name below. The current person has a highlight ring |
@@ -306,7 +318,7 @@ Until a screen is converted it keeps the earlier look whole. No screen mixes the
 ## 13. Open questions
 
 1. **Action icons.** The game's own icons stay for now. A redraw comes later and has to keep their character; plain line art was tried and rejected.
-2. **Large fights.** The labels were tried with six enemies. If more get crowded, the thin arches of unhurt enemies go first.
+2. **Large fights.** The labels were tried with six enemies. If more get crowded, the thin bars of unhurt enemies go first.
 3. **Who needs help.** Red arcs always look red. A person in danger needs to stand out at a glance (principle 14) without words.
 4. **Larger text.** The principles ask for text at twice the desk size with nothing cut off; Interface scale stops at 150%. At 150% on a 4:3 screen, names on the tiles are cut short.
 5. **The Godot frontend** has none of this yet.

@@ -1596,6 +1596,8 @@ fn godot_headless_module_script_isolates_animation_libraries_and_drives_state_ma
         has("anim_smoke: run_locomotion=true run_rate_near_one=true"),
         "A2"
     );
+    // A1: once the body has stopped, its feet do not go on while the run fades out.
+    assert!(has("anim_smoke: foot_stops=true"), "feet: {}", out.text);
     // The held items are hidden while the clip the table names plays.
     assert!(has("anim_smoke: hands_hidden run=true stop=false"), "hands");
 }
@@ -2291,6 +2293,8 @@ fn godot_headless_menus_stand_in_world() {
         ),
         ("runs_single_back_leaves", r#"main"#),
         ("runs_death_last_save_of_run", r#"["Hero/quick.cotsav"]"#),
+        ("runs_death_last_loaded", r#"["Hero/alpha.cotsav"]"#),
+        ("runs_death_last_loaded_refused", r#"["Hero/quick.cotsav"]"#),
         (
             "runs_death_opens_on_current",
             r#"rows=["quick", "alpha"] all_runs=true"#,
@@ -3047,6 +3051,7 @@ fn godot_headless_synthetic_module_pause_menu_log_and_level_up_switch() {
         value("run_made"),
         "before='' quick_before=false run='Unnamed' file_in_run=true"
     );
+    assert_eq!(value("current_save"), "[true]");
     assert_eq!(
         value("run_renamed"),
         "ok=true current='Other name' saves=true rows=1"
@@ -3156,6 +3161,7 @@ fn godot_headless_k1cp_pause_menu_saves_and_loads_by_name() {
         value("run_made"),
         "before='' quick_before=false run='Unnamed' file_in_run=true"
     );
+    assert_eq!(value("current_save"), "[true]");
     assert_eq!(
         value("run_renamed"),
         "ok=true current='Other name' saves=true rows=1"

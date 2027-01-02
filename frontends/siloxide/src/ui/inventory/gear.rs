@@ -103,14 +103,10 @@ fn worn(tree: &Tree, slot: u8) -> Option<Worn> {
 }
 
 pub fn gear() -> Element<Around> {
-    let (who, right_hand, left_hand, party) = (
-        people::left(0, 0),
-        people::left(1, 1),
-        people::left(2, 2),
-        people::left(3, 3),
-    );
+    let (right_hand, left_hand, party) =
+        (people::left(0, 0), people::left(1, 1), people::left(2, 2));
     let mut all = around()
-        .put(&who, who.panel("Sheet", people::pad(), people::who(member)))
+        .put(&people::title(), people::who(member))
         .put(&people::bars(), people::vitals(member))
         .put(&right_hand, slot_at(&right_hand, slots::RIGHT_WEAPON))
         .put(&left_hand, slot_at(&left_hand, slots::LEFT_WEAPON));

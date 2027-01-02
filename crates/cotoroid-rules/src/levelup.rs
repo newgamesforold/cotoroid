@@ -16,7 +16,8 @@
 //!   [`FEAT_LIST_BONUS`]);
 //! * a spell is a Force power when its `usertype` is
 //!   [`FORCE_POWER_USER_TYPE`], is learnable from the character
-//!   level in the column of `spells` that the class label ends with, and needs every power of its `prerequisites` chain (joined
+//!   level in the column of `spells` that the class label ends with (a
+//!   negative one: never), and needs every power of its `prerequisites` chain (joined
 //!   by `_`, and the prerequisites of those in turn) known (the `masterspell` column is unused);
 //! * a Force power whose `range` cell is blank is a **conversation power**
 //!   (it has no target: the persuasion powers that conversations check),
@@ -973,7 +974,9 @@ impl RulesTables {
 
     /// Whether `class` can learn the power `spell` at `state` (a Force
     /// power, not known, at its level gate, with its prerequisites known;
-    /// a conversation power only for the player character).
+    /// a conversation power only for the player character). A negative level
+    /// means that the class cannot pick the power at any level: it comes from
+    /// a class milestone, a script or a template, or not at all.
     #[must_use]
     pub fn power_learnable(&self, class: ClassId, spell: SpellId, state: &PickState<'_>) -> bool {
         let Some(row) = self.spells.get(spell) else {
@@ -989,7 +992,7 @@ impl RulesTables {
         if let Some(column) = self.power_level_column(class)
             && let Some(Some(text)) = row.extra.get(&column)
             && let Some(level) = crate::cell::parse_int(text)
-            && level > i64::from(state.character_level)
+            && (level < 0 || level > i64::from(state.character_level))
         {
             return false;
         }
@@ -1017,6 +1020,33 @@ impl RulesTables {
             .or_else(|| ancestors.first().copied())
             .unwrap_or(own);
         (root, u32::try_from(ancestors.len()).unwrap_or(u32::MAX))
+    }
+
+    /// The powers that the `prerequisites` column of `spell` names itself, for a screen that draws what leads to what. They are
+    /// ascending, without `spell`.
+    #[must_use]
+    pub fn power_needs(&self, spell: SpellId) -> Vec<i32> {
+        let own = i32::try_from(spell.0).unwrap_or(-1);
+        let text = self
+            .spells
+            .get(spell)
+            .and_then(|row| row.extra.get("prerequisites")?.as_deref());
+        let mut needs: Vec<i32> = text
+            .into_iter()
+            .flat_map(|text| text.split('_'))
+            .filter_map(|part| i32::try_from(crate::cell::parse_int(part.trim())?).ok())
+            .filter(|need| *need >= 0 && *need != own)
+            .collect();
+        needs.sort_unstable();
+        needs.dedup();
+        needs
+    }
+
+    /// The character level at which `class` can learn `spell`, if the table names one.
+    #[must_use]
+    pub fn power_level(&self, class: ClassId, spell: SpellId) -> Option<i64> {
+        let column = self.power_level_column(class)?;
+        crate::cell::parse_int(self.spells.get(spell)?.extra.get(&column)?.as_deref()?)
     }
 
     /// The powers the `prerequisites` column of `spell` names, and those

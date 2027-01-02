@@ -1014,7 +1014,12 @@ impl Player {
                 above.find(|above| tree.get::<Scroll>(*above).is_some())
             };
             let own = focused.and_then(list);
-            let leaves = own.is_some() && own != list(node);
+            // On a board, sideways leads to what is beside it. Then the way out is up or down.
+            let is_board = tried.iter().any(|(from, way, led)| {
+                let is_sideways = matches!(way, PadButton::DpadLeft | PadButton::DpadRight);
+                is_sideways && from != led && own.is_some() && led.and_then(list) == own
+            });
+            let leaves = own.is_some() && own != list(node) && !is_board;
             let ways = if leaves || by.y.abs() < 8.0 {
                 [wide[0], tall[0], tall[1], wide[1]]
             } else {
